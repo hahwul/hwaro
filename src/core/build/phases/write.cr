@@ -72,6 +72,11 @@ module Hwaro::Core::Build::Phases::Write
     final_html = privacy_rewrite(final_html)
 
     output_path = File.join(output_dir, "404.html")
+    if @kept_output_dir && Dir.exists?(output_path)
+      live = content_copy_shadowed_outputs(output_dir)
+      live.concat(bundle_asset_outputs(output_dir))
+      reclaim_output_directory(output_path, output_dir, live)
+    end
     Hwaro::Utils::FileSafe.mkdir_p(File.dirname(output_path))
     Hwaro::Utils::FileSafe.atomic_write(output_path, final_html)
     record_html_stats(final_html)
@@ -206,7 +211,7 @@ module Hwaro::Core::Build::Phases::Write
     directories, folds_case = bundle_dirs || bundle_output_directories(output_dir)
     key = File.expand_path(output_path, output_cwd)
     key = Utils::PathUtils.output_fold_key(key) if folds_case
-    if directories.includes?(key) || (Dir.exists?(output_path) && !reclaim_raw_output_directory(output_path, output_dir, shadowed))
+    if directories.includes?(key) || (Dir.exists?(output_path) && !reclaim_output_directory(output_path, output_dir, shadowed))
       Logger.warn "Not publishing #{source_path}: #{output_path} is needed as a directory."
       return
     end
@@ -272,7 +277,7 @@ module Hwaro::Core::Build::Phases::Write
   # Only replace a directory whose contents the build previously published
   # and no current output still needs. A cache-hit page did not write this
   # pass, so the stale-directory helper's mtime check alone cannot protect it.
-  private def reclaim_raw_output_directory(path : String, output_dir : String, shadowed : Set(String)) : Bool
+  private def reclaim_output_directory(path : String, output_dir : String, live : Set(String)) : Bool
     return false unless @kept_output_dir
     previous = @previous_page_outputs | @previous_generated_claims
     if cache = @cache
@@ -286,7 +291,7 @@ module Hwaro::Core::Build::Phases::Write
     live_files = Set(String).new
     live_folded = {} of String => Array(String)
     previous.each { |file| keep_output(file, cwd, prior_files, prior_folded) }
-    (shadowed | generated_output_claims).each { |file| keep_output(file, cwd, live_files, live_folded) }
+    (live | generated_output_claims).each { |file| keep_output(file, cwd, live_files, live_folded) }
     respell = Set(String).new
     remove_stale_dir_in_the_way(path) do |file|
       kept_output?(file, cwd, prior_files, prior_folded, respell) &&
