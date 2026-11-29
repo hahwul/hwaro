@@ -125,6 +125,8 @@ hwaro init my-site --scaffold https://github.com/user/repo
 hwaro init my-site --scaffold https://github.com/user/repo/tree/main/docs
 ```
 
+A malformed remote URL exits with `HWARO_E_USAGE` before creating any files.
+
 Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`, `archetypes/`, and content structure from the repository. Content files keep only front matter (metadata) so you can see the expected page structure without the original body text. A `/tree/<branch>/` URL fetches that branch; otherwise the repository's default branch is used. If any file fails to download, nothing is written and init exits with `HWARO_E_NETWORK`. Set the `GITHUB_TOKEN` environment variable to avoid API rate limits or to fetch from a private repository.
 
 Nested files under `templates/shortcodes/` keep their directory structure.
