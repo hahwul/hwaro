@@ -278,7 +278,7 @@ module Hwaro
           Ast::UseNode.new(url, namespace, line, column, config)
         end
 
-        # `with ($name: value, $other: value !default)`.
+        # `with ($name: value, $other: value)`.
         private def parse_use_config(line : Int32, column : Int32) : Array(Ast::UseConfig)
           @s.skip_ws
           @s.error("expected \"(\" after \"with\"", line, column) unless @s.peek == '('
@@ -295,11 +295,15 @@ module Hwaro
             @s.skip_ws
             @s.error("expected \":\" after $#{name}") unless @s.peek == ':'
             @s.advance
+            @s.skip_ws
             scan = read_template(stops: ",)", value_vars: true)
             template, flags = strip_flags(scan.template, {"default"})
+            if flags.includes?("default")
+              @s.error("!default is not allowed in @use configuration", template.line, template.column)
+            end
             template = trim_template(template)
             @s.error("expected value for $#{name} in @use configuration") if template.empty?
-            entries << Ast::UseConfig.new(name, template, flags.includes?("default"))
+            entries << Ast::UseConfig.new(name, template)
             @s.skip_ws
             @s.advance if @s.peek == ','
           end
@@ -516,7 +520,7 @@ module Hwaro
               @s.error("expected prefix after \"as\"", word_line, word_col) if p.empty?
               @s.error("expected \"*\" after @forward prefix", word_line, word_col) unless @s.peek == '*'
               @s.advance
-              prefix = p
+              prefix = Sass.normalize_ident(p)
             when "with"
               @s.error("@forward ... with (...) is not supported", word_line, word_col)
             else

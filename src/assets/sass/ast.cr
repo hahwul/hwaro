@@ -156,7 +156,7 @@ module Hwaro
         end
 
         # One `$name: value` entry of `@use ... with (...)`.
-        record UseConfig, name : String, value : TextTemplate, default : Bool
+        record UseConfig, name : String, value : TextTemplate
 
         # `@use "url"` / `@use "url" as ns` / `@use "url" as *`, with an
         # optional `with (...)` configuration.
