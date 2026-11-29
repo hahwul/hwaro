@@ -2141,7 +2141,7 @@ module Hwaro
 
         private def valid_module_namespace?(name : String) : Bool
           first = name.starts_with?('-') ? name[1]? : name[0]?
-          return false unless first && !first.ascii_number?
+          return false if first.nil? || first.ascii_number?
           name.each_char.all? { |char| Scanner.ident_char?(char) }
         end
 
