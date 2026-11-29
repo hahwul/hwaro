@@ -170,7 +170,9 @@ Internal links using the `@/` prefix are automatically converted to absolute pat
 ```
 
 A section `_index.md` and a page-bundle `index.md` both map to their directory
-URL. Links shown inside code blocks or inline code spans are left exactly as
+URL. Inline links and reference definitions can enclose destinations in angle
+brackets, for example `<@/my guide.md>` for a path containing spaces.
+Links shown inside code blocks or inline code spans are left exactly as
 written, since the build does not resolve them there either.
 
 A link to a translation (`@/about.ko.md`, with `ko` declared under

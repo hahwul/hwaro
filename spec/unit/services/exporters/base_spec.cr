@@ -361,6 +361,13 @@ describe Hwaro::Services::Exporters::Base do
     it "keeps a link title while stripping the .md" do
       TestExporter.new.test_rewrite_internal_links(%([x](@/a.md "T"))).should eq(%([x](/a "T")))
     end
+
+    it "rewrites angle-bracket destinations without consuming spaces or titles" do
+      input = %([guide](<@/my guide (v2).md?lang=en#setup> "Read guide")\n\n[ref]: <@/my guide.md#setup> 'Read guide'\n)
+      TestExporter.new.test_rewrite_internal_links(input).should eq(
+        %([guide](</my guide (v2)?lang=en#setup> "Read guide")\n\n[ref]: </my guide#setup> 'Read guide'\n)
+      )
+    end
   end
 
   # Regression: `tool export` stored `-o` verbatim, so `-o .` / `-o ""` /

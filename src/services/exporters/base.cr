@@ -585,11 +585,12 @@ module Hwaro
           end
         end
 
-        INTERNAL_LINK_RE = /\[([^\]]*)\]\(@\/([^\)]+)\)/
+        ANGLE_LINK_TARGET = /<@\/[^<>\r\n]+>/
+        INTERNAL_LINK_RE  = /\[([^\]]*)\]\((#{ANGLE_LINK_TARGET.source}|@\/[^\s)]++)((?:\s[^)]*)?)\)/
 
         # A reference-style link definition (`[ref]: @/posts/a.md "Title"`),
         # which the build resolves exactly like an inline link.
-        REFERENCE_DEF_RE = /^( {0,3}\[[^\]]+\]:[ \t]*)@\/(\S+)/m
+        REFERENCE_DEF_RE = /^( {0,3}\[[^\]]+\]:[ \t]*)(#{ANGLE_LINK_TARGET.source}|@\/\S+)/m
 
         # The `aliases` the build would actually publish, as strings, or nil
         # when the value is not an alias list at all. An absolute URL, a
@@ -622,7 +623,7 @@ module Hwaro
           body = body.gsub(INTERNAL_LINK_RE) do |whole, match|
             start = match.byte_begin(0)
             next whole if code.any?(&.includes?(start))
-            "[#{match[1]}](#{rewrite_link_target(match[2])})"
+            "[#{match[1]}](#{rewrite_link_destination(match[2])}#{match[3]})"
           end
           return body unless body.includes?("@/")
 
@@ -630,7 +631,7 @@ module Hwaro
           code = code_byte_ranges(body)
           body.gsub(REFERENCE_DEF_RE) do |whole, match|
             next whole if code.any?(&.includes?(match.byte_begin(0)))
-            "#{match[1]}#{rewrite_link_target(match[2])}"
+            "#{match[1]}#{rewrite_link_destination(match[2])}"
           end
         end
 
@@ -701,16 +702,16 @@ module Hwaro
           end
         end
 
-        # The exported destination (plus any title) for an `@/` target.
-        private def rewrite_link_target(target : String) : String
-          # A link title (`[x](@/a.md "Title")`) follows the destination
-          # after whitespace; left attached, it hid the `.md` from the
-          # suffix strip below.
-          title = ""
-          if ws = target.index(/\s/)
-            title = target[ws..]
-            target = target[0...ws]
+        private def rewrite_link_destination(destination : String) : String
+          if destination.starts_with?('<')
+            "<#{rewrite_link_target(destination[3...-1])}>"
+          else
+            rewrite_link_target(destination[2..])
           end
+        end
+
+        # The exported destination for an `@/` target.
+        private def rewrite_link_target(target : String) : String
           # Peel off any #anchor or ?query suffix *before* stripping the .md /
           # _index, otherwise `.md$` no longer anchors and links like
           # @/guide.md#sec or @/page.md?x=1 keep their .md and 404.
@@ -728,7 +729,7 @@ module Hwaro
           # A target whose `slug`/`path` moves it is linked where it lives;
           # the source path is a 404 in the build and in the export alike.
           if moved = link_target_url(target)
-            return "#{prefix}#{moved}#{suffix}#{title}"
+            return "#{prefix}#{moved}#{suffix}"
           end
           # A section `_index` and a page-bundle `index` both publish at
           # their directory's URL (`@/posts/my-post/index.md` →
@@ -738,7 +739,7 @@ module Hwaro
           path = path.sub(/(\A|\/)_?index$/, "\\1")
           # Jekyll exports a translated `_index.ko.md` as `index.ko.md`.
           path = path.sub(/(\A|\/)_index(\.[^.\/]+)\z/, "\\1index\\2") unless language_prefixed_links?
-          "#{prefix}/#{path}#{suffix}#{title}"
+          "#{prefix}/#{path}#{suffix}"
         end
       end
     end
