@@ -149,7 +149,11 @@ module Hwaro
             # make the subpath prefix `docs//`, which matches nothing.
             Source.new(parts[0], strip_git_suffix(parts[1]), parts[2..].reject(&.empty?).join("/"))
           else
-            uri = URI.parse(source)
+            uri = begin
+              URI.parse(source)
+            rescue URI::Error | OverflowError
+              raise ArgumentError.new("Invalid GitHub URL: #{source}. Expected format: https://github.com/owner/repo")
+            end
             unless uri.host.try { |h| h = h.downcase; h == "github.com" || h.ends_with?(".github.com") }
               raise ArgumentError.new("Only GitHub URLs are supported. Got: #{source}")
             end

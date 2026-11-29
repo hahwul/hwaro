@@ -58,6 +58,21 @@ describe "hwaro init --json" do
     end
   end
 
+  it "reports malformed remote scaffold URLs as JSON usage errors" do
+    Dir.mktmpdir do |dir|
+      ["not-a-port", "999999999999"].each do |port|
+        url = "https://github.com:#{port}/owner/repo"
+        code, doc, _ = init_run(dir, ["init", "site", "--scaffold", url, "--json"])
+
+        code.should eq(Hwaro::Errors::EXIT_USAGE)
+        payload = JSON.parse(doc)
+        payload["status"].as_s.should eq("error")
+        payload["error"]["code"].as_s.should eq(Hwaro::Errors::HWARO_E_USAGE)
+        Dir.children(dir).should be_empty
+      end
+    end
+  end
+
   it "still lists scaffolds as JSON with --list-scaffolds" do
     Dir.mktmpdir do |dir|
       _, doc, _ = init_run(dir, ["init", "--list-scaffolds", "--json"])

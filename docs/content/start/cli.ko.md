@@ -121,6 +121,8 @@ hwaro init my-site --scaffold https://github.com/user/repo
 hwaro init my-site --scaffold https://github.com/user/repo/tree/main/docs
 ```
 
+원격 URL 형식이 잘못되면 파일을 만들기 전에 `HWARO_E_USAGE` 오류로 종료합니다.
+
 원격 스캐폴드는 저장소에서 `config.toml`, `templates/`, `static/`,
 `data/`, `i18n/`, `archetypes/`, 콘텐츠 구조를 가져옵니다. 콘텐츠 파일은
 프론트 매터(메타데이터)만 유지하므로 원본 본문 없이도 기대되는 페이지
