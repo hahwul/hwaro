@@ -72,11 +72,7 @@ module Hwaro::Core::Build::Phases::Write
     final_html = privacy_rewrite(final_html)
 
     output_path = File.join(output_dir, "404.html")
-    if @kept_output_dir && Dir.exists?(output_path)
-      live = content_copy_shadowed_outputs(output_dir)
-      live.concat(bundle_asset_outputs(output_dir))
-      reclaim_output_directory(output_path, output_dir, live)
-    end
+    reclaim_generated_output_directories([output_path], output_dir)
     Hwaro::Utils::FileSafe.mkdir_p(File.dirname(output_path))
     Hwaro::Utils::FileSafe.atomic_write(output_path, final_html)
     record_html_stats(final_html)
@@ -272,6 +268,26 @@ module Hwaro::Core::Build::Phases::Write
       end
     end
     {directories, folds_case}
+  end
+
+  private def reclaim_generated_output_directories(paths : Array(String), output_dir : String) : Nil
+    return unless @kept_output_dir
+    directories = paths.select { |path| Dir.exists?(path) }
+    return if directories.empty?
+
+    live = content_copy_shadowed_outputs(output_dir)
+    live.concat(bundle_asset_outputs(output_dir))
+    # The raw lane runs after the generators, so its files have no claims
+    # yet. Keep those the build is still going to publish.
+    if ctx = @context
+      withheld = withheld_bundle_dirs
+      ctx.raw_files.each do |raw|
+        unless withheld_content_file?(raw.relative_path, withheld)
+          live << File.join(output_dir, Utils::PathUtils.nfc(raw.relative_path))
+        end
+      end
+    end
+    directories.each { |path| reclaim_output_directory(path, output_dir, live) }
   end
 
   # Only replace a directory whose contents the build previously published
