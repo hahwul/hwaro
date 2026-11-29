@@ -130,11 +130,13 @@ hwaro init my-site --scaffold https://github.com/user/repo/tree/main/docs
 API 요청 제한을 피하거나 비공개 저장소에서 가져오려면 `GITHUB_TOKEN`
 환경 변수를 설정합니다.
 
+`templates/shortcodes/` 아래에 있는 파일의 하위 디렉터리 구조도 유지합니다.
+
 **옵션:**
 
 | 플래그 | 설명 |
 |------|-------------|
-| --scaffold TYPE | 내장 스캐폴드(`simple`, `bare`, `blog`, `docs`, `book`) 또는 원격 소스(`github:user/repo[/path]`, URL) |
+| --scaffold TYPE | 내장 스캐폴드(`simple`, `bare`, `blog`, `docs`, `book`) 또는 원격 소스(`github:user/repo[/path]`, URL). 여러 번 지정하면 마지막 값을 사용 |
 | --wizard | 대화형 위저드 실행 (TTY 전용) |
 | --agents MODE | AGENTS.md 콘텐츠 모드: `remote`(가벼움, 기본값) 또는 `local`(전체 레퍼런스 내장) |
 | -f, --force | 디렉터리가 비어 있지 않아도 강제로 생성 (기존 파일은 유지) |

@@ -860,23 +860,34 @@ describe "Hwaro::Services::Initializer --init audit regressions" do
   end
 end
 
-# A scaffold carrying root-relative extras, the way a remote scaffold carries
-# its `data/` and `i18n/`.
-class InitAuditExtrasScaffold < Hwaro::Services::Scaffolds::Simple
+# A scaffold carrying nested files like a remote scaffold.
+class InitAuditNestedFilesScaffold < Hwaro::Services::Scaffolds::Simple
   def extra_files : Hash(String, String)
     {"data/sidebar.yml" => "- title: Intro\n", "i18n/ko.toml" => "hello = \"안녕\"\n"}
   end
+
+  def shortcode_files : Hash(String, String)
+    super.merge({"shortcodes/partials/grid/item.html" => "<span>Item</span>"})
+  end
 end
 
-describe "Hwaro::Services::Initializer extra_files" do
+describe "Hwaro::Services::Initializer nested scaffold files" do
   it "writes a scaffold's root-relative extra files" do
     Dir.mktmpdir do |dir|
       target = File.join(dir, "site")
       initializer = Hwaro::Services::Initializer.new
-      initializer.test_run_with_scaffold(target, InitAuditExtrasScaffold.new)
+      initializer.test_run_with_scaffold(target, InitAuditNestedFilesScaffold.new)
 
       File.read(File.join(target, "data", "sidebar.yml")).should eq("- title: Intro\n")
       File.read(File.join(target, "i18n", "ko.toml")).should contain("안녕")
+    end
+  end
+
+  it "creates parent directories for nested shortcode files" do
+    Dir.mktmpdir do |target|
+      Hwaro::Services::Initializer.new.test_run_with_scaffold(target, InitAuditNestedFilesScaffold.new)
+
+      File.read(File.join(target, "templates", "shortcodes", "partials", "grid", "item.html")).should eq("<span>Item</span>")
     end
   end
 end

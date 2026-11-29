@@ -404,11 +404,7 @@ module Hwaro
         unless shortcode_files.empty?
           shortcodes_dir = File.join(templates_dir, "shortcodes")
           create_directory(shortcodes_dir)
-
-          shortcode_files.each do |relative_path, content|
-            full_path = File.join(templates_dir, relative_path)
-            create_file(full_path, content)
-          end
+          write_files(templates_dir, shortcode_files)
         end
       end
 

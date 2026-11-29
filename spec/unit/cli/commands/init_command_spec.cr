@@ -171,6 +171,18 @@ describe Hwaro::CLI::Commands::InitCommand do
       options.scaffold.should eq(Hwaro::Config::Options::ScaffoldType::Blog)
     end
 
+    it "uses the last scaffold when switching between remote and built-in sources" do
+      cmd = Hwaro::CLI::Commands::InitCommand.new
+      remote = "github:hahwul/hwaro-starter-blog"
+
+      options = cmd.parse_options(["--scaffold", remote, "--scaffold", "bare"])
+      options.scaffold_remote.should be_nil
+      options.scaffold.should eq(Hwaro::Config::Options::ScaffoldType::Bare)
+
+      options = cmd.parse_options(["--scaffold", "bare", "--scaffold", remote])
+      options.scaffold_remote.should eq(remote)
+    end
+
     it "parses minimal-config flag" do
       cmd = Hwaro::CLI::Commands::InitCommand.new
       options = cmd.parse_options(["--minimal-config"])
