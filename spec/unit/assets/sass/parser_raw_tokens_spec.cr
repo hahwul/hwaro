@@ -16,9 +16,9 @@ describe "Sass raw token passthrough" do
     end
 
     it "substitutes the parent outside an attribute containing escaped quotes and brackets" do
-      css = compile_source(<<-'SCSS')
+      css = compile_source(<<-SCSS)
         .card {
-          &[data-name="before\" ] & :is(&)"] + & { color: red; }
+          &[data-name="before\\" ] & :is(&)"] + & { color: red; }
         }
         SCSS
       css.should start_with(".card[data-name=\"before\\\" ] & :is(&)\"] + .card {")
