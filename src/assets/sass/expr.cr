@@ -1458,6 +1458,12 @@ module Hwaro
           abstract def expr_call(ns : String?, name : String, args : Array(Value),
                                  kwargs : Hash(String, Value)) : Value?
           abstract def expr_known_fn?(ns : String?, name : String) : Bool
+
+          # Whether a CSS function name is explicitly bound in Sass scope.
+          def expr_scoped_fn?(name : String) : Bool
+            false
+          end
+
           # Resolves an interpolation template to (unquoted) text.
           abstract def expr_interp(template : Ast::TextTemplate) : String
           # Enclosing rule's resolved selectors for `&` (nil at root).
@@ -1961,6 +1967,14 @@ module Hwaro
           MATH_CSS_FNS = %w[min max clamp round abs]
 
           private def eval_call(node : CallE) : Value
+            if !@fold_calc && node.ns.nil? && node.kwargs.empty? && node.spread.nil? &&
+               MATH_CSS_FNS.includes?(node.name.downcase) && !@host.expr_scoped_fn?(node.name)
+              # Feature queries test the CSS function and its syntax.
+              # Keep the arithmetic while resolving Sass values and calls.
+              args = node.args.map { |arg| calc_text(arg, simplify: false) }
+              return Raw.new("#{node.name}(#{args.join(", ")})")
+            end
+
             if node.ns.nil? && node.spread.nil? && node.kwargs.empty? &&
                node.args.size == 3 && Sass.normalize_ident(node.name) == "if"
               return eval_forced(node.args[0]).truthy? ? eval_forced(node.args[1]) : eval_forced(node.args[2])
@@ -2067,9 +2081,17 @@ module Hwaro
             CalcRaw.new(calc_text(node))
           end
 
-          # CSS text of a calculation operand: subtrees that evaluate
-          # (`1rem + 2rem`) are simplified, the clashing operator stays.
-          private def calc_text(node : Node) : String
+          # CSS text of a calculation operand. When simplifying a
+          # calculation, evaluate any subtree with compatible units.
+          private def calc_text(node : Node, simplify : Bool = true) : String
+            if simplify
+              begin
+                return eval(node).to_css
+              rescue ex : SoftEvalError
+                raise ex unless degradable_calc_error?(ex)
+              end
+            end
+
             case node
             when Binary
               op = case node.op
@@ -2079,20 +2101,10 @@ module Hwaro
                    when :div   then "/"
                    end
               if op
-                begin
-                  return eval(node).to_css
-                rescue ex : SoftEvalError
-                  raise ex unless degradable_calc_error?(ex)
-                  return "#{calc_text(node.left)} #{op} #{calc_text(node.right)}"
-                end
+                return "#{calc_text(node.left, simplify)} #{op} #{calc_text(node.right, simplify)}"
               end
             when ParenE
-              begin
-                return eval(node).to_css
-              rescue ex : SoftEvalError
-                raise ex unless degradable_calc_error?(ex)
-                return "(#{calc_text(node.inner)})"
-              end
+              return "(#{calc_text(node.inner, simplify)})"
             end
             eval(node).to_css
           end
