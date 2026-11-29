@@ -46,7 +46,7 @@ hwaro tool unused-assets --delete --force --json
 
 **참조 소스:**
 - 모든 콘텐츠 파일 (`.md`, `.markdown`)
-- 템플릿 파일 (`.html`, `.j2`, `.jinja`, `.jinja2`, `.ecr`, 그리고 `.css`, `.js`, `.xml`, `.json`, `.webmanifest`, `.svg`, `.txt`)
+- 템플릿 파일 (`.html`, `.j2`, `.jinja`, `.jinja2`, `.ecr`, 그리고 `.css`, `.js`, `.xml`, `.json`, `.webmanifest`, `.svg`, `.txt`) 및 템플릿 디렉터리의 SCSS 소스
 - 다른 정적 파일을 참조할 수 있는 정적 소스 (`.css`, `.scss`, `.sass`, `.js`, `.json`, `.webmanifest`, `.xml`, `.svg`, `.txt`, `.html`, `.htm`)
 - 데이터·번역 파일 (`data/`, `i18n/`의 `.yml`, `.yaml`, `.json`, `.toml`)
 - 파일을 지정하는 `config.toml`과 환경별 덮어쓰기 파일(`config.production.toml`)의 값
@@ -55,8 +55,9 @@ hwaro tool unused-assets --delete --force --json
 
 기본 설정과 각 `config.<env>.toml`을 병합한 설정을 모두 확인해, 어느 빌드
 환경에서든 사용하는 파일은 보존합니다. `/images/red&amp;blue.png`처럼 HTML
-문자 참조로 표기한 파일명도 인식합니다. `static/.well-known/` 같은 숨김
-디렉터리도 스캔하며, 정적 소스의 확장자는 대소문자를 구분하지 않습니다.
+문자 참조로 표기한 파일명과, 유니코드 조합형·분해형을 퍼센트 인코딩한
+파일명도 인식합니다. `static/.well-known/` 같은 숨김 디렉터리도 스캔하며,
+정적 소스의 확장자는 대소문자를 구분하지 않습니다.
 
 템플릿이 `templates/` 밖에 있다면 `--templates-dir`로 스캔 위치를 알려주세요.
 그렇지 않으면 해당 템플릿의 에셋 참조가 보이지 않아, 실제로 쓰이는 에셋이
