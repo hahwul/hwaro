@@ -451,7 +451,7 @@ module Hwaro
           else
             scan = read_template(stops: "{;}", value_vars: true)
             @s.error("expected \"{\" after @at-root", line, column) unless scan.terminator == '{'
-            selector = trim_template(scan.template)
+            selector = scan.template
             @s.error("expected selector or \"{\" after @at-root", line, column) if selector.empty?
             Ast::AtRootNode.new(selector, parse_block, line, column)
           end
@@ -887,7 +887,7 @@ module Hwaro
                   flags.includes?("important"), parse_block, line, column)
               end
             end
-            selector = trim_template(scan.template)
+            selector = scan.template
             @s.error("expected selector", line, column) if selector.empty?
             children = parse_block
             return Ast::RuleNode.new(selector, children, line, column)

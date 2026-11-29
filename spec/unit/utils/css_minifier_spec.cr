@@ -770,6 +770,11 @@ describe Hwaro::Utils::CssMinifier do
       Hwaro::Utils::CssMinifier.minify(css).should eq("#\\31  .label{color:red}")
     end
 
+    it "protects escaped selector spaces from structural whitespace removal" do
+      css = ".a\\  , .b\\  .c , .d\\  { color: red; }"
+      Hwaro::Utils::CssMinifier.minify(css).should eq(".a\\ ,.b\\  .c,.d\\ {color:red}")
+    end
+
     it "keeps a CRLF hex escape terminator separate from selector whitespace" do
       css = "#\\000031\r\n  .label { color: red; }"
       Hwaro::Utils::CssMinifier.minify(css).should eq("#\\000031\r\n .label{color:red}")

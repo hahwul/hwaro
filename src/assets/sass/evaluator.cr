@@ -330,14 +330,14 @@ module Hwaro
           breaks = [] of Bool
           carry = false
           Parser.split_top_level_commas(text).each do |segment|
-            stripped = segment.strip
-            if stripped.empty?
+            selector = collapse_ws(segment)
+            if selector.empty?
               carry ||= segment.includes?('\n')
               next
             end
             lead = segment[0, segment.size - segment.lstrip.size]
             breaks << (parts.empty? ? false : (carry || lead.includes?('\n')))
-            parts << collapse_ws(stripped)
+            parts << selector
             carry = segment[segment.rstrip.size..].includes?('\n')
           end
           {parts, breaks}
@@ -554,7 +554,7 @@ module Hwaro
         end
 
         private def expand_pseudo_argument(inner : String, parents : Array(String)) : String
-          lists = Parser.split_top_level_commas(inner).map(&.strip).reject(&.empty?).map do |arg|
+          lists = Parser.split_top_level_commas(inner).map { |arg| collapse_ws(arg) }.reject(&.empty?).map do |arg|
             next [arg] unless arg.includes?('&')
             arg = pseudo_parent_refs(arg, parents) || arg
             refs = count_parent_refs(arg)
@@ -2904,8 +2904,8 @@ module Hwaro
           end
         end
 
-        # Collapses whitespace runs to single spaces outside quoted
-        # strings and trims the ends.
+        # Collapse whitespace between tokens, preserving quoted strings
+        # and whitespace that belongs to an escape.
         private def collapse_ws(text : String) : String
           chars = text.chars
           result = String.build do |io|
@@ -2914,36 +2914,58 @@ module Hwaro
             i = 0
             while i < chars.size
               c = chars[i]
-              if c == '"' || c == '\''
-                io << ' ' if pending && emitted
-                pending = false
-                quote = c
-                io << c
-                i += 1
-                while i < chars.size
-                  sc = chars[i]
-                  io << sc
-                  if sc == '\\' && i + 1 < chars.size
-                    i += 1
-                    io << chars[i]
-                  elsif sc == quote
-                    break
-                  end
-                  i += 1
-                end
-                emitted = true
-              elsif c.ascii_whitespace?
+              if c.ascii_whitespace?
                 pending = true
               else
                 io << ' ' if pending && emitted
                 pending = false
                 io << c
+                case c
+                when '"', '\''
+                  i += 1
+                  while i < chars.size
+                    sc = chars[i]
+                    io << sc
+                    if sc == '\\' && i + 1 < chars.size
+                      i += 1
+                      io << chars[i]
+                    elsif sc == c
+                      break
+                    end
+                    i += 1
+                  end
+                when '\\'
+                  stop = css_escape_end(chars, i)
+                  while i + 1 < stop
+                    i += 1
+                    io << chars[i]
+                  end
+                end
                 emitted = true
               end
               i += 1
             end
           end
           result
+        end
+
+        # CSS hex escapes consume up to six digits and one optional
+        # whitespace terminator. A following space is a separate token.
+        private def css_escape_end(chars : Array(Char), start : Int32) : Int32
+          i = start + 1
+          return i unless first = chars[i]?
+          return i + 1 unless first.hex?
+
+          while i - start <= 6 && chars[i]?.try(&.hex?)
+            i += 1
+          end
+          case chars[i]?
+          when '\r'
+            i += chars[i + 1]? == '\n' ? 2 : 1
+          when ' ', '\t', '\n', '\f'
+            i += 1
+          end
+          i
         end
 
         private def error_at(line : Int32, column : Int32, message : String) : NoReturn
