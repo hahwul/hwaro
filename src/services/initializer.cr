@@ -106,7 +106,7 @@ module Hwaro
         @entries.clear
         @created_count = 0
 
-        if clean && Dir.exists?(target_path) && !Dir.empty?(target_path)
+        if clean && Dir.exists?(target_path)
           clean_target(target_path)
         end
 
@@ -443,10 +443,6 @@ module Hwaro
         write_files(content_dir, scaffold.multilingual_content_files(languages, skip_taxonomies))
       end
 
-      # Remove every entry inside `target_path`, keeping the directory
-      # itself. Refuses to touch a target that contains `.git/` so a
-      # typo'd path or an accidental `--clean .` in a real repo can't
-      # wipe the user's work.
       # Entries that do NOT make a target directory count as "not empty". VCS
       # and OS metadata are ignored: `git init && hwaro init .` is the
       # canonical first-site workflow, and a stray `.DS_Store` (created by
@@ -468,17 +464,6 @@ module Hwaro
       end
 
       private def clean_target(target_path : String)
-        # Any `.git` entry, not only a directory: a git worktree or submodule
-        # checkout has a `.git` FILE (a gitlink), and wiping one destroyed
-        # the uncommitted work and the checkout's link to its repository.
-        if File.info?(File.join(target_path, ".git"), follow_symlinks: false)
-          raise Hwaro::HwaroError.new(
-            code: Hwaro::Errors::HWARO_E_USAGE,
-            message: "Refusing to --clean '#{target_path}': target contains a .git entry (repository, worktree or submodule).",
-            hint: "Delete .git manually if you really want to wipe this directory.",
-          )
-        end
-
         if protected_clean_root?(target_path)
           raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_USAGE,
@@ -490,12 +475,42 @@ module Hwaro
         entries = Dir.children(target_path)
         return if entries.empty?
 
+        if git_entry = find_git_entry(target_path)
+          raise Hwaro::HwaroError.new(
+            code: Hwaro::Errors::HWARO_E_USAGE,
+            message: "Refusing to --clean '#{target_path}': target contains a .git entry at '#{git_entry}'.",
+            hint: "Choose a project directory that does not contain a repository, worktree or submodule.",
+          )
+        end
+
         Logger.info "Cleaning #{entries.size} existing entr#{entries.size == 1 ? "y" : "ies"} from '#{target_path}'..."
         entries.each do |entry|
           full = File.join(target_path, entry)
-          FileUtils.rm_rf(full)
+          FileUtils.rm_r(full)
           Logger.action :remove, full, Logger::Role::Warn
         end
+      rescue ex : File::Error
+        raise Hwaro::HwaroError.new(
+          code: Hwaro::Errors::HWARO_E_IO,
+          message: "Failed to clean '#{target_path}': #{ex.message}",
+          hint: "Check that you have permission to read the directory and remove its contents.",
+        )
+      end
+
+      # Check the whole subtree before removing an entry. Git worktrees and
+      # submodules use a .git file, and rm_r removes symlinks as leaves.
+      private def find_git_entry(dir : String) : String?
+        git_entry = File.join(dir, ".git")
+        return git_entry if File.info?(git_entry, follow_symlinks: false)
+
+        Dir.each_child(dir) do |entry|
+          path = File.join(dir, entry)
+          next unless File.info?(path, follow_symlinks: false).try(&.type.directory?)
+          if nested = find_git_entry(path)
+            return nested
+          end
+        end
+        nil
       end
 
       # `/` and `$HOME` are never a project directory; `hwaro init --clean`
