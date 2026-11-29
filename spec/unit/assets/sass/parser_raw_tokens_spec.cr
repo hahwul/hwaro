@@ -159,6 +159,19 @@ describe "Sass raw token passthrough" do
       css.should contain("color: red;")
     end
 
+    it "reads balanced values after interpolated custom property names" do
+      css = compile_source(<<-'SCSS')
+        $theme: palette;
+        $size: 4px;
+        .a {
+          --#{$theme}-#{$size}: http://a.b/c { color: red; width: #{$size}; literal: $size; } end;
+          color: blue;
+        }
+        SCSS
+      css.should contain("--palette-4px: http://a.b/c { color: red; width: 4px; literal: $size; } end;")
+      css.should contain("color: blue;")
+    end
+
     it "keeps // in a value" do
       css = compile_source(".a { --u: http://a.b/c; x: y }")
       css.should contain("--u: http://a.b/c;")

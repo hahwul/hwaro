@@ -868,7 +868,7 @@ module Hwaro
           line = @s.line
           column = @s.column
           if @allow_properties && @s.peek == '-' && @s.peek(1) == '-' &&
-             (custom = parse_literal_custom_property(line, column))
+             (custom = parse_custom_property(line, column))
             return custom
           end
           # Custom-property values are raw token streams: `//` is text
@@ -927,12 +927,16 @@ module Hwaro
           Ast::DeclarationNode.new(name_t, value_t, important, custom, line, column)
         end
 
-        # With a literal name in a declaration context, everything after
-        # the colon is a custom property's token stream. In particular,
-        # a balanced brace block can follow other value tokens.
-        private def parse_literal_custom_property(line : Int32, column : Int32) : Ast::DeclarationNode?
+        # In a declaration context, a name beginning with literal `--`
+        # can include interpolation. Once the name is followed by a colon,
+        # read a raw value so balanced braces stay inside the declaration.
+        private def parse_custom_property(line : Int32, column : Int32) : Ast::DeclarationNode?
           start = @s.snapshot
-          name = @s.read_ident
+          name_pieces = [@s.read_ident.as(Ast::Piece)]
+          while @s.peek == '#' && @s.peek(1) == '{'
+            name_pieces << parse_interp
+            name_pieces << @s.read_ident if Scanner.ident_char?(@s.peek)
+          end
           @s.skip_ws
           unless @s.peek == ':'
             @s.restore(start)
@@ -942,7 +946,7 @@ module Hwaro
           @s.advance
           value = read_template(stops: ";}", value_vars: false, line_comments: false, brace_value: true)
           @s.advance if value.terminator == ';'
-          name_template = Ast::TextTemplate.new([name.as(Ast::Piece)], line, column)
+          name_template = Ast::TextTemplate.new(name_pieces, line, column)
           Ast::DeclarationNode.new(name_template, value.template, false, true, line, column)
         end
 
