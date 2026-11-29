@@ -87,7 +87,8 @@ module Hwaro
           end
 
           private def read_and_strip(file : String) : String?
-            Utils::MarkdownCode.strip(File.read(file))
+            content = Utils::TextUtils.strip_bom(File.read(file))
+            Utils::MarkdownCode.strip(Utils::FrontmatterScanner.strip_frontmatter(content))
           rescue ex : ArgumentError | IO::Error
             Logger.warn "Skipping #{file}: #{ex.message}"
             nil
