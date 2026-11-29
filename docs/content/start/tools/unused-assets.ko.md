@@ -56,7 +56,8 @@ hwaro tool unused-assets --delete --force --json
 기본 설정과 각 `config.<env>.toml`을 병합한 설정을 모두 확인해, 어느 빌드
 환경에서든 사용하는 파일은 보존합니다. `/images/red&amp;blue.png`처럼 HTML
 문자 참조로 표기한 파일명과, 유니코드 조합형·분해형을 퍼센트 인코딩한
-파일명도 인식합니다. `static/.well-known/` 같은 숨김 디렉터리도 스캔하며,
+파일명도 인식합니다. `[auto_includes]`로 연결된 파일에도 같은 유니코드 정규화를 적용합니다.
+`static/.well-known/` 같은 숨김 디렉터리도 스캔하며,
 정적 소스의 확장자는 대소문자를 구분하지 않습니다.
 
 템플릿이 `templates/` 밖에 있다면 `--templates-dir`로 스캔 위치를 알려주세요.
