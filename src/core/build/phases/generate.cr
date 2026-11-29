@@ -168,11 +168,10 @@ module Hwaro::Core::Build::Phases::Generate
   def generate_search_index(ctx : Lifecycle::BuildContext) : Nil
     site = @site || raise "Site not initialized"
     output_dir = ctx.options.output_dir
-    Content::Search.generate(ctx.all_pages, site.config, output_dir, ctx.options.verbose,
-      skip_if_unchanged: generate_outputs_unchanged?(ctx), builder: self)
     # Claimed whether written or skipped: the claim list is "what this build
     # publishes" (see Phases::Finalize).
-    published = Content::Search.published_outputs(site.config, output_dir)
+    published = Content::Search.generate(ctx.all_pages, site.config, output_dir, ctx.options.verbose,
+      skip_if_unchanged: generate_outputs_unchanged?(ctx), builder: self, defer_classic_prune: true)
     published.each { |path| claim_generated_output(path) }
     warn_replaced_outputs(published.map { |path| {path, "set another [search] filename"} }, ctx.all_pages, output_dir)
   end

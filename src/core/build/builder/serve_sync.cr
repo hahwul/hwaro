@@ -124,9 +124,10 @@ module Hwaro
           end
           if config = @config
             paths.concat(Content::Seo::Pwa.published_outputs(config, output_dir))
-            # An incremental content edit can create a shard or a sitemap
-            # part that the last full build did not claim.
-            paths.concat(Content::Search.published_outputs(config, output_dir))
+            # An incremental content edit can create a search index, a shard
+            # or a sitemap part that the last full build did not claim. In a
+            # full build, only an emitted classic index can shadow a raw copy.
+            paths.concat(Content::Search.published_outputs(config, output_dir, include_classic: !@generated_claims_current))
             paths.concat(Content::Seo::Sitemap.published_outputs(config, output_dir))
           end
           paths
