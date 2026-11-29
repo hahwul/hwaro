@@ -451,9 +451,6 @@ module Hwaro
             elsif line.strip == "$$"
               in_math_block = true
               line
-            elsif line.matches?(/^\s*\#{1,6}\s/)
-              # Preserve markdown headings
-              line
             else
               if line.starts_with?('\t') || line.match(/^ {4,}/)
                 line
@@ -501,6 +498,10 @@ module Hwaro
                     "[#{display}](#{target})"
                   end
                 end
+
+                # Headings can contain links and embeds, but their tags stay
+                # in the heading text, just as in extract_inline_tags.
+                next line if line.matches?(/^\s*\#{1,6}\s/)
 
                 ranges = protected_ranges(line)
 
