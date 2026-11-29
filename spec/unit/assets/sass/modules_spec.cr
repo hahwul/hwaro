@@ -15,6 +15,14 @@ describe "Sass module system extensions" do
       css.should contain("border-radius: 2px;")
     end
 
+    it "does not evaluate overridden defaults in a configured module" do
+      css = compile_with({
+        "sass/_theme.scss" => "$gap: $missing !default;",
+        "sass/main.scss"   => %(@use "theme" with ($gap: 8px); .a { gap: theme.$gap; }),
+      }, "sass/main.scss")
+      css.should contain("gap: 8px;")
+    end
+
     it "configures values the module builds on" do
       css = compile_with({
         "sass/_theme.scss" => "$base: 4px !default;\n$double: $base * 2;",
