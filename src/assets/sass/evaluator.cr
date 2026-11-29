@@ -740,15 +740,15 @@ module Hwaro
         # ---------------------------------------------------------------
 
         private def eval_at_rule(node : Ast::RawAtRuleNode) : Nil
-          # `@supports (width: calc(1px + 2px))` tests calc SUPPORT —
-          # dart-sass deliberately keeps calc() verbatim there; folding it
-          # would flip which browsers the block applies to.
-          prelude = resolve_prelude(node.prelude, fold_calc: node.name != "supports")
+          name = node.name.downcase
+          # Both @supports and the supports() qualifier on a CSS @import
+          # can test browser support for calc(). Folding changes the test.
+          prelude = resolve_prelude(node.prelude, fold_calc: !name.in?("supports", "import"))
 
           children = node.children
           unless children
             text = prelude.empty? ? "@#{node.name};" : "@#{node.name} #{prelude};"
-            emit(Css::Raw.new(node.name.downcase, text))
+            emit(Css::Raw.new(name, text))
             return
           end
 
@@ -799,7 +799,7 @@ module Hwaro
             @parent_selectors = nil
             @parent_breaks = nil
             @in_keyframes = true
-          elsif (rule = saved_rule) && conditional_group?(node.name)
+          elsif (rule = saved_rule) && conditional_group?(name)
             # Conditional at-rule nested in a style rule: bubble the
             # at-rule out and re-wrap the declarations in the rule's
             # selector (`.a { @media (x) { color } }` →

@@ -243,6 +243,7 @@ module Hwaro
         end
 
         def keyframes_name?(name : String) : Bool
+          name = name.downcase
           name == "keyframes" || name.ends_with?("-keyframes")
         end
 

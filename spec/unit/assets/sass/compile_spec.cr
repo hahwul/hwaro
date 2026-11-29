@@ -323,6 +323,27 @@ describe Hwaro::Assets::Sass do
       css.should_not contain("@font-face {\n  .a")
     end
 
+    it "preserves calc support checks in CSS import qualifiers and uppercase at-rules" do
+      css = compile(<<-SCSS)
+        @import url("print.css") supports(width: calc(1px + 2px));
+        @SUPPORTS (width: calc(1px + 2px)) { .a { width: calc(1px + 2px); } }
+        SCSS
+      css.should contain(%(@import url("print.css") supports(width: calc(1px + 2px));))
+      css.should contain("@SUPPORTS (width: calc(1px + 2px))")
+      css.should contain("width: 3px;")
+    end
+
+    it "bubbles uppercase CSS descriptor at-rules with their descriptors intact" do
+      css = compile(".a { @FONT-FACE { font-family: X; src: url(x.woff2); } }")
+      css.should contain("@FONT-FACE {\n  font-family: X;\n  src: url(x.woff2);")
+    end
+
+    it "preserves uppercase keyframe names and leaves frame selectors unscoped" do
+      css = compile(".a { @-WEBKIT-KEYFRAMES spin { from { opacity: 0; } to { opacity: 1; } } }")
+      css.should contain("@-WEBKIT-KEYFRAMES spin {\n  from {")
+      css.should contain("\n  to {")
+    end
+
     # =========================================================================
     # Unsupported directives fail loudly
     # =========================================================================
