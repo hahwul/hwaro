@@ -517,11 +517,7 @@ module Hwaro
                   i += 1
                 end
               when '['
-                while i < chars.size && chars[i] != ']'
-                  io << chars[i]
-                  i += 1
-                end
-                io << ']' if i < chars.size
+                i = write_selector_attribute(io, chars, i)
               when ':'
                 io << c
                 j = i + 1
@@ -534,9 +530,9 @@ module Hwaro
                   j += 1
                 end
                 name = chars[name_start...j].join
-                close = chars[j]? == '(' ? matching_paren(chars, j) : nil
+                close = chars[j]? == '(' ? matching_delimiter(chars, j, '(', ')') : nil
                 if close && SELECTOR_PSEUDOS.includes?(name.downcase) &&
-                   (inner = chars[(j + 1)...close].join).includes?('&')
+                   (inner = chars[(j + 1)...close].join).includes?('&') && count_parent_refs(inner) > 0
                   io << name << '(' << expand_pseudo_argument(inner, parents) << ')'
                   changed = true
                   i = close
@@ -573,9 +569,8 @@ module Hwaro
           interleaved.join(", ")
         end
 
-        # Index of the `)` closing the `(` at `open`, skipping strings and
-        # escapes; nil when unbalanced.
-        private def matching_paren(chars : Array(Char), open : Int32) : Int32?
+        # Find the matching delimiter outside quoted strings and escapes.
+        private def matching_delimiter(chars : Array(Char), open : Int32, opening : Char, closing : Char) : Int32?
           depth = 0
           i = open
           while i < chars.size
@@ -588,15 +583,21 @@ module Hwaro
                 i += 1 if chars[i] == '\\'
                 i += 1
               end
-            when '('
+            when opening
               depth += 1
-            when ')'
+            when closing
               depth -= 1
               return i if depth == 0
             end
             i += 1
           end
           nil
+        end
+
+        private def write_selector_attribute(io : IO, chars : Array(Char), open : Int32) : Int32
+          close = matching_delimiter(chars, open, '[', ']') || chars.size - 1
+          (open..close).each { |i| io << chars[i] }
+          close
         end
 
         # Counts `&` occurrences outside quoted strings and attribute
@@ -622,9 +623,7 @@ module Hwaro
                 i += 1
               end
             when '['
-              while i < chars.size && chars[i] != ']'
-                i += 1
-              end
+              i = matching_delimiter(chars, i, '[', ']') || chars.size - 1
             when '&'
               count += 1
             end
@@ -665,13 +664,7 @@ module Hwaro
                   i += 1
                 end
               when '['
-                io << c
-                i += 1
-                while i < chars.size && chars[i] != ']'
-                  io << chars[i]
-                  i += 1
-                end
-                io << ']' if i < chars.size
+                i = write_selector_attribute(io, chars, i)
               when '&'
                 io << (replacements[slot]? || replacements.last)
                 slot += 1
