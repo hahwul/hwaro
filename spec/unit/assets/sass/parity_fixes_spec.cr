@@ -366,6 +366,32 @@ describe "Sass dart parity fixes" do
         .should contain("@supports (width: calc(1px + 2px))")
     end
 
+    it "preserves CSS math calls and their operators in feature tests only" do
+      css = compile_source(<<-SCSS)
+        @supports (width: min(1px + 2px, 10px)) and (width: var(--size, abs(-7px))) {
+          .s { width: min(5px, 10px); }
+        }
+        SCSS
+      css.should contain("@supports (width: min(1px + 2px, 10px)) and (width: var(--size, abs(-7px)))")
+      css.should contain("width: 5px;")
+    end
+
+    it "preserves grouped CSS math in a CSS import feature test" do
+      css = compile_source(%(@import "print.css" supports(width: max((1px + 2px), 10px));))
+      css.should eq(%(@import "print.css" supports(width: max((1px + 2px), 10px));) + "\n")
+    end
+
+    it "evaluates Sass functions alongside preserved CSS math" do
+      css = compile_source(<<-SCSS)
+        @use "sass:math";
+        @function max($a, $b) { @return $a + $b; }
+        @supports (width: min(math.div(12px, 4), 10px)) and (width: max(2px, 3px)) {
+          .s { x: 1; }
+        }
+        SCSS
+      css.should contain("@supports (width: min(3px, 10px)) and (width: 5px)")
+    end
+
     it "keeps a literal calc()/x slash verbatim" do
       compile_source(".k { font: calc(16px)/1.5 sans-serif; }")
         .should contain("font: calc(16px)/1.5 sans-serif;")

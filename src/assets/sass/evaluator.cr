@@ -742,7 +742,7 @@ module Hwaro
         private def eval_at_rule(node : Ast::RawAtRuleNode) : Nil
           name = node.name.downcase
           # Both @supports and the supports() qualifier on a CSS @import
-          # can test browser support for calc(). Folding changes the test.
+          # can test browser support for CSS math. Folding changes the test.
           prelude = resolve_prelude(node.prelude, fold_calc: !name.in?("supports", "import"))
 
           children = node.children
@@ -2597,6 +2597,11 @@ module Hwaro
           norm = Sass.normalize_ident(name)
           !@env.lookup_function(norm).nil? || Builtins::GLOBAL_FNS.has_key?(norm) ||
             META_HOST_FNS.includes?(norm)
+        end
+
+        # :nodoc:
+        def expr_scoped_fn?(name : String) : Bool
+          !@env.lookup_function(name).nil?
         end
 
         # True when this call resolves to a host-backed sass:meta function:
