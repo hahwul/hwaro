@@ -87,6 +87,15 @@ describe "Sass @import of a forwarding partial: importer globals configure !defa
     css.should contain("padding: 99px;")
   end
 
+  it "matches underscores in a forward prefix when passing implicit configuration" do
+    css = compile_entry({
+      "components/_index.scss"  => %(@forward "button" as btn_*;\n),
+      "components/_button.scss" => %($pad: 8px !default;\n@mixin box { padding: $pad; }\n),
+      "entry.scss"              => %($btn-pad: 99px;\n@import "components";\n.z { @include btn_box; }\n),
+    })
+    css.should contain("padding: 99px;")
+  end
+
   it "does not configure a variable the forward hides" do
     css = compile_entry({
       "components/_index.scss"  => %(@forward "button" hide $pad;\n),

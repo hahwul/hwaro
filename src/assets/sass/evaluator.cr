@@ -1867,7 +1867,7 @@ module Hwaro
               error_at(node.line, node.column, "duplicate configuration $#{entry.name}")
             end
             # Evaluated in the caller's scope, before the module loads.
-            config[name] = resolve_value(entry.value)
+            config[name] = value_storage(eval_expr!(entry.value))
           end
           mod = load_module(node.url, node.line, node.column, config)
           register_module(node, mod)

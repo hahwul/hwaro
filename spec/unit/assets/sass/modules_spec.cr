@@ -23,6 +23,39 @@ describe "Sass module system extensions" do
       css.should contain("padding: 20px;")
     end
 
+    it "reports invalid configuration expressions at the value" do
+      ex = expect_raises(Hwaro::Assets::Sass::SyntaxError, /incompatible units/) do
+        compile_with({
+          "sass/_theme.scss" => "$width: 2px !default;",
+          "sass/main.scss"   => "@use \"theme\" with (\n  $width: 2px + 1em\n);",
+        }, "sass/main.scss")
+      end
+      ex.path.should eq("sass/main.scss")
+      ex.line.should eq(2)
+    end
+
+    it "accepts evaluated expressions and CSS calls in configuration" do
+      css = compile_with({
+        "sass/_theme.scss" => "$width: 2px !default;\n$gap: 0 !default;",
+        "sass/main.scss"   => <<-SCSS,
+          @use "sass:math";
+          @use "theme" with ($width: math.div(6px, 2), $gap: var(--gap));
+          .a { width: theme.$width; gap: theme.$gap; }
+          SCSS
+      }, "sass/main.scss")
+      css.should contain("width: 3px;")
+      css.should contain("gap: var(--gap);")
+    end
+
+    it "rejects !default in @use configuration" do
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, /!default is not allowed in @use configuration/) do
+        compile_with({
+          "sass/_theme.scss" => "$width: 2px !default;",
+          "sass/main.scss"   => "@use \"theme\" with ($width: 3px !default);",
+        }, "sass/main.scss")
+      end
+    end
+
     it "errors when configuring a variable not declared with !default" do
       expect_raises(Hwaro::Assets::Sass::SyntaxError, /not declared with !default/) do
         compile_with({
@@ -109,6 +142,24 @@ describe "Sass module system extensions" do
           "sass/main.scss"     => "@use \"lib\";\n.a { @if lib.h-pad(1px) { width: 0; } }",
         }, "sass/main.scss")
       end
+    end
+
+    it "matches underscores and hyphens in forwarding prefixes, filters, and member references" do
+      css = compile_with({
+        "sass/_helpers.scss" => <<-SCSS,
+          $gap: 8px;
+          @mixin space { margin: $gap; }
+          @function double($n) { @return $n * 2; }
+          SCSS
+        "sass/_lib.scss" => "@forward \"helpers\" as h_* show $h-gap, h_space, h-double;",
+        "sass/main.scss" => <<-SCSS,
+          @use "lib";
+          .a { padding: lib.$h_gap; @include lib.h-space; width: lib.h_double(2px); }
+          SCSS
+      }, "sass/main.scss")
+      css.should contain("padding: 8px;")
+      css.should contain("margin: 8px;")
+      css.should contain("width: 4px;")
     end
 
     it "own members win over forwarded members" do
