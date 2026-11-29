@@ -91,6 +91,32 @@ describe "PWA generation phase order (A3/A10)" do
     end
   end
 
+  it "precaches each request once when URLs differ only by fragments" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_pwa_site
+        File.write("config.toml", <<-TOML)
+          base_url = "https://example.com/project"
+          [pwa]
+          enabled = true
+          start_url = "/about#intro"
+          offline_page = "/about/#offline"
+          precache_urls = ["/about/#first", "/about#second", "/about?view=compact#top", "https://cdn.example.com/app.js#a", "https://cdn.example.com/app.js#b"]
+          TOML
+
+        pwa_builder.run(pwa_options).should be_true
+
+        worker = File.read("public/sw.js")
+        precache_urls(worker).should eq([
+          "/project/about/", "/project/about/?view=compact", "https://cdn.example.com/app.js",
+        ])
+        worker.should contain(%(caches.match("/project/about/")))
+        manifest = JSON.parse(File.read("public/manifest.json"))
+        manifest["start_url"].should eq("/project/about#intro")
+      end
+    end
+  end
+
   it "regenerates sw.js (new CACHE_NAME) on an incremental content rebuild (A10)" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

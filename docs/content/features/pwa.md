@@ -133,6 +133,8 @@ If `offline_page` is set, create a static HTML page at that path (e.g., `content
 
 A directory URL such as `/offline` or `/offline/` resolves to the built `offline/index.html` for both `offline_page` and `precache_urls`. The service worker uses `/offline/` to fetch the page directly.
 
+The service worker ignores URL fragments when precaching and looking up cached responses. URLs that differ only by their fragment share one cache entry. Query strings still distinguish entries, and the manifest keeps any fragment in `start_url` for app launches.
+
 ## See Also
 
 - [Configuration](/start/config/) — Full config reference
