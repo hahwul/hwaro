@@ -29,6 +29,21 @@ class Hwaro::CLI::Commands::Tool::DeadlinkCommand
 end
 
 describe "check-links regressions" do
+  it "scans body links without treating front-matter descriptions as links" do
+    Dir.mktmpdir do |dir|
+      description = "[example](/metadata/) [site](https://example.com/metadata)"
+      body = "[body](/body/) [site](https://example.com/body)"
+      File.write(File.join(dir, "toml.md"), "\uFEFF+++\ndescription = \"#{description}\"\n+++\n#{body}\n")
+      File.write(File.join(dir, "yaml.md"), "---\ndescription: '#{description}'\n---\n#{body}\n")
+      File.write(File.join(dir, "json.md"), %({"description": "#{description}"}\n#{body}\n))
+      File.write(File.join(dir, "thematic.md"), "---\n[prose](/prose/)\n---\n")
+
+      cmd = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new
+      cmd.scan_internal_for_test(dir).map(&.url).sort!.should eq(["/body/", "/body/", "/body/", "/prose/"])
+      cmd.scan_external_for_test(dir).map(&.url).should eq(Array.new(3, "https://example.com/body"))
+    end
+  end
+
   # Finding 1: a multilingual site serves `content/about.ko.md` at `/ko/about/`.
   # The resolver had no language awareness, so it looked for `content/ko/about`
   # and reported every translated link dead — 288 of 576 links on hwaro's own
