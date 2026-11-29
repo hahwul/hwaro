@@ -694,6 +694,36 @@ describe "warm --cache builds" do
   # mkdir needed a directory failed this and every later warm build, and a
   # DIRECTORY where a file goes swallowed the copy (`public/x/x`).
   describe "an output that changed between file and directory" do
+    it "publishes a generated 404 in place of a retired output directory" do
+      with_cached_site do
+        FileUtils.mkdir_p("static/404.html")
+        File.write("static/404.html/old.txt", "retired")
+        cached_build
+        File.read("public/404.html/old.txt").should eq("retired")
+
+        File.delete("static/404.html/old.txt")
+        File.write("templates/404.html", "<h1>Not found</h1>")
+        cached_build
+        cached_build
+        File.read("public/404.html").should eq("<h1>Not found</h1>")
+      end
+    end
+
+    it "keeps unrelated files in a directory that blocks the generated 404" do
+      with_cached_site do
+        FileUtils.mkdir_p("static/404.html")
+        File.write("static/404.html/old.txt", "retired")
+        cached_build
+        File.write("public/404.html/unrelated.txt", "keep")
+
+        File.delete("static/404.html/old.txt")
+        File.write("templates/404.html", "<h1>Not found</h1>")
+        expect_raises(Hwaro::HwaroError, /a directory already exists/) { cached_build }
+        File.read("public/404.html/unrelated.txt").should eq("keep")
+        File.read("public/404.html/old.txt").should eq("retired")
+      end
+    end
+
     it "publishes a static directory that replaced a static file" do
       with_cached_site do
         FileUtils.mkdir_p("static")
