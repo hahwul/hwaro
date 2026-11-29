@@ -127,6 +127,8 @@ cache_strategy = "cache-first"
 
 `offline_page`와 `precache_urls`에서 `/offline`과 `/offline/`은 모두 빌드 결과의 `offline/index.html`을 가리킵니다. 서비스 워커는 `/offline/` 주소에서 페이지를 바로 가져옵니다.
 
+서비스 워커는 프리캐시와 캐시 조회에서 URL 프래그먼트를 무시합니다. 프래그먼트만 다른 URL은 하나의 캐시 항목을 공유하고, 쿼리 문자열이 다른 URL은 별도 항목에 저장됩니다. 매니페스트는 앱을 실행할 때 사용할 `start_url`의 프래그먼트를 유지합니다.
+
 ## 함께 보기
 
 - [설정](/ko/start/config/) — 전체 설정 레퍼런스

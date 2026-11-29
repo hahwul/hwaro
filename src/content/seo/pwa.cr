@@ -289,8 +289,11 @@ module Hwaro
         # Precache the final URL for a directory. Browsers cannot use a
         # cached response that followed a redirect for offline navigation.
         private def self.canonical_precache_url(url : String, output_dir : String, base_path : String) : String
+          # Cache Storage matches requests without fragments. Normalize them
+          # before deduplication so cache.addAll() never sees the same key twice.
+          url = url.partition('#')[0]
           return url if external_url?(url)
-          suffix_at = url.index(/[?#]/) || url.size
+          suffix_at = url.index('?') || url.size
           path = url[0, suffix_at]
           return url if path.ends_with?('/')
           dir = precache_relative_path(path, base_path)
