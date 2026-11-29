@@ -26,6 +26,22 @@ describe "Sass raw token passthrough" do
       ])
     end
 
+    it "preserves the meaning and spelling of uppercase CSS layer and import rules" do
+      css = compile_source(<<-SCSS)
+        @LAYER reset, theme;
+        @IMPORT url(reset.css) layer(reset);
+        @LAYER addons {}
+        .a { color: red; }
+        @Import url(theme.css) layer(theme);
+        SCSS
+      css.lines.first(4).should eq([
+        "@LAYER reset, theme;",
+        "@IMPORT url(reset.css) layer(reset);",
+        "@Import url(theme.css) layer(theme);",
+        "@LAYER addons {",
+      ])
+    end
+
     it "keeps a protocol-relative url and the rules after it" do
       css = compile_source("@import url(//fonts.googleapis.com/css?family=Lato);\n.a { x: y }")
       css.should contain("@import url(//fonts.googleapis.com/css?family=Lato);")

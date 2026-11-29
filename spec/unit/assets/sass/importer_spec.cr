@@ -19,6 +19,35 @@ describe "Hwaro::Assets::Sass imports" do
       css.scan(/\.base \{/).size.should eq(2)
     end
 
+    it "loads local Sass alongside CSS URLs while preserving a comma-separated media query" do
+      css = compile_with({
+        "sass/_vars.scss" => "$width: 1px;",
+        "sass/main.scss"  => <<-SCSS,
+          @import "vars", url(//cdn.example.com/css/a,b.css) screen, print;
+          .a { width: $width; }
+          SCSS
+      }, "sass/main.scss")
+      css.should start_with("@import url(//cdn.example.com/css/a,b.css) screen, print;\n")
+      css.should contain("width: 1px;")
+    end
+
+    it "loads Sass items after interpolated CSS imports" do
+      css = compile_with({
+        "sass/_vars.scss" => "$width: 1px; .part { height: $width; }",
+        "sass/main.scss"  => <<-'SCSS',
+          $theme: "default";
+          @import url("https://cdn.example.com/#{$theme}.css"), "vars", "print.css", "vars";
+          .a { width: $width; }
+          SCSS
+      }, "sass/main.scss")
+      css.lines.first(2).should eq([
+        %(@import url("https://cdn.example.com/default.css");),
+        %(@import "print.css";),
+      ])
+      css.scan(/\.part \{/).size.should eq(2)
+      css.should contain("width: 1px;")
+    end
+
     it "resolves relative to the importing file" do
       css = compile_with({
         "sass/nested/_deep.scss" => ".deep { color: red; }",

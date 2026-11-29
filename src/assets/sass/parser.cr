@@ -640,27 +640,34 @@ module Hwaro
         # (url(...), remote urls, ".css", media-query suffixes) pass through
         # as raw statement at-rules.
         private def parse_import(nodes : Array(Ast::Node), line : Int32, column : Int32) : Nil
-          scan = read_template(stops: ";}", value_vars: false)
+          scan = read_template(stops: ",;}", value_vars: false)
+          prelude = scan.template
+          while scan.terminator == ','
+            @s.advance
+            scan = read_template(stops: ",;}", value_vars: false)
+            first = scan.template.pieces.first?.as?(String)
+            if first && first.lstrip.matches?(/\A(?:["']|url\()/i)
+              append_import(nodes, trim_template(prelude), line, column)
+              prelude = scan.template
+            else
+              # A comma in a CSS media-query list continues the current import.
+              prelude.pieces << ","
+              prelude.pieces.concat(scan.template.pieces)
+            end
+          end
           @s.advance if scan.terminator == ';'
-          template = trim_template(scan.template)
+          append_import(nodes, trim_template(prelude), line, column)
+        end
 
-          if template.pieces.size == 1 && (text = template.pieces[0].as?(String))
-            parts = Parser.split_top_level_commas(text)
-            if parts.all? { |p| quoted_string?(p.strip) }
-              parts.each do |part|
-                url = unquote(part.strip)
-                if plain_css_import?(url)
-                  prelude = Ast::TextTemplate.new([part.strip.as(Ast::Piece)], line, column)
-                  nodes << Ast::RawAtRuleNode.new("import", prelude, nil, line, column)
-                else
-                  nodes << Ast::ImportNode.new(url, line, column)
-                end
-              end
+        private def append_import(nodes : Array(Ast::Node), prelude : Ast::TextTemplate, line : Int32, column : Int32) : Nil
+          if prelude.pieces.size == 1 && (text = prelude.pieces[0].as?(String)) && quoted_string?(text)
+            url = unquote(text)
+            unless plain_css_import?(url)
+              nodes << Ast::ImportNode.new(url, line, column)
               return
             end
           end
-          # url(...), media-query suffixes, interpolation: plain CSS passthrough.
-          nodes << Ast::RawAtRuleNode.new("import", template, nil, line, column)
+          nodes << Ast::RawAtRuleNode.new("import", prelude, nil, line, column)
         end
 
         private def plain_css_import?(url : String) : Bool
