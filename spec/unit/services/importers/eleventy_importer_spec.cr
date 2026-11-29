@@ -32,6 +32,33 @@ describe Hwaro::Services::Importers::EleventyImporter do
       end
     end
 
+    it "applies template JSON data between directory defaults and front matter" do
+      Dir.mktmpdir do |dir|
+        docs = File.join(dir, "docs")
+        Dir.mkdir(docs)
+        File.write(File.join(docs, "docs.json"), %({"description":"Directory","author":"Author"}))
+        File.write(File.join(docs, "preview.11tydata.json"), %({"title":"Sidecar","description":"Preview data","permalink":false}))
+        File.write(File.join(docs, "preview.md"), "---\ntitle: Preview\n---\nPreview body.\n")
+        File.write(File.join(docs, "guide.11tydata.json"), %({"permalink":"/custom/guide/"}))
+        File.write(File.join(docs, "guide.md"), "Guide body.\n")
+
+        output = File.join(dir, "output")
+        result = Hwaro::Services::Importers::EleventyImporter.new.run(
+          Hwaro::Config::Options::ImportOptions.new(source_type: "eleventy", path: dir, output_dir: output))
+        result.success.should be_true
+        result.imported_count.should eq(2)
+
+        preview = File.read(File.join(output, "docs", "preview.md"))
+        preview.should contain(%(title = "Preview"))
+        preview.should contain(%(description = "Preview data"))
+        preview.should contain("render = false")
+        preview.should contain(%(author = "Author"))
+        guide = File.read(File.join(output, "docs", "guide.md"))
+        guide.should contain(%(path = "custom/guide"))
+        guide.should contain(%(description = "Directory"))
+      end
+    end
+
     it "imports a basic Eleventy post" do
       Dir.mktmpdir do |dir|
         posts_dir = File.join(dir, "posts")

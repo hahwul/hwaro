@@ -117,23 +117,9 @@ module Hwaro
                         json_data_file
                       end
 
-          if data_file
-            begin
-              json = JSON.parse(File.read(data_file))
-              if h = json.as_h?
-                relative_dir = dir.sub(base_path, "").lstrip('/')
-                parsed = {} of String => YAML::Any
-                h.each do |k, v|
-                  parsed[k] = json_any_to_yaml_any(v)
-                end
-                data[relative_dir] = parsed
-              end
-            rescue JSON::ParseException | IO::Error
-              # Skip invalid or unreadable data files. IO::Error, not just
-              # File::Error: a data-file path that turns out to be a
-              # directory raises a bare IO::Error ("Is a directory") from
-              # File.read, which used to abort the whole import.
-            end
+          if data_file && (values = read_json_data(data_file, base_path))
+            relative_dir = dir.sub(base_path, "").lstrip('/')
+            data[relative_dir] = values
           end
 
           Dir.each_child(dir) do |entry|
@@ -146,6 +132,14 @@ module Hwaro
               scan_data_files(full_path, base_path, data)
             end
           end
+        end
+
+        private def read_json_data(path : String, source_root : String) : Hash(String, YAML::Any)?
+          return unless ContentWalk.readable_file?(path) && Utils::PathUtils.resolves_within?(path, source_root)
+          values = JSON.parse(File.read(path)).as_h? || return
+          values.transform_values { |value| json_any_to_yaml_any(value) }
+        rescue JSON::ParseException | IO::Error
+          nil
         end
 
         private def json_any_to_yaml_any(value : JSON::Any) : YAML::Any
@@ -189,7 +183,6 @@ module Hwaro
 
           fields = Hash(String, FieldValue).new
 
-          # Merge directory data as defaults
           relative_dir = File.dirname(file_path).sub(base_path, "").lstrip('/')
           basename = File.basename(file_path, File.extname(file_path))
 
@@ -209,7 +202,8 @@ module Hwaro
           is_site_root_index = basename == "index" && relative_dir.empty?
           is_collection_index = basename == "index" && !relative_dir.empty? && !relative_dir.includes?('/')
 
-          merged_yaml = merge_directory_data(dir_data, relative_dir, frontmatter_yaml)
+          template_data = read_json_data(File.join(File.dirname(file_path), "#{basename}.11tydata.json"), base_path)
+          merged_yaml = merge_file_data(dir_data, relative_dir, template_data, frontmatter_yaml)
 
           if merged_yaml
             if yaml_hash = YAML.parse(merged_yaml).as_h?
@@ -365,10 +359,10 @@ module Hwaro
           has_template_tags ? :imported_wrapped : :imported
         end
 
-        # Merge directory data with per-file frontmatter (file data takes precedence)
-        private def merge_directory_data(
+        private def merge_file_data(
           dir_data : Hash(String, Hash(String, YAML::Any)),
           relative_dir : String,
+          template_data : Hash(String, YAML::Any)?,
           frontmatter_yaml : String?,
         ) : String?
           # 11ty applies a directory's data file to every file below it, the
@@ -380,6 +374,10 @@ module Hwaro
           chain.each do |dir|
             next unless data = dir_data[dir]?
             (dir_defaults ||= {} of String => YAML::Any).merge!(data)
+          end
+          # Template data overrides directory data. Front matter wins over both.
+          if template_data
+            (dir_defaults ||= {} of String => YAML::Any).merge!(template_data)
           end
 
           if frontmatter_yaml
