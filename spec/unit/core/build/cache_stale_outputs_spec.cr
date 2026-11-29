@@ -85,6 +85,29 @@ describe "warm --cache builds" do
     end
   end
 
+  it "restores a 404 alias when its overriding template is removed" do
+    with_cached_site do
+      File.write("content/posts/keep.md", <<-MD)
+        +++
+        title = "Keep"
+        aliases = ["/%34%30%34.html"]
+        +++
+        keep body
+        MD
+      File.write("templates/404.html", "<h1>Not found</h1>")
+      cached_build
+      File.read("public/404.html").should eq("<h1>Not found</h1>")
+      cached_build.context.not_nil!.stats.pages_rendered.should eq(0)
+
+      File.delete("templates/404.html")
+      cached_build.context.not_nil!.stats.pages_rendered.should eq(1)
+      redirect = File.read("public/404.html")
+      redirect.should contain(%(http-equiv="refresh" content="0; url=/posts/keep/"))
+      cached_build.context.not_nil!.stats.pages_rendered.should eq(0)
+      File.read("public/404.html").should eq(redirect)
+    end
+  end
+
   it "removes the output of a deleted page" do
     with_cached_site do
       cached_build
