@@ -105,7 +105,18 @@ module Hwaro::Core::Build::Phases::Generate
     output_dir = ctx.options.output_dir
     all_pages = ctx.all_pages
     verbose = ctx.options.verbose
+    config = site.config
     skip_unchanged = generate_outputs_unchanged?(ctx)
+    feed_paths = Content::Seo::Feeds.published_outputs(all_pages, config, output_dir, warn_on_collision: false)
+    llms_paths = Content::Seo::Llms.published_outputs(config, output_dir)
+    robots_path = File.join(output_dir, File.basename(config.robots.filename)) if config.robots.enabled
+
+    # Resolve file/directory transitions before starting the parallel writers.
+    if @kept_output_dir
+      paths = Content::Seo::Sitemap.published_outputs(config, output_dir) + feed_paths + llms_paths
+      paths << robots_path if robots_path
+      reclaim_generated_output_directories(paths, output_dir)
+    end
 
     # Feeds never join the skip when a user feed template exists: the
     # skip's cache-hit signal only reflects content changes, so a
@@ -131,28 +142,24 @@ module Hwaro::Core::Build::Phases::Generate
       },
       -> {
         Content::Seo::Robots.generate(site.config, output_dir, verbose)
-        if site.config.robots.enabled
-          # Robots is always rewritten, even on an all-hit cache build.
-          # Claim it explicitly so pruning a static file at this path does
-          # not depend on the filesystem's mtime precision.
-          filename = File.basename(site.config.robots.filename)
-          claim_generated_output(File.join(output_dir, filename))
-        end
+        # Robots is always rewritten, even on an all-hit cache build.
+        # Claim it explicitly so pruning a static file at this path does
+        # not depend on the filesystem's mtime precision.
+        claim_generated_output(robots_path) if robots_path
         nil
       },
       -> {
         Content::Seo::Llms.generate(site.config, all_pages, output_dir, verbose, skip_if_unchanged: skip_unchanged)
-        Content::Seo::Llms.published_outputs(site.config, output_dir).each { |path| claim_generated_output(path) }
+        llms_paths.each { |path| claim_generated_output(path) }
         nil
       },
     ] of Proc(Nil)
     ParallelHelper.execute(tasks, ctx.options.parallel)
 
-    config = site.config
     replaced = Content::Seo::Sitemap.published_outputs(config, output_dir).map { |path| {path, "set [sitemap] enabled = false"} }
-    replaced.concat(Content::Seo::Feeds.published_outputs(all_pages, config, output_dir, warn_on_collision: false).map { |path| {path, "rename or turn off that feed ([feeds])"} })
-    replaced << {File.join(output_dir, File.basename(config.robots.filename)), "set [robots] enabled = false"} if config.robots.enabled
-    replaced.concat(Content::Seo::Llms.published_outputs(config, output_dir).map { |path| {path, "set [llms] enabled = false"} })
+    replaced.concat(feed_paths.map { |path| {path, "rename or turn off that feed ([feeds])"} })
+    replaced << {robots_path, "set [robots] enabled = false"} if robots_path
+    replaced.concat(llms_paths.map { |path| {path, "set [llms] enabled = false"} })
     warn_replaced_outputs(replaced, all_pages, output_dir)
   end
 
@@ -160,13 +167,14 @@ module Hwaro::Core::Build::Phases::Generate
   # hook contract runs it on AfterGenerate.
   def generate_search_index(ctx : Lifecycle::BuildContext) : Nil
     site = @site || raise "Site not initialized"
-    Content::Search.generate(ctx.all_pages, site.config, ctx.options.output_dir, ctx.options.verbose,
+    output_dir = ctx.options.output_dir
+    Content::Search.generate(ctx.all_pages, site.config, output_dir, ctx.options.verbose,
       skip_if_unchanged: generate_outputs_unchanged?(ctx), builder: self)
     # Claimed whether written or skipped: the claim list is "what this build
     # publishes" (see Phases::Finalize).
-    published = Content::Search.published_outputs(site.config, ctx.options.output_dir)
+    published = Content::Search.published_outputs(site.config, output_dir)
     published.each { |path| claim_generated_output(path) }
-    warn_replaced_outputs(published.map { |path| {path, "set another [search] filename"} }, ctx.all_pages, ctx.options.output_dir)
+    warn_replaced_outputs(published.map { |path| {path, "set another [search] filename"} }, ctx.all_pages, output_dir)
   end
 
   # A generated file wins over anything else published at its path: a

@@ -747,6 +747,88 @@ describe "warm --cache builds" do
       end
     end
 
+    it "publishes generated metadata in place of retired output directories" do
+      with_cached_site do
+        config = <<-TOML
+          title = "T"
+          base_url = "https://example.com"
+          [sitemap]
+          enabled = false
+          [feeds]
+          enabled = false
+          [robots]
+          enabled = false
+          [llms]
+          enabled = false
+          [search]
+          enabled = false
+          TOML
+        File.write("config.toml", config)
+        outputs = %w[sitemap.xml rss.xml robots.txt llms.txt search.json]
+        outputs.each do |name|
+          FileUtils.mkdir_p("static/#{name}")
+          File.write("static/#{name}/old.txt", "retired")
+        end
+        cached_build
+
+        outputs.each do |name|
+          File.read("public/#{name}/old.txt").should eq("retired")
+          File.delete("static/#{name}/old.txt")
+        end
+        File.write("config.toml", config.gsub("enabled = false", "enabled = true"))
+        cached_build
+        outputs.each { |name| File.file?("public/#{name}").should be_true }
+      end
+    end
+
+    it "publishes a new search shard in place of a retired output directory" do
+      with_cached_site do
+        File.open("config.toml", "a") do |io|
+          io << "\n[search]\nenabled = true\nshards = \"section\"\n"
+        end
+        FileUtils.mkdir_p("static/search/fresh.json")
+        File.write("static/search/fresh.json/old.txt", "retired")
+        cached_build
+        File.read("public/search/fresh.json/old.txt").should eq("retired")
+
+        File.delete("static/search/fresh.json/old.txt")
+        FileUtils.mkdir_p("content/fresh")
+        File.write("content/fresh/new.md", "+++\ntitle = \"New entry\"\n+++\nNew content")
+        cached_build
+        File.read("public/search/fresh.json").should contain("New entry")
+      end
+    end
+
+    it "creates a search shard directory where a retired file was published" do
+      with_cached_site do
+        Dir.mkdir_p("static")
+        File.write("static/search", "retired")
+        cached_build
+        File.read("public/search").should eq("retired")
+
+        File.delete("static/search")
+        File.open("config.toml", "a") do |io|
+          io << "\n[search]\nenabled = true\nshards = \"section\"\n"
+        end
+        cached_build
+        File.file?("public/search/index.json").should be_true
+        File.file?("public/search/posts.json").should be_true
+      end
+    end
+
+    it "preserves current raw files inside a directory needed by a generated file" do
+      with_cached_site do
+        FileUtils.mkdir_p("content/search.json")
+        File.write("content/search.json/current.json", "{}")
+        cached_build
+        File.read("public/search.json/current.json").should eq("{}")
+
+        File.open("config.toml", "a") { |io| io << "\n[search]\nenabled = true\n" }
+        expect_raises(Hwaro::HwaroError, /a directory already exists/) { cached_build }
+        File.read("public/search.json/current.json").should eq("{}")
+      end
+    end
+
     it "publishes a static directory that replaced a static file" do
       with_cached_site do
         FileUtils.mkdir_p("static")
