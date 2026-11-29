@@ -118,7 +118,7 @@ module Hwaro
         read_sources = [] of Set(String)
         render_sources = watched_render_sources unless @extra_watch_roots.empty?
         hidden = ->(path : String) do
-          if content_ignored?(path) && !colocated_bundle_source?(path)
+          if content_ignored?(path) && !colocated_asset_source?(path)
             sources = read_sources.first? || explicit_read_sources.tap { |found| read_sources << found }
             !sources.includes?(path)
           else
@@ -192,11 +192,11 @@ module Hwaro
 
       # A `content/` path the last build's `[content] ignore` hides. The build
       # never discovers it, so editing, adding or removing it is no change —
-      # unless a page or asset bundle reads it by name. This covers
-      # `include_md`, `include_code` and a literal `load_data()`; transclusion
-      # resolves discovered pages, so it cannot read an ignored file. The
-      # snapshots keep stamping every path, so editing the patterns (a config
-      # change: full rebuild) never reads as a burst of adds or removals.
+      # unless another build input can read it. This covers `include_md`,
+      # `include_code`, a literal `load_data()`, bundle entries and Sass
+      # partials. Transclusion resolves discovered pages, so it cannot read
+      # an ignored file. The snapshots keep stamping every path, so editing
+      # the patterns does not look like a burst of additions or removals.
       private def content_ignored?(path : String) : Bool
         return false unless path.starts_with?("content/")
         !!@builder.config.try(&.content_files.ignored?(path.lchop("content/")))
@@ -213,8 +213,11 @@ module Hwaro
         @builder.load_data_sources.concat(@builder.og_image_assets)
       end
 
-      private def colocated_bundle_source?(path : String) : Bool
-        (path.starts_with?("content/") || path.starts_with?("templates/")) && @builder.asset_bundle_source?(path)
+      private def colocated_asset_source?(path : String) : Bool
+        return false unless path.starts_with?("content/") || path.starts_with?("templates/")
+        # Sass imports can reach these paths even when they were not
+        # listed as bundle entries or were ignored by content discovery.
+        @builder.config.try(&.sass_source?(path)) || @builder.asset_bundle_source?(path)
       end
 
       # Put a modified path into the right bucket.
@@ -314,10 +317,10 @@ module Hwaro
           return :full
         end
 
-        # A source under content/ or templates/ may also publish verbatim
-        # or feed a render. Build both that output and the bundle together.
-        if changed_files.any? { |path| colocated_bundle_source?(path) }
-          Logger.info "  A bundle input under content/ or templates/ changed — running a full rebuild."
+        # The template and content rebuilds do not run the Sass or bundle
+        # hooks. Rebuild these assets alongside any pages affected by the edit.
+        if changed_files.any? { |path| colocated_asset_source?(path) }
+          Logger.info "  A Sass or bundle input under content/ or templates/ changed — running a full rebuild."
           return :full
         end
 
@@ -656,7 +659,7 @@ module Hwaro
       # stamp-only outside their timestamp tick.
       private def digest_watched?(path : String) : Bool
         path.starts_with?("data/") || path.starts_with?("i18n/") ||
-          colocated_bundle_source?(path) ||
+          colocated_asset_source?(path) ||
           # An include source outside the roots: it rides the data bucket's
           # full rebuild, so it needs the same byte-identical-rewrite guard.
           !(watched_root_path?(path) || watched_config_file?(path))
