@@ -32,6 +32,36 @@ describe Hwaro::Assets::Sass do
       css.should contain("padding: 3px;")
     end
 
+    it "does not evaluate a default when a non-null value already exists" do
+      css = compile(<<-SCSS)
+        $a: false;
+        $a: $missing !default;
+        .x { $a: $missing !default; display: $a; }
+        SCSS
+      css.should contain("display: false;")
+    end
+
+    it "evaluates a default when the stored value is null" do
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, /undefined variable.*missing/) do
+        compile("$a: null; $a: $missing !default;")
+      end
+    end
+
+    it "checks the visible value before writing a global default" do
+      css = compile(<<-SCSS)
+        $a: null;
+        $b: 1px;
+        .x {
+          $a: false;
+          $a: $missing !default !global;
+          $b: null;
+          $b: 2px !default !global;
+        }
+        .y { width: $a; height: $b; }
+        SCSS
+      css.should eq(".y {\n  height: 2px;\n}\n")
+    end
+
     it "writes root scope with !global" do
       css = compile(<<-SCSS)
         $c: red;

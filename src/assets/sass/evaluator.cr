@@ -198,7 +198,7 @@ module Hwaro
 
           case node
           when Ast::VarDeclNode
-            @env.assign_var(node.name, resolve_value(node.value), node.default, node.global)
+            @env.assign_var(node.name, node.default, node.global) { resolve_value(node.value) }
           when Ast::MixinDefNode
             @env.declare_mixin(node.name, MixinClosure.new(node, @env, @path))
           when Ast::FunctionDefNode
@@ -2242,7 +2242,7 @@ module Hwaro
               vars[name] = current
               next
             end
-            @env.assign_var(name, value, default: false, global: false)
+            @env.assign_var(name) { value }
           end
           mixins.each { |name, closure| @env.declare_mixin(name, closure) }
           fns.each { |name, fn| @env.declare_function(name, fn) }

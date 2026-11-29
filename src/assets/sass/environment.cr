@@ -132,7 +132,7 @@ module Hwaro
         end
 
         # Assignment semantics (dart-sass-flavored):
-        # - `!global` writes the root scope (skipped by `!default` when set).
+        # - `!global` writes the root scope when the assignment takes effect.
         # - `!default` is a no-op when the name resolves anywhere in scope
         #   to a non-null value; a null still takes the default (dart-sass:
         #   the `$map: null !default; @if ... { $map: (...) !default; }`
@@ -143,14 +143,14 @@ module Hwaro
         # - Exception: when every frame between here and the root is a
         #   flow-control scope, a root declaration is assigned, not
         #   shadowed (dart-sass flow-control scoping).
-        def assign_var(name : String, value : String, default : Bool, global : Bool) : Nil
+        def assign_var(name : String, default : Bool = false, global : Bool = false, & : -> String) : Nil
           name = Sass.normalize_ident(name)
+          return if default && non_null?(lookup_var(name))
+          value = yield
           if global
-            return if default && non_null?(root.variables[name]?)
             root.variables[name] = value
             return
           end
-          return if default && non_null?(lookup_var(name))
           env : Environment? = self
           transparent = true # all frames walked so far are flow-control
           while env
