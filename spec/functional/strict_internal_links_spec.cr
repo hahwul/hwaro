@@ -261,6 +261,27 @@ describe "Broken anchors" do
     end
   end
 
+  {false, true}.each do |stream|
+    it "still reports broken anchors when every page is a cache hit (stream=#{stream})" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          File.write("config.toml", ANCHOR_LINKS_CONFIG.sub(%("error"), %("warn")))
+          Dir.mkdir_p("content")
+          Dir.mkdir_p("templates")
+          File.write("templates/page.html", "{{ content }}")
+          File.write("content/a.md", "[bad](#nope)")
+          options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, stream: stream)
+          Hwaro::Core::Build::Builder.new.run(options).should be_true
+
+          warm = Hwaro::Core::Build::Builder.new
+          log = with_captured_log { warm.run(options).should be_true }
+          warm.context.not_nil!.stats.cache_hits.should eq(1)
+          log.should contain(%(Broken anchor: a.md → #nope → missing id "nope"))
+        end
+      end
+    end
+  end
+
   it "ignores data-href attributes" do
     build_site(
       ANCHOR_LINKS_CONFIG,

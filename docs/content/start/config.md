@@ -252,7 +252,7 @@ broken_anchors = "warn"
 
 See [Internal Links](/writing/pages/#internal-links) for the `@/` link syntax and the `--cache` caveat in strict mode.
 
-The anchor check reads each target page's output file after the render phase, so on `--cache` and `serve` rebuilds a target that was not re-rendered is checked as last written (no false positives). Only links in pages rendered in that pass are checked; run a cold build in CI for a complete check.
+When anchor checking is enabled, `hwaro build` checks fragment links from pages reused from `--cache` too. The check reads each target page’s rendered HTML from disk, so it can validate links to targets that are also cache hits.
 
 ## Taxonomies
 
