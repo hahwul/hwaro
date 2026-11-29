@@ -95,6 +95,8 @@ Hwaro는 실용적인 SCSS 부분집합을 구현합니다. 직접 작성하는 
 
 `@use "theme" with ($gap: 2rem)`으로 설정할 변수는 값을 받는 모듈에서 `!default`로 선언합니다. `@forward`로 공개한 멤버의 이름은 접두사와 `show`/`hide` 필터에서도 밑줄과 하이픈을 같은 문자로 취급합니다.
 
+기본 모듈 네임스페이스는 URL의 마지막 구성 요소에서 정합니다. `@use "theme"`은 `theme`, `@use "theme/_index.scss"`는 `index`, `@use "_theme.tokens.scss"`는 `theme`을 사용합니다. 이름이 유효하지 않으면 `as` 절로 별칭을 지정하세요.
+
 알 수 없는 함수(`var()`, `clamp()`, `color-mix()` 등)는 손대지 않고 그대로 통과합니다. 인자는 평가되고(`translate($x * 2, -50%)` 동작), 정적인 `calc()`는 하나의 숫자로 접히며(차이점 참고), 토큰 전체를 이루는 `url($v)` / `url(ns.$img)`는 변수가 치환됩니다(`$`는 원시 URL에 쓸 수 없는 문자입니다). 더 큰 url 토큰 안에 `$`가 박혀 있는 형태(`url(plain$x.png)`)는 유효한 순수 CSS이므로 바이트 단위로 그대로 통과합니다. dart-sass는 여기서 오류를 내고, 반대로 `url($a + $b)`처럼 표현식이 들어간 내용은 dart-sass가 평가하지만 Hwaro는 원문 그대로 둡니다.
 
 ```scss
