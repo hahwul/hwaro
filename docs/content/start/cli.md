@@ -151,6 +151,10 @@ leaves the target untouched. Existing entries are kept as they are, so `init --f
 works when, for example, `templates/` links to a shared theme elsewhere and nothing new would
 be written through it.
 
+If an existing file blocks a required directory, or a path reserved for a scaffold file
+holds a directory or another non-regular entry, initialization reports the conflict before
+writing scaffold files.
+
 ### new
 
 Create a new content file:

@@ -142,6 +142,34 @@ describe Hwaro::Services::Initializer do
     end
 
     describe "--force option" do
+      it "rejects a file at a scaffold directory before creating any files" do
+        Dir.mktmpdir do |target|
+          templates = File.join(target, "templates")
+          File.write(templates, "keep me")
+
+          error = expect_raises(Hwaro::HwaroError, /templates.*expected a directory/) do
+            Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, force: true))
+          end
+
+          error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+          Dir.children(target).should eq(["templates"])
+          File.read(templates).should eq("keep me")
+        end
+      end
+
+      it "rejects a directory at config.toml before creating any files" do
+        Dir.mktmpdir do |target|
+          Dir.mkdir(File.join(target, "config.toml"))
+
+          error = expect_raises(Hwaro::HwaroError, /config\.toml.*expected a regular file/) do
+            Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, force: true))
+          end
+
+          error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+          Dir.children(target).should eq(["config.toml"])
+        end
+      end
+
       it "overwrites non-empty directory with force=true" do
         Dir.mktmpdir do |dir|
           target = File.join(dir, "existing")
