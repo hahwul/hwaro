@@ -344,6 +344,65 @@ describe "serve watch-lane regressions" do
     end
   end
 
+  ["content", "templates"].each do |root|
+    it "recompiles styles and fingerprinted bundles when a Sass partial under #{root}/ changes" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          write_minimal_site
+          File.open("config.toml", "a") do |file|
+            file << <<-TOML
+
+              [content]
+              ignore = ["_palette.scss"]
+
+              [sass]
+              enabled = true
+              minify = false
+
+              [assets]
+              enabled = true
+              minify = false
+              fingerprint = true
+
+              [[assets.bundles]]
+              name = "theme.css"
+              files = ["entry.scss"]
+              TOML
+          end
+          FileUtils.mkdir_p("static")
+          partial = "#{root}/_palette.scss"
+          File.write(partial, "$color: red;")
+          File.write("static/entry.scss", %(@use "../#{partial}" as palette;\nbody { color: palette.$color; }))
+          File.write("content/page.md", "---\ntitle: Test\n---\nHello")
+          File.write("templates/page.html", %(<link rel="stylesheet" href="{{ asset(name='theme.css') }}">{{ content }}))
+
+          server = Hwaro::Services::Server.new
+          options = watch_options
+          server.watch_fixes_builder.run(options).should be_true
+          old_name = File.basename(Dir.glob("public/assets/theme.*.css").first)
+          File.read("public/entry.css").should contain("color: red;")
+          File.read("public/page/index.html").should contain(old_name)
+
+          before = server.watch_fixes_scan_mtimes
+          File.write(partial, "$color: rebeccapurple;")
+          after = server.watch_fixes_scan_mtimes
+          changes = server.watch_fixes_detect_changes(before, after)
+          changes.all_changed_files.should eq([partial])
+          server.watch_fixes_apply_changeset(changes, options)
+
+          File.read("public/entry.css").should contain("color: rebeccapurple;")
+          new_bundle = Dir.glob("public/assets/theme.*.css").find! { |path| File.basename(path) != old_name }
+          File.read(new_bundle).should contain("color: rebeccapurple;")
+          File.read("public/page/index.html").should contain(File.basename(new_bundle))
+
+          # A pre-build hook rewriting the same bytes must let the watcher settle.
+          File.touch(partial, File.info(partial).modification_time + 2.seconds)
+          server.watch_fixes_detect_changes(after, server.watch_fixes_scan_mtimes).empty?.should be_true
+        end
+      end
+    end
+  end
+
   # Serve bakes the dev origin into its tags, so `[assets] sri` adds no
   # integrity there (another host name for the same server would fail every
   # check). `asset_integrity()` still answers, and the static lane — which
