@@ -206,11 +206,10 @@ module Hwaro
             if (custom = scalar_string(fields["path"]?)) && !(trimmed = custom.strip('/')).empty?
               yaml_lines << "permalink: #{Hwaro::Utils::FrontmatterWriter.yaml_scalar("/#{trimmed}/")}"
               handled << "path"
-            elsif File.dirname(out_path) == File.join(output_dir, "_posts")
-              # A post flattened into `_posts/` would otherwise be published at
-              # Jekyll's default `/:year/:month/:day/:title.html`, away from the
-              # address the build gave it and the one the rewritten `@/` links
-              # (and every inbound URL) point at.
+            elsif File.dirname(out_path) == File.join(output_dir, "_posts") || slugged_regular_page?(file_path, fields)
+              # Flattened posts need an explicit permalink to keep their
+              # Hwaro URL. Jekyll also ignores `slug` on ordinary pages, so
+              # a renamed page needs the same permalink as its `@/` links.
               relative = file_path.sub(content_dir, "").lstrip('/')
               url = (front_matter_url(relative, fields) || relative.sub(MARKDOWN_EXT_RE, "").sub(/(\A|\/)_?index\z/, "\\1")).strip('/')
               yaml_lines << "permalink: #{Hwaro::Utils::FrontmatterWriter.yaml_scalar("/#{url}/")}" unless url.empty?
@@ -251,6 +250,10 @@ module Hwaro
           note_exported_index(file_path, content_dir)
           note_flattened_bundle(file_path, content_dir, out_path, output_dir)
           :exported
+        end
+
+        private def slugged_regular_page?(file_path : String, fields : Hash(String, YAML::Any)) : Bool
+          !File.basename(file_path).matches?(INDEX_PAGE_RE) && !fields["slug"]?.try(&.as_s?).presence.nil?
         end
 
         # A page bundle keeps its assets next to `index.md`
