@@ -544,7 +544,7 @@ module Hwaro
           # explicit write in the plan. Check those for collisions too.
           parent = File.dirname(write.path)
           until Dir.exists?(parent)
-            raise_scaffold_type_conflict!(parent, "directory") if File.exists?(parent, follow_symlinks: false)
+            raise_scaffold_type_conflict!(parent, "directory") if File.info?(parent, follow_symlinks: false)
             ancestor = File.dirname(parent)
             break if ancestor == parent
             parent = ancestor
