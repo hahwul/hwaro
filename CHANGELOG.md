@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.0.1
+## v1.1.0
 
 ### Added
 - `hwaro tool urls` previews the URLs a build would publish (#988)
