@@ -357,7 +357,7 @@ describe Hwaro::Services::UnusedAssets do
     # Files inside `[auto_includes] dirs = [...]` are also consumed by
     # the build (the auto-include tags glob those directories at render
     # time), so they shouldn't be flagged either.
-    it "treats files under [auto_includes] dirs as referenced" do
+    it "treats files under [auto_includes] dirs as referenced regardless of Unicode normalization" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do
           FileUtils.mkdir_p("content")
@@ -365,7 +365,9 @@ describe Hwaro::Services::UnusedAssets do
           FileUtils.mkdir_p("templates")
 
           File.write(File.join("static", "assets", "css", "01-reset.css"), "*{}")
-          File.write(File.join("static", "assets", "css", "02-typography.css"), "p{}")
+          File.write(File.join("static", "assets", "css", "02-café.css".unicode_normalize(:nfd)), "p{}")
+          orphan = File.join("static", "orphan.css")
+          File.write(orphan, "a{}")
 
           File.write("config.toml", <<-TOML)
             title = "T"
@@ -382,8 +384,8 @@ describe Hwaro::Services::UnusedAssets do
             templates_dir: "templates",
           )
           result = service.run
-          result.total_assets.should eq(2)
-          result.unused_files.should be_empty
+          result.total_assets.should eq(3)
+          result.unused_files.should eq([orphan])
         end
       end
     end

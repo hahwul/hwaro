@@ -57,6 +57,7 @@ The scan combines the base configuration with each `config.<env>.toml`
 overlay so files used by any build environment are kept. It also recognizes
 HTML entities in references such as `/images/red&amp;blue.png` and
 percent-encoded filenames with either composed or decomposed Unicode.
+The same Unicode normalization protects files linked through `[auto_includes]`.
 Static reference sources are scanned regardless of extension case, including under
 directories such as `static/.well-known/`.
 

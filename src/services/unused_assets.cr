@@ -398,7 +398,9 @@ module Hwaro
             # Resolve entries like the asset walk so a symlink cycle does
             # not interrupt the scan of the remaining files.
             next unless ContentWalk.readable_file?(path)
-            refs << File.basename(path)
+
+            basename = File.basename(path)
+            refs << Utils::PathUtils.nfc(basename) if basename.valid_encoding?
           end
         rescue ex : File::Error
           Logger.warn "Skipping auto-include directory #{dir}: #{ex.message}"
