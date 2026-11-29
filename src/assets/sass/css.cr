@@ -113,7 +113,7 @@ module Hwaro
               # cascade order up front, which is the standard idiom.
               # Dropping it reorders layer precedence and silently changes
               # which rule wins.
-              return true if node.name == "layer"
+              return true if node.name.compare("layer", case_insensitive: true) == 0
               !node.items.empty? || node.children.any? { |c| emit?(c) }
             else
               true
