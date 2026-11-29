@@ -29,7 +29,7 @@ module Hwaro
           @flattened_bundles.clear
           @exported_index_dirs.clear
           files = scan_content_files(content_dir)
-          load_draft_paths(content_dir)
+          prepare_content(content_dir, files)
 
           if files.empty?
             return ExportResult.new(
