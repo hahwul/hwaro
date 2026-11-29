@@ -4,13 +4,15 @@
 # next to the phase's tuning constants. Parts only reopen the module: no
 # requires, no load-time statements (scripts/check_no_toplevel_effects.sh).
 module Hwaro::Core::Build::Phases::Render
-  # Does anything after the render phase read a cache-hit page's `content`?
+  # Does a cache-hit page need to run the content pipeline?
   #
   # Search and feed generators can run on an all-hit build when an output
   # file is missing. Use their skip probes so they always receive rendered
   # content when regenerating. Taxonomy feeds and feed templates may also
   # trigger generation, and serve keeps the page set for future rebuilds.
+  # Anchor validation collects links during this pass, even on all-hit builds.
   private def cached_content_needed?(ctx : Lifecycle::BuildContext, site : Models::Site) : Bool
+    return true unless site.config.links.broken_anchors == "ignore"
     return true unless generate_outputs_unchanged?(ctx)
     return true if ctx.options.serve_mode
     return true if feeds_need_regeneration?
