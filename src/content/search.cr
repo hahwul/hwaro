@@ -47,18 +47,17 @@ module Hwaro
         File.join(output_dir, SHARDS_DIR, MANIFEST_FILENAME)
       end
 
-      # Every file the current config publishes, as it stands on disk after
-      # `generate` ran (or skipped as unchanged): the classic index when a
-      # single file is emitted, plus the manifest and each shard it lists.
+      # The configured classic index and the manifest with its listed shards.
+      # The generator can exclude the classic path when there are no entries.
       # The builder claims these, so a warm `--cache` build (or a serve
       # rebuild) removes what an earlier config published and this one does
       # not — `search.json` after `single_file = false` or a `filename`
       # change, the `search/` tree after `shards = "none"`, everything once
       # search is disabled.
-      def self.published_outputs(config : Models::Config, output_dir : String) : Array(String)
+      def self.published_outputs(config : Models::Config, output_dir : String, *, include_classic : Bool = true) : Array(String)
         outputs = [] of String
         return outputs unless config.search.enabled
-        if path = classic_index_path(config, output_dir)
+        if include_classic && (path = classic_index_path(config, output_dir))
           outputs << path
         end
         if config.search.sharded?
@@ -77,9 +76,9 @@ module Hwaro
       end
 
       # Used by both Generate and the Render phase's cache hydration.
-      def self.outputs_reusable?(config : Models::Config, output_dir : String) : Bool
+      def self.outputs_reusable?(config : Models::Config, output_dir : String, *, include_classic : Bool = true) : Bool
         return true unless config.search.enabled
-        return false if (path = classic_index_path(config, output_dir)) && !File.file?(path)
+        return false if include_classic && (path = classic_index_path(config, output_dir)) && !File.file?(path)
         return true unless config.search.sharded?
 
         manifest = read_shard_manifest(manifest_path(output_dir))
@@ -101,16 +100,13 @@ module Hwaro
         path if Utils::OutputGuard.within_output_dir?(path, shards_dir)
       end
 
-      def self.generate(pages : Array(Models::Page), config : Models::Config, output_dir : String, verbose : Bool = false, skip_if_unchanged : Bool = false, *, builder : Core::Build::Builder? = nil)
-        return unless config.search.enabled
+      # Returns the paths the search generator publishes, including reused
+      # outputs. Full builds defer removal of an old classic index to Finalize.
+      def self.generate(pages : Array(Models::Page), config : Models::Config, output_dir : String, verbose : Bool = false, skip_if_unchanged : Bool = false, *, builder : Core::Build::Builder? = nil, defer_classic_prune : Bool = false) : Array(String)
+        return [] of String unless config.search.enabled
 
         sharded = config.search.sharded?
         search_path = classic_index_path(config, output_dir)
-
-        if skip_if_unchanged && outputs_reusable?(config, output_dir)
-          Logger.debug "  Search index unchanged (cache hit), skipping."
-          return
-        end
 
         # Filter out drafts, pages opted out of the index, `render = false`
         # pages, and auto-generated pages (e.g. taxonomy index/term listings).
@@ -138,23 +134,25 @@ module Hwaro
           end
         end
 
+        include_classic = !search_pages.empty?
+        if skip_if_unchanged && (include_classic || search_path.nil? || defer_classic_prune) &&
+           outputs_reusable?(config, output_dir, include_classic: include_classic)
+          Logger.debug "  Search index unchanged (cache hit), skipping."
+          return published_outputs(config, output_dir, include_classic: include_classic)
+        end
+
         if search_pages.empty?
           Logger.info "  No pages to include in search index."
           # An empty manifest still tells a sharded client "nothing to
           # load" instead of a 404, and pruning drops shards a previous
           # build wrote for pages that no longer exist.
           write_shards(search_pages, [] of Array(Entry), config, output_dir, verbose, builder) if sharded
-          # A warm `--cache`/serve build starts from the previous output, so
-          # the classic file from when pages existed would keep publishing
-          # content that is now a draft or opted out. Cold builds have no file.
-          if search_path
-            begin
-              File.delete?(search_path)
-            rescue File::Error
-              # Best effort, like remove_stale_shard.
-            end
+          # Finalize can retire a previous build's unclaimed index without
+          # removing a static file, page or other output at the same path.
+          if search_path && !defer_classic_prune
+            retire_classic_index(search_path, output_dir, builder)
           end
-          return
+          return published_outputs(config, output_dir, include_classic: false)
         end
 
         # One group per page: its own record, then (split_by_heading) one
@@ -187,6 +185,17 @@ module Hwaro
 
         write_shards(search_pages, groups, config, output_dir, verbose, builder) if sharded
         Logger.info "  Generated search index with #{search_pages.size} pages." if verbose
+        published_outputs(config, output_dir)
+      end
+
+      private def self.retire_classic_index(path : String, output_dir : String, builder : Core::Build::Builder?) : Nil
+        if builder
+          builder.prune_unclaimed_outputs([path], output_dir, keep_raw_copies: false)
+        else
+          File.delete?(path)
+        end
+      rescue File::Error
+        # Best effort, like remove_stale_shard.
       end
 
       # The entry keys every emitted entry carries, in emission order:

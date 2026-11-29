@@ -52,6 +52,8 @@ When enabled, Hwaro generates `/search.json` (configurable via `filename`):
 ]
 ```
 
+The single-file index is generated when at least one page is eligible for search. When the last eligible page is removed, a cached build retires the old index and publishes any `static/` file at that path again.
+
 ## Fields Indexed
 
 Only fields listed in `fields` are emitted (`url` and `lang` are always included, and pages of a [versioned](/features/versioned-docs/) site also carry `version`):

@@ -63,6 +63,39 @@ private def generated_outputs : Hash(String, String)
 end
 
 describe "cache: generated outputs converge on the clean build" do
+  it "restores a static file when the last searchable page is removed" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        shortcode_project
+        FileUtils.mkdir_p("static")
+        static_index = %({"source":"static"}\n)
+        File.write("static/search.json", static_index)
+        run_builder(true, false).should be_true
+        File.read("public/search.json").should contain("Intro. INNER")
+
+        Dir.glob("content/*.md").each { |path| File.delete(path) }
+        2.times do
+          run_builder(true, false).should be_true
+          File.read("public/search.json").should eq(static_index)
+        end
+
+        File.delete("static/search.json")
+        run_builder(true, false).should be_true
+        File.exists?("public/search.json").should be_false
+
+        File.write("static/search.json", static_index)
+        clean_build.should be_true
+        File.read("public/search.json").should eq(static_index)
+
+        File.delete("static/search.json")
+        raw_index = %({"source":"content"}\n)
+        File.write("content/search.json", raw_index)
+        run_builder(true, false).should be_true
+        File.read("public/search.json").should eq(raw_index)
+      end
+    end
+  end
+
   {false, true}.each do |parallel|
     it "keeps search.json and rss.xml identical on cold, all-hit and partial-hit --cache builds (parallel=#{parallel})" do
       Dir.mktmpdir do |dir|
