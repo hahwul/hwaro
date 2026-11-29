@@ -116,6 +116,35 @@ describe "Sass raw token passthrough" do
   end
 
   describe "custom properties" do
+    it "publishes a mixin's custom property with tokens before and after a balanced block" do
+      css = compile_source(<<-'SCSS')
+        $size: 4px;
+        @mixin theme {
+          --tokens:12px /* keep */ { width: #{$size}; literal: $size; } end;
+        }
+        .a { @include theme; color: red; }
+        SCSS
+      css.should contain("--tokens: 12px /* keep */ { width: 4px; literal: $size; } end;")
+      css.should contain("color: red;")
+    end
+
+    it "distinguishes custom properties from a type selector at the top level of a media rule" do
+      css = compile_source(<<-SCSS)
+        @media screen {
+          --theme:hover { color: red; }
+          .a { --tokens:12px { value: 1; }; }
+        }
+        SCSS
+      css.should contain("--theme:hover {\n    color: red;")
+      css.should contain(".a {\n    --tokens: 12px { value: 1; };")
+    end
+
+    it "parses a balanced custom property value in a descriptor block" do
+      css = compile_source("@FONT-FACE { --tokens:12px { value: 1; }; font-family: Example; }")
+      css.should contain("--tokens: 12px { value: 1; };")
+      css.should contain("font-family: Example;")
+    end
+
     it "interpolates balanced brace values while preserving literal tokens and priority" do
       css = compile_source(<<-'SCSS')
         $size: 4px;
