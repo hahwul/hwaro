@@ -9,6 +9,32 @@ private def compile_source(source : String) : String
 end
 
 describe "Sass raw token passthrough" do
+  describe "CSS selector escapes" do
+    it "keeps the descendant combinator after a hex escape terminator" do
+      css = compile_source(".\\31  .item { color: red; }")
+      css.should start_with(".\\31  .item {")
+      Hwaro::Utils::CssMinifier.minify(css).should eq(".\\31  .item{color:red}")
+    end
+
+    it "preserves escaped trailing spaces before braces and selector-list commas" do
+      css = compile_source(".a\\  { color: red; } .b\\  , .c { color: blue; }")
+      css.should contain(".a\\  {")
+      css.should contain(".b\\ , .c {")
+      Hwaro::Utils::CssMinifier.minify(css).should eq(".a\\ {color:red}.b\\ ,.c{color:blue}")
+    end
+
+    it "handles escaped quotes as selector characters and preserves escaped spaces in at-root" do
+      css = compile_source(".a\\\"  .b { @at-root .c\\  { color: red; } color: blue; }")
+      css.should contain(".a\\\" .b {")
+      css.should contain(".c\\  {")
+    end
+
+    it "preserves an escaped space when expanding a parent selector in a pseudo-class" do
+      css = compile_source(".outer { :is(& .tail\\ , .other) { color: red; } }")
+      css.should start_with(":is(.outer .tail\\ , .other) {")
+    end
+  end
+
   describe "unquoted url() in @import" do
     it "preserves leading layer order while moving late CSS imports before style rules" do
       css = compile_source(<<-SCSS)

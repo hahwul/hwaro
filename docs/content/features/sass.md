@@ -205,6 +205,7 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - At-rule preludes evaluate expressions only inside `(feature: value)` spans; the query structure itself stays verbatim.
 - `@media` nested inside `@media` merges the conditions with `and` (comma lists cross-multiply outer-major; type-conflicting pairs are dropped). Queries the merge can't express (`not …`) and nestings interrupted by another at-rule (`@supports`) keep the literal nested form (valid modern CSS) where dart-sass drops or rewrites them.
 - `&` substitution is textual, so `&__elem` concatenates without validating the compound selector.
+- Selector escapes preserve literal escaped spaces and whitespace after hexadecimal escapes, including the separate space for a descendant combinator. This also applies to minified CSS.
 - Custom property values keep `$var` literal and evaluate `#{...}`, including in brace-block values. Leading and trailing whitespace is trimmed.
 - Leading `@layer` order statements retain their position relative to CSS `@import` statements, and empty blocks such as `@LAYER theme {}` still establish layer order. Late CSS imports move before the first rule that would prevent browsers from loading them.
 - A single Sass `@import` may list both local partials and CSS imports. The compiler expands the partials and emits the CSS imports as separate statements, preserving any comma-separated media queries.

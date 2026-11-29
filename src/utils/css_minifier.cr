@@ -125,7 +125,8 @@ module Hwaro
               # whitespace pass (`.a\,.b`), and `.a\;` ended a "declaration"
               # whose colon was then tightened (`.card :hover` became the
               # different selector `.card:hover`).
-              if i + 1 < n && STRUCTURAL_ESCAPES.includes?(bytes[i + 1])
+              # An escaped space or tab is also part of the identifier.
+              if i + 1 < n && (STRUCTURAL_ESCAPES.includes?(bytes[i + 1]) || bytes[i + 1].in?(' '.ord, '\t'.ord))
                 io.write_byte(b)
                 stash(io, preserves, bytes[i + 1].unsafe_chr.to_s)
                 last = bytes[i + 1]
