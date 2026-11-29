@@ -54,7 +54,7 @@ hwaro tool check-links --ignore-url twitter.com --allow-status 403,429
 
 ## 동작 방식
 
-1. `content/` 디렉터리의 마크다운 파일에서 프런트 매터를 제외한 본문을 스캔
+1. `content/` 디렉터리의 마크다운 파일을 스캔하면서 프런트 매터와 코드 블록을 건너뜀 (인용문 안의 펜스 포함)
 2. 외부 URL(http/https 링크)과 내부 링크(상대/절대 경로)를 수집
 3. 외부 URL에 동시 HEAD 요청 전송 (호스트가 HEAD를 405/403/501로 거부하면
    GET으로 재시도, 리다이렉트는 최대 5회 추적)

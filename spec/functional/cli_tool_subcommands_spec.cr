@@ -208,6 +208,39 @@ describe "hwaro tool unused-assets" do
 end
 
 describe "hwaro tool check-links" do
+  it "agrees with validate about which links are outside code fences" do
+    Dir.mktmpdir do |project_dir|
+      Dir.mkdir(File.join(project_dir, "content"))
+      File.write(File.join(project_dir, "content", "examples.md"), <<-MARKDOWN)
+        +++
+        title = "Examples"
+        description = "Literal Markdown examples"
+        +++
+
+        ```text
+        ```example
+        [Literal link](@/fenced.md)
+        ![](/fenced.png)
+        ```
+
+        > ~~~text
+        > [Quoted example](@/quoted.md)
+
+        [Real link](@/missing.md)
+        MARKDOWN
+
+      status, output, _ = run_hwaro(["tool", "check-links", "--internal-only", "--json"], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      dead_links = JSON.parse(output)["dead_internal"].as_a
+      dead_links.map(&.["link"].["url"].as_s).should eq(["@/missing.md"])
+
+      status, output, _ = run_hwaro(["tool", "validate", "--json"], chdir: project_dir)
+      status.success?.should be_true
+      findings = JSON.parse(output)["findings"].as_a
+      findings.map(&.["message"].as_s).should eq(["Possible broken internal link: @/missing.md"])
+    end
+  end
+
   it "exits 0 or 1 (no crash) on an initialized project" do
     with_initialized_project do |project_dir|
       status, _, _ = run_hwaro(["tool", "check-links"], chdir: project_dir)

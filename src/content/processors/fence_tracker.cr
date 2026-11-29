@@ -6,6 +6,8 @@
 # stops the walkers drifting from each other — and from Markd's block
 # parser, which is what actually decides how the page renders.
 
+require "./inline_markdown"
+
 module Hwaro
   module Content
     module Processors
