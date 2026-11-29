@@ -206,6 +206,7 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - Nested `@media` conditions merge with `and`. Comma-separated lists combine in outer-first order, omitting incompatible media types. Type names match case-insensitively and `all` matches any type. A fully disjoint block emits no CSS. Queries with top-level `not` or `or`, and queries separated by another at-rule such as `@supports`, retain their nesting.
 - `&` substitution is textual, so `&__elem` concatenates without validating the compound selector.
 - Selector escapes preserve literal escaped spaces and whitespace after hexadecimal escapes, including the separate space for a descendant combinator. This also applies to minified CSS.
+- In a quoted attribute selector such as `[data-label="] &"]`, the ampersand is literal. A nested selector with only literal ampersands still inherits its enclosing selector.
 - Custom property values keep `$var` literal and evaluate `#{...}`, including in brace-block values. Leading and trailing whitespace is trimmed.
 - Leading `@layer` order statements retain their position relative to CSS `@import` statements, and empty blocks such as `@LAYER theme {}` still establish layer order. Late CSS imports move before the first rule that would prevent browsers from loading them.
 - A single Sass `@import` may list both local partials and CSS imports. The compiler expands the partials and emits the CSS imports as separate statements, preserving any comma-separated media queries.
