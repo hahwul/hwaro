@@ -97,6 +97,8 @@ A `!default` value is evaluated when the variable is unset or `null`. An existin
 
 In `@use "theme" with ($gap: 2rem)`, the receiving module declares the variable with `!default`. Forwarded member names treat underscores and hyphens as equivalent, including in prefixes and `show`/`hide` filters.
 
+The default module namespace comes from the final URL component. For example, `@use "theme"` uses `theme`, `@use "theme/_index.scss"` uses `index`, and `@use "_theme.tokens.scss"` uses `theme`. Add an `as` clause when the derived name is invalid.
+
 Unknown functions (`var()`, `clamp()`, `color-mix()`, …) pass through untouched. Arguments still evaluate (`translate($x * 2, -50%)` works), a static `calc()` folds to its number (see deviations), and a whole-token `url($v)` / `url(ns.$img)` substitutes the variable (`$` is not valid in a raw URL). A `$` embedded in a larger url token (`url(plain$x.png)`) is valid plain CSS and passes through byte-identical. dart-sass hard-errors there, and evaluates expression contents like `url($a + $b)` that Hwaro keeps verbatim.
 
 ```scss

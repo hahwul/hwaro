@@ -2106,12 +2106,19 @@ module Hwaro
               scope.functions[name] = fn
             end
           else
-            ns ||= default_namespace(node.url)
-            unless @env.declare_module(ns, mod)
+            namespace = ns || default_namespace(node.url)
+            unless valid_module_namespace?(namespace)
+              if ns
+                error_at(node.line, node.column, "module namespace #{namespace.inspect} is not a valid Sass identifier")
+              end
+              error_at(node.line, node.column,
+                "default namespace #{namespace.inspect} is not a valid Sass identifier. Use as to define an explicit namespace.")
+            end
+            unless @env.declare_module(namespace, mod)
               # Re-declaring the same module under the same namespace is
               # a no-op; a different module is a collision.
-              unless @env.module?(ns).same?(mod)
-                error_at(node.line, node.column, "module namespace \"#{ns}\" is already taken")
+              unless @env.module?(namespace).same?(mod)
+                error_at(node.line, node.column, "module namespace \"#{namespace}\" is already taken")
               end
             end
           end
@@ -2127,13 +2134,15 @@ module Hwaro
 
         private def default_namespace(url : String) : String
           return url.lchop("sass:") if url.starts_with?("sass:")
-          base = File.basename(url)
-          base = base.chomp(".scss").lchop("_")
-          if base == "index"
-            parent = File.basename(File.dirname(url))
-            base = parent unless parent == "." || parent.empty?
-          end
-          base
+          # The URL determines the name even when it resolves to a directory
+          # index. `theme` and `theme/_index.scss` name different namespaces.
+          File.basename(url).split('.', limit: 2).first.lchop("_")
+        end
+
+        private def valid_module_namespace?(name : String) : Bool
+          first = name.starts_with?('-') ? name[1]? : name[0]?
+          return false if first.nil? || first.ascii_number?
+          name.each_char.all? { |char| Scanner.ident_char?(char) }
         end
 
         private def eval_import(node : Ast::ImportNode) : Nil
