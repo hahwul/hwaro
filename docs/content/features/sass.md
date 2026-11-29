@@ -64,7 +64,7 @@ If `[static] exclude` keeps a Sass entry out of the build, its sibling `.css` fi
 
 ## Supported Subset
 
-Custom property values can include a balanced brace block alongside other tokens. This works in style rules, mixins, and descriptor blocks such as `@font-face`.
+Custom property values can include a balanced brace block alongside other tokens. This works in style rules, mixins, and descriptor blocks such as `@font-face`, including when the name uses interpolation after a literal `--` prefix (`--#{$name}`).
 
 Hwaro implements a practical SCSS subset, the features hand-written site stylesheets actually use:
 
