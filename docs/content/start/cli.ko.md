@@ -92,6 +92,9 @@ hwaro init my-site --scaffold docs
 hwaro init my-site --scaffold book
 ```
 
+`init`이 `.gitignore`를 만들 때는 `config.toml`에 지정된 프로젝트 내부의 빌드 출력
+디렉터리도 추가합니다. `--force`로 기존 설정을 보존할 때도 해당 설정을 읽습니다.
+
 **대화형 모드:**
 
 대화형 터미널에서 `--wizard`를 주면 안내 흐름이 열립니다. 디렉터리,

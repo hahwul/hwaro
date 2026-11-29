@@ -93,6 +93,9 @@ hwaro init my-site --scaffold docs
 hwaro init my-site --scaffold book
 ```
 
+When `init` creates `.gitignore`, it includes the project-local build output directory
+from `config.toml`, including when `--force` keeps an existing config.
+
 **Interactive mode:**
 
 Pass `--wizard` in an interactive terminal to open a guided flow: it asks for
