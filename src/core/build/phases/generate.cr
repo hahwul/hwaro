@@ -168,12 +168,8 @@ module Hwaro::Core::Build::Phases::Generate
   def generate_search_index(ctx : Lifecycle::BuildContext) : Nil
     site = @site || raise "Site not initialized"
     output_dir = ctx.options.output_dir
-    skip_unchanged = generate_outputs_unchanged?(ctx)
-    if @kept_output_dir
-      reclaim_generated_output_directories(Content::Search.published_outputs(site.config, output_dir), output_dir)
-    end
     Content::Search.generate(ctx.all_pages, site.config, output_dir, ctx.options.verbose,
-      skip_if_unchanged: skip_unchanged, builder: self)
+      skip_if_unchanged: generate_outputs_unchanged?(ctx), builder: self)
     # Claimed whether written or skipped: the claim list is "what this build
     # publishes" (see Phases::Finalize).
     published = Content::Search.published_outputs(site.config, output_dir)

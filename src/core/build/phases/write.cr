@@ -270,11 +270,28 @@ module Hwaro::Core::Build::Phases::Write
     {directories, folds_case}
   end
 
-  private def reclaim_generated_output_directories(paths : Array(String), output_dir : String) : Nil
+  # A generator can reclaim a directory before publishing a file at its
+  # place. Dynamic writers such as search pass their newly planned paths.
+  def reclaim_generated_output_directories(paths : Array(String), output_dir : String) : Nil
     return unless @kept_output_dir
     directories = paths.select { |path| Dir.exists?(path) }
     return if directories.empty?
 
+    retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir))
+    directories.each { |path| remove_stale_dir_in_the_way(path, &retired) }
+  end
+
+  # Before a generator creates a directory, clear a blocking regular file
+  # only when the previous build owned it and the current build has no use
+  # for it.
+  def reclaim_generated_output_file(path : String, output_dir : String) : Nil
+    return unless @kept_output_dir && File.info?(path, follow_symlinks: false).try(&.file?)
+
+    retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir))
+    remove_stale_file_in_the_way(path) if retired.call(path)
+  end
+
+  private def live_generated_replacement_paths(output_dir : String) : Set(String)
     live = content_copy_shadowed_outputs(output_dir)
     live.concat(bundle_asset_outputs(output_dir))
     # The raw lane runs after the generators, so its files have no claims
@@ -287,14 +304,17 @@ module Hwaro::Core::Build::Phases::Write
         end
       end
     end
-    directories.each { |path| reclaim_output_directory(path, output_dir, live) }
+    live
   end
 
-  # Only replace a directory whose contents the build previously published
-  # and no current output still needs. A cache-hit page did not write this
-  # pass, so the stale-directory helper's mtime check alone cannot protect it.
   private def reclaim_output_directory(path : String, output_dir : String, live : Set(String)) : Bool
     return false unless @kept_output_dir
+    remove_stale_dir_in_the_way(path, &retired_output_check(output_dir, live))
+  end
+
+  # A cache-hit page did not write this pass, so the mtime check in the
+  # removal helpers cannot determine ownership by itself.
+  private def retired_output_check(output_dir : String, live : Set(String)) : Proc(String, Bool)
     previous = @previous_page_outputs | @previous_generated_claims
     if cache = @cache
       previous.concat(cache.current_output_files(include_replaced: true))
@@ -309,7 +329,7 @@ module Hwaro::Core::Build::Phases::Write
     previous.each { |file| keep_output(file, cwd, prior_files, prior_folded) }
     (live | generated_output_claims).each { |file| keep_output(file, cwd, live_files, live_folded) }
     respell = Set(String).new
-    remove_stale_dir_in_the_way(path) do |file|
+    ->(file : String) do
       kept_output?(file, cwd, prior_files, prior_folded, respell) &&
         !kept_output?(file, cwd, live_files, live_folded, respell)
     end

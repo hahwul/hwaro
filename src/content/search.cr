@@ -180,6 +180,7 @@ module Hwaro
                     end
 
           # Write search file
+          builder.try(&.reclaim_generated_output_directories([search_path], output_dir))
           Hwaro::Utils::FileSafe.atomic_write(search_path, content)
           Logger.action :create, search_path if verbose
         end
@@ -278,6 +279,12 @@ module Hwaro
         ids = by_id.keys.sort!
         root_ids, other_ids = ids.partition { |id| by_id[id][:section] == "" }
         files = shard_file_names(root_ids.concat(other_ids))
+        if builder
+          builder.reclaim_generated_output_file(shards_dir, output_dir)
+          paths = files.values.map { |name| File.join(shards_dir, name) }
+          paths << manifest_file
+          builder.reclaim_generated_output_directories(paths, output_dir)
+        end
         base_path = config.base_path
         Hwaro::Utils::FileSafe.mkdir_p(shards_dir)
         manifest = JSON.build do |json|
