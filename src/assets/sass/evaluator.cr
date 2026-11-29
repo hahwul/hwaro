@@ -746,25 +746,21 @@ module Hwaro
           end
 
           # `@media` nested inside `@media` merges into one query and
-          # bubbles beside the OUTERMOST enclosing media block, matching
-          # dart-sass output (`screen` + `(min-width: x)` →
-          # `screen and (min-width: x)` at the top level). Queries the
-          # string merge can't express (`not …`) keep the nested form —
-          # valid modern CSS — instead of being dropped.
+          # bubbles beside the enclosing query it merged with. Queries
+          # the merge can't express (`not …`) keep their nesting.
           # Only merge when every enclosing at-rule is a @media: with a
           # @supports (or unknown at-rule) in between, bubbling past it
           # would silently drop that condition — keep the nested form.
           container = @sink
           if node.name.compare("media", case_insensitive: true) == 0 && !@at_frames.empty? &&
              @at_frames.all? { |f| f.at.name.compare("media", case_insensitive: true) == 0 }
-            # Only fold the innermost enclosing prelude: intermediate
-            # frames already store their merged query, so folding every
-            # ancestor would duplicate the outer conditions
-            # (`(min-width: 1px) and (min-width: 1px) and …`).
-            if merged = merge_media_pair(@at_frames.last.at.prelude, prelude)
+            # The enclosing frame carries any conditions it was able to
+            # merge. Its container still enforces unmerged ancestors.
+            parent = @at_frames.last
+            if merged = merge_media_pair(parent.at.prelude, prelude)
               return if merged.empty?
               prelude = merged
-              container = @at_frames[0].container
+              container = parent.container
             end
           end
 

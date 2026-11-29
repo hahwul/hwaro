@@ -361,6 +361,25 @@ describe "Sass output structure" do
     css.should_not contain("(min-width: 1px) and (min-width: 1px)")
   end
 
+  it "merges inner queries without escaping an unmergeable ancestor" do
+    css = compile_source(<<-SCSS)
+      @media not screen {
+        @media (color) {
+          @media (min-width: 10px) { .a { color: red; } }
+        }
+      }
+      SCSS
+    css.should eq(<<-CSS + "\n")
+      @media not screen {
+        @media (color) and (min-width: 10px) {
+          .a {
+            color: red;
+          }
+        }
+      }
+      CSS
+  end
+
   it "keeps all branches when a nested media list includes an or query" do
     css = compile_source("@media print, (width > 5px) or (height > 5px) { @media (color) { .a { x: y; } } }")
     css.should contain("@media print, (width > 5px) or (height > 5px) {\n  @media (color) {")
