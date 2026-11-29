@@ -532,8 +532,24 @@ module Hwaro
       # must resolve within the target.
       private def commit_scaffold! : Nil
         @planned.each do |write|
-          present = write.content ? File.exists?(write.path) : Dir.exists?(write.path)
-          ensure_scaffold_path_within_target!(write.path) unless present
+          if File.exists?(write.path)
+            compatible = write.content ? File.file?(write.path) : Dir.exists?(write.path)
+            unless compatible
+              raise_scaffold_type_conflict!(write.path, write.content ? "regular file" : "directory")
+            end
+            next
+          end
+
+          # mkdir_p can also create intermediate directories that have no
+          # explicit write in the plan. Check those for collisions too.
+          parent = File.dirname(write.path)
+          until Dir.exists?(parent)
+            raise_scaffold_type_conflict!(parent, "directory") if File.exists?(parent, follow_symlinks: false)
+            ancestor = File.dirname(parent)
+            break if ancestor == parent
+            parent = ancestor
+          end
+          ensure_scaffold_path_within_target!(write.path)
         end
 
         @planned.each do |write|
@@ -554,6 +570,14 @@ module Hwaro
           end
         end
         @planned.clear
+      end
+
+      private def raise_scaffold_type_conflict!(path : String, expected : String) : NoReturn
+        raise Hwaro::HwaroError.new(
+          code: Hwaro::Errors::HWARO_E_IO,
+          message: "Cannot scaffold '#{path}': expected a #{expected}.",
+          hint: "Rename the existing entry or choose a different project directory.",
+        )
       end
 
       private def ensure_scaffold_path_within_target!(path : String) : Nil
