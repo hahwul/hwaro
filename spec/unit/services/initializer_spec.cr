@@ -237,21 +237,82 @@ describe Hwaro::Services::Initializer do
         Dir.mktmpdir do |dir|
           home = File.join(dir, "home")
           Dir.mkdir_p(home)
-          File.write(File.join(home, "notes.txt"), "keep")
           var = {{ flag?(:windows) ? "USERPROFILE" : "HOME" }}
           original = ENV[var]?
           begin
             ENV[var] = home
-            err = expect_raises(Hwaro::HwaroError, /home directory/) do
-              Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: home, clean: true))
-            end
-            err.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+            options = Hwaro::Config::Options::InitOptions.new(path: home, clean: true)
+            initializer = Hwaro::Services::Initializer.new
+            expect_raises(Hwaro::HwaroError, /home directory/) { initializer.run(options) }.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+            Dir.children(home).should be_empty
+
+            File.write(File.join(home, "notes.txt"), "keep")
+            expect_raises(Hwaro::HwaroError, /home directory/) { initializer.run(options) }.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+            Dir.children(home).should eq(["notes.txt"])
           ensure
             original ? (ENV[var] = original) : ENV.delete(var)
           end
-          File.exists?(File.join(home, "notes.txt")).should be_true
         end
       end
+
+      it "preserves all entries when a nested directory is a git checkout" do
+        Dir.mktmpdir do |target|
+          nested = File.join(target, "examples", "worktree")
+          Dir.mkdir_p(nested)
+          File.write(File.join(nested, ".git"), "gitdir: /elsewhere/.git/worktrees/wt\n")
+          File.write(File.join(nested, "work.txt"), "uncommitted")
+          File.write(File.join(target, "notes.txt"), "keep")
+
+          error = expect_raises(Hwaro::HwaroError, /contains a \.git entry/) do
+            Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, clean: true))
+          end
+
+          error.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+          error.message.to_s.should contain(File.join(nested, ".git"))
+          File.read(File.join(nested, "work.txt")).should eq("uncommitted")
+          Dir.children(target).sort.should eq(["examples", "notes.txt"])
+        end
+      end
+
+      it "cleans symlinks without visiting their target directories" do
+        Dir.mktmpdir do |dir|
+          target = File.join(dir, "site")
+          repo = File.join(dir, "repo")
+          Dir.mkdir(target)
+          Dir.mkdir_p(File.join(repo, ".git"))
+          link = File.join(target, "repo-link")
+          File.symlink(repo, link)
+
+          Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, clean: true))
+
+          File.symlink?(link).should be_false
+          Dir.exists?(File.join(repo, ".git")).should be_true
+          File.file?(File.join(target, "config.toml")).should be_true
+        end
+      end
+
+      {% unless flag?(:win32) %}
+        it "reports a removal failure and stops before scaffolding" do
+          Dir.mktmpdir do |target|
+            locked = File.join(target, "locked")
+            Dir.mkdir(locked)
+            File.write(File.join(locked, "keep.txt"), "keep")
+            File.chmod(locked, 0o555)
+            begin
+              next if File::Info.writable?(locked)
+
+              error = expect_raises(Hwaro::HwaroError, /Failed to clean/) do
+                Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, clean: true))
+              end
+
+              error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+              Dir.children(target).should eq(["locked"])
+            ensure
+              File.chmod(locked, 0o755)
+            end
+          end
+        end
+      {% end %}
 
       it "is a no-op on a non-existent target" do
         Dir.mktmpdir do |dir|

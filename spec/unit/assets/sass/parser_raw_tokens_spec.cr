@@ -10,6 +10,30 @@ end
 
 describe "Sass raw token passthrough" do
   describe "CSS selector escapes" do
+    it "keeps ampersands literal after a square bracket in a quoted attribute" do
+      css = compile_source(%([data-name="] &"] { color: red; }))
+      css.should start_with(%([data-name="] &"] {))
+    end
+
+    it "substitutes the parent outside an attribute containing escaped quotes and brackets" do
+      css = compile_source(<<-SCSS)
+        .card {
+          &[data-name="before\\" ] & :is(&)"] + & { color: red; }
+        }
+        SCSS
+      css.should start_with(".card[data-name=\"before\\\" ] & :is(&)\"] + .card {")
+    end
+
+    it "only expands parent references outside attribute strings inside selector pseudos" do
+      css = compile_source(%(.a, .b { :is(&[data-name="] &"]) { color: red; } }))
+      css.should start_with(%(:is(.a[data-name="] &"], .b[data-name="] &"]) {))
+    end
+
+    it "still nests a pseudo-class when every ampersand is literal" do
+      css = compile_source(%(.card { :is([data-name="&"], .label) { color: red; } }))
+      css.should start_with(%(.card :is([data-name="&"], .label) {))
+    end
+
     it "keeps the descendant combinator after a hex escape terminator" do
       css = compile_source(".\\31  .item { color: red; }")
       css.should start_with(".\\31  .item {")
@@ -92,6 +116,35 @@ describe "Sass raw token passthrough" do
   end
 
   describe "custom properties" do
+    it "publishes a mixin's custom property with tokens before and after a balanced block" do
+      css = compile_source(<<-'SCSS')
+        $size: 4px;
+        @mixin theme {
+          --tokens:12px /* keep */ { width: #{$size}; literal: $size; } end;
+        }
+        .a { @include theme; color: red; }
+        SCSS
+      css.should contain("--tokens: 12px /* keep */ { width: 4px; literal: $size; } end;")
+      css.should contain("color: red;")
+    end
+
+    it "distinguishes custom properties from a type selector at the top level of a media rule" do
+      css = compile_source(<<-SCSS)
+        @media screen {
+          --theme:hover { color: red; }
+          .a { --tokens:12px { value: 1; }; }
+        }
+        SCSS
+      css.should contain("--theme:hover {\n    color: red;")
+      css.should contain(".a {\n    --tokens: 12px { value: 1; };")
+    end
+
+    it "parses a balanced custom property value in a descriptor block" do
+      css = compile_source("@FONT-FACE { --tokens:12px { value: 1; }; font-family: Example; }")
+      css.should contain("--tokens: 12px { value: 1; };")
+      css.should contain("font-family: Example;")
+    end
+
     it "interpolates balanced brace values while preserving literal tokens and priority" do
       css = compile_source(<<-'SCSS')
         $size: 4px;

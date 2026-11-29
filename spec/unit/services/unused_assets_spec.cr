@@ -732,5 +732,21 @@ describe Hwaro::Services::UnusedAssets do
         result.unused_files.should be_empty
       end
     end
+
+    it "keeps an asset referenced by a percent-encoded decomposed filename" do
+      Dir.mktmpdir do |dir|
+        content_dir = File.join(dir, "content")
+        static_dir = File.join(dir, "static")
+        FileUtils.mkdir_p(content_dir)
+        FileUtils.mkdir_p(static_dir)
+        File.write(File.join(static_dir, "café photo.png".unicode_normalize(:nfd)), "png data")
+        File.write(File.join(static_dir, "orphan.png"), "png data")
+        File.write(File.join(content_dir, "index.md"), "![photo](/cafe%cc%81%20photo.png)\n![invalid](/%FF.png)\n")
+
+        result = Hwaro::Services::UnusedAssets.new(content_dir: content_dir, static_dir: static_dir, templates_dir: File.join(dir, "templates")).run
+        result.total_assets.should eq(2)
+        result.unused_files.should eq([File.join(static_dir, "orphan.png")])
+      end
+    end
   end
 end

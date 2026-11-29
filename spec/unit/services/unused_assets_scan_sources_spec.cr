@@ -55,6 +55,19 @@ describe Hwaro::Services::UnusedAssets do
       end
     end
 
+    it "keeps an asset referenced from a Sass partial under templates/" do
+      Dir.mktmpdir do |dir|
+        scaffold_project(dir)
+        File.write(File.join(dir, "config.toml"), "[sass]\nenabled = true\n")
+        File.write(File.join(dir, "static", "main.scss"), %(@use "../templates/theme";))
+        File.write(File.join(dir, "templates", "_theme.scss"), "body{background:url(/used.png)}")
+        File.write(File.join(dir, "static", "used.png"), "png")
+        File.write(File.join(dir, "static", "orphan.png"), "png")
+
+        unused_basenames(dir).should eq(["orphan.png"])
+      end
+    end
+
     it "sees icons referenced from a PWA web app manifest" do
       Dir.mktmpdir do |dir|
         scaffold_project(dir)

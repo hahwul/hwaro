@@ -517,11 +517,7 @@ module Hwaro
                   i += 1
                 end
               when '['
-                while i < chars.size && chars[i] != ']'
-                  io << chars[i]
-                  i += 1
-                end
-                io << ']' if i < chars.size
+                i = write_selector_attribute(io, chars, i)
               when ':'
                 io << c
                 j = i + 1
@@ -534,9 +530,9 @@ module Hwaro
                   j += 1
                 end
                 name = chars[name_start...j].join
-                close = chars[j]? == '(' ? matching_paren(chars, j) : nil
+                close = chars[j]? == '(' ? matching_delimiter(chars, j, '(', ')') : nil
                 if close && SELECTOR_PSEUDOS.includes?(name.downcase) &&
-                   (inner = chars[(j + 1)...close].join).includes?('&')
+                   (inner = chars[(j + 1)...close].join).includes?('&') && count_parent_refs(inner) > 0
                   io << name << '(' << expand_pseudo_argument(inner, parents) << ')'
                   changed = true
                   i = close
@@ -573,9 +569,8 @@ module Hwaro
           interleaved.join(", ")
         end
 
-        # Index of the `)` closing the `(` at `open`, skipping strings and
-        # escapes; nil when unbalanced.
-        private def matching_paren(chars : Array(Char), open : Int32) : Int32?
+        # Find the matching delimiter outside quoted strings and escapes.
+        private def matching_delimiter(chars : Array(Char), open : Int32, opening : Char, closing : Char) : Int32?
           depth = 0
           i = open
           while i < chars.size
@@ -588,15 +583,21 @@ module Hwaro
                 i += 1 if chars[i] == '\\'
                 i += 1
               end
-            when '('
+            when opening
               depth += 1
-            when ')'
+            when closing
               depth -= 1
               return i if depth == 0
             end
             i += 1
           end
           nil
+        end
+
+        private def write_selector_attribute(io : IO, chars : Array(Char), open : Int32) : Int32
+          close = matching_delimiter(chars, open, '[', ']') || chars.size - 1
+          (open..close).each { |i| io << chars[i] }
+          close
         end
 
         # Counts `&` occurrences outside quoted strings and attribute
@@ -622,9 +623,7 @@ module Hwaro
                 i += 1
               end
             when '['
-              while i < chars.size && chars[i] != ']'
-                i += 1
-              end
+              i = matching_delimiter(chars, i, '[', ']') || chars.size - 1
             when '&'
               count += 1
             end
@@ -665,13 +664,7 @@ module Hwaro
                   i += 1
                 end
               when '['
-                io << c
-                i += 1
-                while i < chars.size && chars[i] != ']'
-                  io << chars[i]
-                  i += 1
-                end
-                io << ']' if i < chars.size
+                i = write_selector_attribute(io, chars, i)
               when '&'
                 io << (replacements[slot]? || replacements.last)
                 slot += 1
@@ -929,10 +922,8 @@ module Hwaro
         # selector. An allowlist silently dropped the selector for anything
         # it hadn't heard of, emitting a selector-less declaration that
         # browsers discard.
-        DESCRIPTOR_AT_RULES = %w[font-face page property counter-style font-palette-values viewport]
-
         private def conditional_group?(name : String) : Bool
-          !DESCRIPTOR_AT_RULES.includes?(name)
+          !Parser::DESCRIPTOR_AT_RULES.includes?(name)
         end
 
         # ---------------------------------------------------------------
@@ -2106,12 +2097,19 @@ module Hwaro
               scope.functions[name] = fn
             end
           else
-            ns ||= default_namespace(node.url)
-            unless @env.declare_module(ns, mod)
+            namespace = ns || default_namespace(node.url)
+            unless valid_module_namespace?(namespace)
+              if ns
+                error_at(node.line, node.column, "module namespace #{namespace.inspect} is not a valid Sass identifier")
+              end
+              error_at(node.line, node.column,
+                "default namespace #{namespace.inspect} is not a valid Sass identifier. Use as to define an explicit namespace.")
+            end
+            unless @env.declare_module(namespace, mod)
               # Re-declaring the same module under the same namespace is
               # a no-op; a different module is a collision.
-              unless @env.module?(ns).same?(mod)
-                error_at(node.line, node.column, "module namespace \"#{ns}\" is already taken")
+              unless @env.module?(namespace).same?(mod)
+                error_at(node.line, node.column, "module namespace \"#{namespace}\" is already taken")
               end
             end
           end
@@ -2127,13 +2125,15 @@ module Hwaro
 
         private def default_namespace(url : String) : String
           return url.lchop("sass:") if url.starts_with?("sass:")
-          base = File.basename(url)
-          base = base.chomp(".scss").lchop("_")
-          if base == "index"
-            parent = File.basename(File.dirname(url))
-            base = parent unless parent == "." || parent.empty?
-          end
-          base
+          # The URL determines the name even when it resolves to a directory
+          # index. `theme` and `theme/_index.scss` name different namespaces.
+          File.basename(url).split('.', limit: 2).first.lchop("_")
+        end
+
+        private def valid_module_namespace?(name : String) : Bool
+          first = name.starts_with?('-') ? name[1]? : name[0]?
+          return false if first.nil? || first.ascii_number?
+          name.each_char.all? { |char| Scanner.ident_char?(char) }
         end
 
         private def eval_import(node : Ast::ImportNode) : Nil

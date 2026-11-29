@@ -117,6 +117,45 @@ describe "Hwaro::Assets::Sass imports" do
       css.should contain("color: red;")
     end
 
+    it "derives the namespace from the URL for a directory or an explicit index" do
+      {"theme/index", "theme/_index.scss"}.each do |url|
+        css = compile_with({
+          "sass/theme/_index.scss" => "$gap: 8px; .theme { padding: $gap; }",
+          "sass/main.scss"         => <<-SCSS,
+            @use "theme";
+            @use "#{url}";
+            .a { gap: theme.$gap + index.$gap; }
+            SCSS
+        }, "sass/main.scss")
+        css.should contain("gap: 16px;")
+        css.scan(/\.theme \{/).size.should eq(1)
+      end
+    end
+
+    it "uses the part before the first dot in a module filename" do
+      css = compile_with({
+        "sass/_theme.tokens.scss" => "$gap: 8px;",
+        "sass/main.scss"          => %(@use "_theme.tokens.scss"; .a { gap: theme.$gap; }),
+      }, "sass/main.scss")
+      css.should contain("gap: 8px;")
+    end
+
+    it "requires an explicit alias when the URL yields an invalid namespace" do
+      files = {"sass/123theme.scss" => "$gap: 8px;"}
+      ex = expect_raises(Hwaro::Assets::Sass::SyntaxError, /default namespace "123theme".*use as/i) do
+        compile_with(files.merge({"sass/main.scss" => %(@use "123theme";)}), "sass/main.scss")
+      end
+      ex.path.should eq("sass/main.scss")
+      ex.line.should eq(1)
+      css = compile_with(files.merge({
+        "sass/main.scss" => %(@use "123theme" as numeric; .a { gap: numeric.$gap; }),
+      }), "sass/main.scss")
+      css.should contain("gap: 8px;")
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, /module namespace "123".*Sass identifier/) do
+        compile_with(files.merge({"sass/main.scss" => %(@use "123theme" as 123;)}), "sass/main.scss")
+      end
+    end
+
     it "merges into globals with as *" do
       css = compile_with({
         "sass/_colors.scss" => "$primary: red;",

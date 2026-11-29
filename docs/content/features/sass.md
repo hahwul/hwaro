@@ -64,6 +64,8 @@ If `[static] exclude` keeps a Sass entry out of the build, its sibling `.css` fi
 
 ## Supported Subset
 
+Custom property values can include a balanced brace block alongside other tokens. This works in style rules, mixins, and descriptor blocks such as `@font-face`.
+
 Hwaro implements a practical SCSS subset, the features hand-written site stylesheets actually use:
 
 | Feature | Support |
@@ -96,6 +98,8 @@ The `@for` loop variable uses the start bound's unit. Sass converts a compatible
 A `!default` value is evaluated when the variable is unset or `null`. An existing value such as `false` or a value supplied by `@use ... with (...)` skips evaluation of the default.
 
 In `@use "theme" with ($gap: 2rem)`, the receiving module declares the variable with `!default`. Forwarded member names treat underscores and hyphens as equivalent, including in prefixes and `show`/`hide` filters.
+
+The default module namespace comes from the final URL component. For example, `@use "theme"` uses `theme`, `@use "theme/_index.scss"` uses `index`, and `@use "_theme.tokens.scss"` uses `theme`. Add an `as` clause when the derived name is invalid.
 
 Unknown functions (`var()`, `clamp()`, `color-mix()`, …) pass through untouched. Arguments still evaluate (`translate($x * 2, -50%)` works), a static `calc()` folds to its number (see deviations), and a whole-token `url($v)` / `url(ns.$img)` substitutes the variable (`$` is not valid in a raw URL). A `$` embedded in a larger url token (`url(plain$x.png)`) is valid plain CSS and passes through byte-identical. dart-sass hard-errors there, and evaluates expression contents like `url($a + $b)` that Hwaro keeps verbatim.
 
@@ -208,6 +212,7 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - Nested `@media` conditions merge with `and`. Comma-separated lists combine in outer-first order, omitting incompatible media types. Type names match case-insensitively and `all` matches any type. A fully disjoint block emits no CSS. Queries with top-level `not` or `or`, and queries separated by another at-rule such as `@supports`, retain their nesting.
 - `&` substitution is textual, so `&__elem` concatenates without validating the compound selector.
 - Selector escapes preserve literal escaped spaces and whitespace after hexadecimal escapes, including the separate space for a descendant combinator. This also applies to minified CSS.
+- In a quoted attribute selector such as `[data-label="] &"]`, the ampersand is literal. A nested selector with only literal ampersands still inherits its enclosing selector.
 - Custom property values keep `$var` literal and evaluate `#{...}`, including in brace-block values. Leading and trailing whitespace is trimmed.
 - Leading `@layer` order statements retain their position relative to CSS `@import` statements, and empty blocks such as `@LAYER theme {}` still establish layer order. Late CSS imports move before the first rule that would prevent browsers from loading them.
 - A single Sass `@import` may list both local partials and CSS imports. The compiler expands the partials and emits the CSS imports as separate statements, preserving any comma-separated media queries.

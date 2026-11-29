@@ -795,6 +795,13 @@ module Hwaro::Core::Build::Phases::Render
     entry_template = determine_template(page, templates, site)
     hash = deps.closure_hash(entry_template, page_shortcode_templates(page))
 
+    # The Write phase replaces a redirect at 404.html if the error template
+    # exists. Regenerate the alias when that template is removed, even if
+    # the page's own template closure and the file on disk are unchanged.
+    if page.aliases.any? { |name| alias_output_file(name).try { |file| Utils::PathUtils.output_fold_key(file) == "404.html" } }
+      hash = "#{hash}+404-template:#{templates.has_key?("404")}"
+    end
+
     # Fold each enabled output format's own template closure into the hash so
     # editing e.g. templates/page.json.jinja invalidates the pages that
     # render it, even though their entry (HTML) template is untouched. Pages
