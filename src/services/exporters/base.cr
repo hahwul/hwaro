@@ -2,6 +2,7 @@ require "file_utils"
 require "yaml"
 require "json"
 require "toml"
+require "uri"
 require "../content_lister"
 require "../file_action"
 require "../../models/config"
@@ -173,19 +174,20 @@ module Hwaro
 
         # Expanded paths a default build treats as drafts, including pages
         # under a section's `[cascade] draft = true` (ContentLister is the
-        # publish-state source of truth). Filled by `load_draft_paths`.
+        # publish-state source of truth). Filled by `prepare_content`.
         @draft_paths = Set(String).new
 
-        protected def load_draft_paths(content_dir : String) : Nil
+        protected def prepare_content(content_dir : String, files : Array(String)) : Nil
           @draft_paths = ContentLister.new(content_dir).draft_paths
-          # Every run starts here; `@/` link targets resolve against it.
           @content_dir = content_dir
+          @link_sources = files.to_h { |file| {Path[file].relative_to(content_dir).to_posix(mappings: false).to_s, file} }
           @link_target_urls.clear
           @site_config = nil
         end
 
         # Content directory of the current run (nil outside a run).
         @content_dir : String? = nil
+        @link_sources = {} of String => String
         # Content-relative `@/` target → the URL its front matter moves it to.
         @link_target_urls = {} of String => String?
 
@@ -205,17 +207,24 @@ module Hwaro
         # `front_matter_url` of the `@/` link target `relative`, nil when it
         # is not a readable page of this run's content directory.
         private def link_target_url(relative : String) : String?
-          dir = @content_dir
-          return unless dir && ContentWalk.markdown?(relative)
-          return if Utils::PathUtils.escapes_parent?(relative)
+          source = @link_sources[relative]? || return
           @link_target_urls.put_if_absent(relative) do
-            source = File.join(dir, relative)
             next unless ContentWalk.readable_file?(source)
             fields, _ = parse_content(read_content(source))
             front_matter_url(relative, fields)
           rescue
             nil
           end
+        end
+
+        # Match the build's preference for a decoded source name, while
+        # allowing a literal percent sign in a file name.
+        private def link_source_key(target : String) : String?
+          if target.includes?('%')
+            decoded = URI.decode(target)
+            return decoded if @link_sources.has_key?(decoded)
+          end
+          target if @link_sources.has_key?(target)
         end
 
         # The page's own `draft = true`, or one cascaded from a section.
@@ -723,22 +732,24 @@ module Hwaro
           # A translation (`about.ko.md`) lives under its language prefix,
           # `/ko/about/`; the default language's suffix is just dropped.
           prefix = ""
-          if (lang = link_language(target)) && (dir = @content_dir)
+          source_key = link_source_key(target)
+          if (lang = link_language(source_key || target)) && (dir = @content_dir)
             prefix = "/#{lang}" unless site_config(dir).try(&.default_language) == lang
           end
           # A target whose `slug`/`path` moves it is linked where it lives;
           # the source path is a 404 in the build and in the export alike.
-          if moved = link_target_url(target)
+          if source_key && (moved = link_target_url(source_key))
             return "#{prefix}#{moved}#{suffix}"
           end
           # A section `_index` and a page-bundle `index` both publish at
           # their directory's URL (`@/posts/my-post/index.md` →
           # `/posts/my-post/`), as the build resolves them.
-          path = target.sub(MARKDOWN_EXT_RE, "")
+          path = (source_key || target).sub(MARKDOWN_EXT_RE, "")
           path = path.rchop(".#{lang}") if lang
           path = path.sub(/(\A|\/)_?index$/, "\\1")
           # Jekyll exports a translated `_index.ko.md` as `index.ko.md`.
           path = path.sub(/(\A|\/)_index(\.[^.\/]+)\z/, "\\1index\\2") unless language_prefixed_links?
+          path = URI.encode_path(path) if source_key && target.includes?('%')
           "#{prefix}/#{path}#{suffix}"
         end
       end

@@ -20,7 +20,7 @@ module Hwaro
 
           @written_paths.clear
           files = scan_content_files(content_dir)
-          load_draft_paths(content_dir)
+          prepare_content(content_dir, files)
           @exported_index_dirs.clear
           @relative_files = files.map { |file| normalize_markdown_extension(file.sub(content_dir, "").lstrip('/')) }.to_set
 

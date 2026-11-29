@@ -1,5 +1,37 @@
 require "../../../spec_helper"
 
+describe "exporting percent-encoded content links" do
+  {"hugo", "jekyll"}.each do |target|
+    it "links to the #{target} URL of the decoded source when it exists" do
+      Dir.mktmpdir do |dir|
+        content = File.join(dir, "content")
+        output = File.join(dir, "export")
+        Dir.mkdir(content)
+        Dir.mkdir(File.join(content, "docs"))
+        File.write(File.join(content, "docs", "my guide.md"), "+++\npath = \"guide\"\n+++\n## Setup\n")
+        File.write(File.join(content, "docs", "my%20guide.md"), "+++\npath = \"literal-guide\"\n+++\n")
+        File.write(File.join(content, "literal%20only.md"), "+++\npath = \"literal-only\"\n+++\n")
+        File.write(File.join(content, "unchanged #1.md"), "Body\n")
+        File.write(File.join(content, "index.md"), <<-MARKDOWN)
+          [Guide](@/docs/my%20guide.md?source=home#setup)
+          [Unchanged](@/unchanged%20%231%2Emd#heading)
+
+          [reference]: @/literal%20only.md "Literal"
+          MARKDOWN
+
+        exporter = target == "hugo" ? Hwaro::Services::Exporters::HugoExporter.new : Hwaro::Services::Exporters::JekyllExporter.new
+        options = Hwaro::Config::Options::ExportOptions.new(target_type: target, content_dir: content, output_dir: output)
+        exporter.run(options).success.should be_true
+
+        index = File.read(File.join(output, target == "hugo" ? "content/_index.md" : "index.md"))
+        index.should contain("[Guide](/guide/?source=home#setup)")
+        index.should contain("[Unchanged](/unchanged%20%231#heading)")
+        index.should contain(%([reference]: /literal-only/ "Literal"))
+      end
+    end
+  end
+end
+
 describe "exported Markdown whitespace" do
   {
     "hugo"   => Hwaro::Services::Exporters::HugoExporter,
