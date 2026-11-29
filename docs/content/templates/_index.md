@@ -24,6 +24,8 @@ templates/
 
 The optional `templates/404.html` generates a top-level `404.html`. A `build --cache` can replace a directory at that path once all its files from the previous build are retired. Move any still-published content or unrelated files out of that directory before generating the 404 page.
 
+The generated error page takes precedence over an alias at `/404.html`. Removing the template restores the redirect on the next build, including with `--cache`.
+
 The `shortcodes/` directory contains reusable components you can embed in Markdown. See [Writing: Shortcodes](/writing/shortcodes/) for usage and how to create custom shortcodes.
 
 Beyond HTML, a page/section can additionally render sibling `templates/page.<fmt>.jinja` / `templates/section.<fmt>.jinja` files (JSON, XML, TXT, CSV) enabled via `[outputs]`. See [Output Formats](/features/output-formats/).
