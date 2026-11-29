@@ -929,10 +929,8 @@ module Hwaro
         # selector. An allowlist silently dropped the selector for anything
         # it hadn't heard of, emitting a selector-less declaration that
         # browsers discard.
-        DESCRIPTOR_AT_RULES = %w[font-face page property counter-style font-palette-values viewport]
-
         private def conditional_group?(name : String) : Bool
-          !DESCRIPTOR_AT_RULES.includes?(name)
+          !Parser::DESCRIPTOR_AT_RULES.includes?(name)
         end
 
         # ---------------------------------------------------------------

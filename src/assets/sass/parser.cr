@@ -19,6 +19,8 @@ module Hwaro
   module Assets
     module Sass
       class Parser
+        DESCRIPTOR_AT_RULES = %w[font-face page property counter-style font-palette-values viewport]
+
         private record TemplateScan,
           template : Ast::TextTemplate,
           terminator : Char?,
@@ -59,6 +61,7 @@ module Hwaro
         def initialize(source : String, path : String)
           @s = Scanner.new(source, path)
           @block_depth = 0
+          @allow_properties = false
         end
 
         def self.parse(source : String, path : String) : Ast::Stylesheet
@@ -156,20 +159,25 @@ module Hwaro
         MAX_BLOCK_DEPTH = 256
 
         # Consumes "{ ... }" (cursor on the opening brace).
-        private def parse_block : Array(Ast::Node)
+        private def parse_block(allow_properties : Bool = @allow_properties) : Array(Ast::Node)
+          saved_allow_properties = @allow_properties
+          @allow_properties = allow_properties
           open_line = @s.line
           open_col = @s.column
           @block_depth += 1
-          if @block_depth > MAX_BLOCK_DEPTH
-            @s.error("blocks nested more than #{MAX_BLOCK_DEPTH} levels deep", open_line, open_col)
+          begin
+            if @block_depth > MAX_BLOCK_DEPTH
+              @s.error("blocks nested more than #{MAX_BLOCK_DEPTH} levels deep", open_line, open_col)
+            end
+            @s.advance # '{'
+            nodes = parse_statements(top_level: false)
+            @s.error("unterminated block", open_line, open_col) if @s.eof?
+            @s.advance # '}'
+            nodes
+          ensure
+            @block_depth -= 1
+            @allow_properties = saved_allow_properties
           end
-          @s.advance # '{'
-          nodes = parse_statements(top_level: false)
-          @s.error("unterminated block", open_line, open_col) if @s.eof?
-          @s.advance # '}'
-          nodes
-        ensure
-          @block_depth -= 1
         end
 
         private def parse_var_decl : Ast::Node
@@ -453,7 +461,7 @@ module Hwaro
             @s.error("expected \"{\" after @at-root", line, column) unless scan.terminator == '{'
             selector = scan.template
             @s.error("expected selector or \"{\" after @at-root", line, column) if selector.empty?
-            Ast::AtRootNode.new(selector, parse_block, line, column)
+            Ast::AtRootNode.new(selector, parse_block(allow_properties: true), line, column)
           end
         end
 
@@ -706,7 +714,7 @@ module Hwaro
           params = @s.peek == '(' ? parse_params : [] of Ast::Param
           @s.skip_ws
           @s.error("expected \"{\" for @mixin #{name}", line, column) unless @s.peek == '{'
-          body = parse_block
+          body = parse_block(allow_properties: true)
           Ast::MixinDefNode.new(name, params, body, line, column)
         end
 
@@ -782,7 +790,7 @@ module Hwaro
             end
           end
           if @s.peek == '{'
-            body = parse_block
+            body = parse_block(allow_properties: true)
           elsif @s.peek == ';'
             @s.advance
           end
@@ -848,7 +856,7 @@ module Hwaro
           scan = read_template(stops: "{;}", value_vars: true)
           prelude = trim_template(scan.template)
           if scan.terminator == '{'
-            children = parse_block
+            children = parse_block(allow_properties: @allow_properties || DESCRIPTOR_AT_RULES.includes?(name.downcase))
             Ast::RawAtRuleNode.new(name, prelude, children, line, column)
           else
             @s.advance if scan.terminator == ';'
@@ -859,6 +867,10 @@ module Hwaro
         private def parse_rule_or_declaration : Ast::Node
           line = @s.line
           column = @s.column
+          if @allow_properties && @s.peek == '-' && @s.peek(1) == '-' &&
+             (custom = parse_literal_custom_property(line, column))
+            return custom
+          end
           # Custom-property values are raw token streams: `//` is text
           # there (`--api: https://x`), not a silent comment.
           scan = read_template(stops: "{;}", value_vars: true,
@@ -889,7 +901,7 @@ module Hwaro
             end
             selector = scan.template
             @s.error("expected selector", line, column) if selector.empty?
-            children = parse_block
+            children = parse_block(allow_properties: true)
             return Ast::RuleNode.new(selector, children, line, column)
           end
 
@@ -913,6 +925,25 @@ module Hwaro
             @s.error("expected value for property", line, column) if value_t.empty? && !important
           end
           Ast::DeclarationNode.new(name_t, value_t, important, custom, line, column)
+        end
+
+        # With a literal name in a declaration context, everything after
+        # the colon is a custom property's token stream. In particular,
+        # a balanced brace block can follow other value tokens.
+        private def parse_literal_custom_property(line : Int32, column : Int32) : Ast::DeclarationNode?
+          start = @s.snapshot
+          name = @s.read_ident
+          @s.skip_ws
+          unless @s.peek == ':'
+            @s.restore(start)
+            return
+          end
+
+          @s.advance
+          value = read_template(stops: ";}", value_vars: false, line_comments: false, brace_value: true)
+          @s.advance if value.terminator == ';'
+          name_template = Ast::TextTemplate.new([name.as(Ast::Piece)], line, column)
+          Ast::DeclarationNode.new(name_template, value.template, false, true, line, column)
         end
 
         # ---------------------------------------------------------------
