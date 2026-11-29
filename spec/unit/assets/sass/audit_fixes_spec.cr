@@ -361,6 +361,34 @@ describe "Sass output structure" do
     css.should_not contain("(min-width: 1px) and (min-width: 1px)")
   end
 
+  it "keeps all branches when a nested media list includes an or query" do
+    css = compile_source("@media print, (width > 5px) or (height > 5px) { @media (color) { .a { x: y; } } }")
+    css.should contain("@media print, (width > 5px) or (height > 5px) {\n  @media (color) {")
+    css.should contain("x: y;")
+  end
+
+  it "merges case-insensitive media types, retaining only on the matched type" do
+    css = compile_source("@MEDIA only screen, print { @media SCREEN { .a { x: y; } } }")
+    css.should start_with("@media only screen {\n  .a {")
+    css.scan(/@media/i).size.should eq(1)
+  end
+
+  it "treats all as compatible with a specific type" do
+    css = compile_source("@media screen and (color) { @media all and (width: 5px) { .a { x: y; } } }")
+    css.should start_with("@media screen and (color) and (width: 5px) {\n  .a {")
+  end
+
+  it "skips a fully disjoint nested media block" do
+    css = compile_source(<<-SCSS)
+      @media screen {
+        @media print { @error "unreachable"; }
+        .a { x: y; }
+      }
+      SCSS
+    css.should start_with("@media screen {\n  .a {")
+    css.should_not contain("print")
+  end
+
   it "keeps nested form for uppercase NOT media queries the same as lowercase" do
     lower = compile_source("@media not print, screen { .a { @media (min-width: 10px) { x: 1; } } }")
     upper = compile_source("@media Not print, screen { .a { @media (min-width: 10px) { x: 1; } } }")

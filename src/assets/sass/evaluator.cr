@@ -762,13 +762,14 @@ module Hwaro
           # @supports (or unknown at-rule) in between, bubbling past it
           # would silently drop that condition — keep the nested form.
           container = @sink
-          if node.name == "media" && !@at_frames.empty? &&
-             @at_frames.all? { |f| f.at.name == "media" }
+          if node.name.compare("media", case_insensitive: true) == 0 && !@at_frames.empty? &&
+             @at_frames.all? { |f| f.at.name.compare("media", case_insensitive: true) == 0 }
             # Only fold the innermost enclosing prelude: intermediate
             # frames already store their merged query, so folding every
             # ancestor would duplicate the outer conditions
             # (`(min-width: 1px) and (min-width: 1px) and …`).
             if merged = merge_media_pair(@at_frames.last.at.prelude, prelude)
+              return if merged.empty?
               prelude = merged
               container = @at_frames[0].container
             end
@@ -832,89 +833,65 @@ module Hwaro
           @env = saved_env
         end
 
+        private record MediaQuery, media_type : String?, only : Bool, features : Array(String)
+
         private def merge_media_pair(outer : String, inner : String) : String?
-          outer_qs = Parser.split_top_level_commas(outer).map { |q| collapse_ws(q) }.reject(&.empty?)
-          inner_qs = Parser.split_top_level_commas(inner).map { |q| collapse_ws(q) }.reject(&.empty?)
-          return if outer_qs.empty? || inner_qs.empty?
+          # If any branch cannot be represented by this merge, keep both
+          # blocks. Dropping it would narrow a comma list's OR.
+          outer_qs = parse_media_list(outer)
+          inner_qs = parse_media_list(inner)
+          return unless outer_qs && inner_qs
+
           combined = [] of String
-          outer_qs.each do |oq|
-            inner_qs.each do |iq|
-              if q = merge_media_query(oq, iq)
-                combined << q
-              elsif media_query_negated?(oq) || media_query_negated?(iq)
-                # `not` can't be distributed over `and`; keep nesting.
-                # Case-insensitive: CSS media types/keywords are ASCII
-                # case-insensitive (`Not print` is the same as `not print`).
-                return
+          outer_qs.each do |o|
+            inner_qs.each do |i|
+              if (ot = o.media_type) && (it = i.media_type)
+                next unless ot.compare(it, case_insensitive: true) == 0
               end
-              # A plain type conflict (screen × print) drops the pair.
+              parts = [] of String
+              if type = o.media_type || i.media_type
+                parts << ((o.only || i.only) ? "only #{type}" : type)
+              end
+              parts.concat(o.features).concat(i.features)
+              combined << (parts.empty? ? "all" : parts.join(" and "))
             end
           end
-          combined.empty? ? nil : combined.join(", ")
+          # An empty intersection is distinct from an unsupported query.
+          combined.join(", ")
         end
 
-        private def media_query_negated?(query : String) : Bool
-          parse_media_query(query).try(&.[:negated]) || false
+        private def parse_media_list(prelude : String) : Array(MediaQuery)?
+          Parser.split_top_level_commas(prelude).map do |part|
+            query = parse_media_query(part)
+            return unless query
+            query
+          end
         end
 
         # One query each side: `[only|not] [type] [and (feature)...]`.
-        private def merge_media_query(outer : String, inner : String) : String?
-          o = parse_media_query(outer)
-          i = parse_media_query(inner)
-          return unless o && i
-          return if o[:negated] || i[:negated]
-          type =
-            if (ot = o[:type]) && (it = i[:type])
-              return unless ot == it && o[:modifier] == i[:modifier]
-              o[:modifier] + ot
-            else
-              side = o[:type] ? o : i
-              (t = side[:type]) ? side[:modifier] + t : nil
-            end
-          parts = [] of String
-          parts << type if type
-          parts.concat(o[:features])
-          parts.concat(i[:features])
-          return if parts.empty?
-          parts.join(" and ")
-        end
-
-        # Splits a single media query into modifier/type/features; nil when
-        # it doesn't fit the simple shape (`not (...)`, level-4 syntax).
-        private def parse_media_query(query : String)
+        # Leave top-level negation and disjunction nested.
+        private def parse_media_query(query : String) : MediaQuery?
+          return if query.includes?('\\') || query.includes?('"') || query.includes?('\'')
           words = split_media_words(query)
-          return if words.empty?
-          modifier = ""
-          negated = false
-          idx = 0
-          case words[0].downcase
-          when "only"
-            modifier = "only "
-            idx = 1
-          when "not"
-            negated = true
-            idx = 1
-          end
+          first = words.shift? || return
+          only = first.compare("only", case_insensitive: true) == 0
+          first = words.shift? || return if only
+
           type = nil
           features = [] of String
-          expect_and = false
-          while idx < words.size
-            word = words[idx]
-            if word.starts_with?('(')
-              features << word
-            elsif word.downcase == "and"
-              idx += 1
-              next
-            elsif type.nil? && features.empty? && !expect_and
-              type = word
-            else
-              return
-            end
-            expect_and = true
-            idx += 1
+          if first.starts_with?('(')
+            return if only
+            features << first
+          elsif first.matches?(/\A[-_a-zA-Z][-_a-zA-Z0-9]*\z/) && !first.downcase.in?("not", "and", "or", "only")
+            type = first unless first.compare("all", case_insensitive: true) == 0
+          else
+            return
           end
-          return if negated && !features.empty? && type.nil?
-          {modifier: modifier, negated: negated, type: type, features: features}
+          words.each_slice(2) do |pair|
+            return unless pair.size == 2 && pair[0].compare("and", case_insensitive: true) == 0 && pair[1].starts_with?('(')
+            features << pair[1]
+          end
+          MediaQuery.new(type, only && !type.nil?, features)
         end
 
         # Media query words: feature parens are single words.
