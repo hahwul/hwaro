@@ -372,22 +372,23 @@ describe Hwaro::Services::Importers::ObsidianImporter do
       end
     end
 
-    it "preserves markdown headings when removing inline tags" do
+    it "converts links and embeds in headings while preserving heading text" do
       Dir.mktmpdir do |dir|
         post_content = <<-OBSIDIAN
           ---
           title: "Headings"
           ---
-          ## Section One
+          ## [[Roadmap|Section One]] #topic
 
           Content with #tag here.
 
-          ### Sub Section
+          ### ![[Roadmap|Sub Section]] and `[[Literal]]` ###
 
           More content.
           OBSIDIAN
 
         File.write(File.join(dir, "headings.md"), post_content)
+        File.write(File.join(dir, "Roadmap.md"), "Roadmap details.\n")
 
         output_dir = File.join(dir, "output")
         options = Hwaro::Config::Options::ImportOptions.new(
@@ -400,8 +401,10 @@ describe Hwaro::Services::Importers::ObsidianImporter do
         importer.run(options)
 
         content = File.read(File.join(output_dir, "posts", "headings.md"))
-        content.should contain("## Section One")
-        content.should contain("### Sub Section")
+        content.should contain("## [Section One](/posts/roadmap/) #topic\n")
+        content.should contain("### [Sub Section](/posts/roadmap/) and `[[Literal]]` ###\n")
+        content.should contain(%(tags = ["tag"]))
+        content.should contain("Content with  here.")
       end
     end
 
