@@ -232,15 +232,15 @@ module Hwaro
         # default (a remote scaffold's own config is left as written).
         config_content += TEMPLATES_TOML unless verbatim_remote
 
-        create_file(File.join(target_path, "config.toml"), config_content)
+        config_path = File.join(target_path, "config.toml")
+        create_file(config_path, config_content)
 
         # Keep generated artifacts out of version control from the first
         # commit: `git init && hwaro init .` is the canonical first-site
         # workflow (see occupied_entries), so the ignore list ships with the
-        # scaffold instead of living only in the docs. `create_file` never
-        # overwrites, so an existing .gitignore (user's own, or one a remote
-        # scaffold shipped) always wins.
-        create_file(File.join(target_path, ".gitignore"), gitignore_content(config_content))
+        # scaffold instead of living only in the docs. A .gitignore that
+        # already exists is kept by the scaffold writer.
+        create_file(File.join(target_path, ".gitignore"), gitignore_content(config_path, config_content))
 
         # Create AGENTS.md unless skipped
         unless skip_agents_md
@@ -262,7 +262,6 @@ module Hwaro
         # Only into a config.toml this run created: `--force` keeps an
         # existing one as-is, and appending ~300 lines to it (or failing on
         # it when it does not parse) broke that promise.
-        config_path = File.join(target_path, "config.toml")
         config_created = @entries.any? { |entry| entry.action == :create && entry.path == config_path }
         if full_config && config_created && !scaffold.is_a?(Scaffolds::Remote)
           doctor = Services::Doctor.new(
@@ -582,11 +581,22 @@ module Hwaro
       # slash-free pattern at ANY depth, so a bare `public/` also ignored a
       # `content/public/` section and `.hwaro_cache.json` any nested file of
       # that name.
-      private def gitignore_content(config_content : String) : String
+      private def gitignore_content(config_path : String, generated_config : String) : String
+        config_content = begin
+          File.file?(config_path) ? File.read(config_path) : generated_config
+        rescue File::Error
+          generated_config
+        end
+
         String.build do |io|
           if output_dir = scaffold_output_dir(config_content)
             io << "# Build output (`hwaro build`)\n"
-            io << '/' << output_dir << "/\n\n"
+            io << '/'
+            output_dir.each_char do |char|
+              io << '\\' if char.in?('\\', '*', '?', '[', ']')
+              io << char
+            end
+            io << "/\n\n"
           end
           io << "# Hwaro workspace (`hwaro serve` output, remote-data cache) and build cache\n"
           io << "/.hwaro/\n"
@@ -594,28 +604,27 @@ module Hwaro
         end
       end
 
-      # The output_dir the generated config will build into, for the
-      # .gitignore. Built-in scaffolds never set `[build] output_dir`, but a
-      # remote scaffold's config is used verbatim and may — honor it so the
-      # ignore matches what `hwaro build` will actually write. Returns nil
-      # (omit the entry) for a path .gitignore cannot express safely:
-      # absolute, escaping, or the project root itself.
+      # The project-relative build output directory from the installed config.
+      # Git ignore patterns use forward slashes and don't normalize dot
+      # segments. Omit paths outside the project or unrepresentable on one
+      # line, and follow the build's public/ fallback for invalid relative paths.
       private def scaffold_output_dir(config_content : String) : String?
         dir = TOML.parse(config_content)["build"]?
           .try(&.as_h?)
           .try(&.["output_dir"]?)
           .try(&.as_s?) || "public"
-        dir = dir.strip.rstrip('/')
-        return if dir.empty? || dir == "." || dir.starts_with?('\\') || Utils::PathUtils.absolute?(dir)
-        return if dir.split('/').includes?("..")
-        # git does not normalize `./`: a `./public/` pattern matches nothing.
-        dir = dir.lchop("./")
-        return if dir.empty? || dir == "."
-        dir
+        dir = dir.strip
+        return "public" if dir.empty?
+        return if dir.each_char.any?(&.in?('\0', '\r', '\n'))
+        path = Path[dir].normalize
+        return if path.anchor
+        return "public" if path.parts.first? == ".."
+
+        return if path.to_s == "."
+        path.to_posix(mappings: false).to_s
       rescue
-        # A config.toml that does not parse (possible for a remote scaffold's
-        # verbatim config) fails the build later with a proper error; the
-        # .gitignore just falls back to the default output tree.
+        # Leave config diagnostics to the build when a remote or existing
+        # config cannot be parsed.
         "public"
       end
 

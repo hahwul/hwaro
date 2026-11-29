@@ -139,6 +139,21 @@ describe Hwaro::Services::Initializer do
           File.read(File.join(target, ".gitignore")).should eq("my-own-rules\n")
         end
       end
+
+      it "ignores the literal output directory from a preserved config.toml" do
+        Dir.mktmpdir do |target|
+          config_path = File.join(target, "config.toml")
+          config = "[build]\noutput_dir = \"./build/preview/../[release]//\"\n"
+          File.write(config_path, config)
+
+          Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, force: true))
+
+          gitignore = File.read(File.join(target, ".gitignore"))
+          gitignore.lines.should contain("/build/\\[release\\]/")
+          gitignore.lines.should_not contain("/public/")
+          File.read(config_path).should eq(config)
+        end
+      end
     end
 
     describe "--force option" do
