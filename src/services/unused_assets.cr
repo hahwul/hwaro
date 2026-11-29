@@ -53,7 +53,8 @@ module Hwaro
       # authored as `rss.xml.jinja` / `site.webmanifest`. Anything missing
       # here is invisible to the reference scan, so its assets are reported
       # unused — and `--delete` removes files the build still needs.
-      TEMPLATE_SCAN_EXTENSIONS = %w[html j2 jinja jinja2 ecr css js xml json webmanifest svg txt]
+      # Sass entries and bundles can also import SCSS sources from templates/.
+      TEMPLATE_SCAN_EXTENSIONS = %w[html j2 jinja jinja2 ecr css scss js xml json webmanifest svg txt]
 
       # Static sources that reference other static files: Sass (`@font-face`
       # / `url()` in a `.scss` that compiles to `.css`), PWA manifests
@@ -363,9 +364,11 @@ module Hwaro
         scanned_text.scan(ext_pattern) do |match|
           token = match[0]
           refs << token
-          if token.includes?('%')
-            refs << URI.decode(token)
-          end
+          next unless token.includes?('%')
+          # Normalize after decoding: the raw scan contains ASCII escapes
+          # where a URL spells out a decomposed Unicode filename.
+          decoded = URI.decode(token)
+          refs << Utils::PathUtils.nfc(decoded) if decoded.valid_encoding?
         end
 
         refs

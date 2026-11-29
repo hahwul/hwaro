@@ -46,7 +46,7 @@ hwaro tool unused-assets --delete --force --json
 
 **Reference sources:**
 - All content files (`.md`, `.markdown`)
-- Template files (`.html`, `.j2`, `.jinja`, `.jinja2`, `.ecr`, plus `.css`, `.js`, `.xml`, `.json`, `.webmanifest`, `.svg`, `.txt`)
+- Template files (`.html`, `.j2`, `.jinja`, `.jinja2`, `.ecr`, plus `.css`, `.js`, `.xml`, `.json`, `.webmanifest`, `.svg`, `.txt`) and SCSS sources under the template directory
 - Static sources that can reference other static files (`.css`, `.scss`, `.sass`, `.js`, `.json`, `.webmanifest`, `.xml`, `.svg`, `.txt`, `.html`, `.htm`)
 - Data and translation files (`.yml`, `.yaml`, `.json`, `.toml` under `data/` and `i18n/`)
 - `config.toml` and environment overrides (`config.production.toml`) values that name files
@@ -55,8 +55,9 @@ hwaro tool unused-assets --delete --force --json
 
 The scan combines the base configuration with each `config.<env>.toml`
 overlay so files used by any build environment are kept. It also recognizes
-HTML entities in references such as `/images/red&amp;blue.png`. Static reference
-sources are scanned regardless of extension case, including under
+HTML entities in references such as `/images/red&amp;blue.png` and
+percent-encoded filenames with either composed or decomposed Unicode.
+Static reference sources are scanned regardless of extension case, including under
 directories such as `static/.well-known/`.
 
 If your templates live outside `templates/`, point the scan at them with
