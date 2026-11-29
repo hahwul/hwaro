@@ -24,7 +24,7 @@ module Hwaro
         FLAGS = [
           # Project setup
           FlagInfo.new(short: "-f", long: "--force", description: "Allow init even if directory is not empty (keeps existing files, adds missing scaffold files)"),
-          FlagInfo.new(short: nil, long: "--clean", description: "Remove existing files in target before scaffolding (implies --force; refuses if target contains .git or is / or the home directory)"),
+          FlagInfo.new(short: nil, long: "--clean", description: "Remove existing files in target before scaffolding (implies --force; refuses /, the home directory, and targets with a .git entry anywhere inside)"),
           FlagInfo.new(short: nil, long: "--scaffold", description: "Scaffold type or remote source (e.g., blog, github:user/repo)", takes_value: true, value_hint: "TYPE"),
           FlagInfo.new(short: nil, long: "--include-multilingual", description: "Enable multilingual support (e.g., en,ko)", takes_value: true, value_hint: "LANGS"),
           FlagInfo.new(short: nil, long: "--minimal-config", description: "Generate minimal config.toml without comments and optional sections"),
@@ -196,7 +196,7 @@ module Hwaro
 
             # Project setup
             parser.on("-f", "--force", "Allow init even if directory is not empty (keeps existing files)") { force = true }
-            parser.on("--clean", "Remove existing files in target before scaffolding (implies --force; refuses if target contains .git or is / or the home directory)") { clean = true }
+            parser.on("--clean", "Remove existing files in target before scaffolding (implies --force; refuses /, the home directory, and targets with a .git entry anywhere inside)") { clean = true }
             parser.on("--scaffold TYPE", "Scaffold type or remote source (e.g., blog, github:user/repo)") do |type|
               @scaffold_given = true
               if Services::Scaffolds::Remote.remote?(type)

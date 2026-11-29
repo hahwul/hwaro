@@ -132,7 +132,7 @@ Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`,
 | --wizard | Run the interactive wizard (TTY only) |
 | --agents MODE | AGENTS.md content mode: `remote` (lightweight, default) or `local` (full embedded reference) |
 | -f, --force | Force creation even if directory is not empty (keeps existing files) |
-| --clean | Remove existing files in the target before scaffolding (implies `--force`; refuses if the target contains a `.git` directory or file, or is `/` or your home directory) |
+| --clean | Remove existing files in the target before scaffolding (implies `--force`; refuses `/`, your home directory, and targets with a `.git` entry anywhere in their directory tree) |
 | --skip-agents-md | Skip creating AGENTS.md file |
 | --skip-sample-content | Skip the sample content. The pages the scaffold's navigation links to (homepage, section indexes, About, …) are still created, as front-matter-only stubs |
 | --skip-taxonomies | Skip taxonomies configuration and templates |
@@ -142,6 +142,8 @@ Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`,
 | --list-scaffolds | List available built-in scaffolds and exit |
 | -q, --quiet | Suppress info output and the banner (errors still go to stderr) |
 | -j, --json | Emit machine-readable JSON output: the scaffold list with `--list-scaffolds`, otherwise a `{"status","path","scaffold","files_created"}` result |
+
+If `--clean` cannot remove an entry, it reports the filesystem error and stops before scaffolding.
 
 `init` refuses to create scaffold files or directories that would resolve outside the target
 directory through a symlink, and checks every destination before writing, so a refused run
