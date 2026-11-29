@@ -124,11 +124,13 @@ hwaro init my-site --scaffold https://github.com/user/repo/tree/main/docs
 
 Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`, `archetypes/`, and content structure from the repository. Content files keep only front matter (metadata) so you can see the expected page structure without the original body text. A `/tree/<branch>/` URL fetches that branch; otherwise the repository's default branch is used. If any file fails to download, nothing is written and init exits with `HWARO_E_NETWORK`. Set the `GITHUB_TOKEN` environment variable to avoid API rate limits or to fetch from a private repository.
 
+Nested files under `templates/shortcodes/` keep their directory structure.
+
 **Options:**
 
 | Flag | Description |
 |------|-------------|
-| --scaffold TYPE | Built-in (`simple`, `bare`, `blog`, `docs`, `book`) or remote source (`github:user/repo[/path]`, URL) |
+| --scaffold TYPE | Built-in (`simple`, `bare`, `blog`, `docs`, `book`) or remote source (`github:user/repo[/path]`, URL). The last occurrence determines which scaffold is used |
 | --wizard | Run the interactive wizard (TTY only) |
 | --agents MODE | AGENTS.md content mode: `remote` (lightweight, default) or `local` (full embedded reference) |
 | -f, --force | Force creation even if directory is not empty (keeps existing files) |

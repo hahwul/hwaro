@@ -217,6 +217,7 @@ module Hwaro
               else
                 begin
                   scaffold = Config::Options::ScaffoldType.from_string(type)
+                  scaffold_remote = nil
                 rescue ex : ArgumentError
                   # Classify so the Runner emits `Error [HWARO_E_USAGE]: …`
                   # and exits with the documented usage code (2).
