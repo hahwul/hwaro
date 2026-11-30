@@ -241,6 +241,38 @@ describe "hwaro tool check-links" do
     end
   end
 
+  it "ignores multiple HTML comments while inspecting links between them" do
+    Dir.mktmpdir do |project_dir|
+      Dir.mkdir(File.join(project_dir, "content"))
+      File.write(File.join(project_dir, "content", "examples.md"), <<-MARKDOWN)
+        +++
+        title = "Examples"
+        description = "HTML comments"
+        +++
+
+        Text <!-- first --> <!-- [Example](@/comment.md) ![](/comment.png) --> [Real](@/missing.md).
+
+        Text <!-- ` --> [Outside](@/outside.md) `.
+
+        Text <!--
+        Multiline --> <!-- [Another example](@/multiline.md) -->.
+        MARKDOWN
+
+      status, output, _ = run_hwaro(["tool", "check-links", "--internal-only", "--json"], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      dead_links = JSON.parse(output)["dead_internal"].as_a
+      dead_links.map(&.["link"].["url"].as_s).should eq(["@/missing.md", "@/outside.md"])
+
+      status, output, _ = run_hwaro(["tool", "validate", "--json"], chdir: project_dir)
+      status.success?.should be_true
+      findings = JSON.parse(output)["findings"].as_a
+      findings.map(&.["message"].as_s).should eq([
+        "Possible broken internal link: @/missing.md",
+        "Possible broken internal link: @/outside.md",
+      ])
+    end
+  end
+
   it "exits 0 or 1 (no crash) on an initialized project" do
     with_initialized_project do |project_dir|
       status, _, _ = run_hwaro(["tool", "check-links"], chdir: project_dir)

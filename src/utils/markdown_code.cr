@@ -14,7 +14,7 @@ module Hwaro
     module MarkdownCode
       extend self
 
-      INLINE_CODE_SPAN_RE = Content::Processors::InlineMarkdown::INLINE_CODE_SPAN_RE
+      INLINE_CODE_OR_COMMENT_RE = /#{Content::Processors::InlineMarkdown::INLINE_CODE_SPAN_RE.source}|<!--/
 
       # Markdown links inside fenced code blocks or inline code spans are
       # documentation examples (e.g. a `![Diagram](/images/diagram.png)`
@@ -31,33 +31,40 @@ module Hwaro
         in_comment = false
 
         content.each_line(chomp: false) do |line|
-          # HTML comments span lines and can open/close mid-line.
+          offset = 0
           if in_comment
-            if idx = line.index("-->")
-              in_comment = false
-              result << line[(idx + 3)..].gsub(INLINE_CODE_SPAN_RE, "")
-            else
+            unless close = line.byte_index("-->")
               result << '\n'
+              next
             end
-            next
-          end
-
-          if tracker.fence_line?(line)
+            offset = close + 3
+            in_comment = false
+          elsif tracker.fence_line?(line)
             result << '\n'
             next
           end
 
-          stripped = line.gsub(INLINE_CODE_SPAN_RE, "")
-          # A comment opened on this line: keep the text before it.
-          if idx = stripped.index("<!--")
-            if close = stripped.index("-->", idx)
-              stripped = stripped[0...idx] + stripped[(close + 3)..]
-            else
+          # Match spans and comment openers in source order. A backtick in
+          # a comment cannot open a code span that consumes rendered text.
+          options = line.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
+          while match = INLINE_CODE_OR_COMMENT_RE.match_at_byte_index(line, offset, options)
+            start = match.byte_begin(0)
+            result << line.byte_slice(offset, start - offset) << ' '
+            offset = match.byte_end(0)
+            next unless match[0] == "<!--"
+
+            unless close = line.byte_index("-->", offset)
               in_comment = true
-              stripped = stripped[0...idx] + "\n"
+              break
             end
+            offset = close + 3
           end
-          result << stripped
+
+          if in_comment
+            result << '\n'
+          else
+            result << line.byte_slice(offset)
+          end
         end
 
         result.to_s
