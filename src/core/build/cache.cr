@@ -440,20 +440,19 @@ module Hwaro
             invalidated = true
           end
 
-          if invalidated
+          if output_dir_changed
+            # Neither page paths nor relative generated claims from the old
+            # tree can prove ownership in the new one. Even an absolute page
+            # path could appear to belong to the new tree if the roots nest.
+            @mutex.synchronize do
+              @entries.clear
+              @orphaned_outputs.clear
+              @metadata.generated_outputs = [] of String
+            end
+          elsif invalidated
             @mutex.synchronize { discard_entries_recording_outputs }
           end
           @globals_invalidated = invalidated
-
-          # The generated-output claims are paths RELATIVE to the output
-          # directory, so they are meaningless once that directory changes:
-          # rejoined against the new one they name files a different tree
-          # holds. Alternating `-o dist` and `-o preview` would otherwise let
-          # the first build in each tree delete whatever the other tree
-          # happened to have at the same relative path.
-          if output_dir_changed
-            @mutex.synchronize { @metadata.generated_outputs = [] of String }
-          end
 
           if invalidated || @metadata.template_hash != template_hash || @metadata.config_hash != config_hash
             @dirty = true
@@ -869,12 +868,12 @@ module Hwaro
         def clear
           @mutex.synchronize do
             produced = @metadata.generated_outputs
+            output_dir = @metadata.output_dir
             discard_entries_recording_outputs
             @metadata = CacheMetadata.new
-            # Not part of the cache's VALIDITY — a record of what is sitting in
-            # the output directory, which `--full` does not empty when
-            # `--cache` keeps it. Dropping it here would let a `--full --cache`
-            # build lose track of the taxonomy pages the last build wrote.
+            # Keep the cleanup records and the directory they belong to.
+            # A full rebuild may still prune retired outputs from this tree.
+            @metadata.output_dir = output_dir
             @metadata.generated_outputs = produced
             @dirty = true
           end
