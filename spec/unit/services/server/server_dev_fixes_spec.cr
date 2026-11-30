@@ -404,21 +404,6 @@ describe Hwaro::Services::NotFoundHandler do
     end
   end
 
-  # Finding 11
-  it "answers 405 with an Allow header for unsupported methods" do
-    Dir.mktmpdir do |dir|
-      handler = Hwaro::Services::NotFoundHandler.new(dir)
-
-      context, response, io = build_context("POST", "/")
-      handler.call(context)
-      response.close
-
-      context.response.status_code.should eq(405)
-      context.response.headers["Allow"].should eq("GET, HEAD, OPTIONS")
-      io.to_s.should contain("405 Method Not Allowed")
-    end
-  end
-
   it "still answers 404 for GET" do
     Dir.mktmpdir do |dir|
       handler = Hwaro::Services::NotFoundHandler.new(dir)

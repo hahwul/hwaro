@@ -681,6 +681,7 @@ module Hwaro
         handlers << CharsetHandler.new
         handlers << CustomHeadersHandler.new(headers) unless headers.empty?
         handlers << DevCorsHandler.new(cors_hosts)
+        handlers << MethodCheckHandler.new
 
         # Built up front so UnservablePathHandler can delegate to it and reuse
         # the real 404 body; it is still appended last as the fallthrough.

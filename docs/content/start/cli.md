@@ -456,7 +456,7 @@ The site is built with `/myblog/`-prefixed links and served under that same pref
 
 **Request handling:**
 
-- The server answers `GET`, `HEAD`, and `OPTIONS`. Any other method returns `405 Method Not Allowed` with an `Allow: GET, HEAD, OPTIONS` header, rather than the 404 page.
+- The server answers `GET`, `HEAD`, and `OPTIONS`. Any other method returns `405 Method Not Allowed` with an `Allow: GET, HEAD, OPTIONS` header before any directory or mount-point redirects.
 - Malformed request paths (for example a percent-encoded NUL byte) return `400 Bad Request`.
 - `HEAD` returns exactly the same headers as the matching `GET`, including the `Content-Length` of the live-reload-injected HTML, with no body.
 - Text responses (`.txt`, `.json`, `.xml`, `.js`, `.css`, `.svg`, …) always carry `; charset=utf-8`, regardless of file size.

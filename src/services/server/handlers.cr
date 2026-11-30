@@ -180,41 +180,34 @@ module Hwaro
       end
     end
 
-    class NotFoundHandler
+    # Reject unsupported methods before redirects or file handling. OPTIONS
+    # is answered by DevCorsHandler and still needs to appear in Allow.
+    class MethodCheckHandler
       include HTTP::Handler
 
-      # With live reload on, 404 responses embed the reload script too: a
-      # tab parked on a not-yet-rendered URL (a page still building, a
-      # --fast-start deferred page) then refreshes itself the moment its
-      # HTML lands on disk, and build-error overlays reach 404 tabs as well.
-      # Without the script those tabs sat on the 404 forever.
-      # Methods the dev server actually answers. Anything else gets a 405 with
-      # an Allow header instead of a 404: `StaticFileHandler` is built with
-      # `fallthrough: true`, so a POST used to fall through to here and be
-      # reported as "no such page", which reads as a routing bug to anyone
-      # pointing a form or API mock at the dev server.
-      #
-      # OPTIONS is advertised because the server does answer it — just further
-      # up, where `DevCorsHandler` returns its 204 preflight without calling
-      # down the chain. It therefore never reaches the branch below, but the
-      # advertised `Allow` value has to tell the truth about the server.
       ALLOWED_METHODS = "GET, HEAD, OPTIONS"
+
+      def call(context)
+        if context.request.method.in?("GET", "HEAD", "OPTIONS")
+          call_next(context)
+        else
+          context.response.status_code = 405
+          context.response.headers["Allow"] = ALLOWED_METHODS
+          context.response.content_type = "text/plain; charset=utf-8"
+          context.response.print "405 Method Not Allowed"
+        end
+      end
+    end
+
+    # Inject live reload into 404 pages so tabs awaiting generated output
+    # refresh when their page is built and can display build errors.
+    class NotFoundHandler
+      include HTTP::Handler
 
       def initialize(@public_dir : String, @injector : LiveReloadInjectHandler? = nil)
       end
 
       def call(context)
-        method = context.request.method
-        unless method == "GET" || method == "HEAD" || method == "OPTIONS"
-          # No HEAD guard needed here: HEAD is in the allowed set above, so it
-          # can never reach this branch.
-          context.response.status_code = 405
-          context.response.headers["Allow"] = ALLOWED_METHODS
-          context.response.content_type = "text/plain; charset=utf-8"
-          context.response.print "405 Method Not Allowed"
-          return
-        end
-
         context.response.status_code = 404
         context.response.content_type = "text/html; charset=utf-8"
 
@@ -228,7 +221,7 @@ module Hwaro
         # every keep-alive client: it read the 404 page as the start of the
         # next response. Set the length explicitly and return.
         context.response.content_length = body.bytesize
-        return if method == "HEAD"
+        return if context.request.method == "HEAD"
         context.response.print body
       end
     end
