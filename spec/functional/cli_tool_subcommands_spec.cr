@@ -208,7 +208,7 @@ describe "hwaro tool unused-assets" do
 end
 
 describe "hwaro tool check-links" do
-  it "agrees with validate about which links are outside code fences" do
+  it "agrees with validate about links outside code blocks and spans" do
     Dir.mktmpdir do |project_dir|
       Dir.mkdir(File.join(project_dir, "content"))
       File.write(File.join(project_dir, "content", "examples.md"), <<-MARKDOWN)
@@ -226,7 +226,7 @@ describe "hwaro tool check-links" do
         > ~~~text
         > [Quoted example](@/quoted.md)
 
-        [Real link](@/missing.md)
+        Use `` `sample` [Inline example](@/inline.md) ![](/inline.png) `` and [Real link](@/missing.md)
         MARKDOWN
 
       status, output, _ = run_hwaro(["tool", "check-links", "--internal-only", "--json"], chdir: project_dir)
