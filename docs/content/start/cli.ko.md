@@ -94,6 +94,7 @@ hwaro init my-site --scaffold book
 
 `init`이 `.gitignore`를 만들 때는 `config.toml`에 지정된 프로젝트 내부의 빌드 출력
 디렉터리도 추가합니다. `--force`로 기존 설정을 보존할 때도 해당 설정을 읽습니다.
+절대 경로가 프로젝트 안을 가리키면 프로젝트 기준 상대 경로로 기록합니다.
 
 **대화형 모드:**
 
@@ -149,12 +150,15 @@ API 요청 제한을 피하거나 비공개 저장소에서 가져오려면 `GIT
 | --skip-agents-md | AGENTS.md 파일 생성 생략 |
 | --skip-sample-content | 샘플 콘텐츠 생략. 스캐폴드 내비게이션이 가리키는 페이지(홈, 섹션 인덱스, About 등)는 프론트 매터만 있는 스텁으로 생성 |
 | --skip-taxonomies | 택소노미 설정과 템플릿 생략 |
-| --include-multilingual LANGS | 다국어 지원 활성화 (예: `en,ko,ja`). 중복 코드는 경고와 함께 제거됩니다 |
+| --include-multilingual LANGS | 두 개 이상의 언어 코드로 다국어 지원 활성화 (예: `en,ko,ja`). 빈 목록은 사용법 오류입니다. 중복 코드는 경고와 함께 제거됩니다 |
 | --minimal-config | 주석과 선택 섹션 없는 최소 `config.toml` 생성 (`--full-config`와 함께 쓸 수 없음) |
 | --full-config | 모든 주석과 선택 섹션을 포함한 전체 `config.toml` 생성 (탐색성 최대). `--force`로 유지되는 기존 `config.toml`은 수정하지 않음 |
 | --list-scaffolds | 사용 가능한 내장 스캐폴드 목록 출력 후 종료 |
 | -q, --quiet | 정보 출력과 배너 숨김 (오류는 stderr로 계속 출력) |
 | -j, --json | 기계가 읽을 수 있는 JSON 출력: `--list-scaffolds`와 함께면 스캐폴드 목록, 그 외에는 `{"status","path","scaffold","files_created"}` 결과 |
+
+짧은 옵션은 묶어서 쓸 수 있습니다. 예를 들어 `hwaro init my-site -fj`는
+강제 초기화 결과를 JSON으로 출력합니다.
 
 `--clean`으로 삭제할 수 없는 항목이 있으면 파일 시스템 오류를 보고하고 스캐폴드를 만들기 전에 중단합니다.
 

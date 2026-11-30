@@ -45,6 +45,64 @@ describe "hwaro init --json" do
     end
   end
 
+  it "emits only JSON when -j is bundled with -f" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "keep.txt"), "keep")
+      code, doc, _ = init_run(dir, ["init", ".", "-fj"])
+
+      code.should eq(Hwaro::Errors::EXIT_SUCCESS)
+      JSON.parse(doc)["status"].as_s.should eq("ok")
+      File.read(File.join(dir, "keep.txt")).should eq("keep")
+    end
+  end
+
+  it "emits a JSON usage error when a malformed option precedes bundled -j" do
+    Dir.mktmpdir do |dir|
+      code, doc, _ = init_run(dir, ["init", "site", "--scaffold", "zzz", "-jf"])
+
+      code.should eq(Hwaro::Errors::EXIT_USAGE)
+      JSON.parse(doc)["error"]["code"].as_s.should eq(Hwaro::Errors::HWARO_E_USAGE)
+      Dir.children(dir).should be_empty
+    end
+  end
+
+  it "treats a bundle after -- as a path" do
+    Dir.mktmpdir do |dir|
+      code, output, _ = init_run(dir, ["init", "--", "-fj"])
+
+      code.should eq(Hwaro::Errors::EXIT_SUCCESS)
+      output.should contain("scaffold")
+      File.file?(File.join(dir, "-fj", "config.toml")).should be_true
+    end
+  end
+
+  it "rejects a language list with no codes before writing files" do
+    Dir.mktmpdir do |dir|
+      ["", " , , "].each do |langs|
+        code, doc, _ = init_run(dir, ["init", "site", "--include-multilingual=#{langs}", "--json"])
+
+        code.should eq(Hwaro::Errors::EXIT_USAGE)
+        JSON.parse(doc)["error"]["message"].as_s.should contain("at least one language code")
+        Dir.children(dir).should be_empty
+      end
+    end
+  end
+
+  {% unless flag?(:windows) %}
+    it "emits UTF-8 JSON for invalid byte sequences in text options" do
+      Dir.mktmpdir do |dir|
+        %w[--scaffold --agents --include-multilingual].each do |flag|
+          code, doc, _ = init_run(dir, ["init", "site", flag, "\xE9", "--json"])
+
+          code.should eq(Hwaro::Errors::EXIT_USAGE)
+          doc.valid_encoding?.should be_true
+          JSON.parse(doc)["error"]["message"].as_s.should contain("#{flag} value is not valid UTF-8")
+          Dir.children(dir).should be_empty
+        end
+      end
+    end
+  {% end %}
+
   it "keeps the scaffold-list hint off stdout when --scaffold is unknown" do
     Dir.mktmpdir do |dir|
       # The invalid-scaffold path logs "Available scaffolds:" before raising;
