@@ -94,7 +94,8 @@ hwaro init my-site --scaffold book
 ```
 
 When `init` creates `.gitignore`, it includes the project-local build output directory
-from `config.toml`, including when `--force` keeps an existing config.
+from `config.toml`, including when `--force` keeps an existing config. An absolute
+output path inside the project is written as a project-relative ignore pattern.
 
 **Interactive mode:**
 
@@ -143,12 +144,15 @@ Nested files under `templates/shortcodes/` keep their directory structure.
 | --skip-agents-md | Skip creating AGENTS.md file |
 | --skip-sample-content | Skip the sample content. The pages the scaffold's navigation links to (homepage, section indexes, About, …) are still created, as front-matter-only stubs |
 | --skip-taxonomies | Skip taxonomies configuration and templates |
-| --include-multilingual LANGS | Enable multilingual support (e.g., `en,ko,ja`). Repeated codes are dropped with a warning |
+| --include-multilingual LANGS | Enable multilingual support with two or more language codes (e.g., `en,ko,ja`). An empty list is a usage error. Repeated codes are dropped with a warning |
 | --minimal-config | Generate minimal `config.toml` without comments or optional sections (cannot be combined with `--full-config`) |
 | --full-config | Generate full `config.toml` with every comment and optional section (maximum discoverability). An existing `config.toml` kept by `--force` is not modified |
 | --list-scaffolds | List available built-in scaffolds and exit |
 | -q, --quiet | Suppress info output and the banner (errors still go to stderr) |
 | -j, --json | Emit machine-readable JSON output: the scaffold list with `--list-scaffolds`, otherwise a `{"status","path","scaffold","files_created"}` result |
+
+Short options can be bundled, for example `hwaro init my-site -fj` for forced
+initialization with JSON output.
 
 If `--clean` cannot remove an entry, it reports the filesystem error and stops before scaffolding.
 

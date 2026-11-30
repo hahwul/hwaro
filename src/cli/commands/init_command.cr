@@ -72,14 +72,7 @@ module Hwaro
         @scaffold_given = false
 
         def run(args : Array(String))
-          # `--json` has to take effect BEFORE parsing. `parse_options` prints
-          # the scaffold list through `Logger.info` on an unknown `--scaffold`
-          # and `Initializer` prints the whole create/exist tree, so leaving
-          # JSON mode until after the parse let human text share stdout with
-          # the machine payload. Detected from the raw argv the same way
-          # `Runner.emit_hwaro_error` does.
-          # Only flags before `--`: `hwaro init -- --json` names a directory.
-          if Runner.json_flag?(args)
+          if json_requested?(args)
             @json_output = true
             Runner.enable_json_mode!
           end
@@ -115,6 +108,21 @@ module Hwaro
           end
 
           run_initializer(options)
+        end
+
+        # Discover JSON mode before option validation can fail. Using the same
+        # flag definitions lets OptionParser handle short bundles, flag values,
+        # and the `--` separator just as it does during the actual parse.
+        private def json_requested?(args : Array(String)) : Bool
+          requested = false
+          OptionParser.parse(args.dup) do |parser|
+            FLAGS.each do |flag|
+              CLI.register_flag(parser, flag) { |_| requested = true if flag == JSON_FLAG }
+            end
+            parser.invalid_option { |_| }
+            parser.missing_option { |_| }
+          end
+          requested
         end
 
         # Run the initializer and, under `--json`, emit the single result
@@ -198,6 +206,7 @@ module Hwaro
             parser.on("-f", "--force", "Allow init even if directory is not empty (keeps existing files)") { force = true }
             parser.on("--clean", "Remove existing files in target before scaffolding (implies --force; refuses /, the home directory, and targets with a .git entry anywhere inside)") { clean = true }
             parser.on("--scaffold TYPE", "Scaffold type or remote source (e.g., blog, github:user/repo)") do |type|
+              CLI.utf8_flag!("--scaffold", type)
               @scaffold_given = true
               if Services::Scaffolds::Remote.remote?(type)
                 # Validate the shorthand/URL now rather than at fetch time:
@@ -237,8 +246,10 @@ module Hwaro
               end
             end
             parser.on("--include-multilingual LANGS", "Enable multilingual support (e.g., en,ko)") do |langs|
+              CLI.utf8_flag!("--include-multilingual", langs)
               parsed = langs.split(",").map(&.strip).reject(&.empty?)
               begin
+                raise ArgumentError.new("--include-multilingual requires at least one language code.") if parsed.empty?
                 parsed.each { |code| Config::Options::InitOptions.validate_language_code!(code) }
               rescue ex : ArgumentError
                 # Classify so the Runner emits `Error [HWARO_E_USAGE]: …`
@@ -266,6 +277,7 @@ module Hwaro
             parser.on("--minimal-config", "Generate minimal config.toml without comments and optional sections") { minimal_config = true }
             parser.on("--full-config", "Generate full config.toml with all comments and optional sections (maximum discoverability)") { full_config = true }
             parser.on("--agents MODE", "AGENTS.md content mode: remote (default) or local") do |mode|
+              CLI.utf8_flag!("--agents", mode)
               agents_mode = Config::Options::AgentsMode.from_string(mode)
             rescue ex : ArgumentError
               raise Hwaro::HwaroError.new(

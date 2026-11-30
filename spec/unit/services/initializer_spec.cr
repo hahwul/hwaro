@@ -154,6 +154,35 @@ describe Hwaro::Services::Initializer do
           File.read(config_path).should eq(config)
         end
       end
+
+      it "ignores an absolute build output path inside the project" do
+        Dir.mktmpdir do |target|
+          output_dir = File.join(target, "build", "release")
+          config_path = File.join(target, "config.toml")
+          config = "[build]\noutput_dir = #{output_dir.to_json}\n"
+          File.write(config_path, config)
+
+          Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, force: true))
+
+          gitignore = File.read(File.join(target, ".gitignore"))
+          gitignore.lines.should contain("/build/release/")
+          gitignore.lines.should_not contain("/public/")
+          File.read(config_path).should eq(config)
+        end
+      end
+
+      it "omits an absolute build output path outside the project" do
+        Dir.mktmpdir do |dir|
+          target = File.join(dir, "site")
+          Dir.mkdir(target)
+          output_dir = File.join(dir, "site-preview", "release")
+          File.write(File.join(target, "config.toml"), "[build]\noutput_dir = #{output_dir.to_json}\n")
+
+          Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, force: true))
+
+          File.read(File.join(target, ".gitignore")).should_not contain("# Build output")
+        end
+      end
     end
 
     describe "--force option" do

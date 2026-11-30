@@ -624,7 +624,7 @@ module Hwaro
         end
 
         String.build do |io|
-          if output_dir = scaffold_output_dir(config_content)
+          if output_dir = scaffold_output_dir(config_content, File.dirname(config_path))
             io << "# Build output (`hwaro build`)\n"
             io << '/'
             output_dir.each_char do |char|
@@ -643,7 +643,7 @@ module Hwaro
       # Git ignore patterns use forward slashes and don't normalize dot
       # segments. Omit paths outside the project or unrepresentable on one
       # line, and follow the build's public/ fallback for invalid relative paths.
-      private def scaffold_output_dir(config_content : String) : String?
+      private def scaffold_output_dir(config_content : String, project_dir : String) : String?
         dir = TOML.parse(config_content)["build"]?
           .try(&.as_h?)
           .try(&.["output_dir"]?)
@@ -652,8 +652,13 @@ module Hwaro
         return "public" if dir.empty?
         return if dir.each_char.any?(&.in?('\0', '\r', '\n'))
         path = Path[dir].normalize
-        return if path.anchor
-        return "public" if path.parts.first? == ".."
+        if path.anchor
+          return unless path.absolute?
+          path = path.relative_to?(File.expand_path(project_dir)) || return
+          return if path.parts.first? == ".."
+        elsif path.parts.first? == ".."
+          return "public"
+        end
 
         return if path.to_s == "."
         path.to_posix(mappings: false).to_s
