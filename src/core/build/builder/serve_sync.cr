@@ -259,26 +259,28 @@ module Hwaro
         end
 
         # `load_data(path="static/prices.json")` / `load_data("…")` with a
-        # literal path — the only form a template scan can resolve.
+        # literal path — detectable before the template is rendered.
         LOAD_DATA_LITERAL_RE = /\bload_data\s*\(\s*(?:path\s*=\s*)?(?:"([^"]+)"|'([^']+)')/
 
         # True when a template reads one of `paths` (watcher paths such as
-        # `static/prices.json`) through a literal `load_data()` path. Files
-        # under `data/` take the full-rebuild lane already; one anywhere else
-        # rides the static or content-asset lane, which only copies it, so
-        # every page printing the data kept the pre-edit values. A path built
-        # at render time (`load_data(path=page.extra.file)`) is not seen.
+        # `static/prices.json`) through `load_data()`.
         def load_data_source_changed?(paths : Array(String)) : Bool
           return false if paths.empty?
           sources = load_data_sources
           paths.any? { |path| sources.includes?(Path[path].normalize.to_s) }
         end
 
-        # Every literal `load_data()` path in the templates, normalized. The
-        # watcher stamps the ones outside its roots (`extra/menu.json`) like
-        # include sources, or editing one never rebuilt anything.
+        # Paths seen by load_data(), including runtime expressions. Cached
+        # pages may not render at startup, so recover their data paths from
+        # the cache's file dependencies. Literal paths cover deferred pages.
         def load_data_sources : Set(String)
-          sources = Set(String).new
+          engine = Content::Processors::TemplateEngine
+          sources = engine.load_data_sources
+          @cache.try &.render_input_keys.each do |key|
+            if (path = key.lchop?(Content::Processors::TemplateEngine::FILE_READ_PREFIX)) && engine.data_format(path)
+              sources << path
+            end
+          end
           @templates.try &.each_value do |source|
             next unless source.includes?("load_data")
             source.scan(LOAD_DATA_LITERAL_RE) do |match|

@@ -116,7 +116,8 @@ module Hwaro
         # Explicit read sources, listed once per diff and only when an ignored
         # path shows up (see content_ignored?).
         read_sources = [] of Set(String)
-        render_sources = watched_render_sources unless @extra_watch_roots.empty?
+        data_sources = @builder.load_data_sources
+        og_sources = @builder.og_image_assets unless @extra_watch_roots.empty?
         hidden = ->(path : String) do
           if content_ignored?(path) && !colocated_asset_source?(path) && !lexers_path?(path)
             sources = read_sources.first? || explicit_read_sources.tap { |found| read_sources << found }
@@ -132,7 +133,7 @@ module Hwaro
           next if old_stamp == new_stamp # unchanged (cheapest test first)
           next if hidden.call(path)
           if old_stamp
-            render_dependency = !!render_sources.try(&.includes?(path)) && extra_watch_root?(path)
+            render_dependency = data_sources.includes?(path) || (!!og_sources.try(&.includes?(path)) && extra_watch_root?(path))
             if watched_config_file?(path)
               # A config stamp that moved only because OUR OWN last build
               # rewrote it byte-identically is the #760 config loop:
@@ -152,8 +153,7 @@ module Hwaro
               # again. Dropping it lets the changeset settle to empty.
               next
             elsif render_dependency
-              # A literal load_data() input or an OG image asset still needs a
-              # full rebuild when it shares a watch root with bundle inputs.
+              # Rendered pages need new data or a regenerated OG image.
               modified_data << path
             else
               classify_modified(path, modified_content, modified_content_files, modified_templates, modified_static, modified_data)
@@ -161,10 +161,9 @@ module Hwaro
           elsif watched_root_path?(path) || watched_config_file?(path)
             # New file (exists now, didn't before)
             added_files << path
-          elsif @builder.include_source_stale?(path, new_stamp[2])
-            # An include source stamped for the first time is a new
-            # dependency, not a change — unless it moved after the build read
-            # it (an edit during the build or before this first scan).
+          elsif @builder.include_source_stale?(path, new_stamp[2]) || Content::Processors::TemplateEngine.load_data_source_stale?(path, new_stamp[2])
+            # A newly learned source only counts as changed if it moved
+            # after the build read it and before this first scan.
             classify_modified(path, modified_content, modified_content_files, modified_templates, modified_static, modified_data)
           end
         end
@@ -208,10 +207,6 @@ module Hwaro
         sources = @builder.load_data_sources
         @builder.include_sources.each { |path| sources << Path.posix(path).normalize.to_s }
         sources
-      end
-
-      private def watched_render_sources : Set(String)
-        @builder.load_data_sources.concat(@builder.og_image_assets)
       end
 
       private def colocated_asset_source?(path : String) : Bool
@@ -504,7 +499,8 @@ module Hwaro
         now_ms = Time.utc.to_unix_ms
         racy = Set(String).new
         dirs_to_watch = Server::WATCH_ROOTS + @extra_watch_roots
-        render_sources = watched_render_sources
+        data_sources = @builder.load_data_sources
+        og_sources = @builder.og_image_assets
 
         dirs_to_watch.each do |dir|
           next unless watchable_root?(dir)
@@ -541,7 +537,7 @@ module Hwaro
               info = File.info?(file, follow_symlinks: true) if symlink
               next if info.nil? || !info.type.file?
               target = symlink ? File.realpath(file) : nil
-              render_dependency = render_sources.includes?(file) && extra_watch_root?(file)
+              render_dependency = data_sources.includes?(file) || (og_sources.includes?(file) && extra_watch_root?(file))
               digest = watch_digest(file, info, prev, now_ms, racy, target, render_dependency)
               mtimes[file] = {info.modification_time, info.size.to_i64, digest, target}
             rescue ex
@@ -550,17 +546,21 @@ module Hwaro
           end
         end
 
-        # Files an include call, a transclusion, a literal `load_data()` or
+        # Files an include call, a transclusion, `load_data()` or
         # the auto OG images read from outside the roots
         # (`examples/site/config.toml`), learned from the last build. Stamped
         # one by one; a missing one gets MISSING_STAMP, so creating it later
         # registers as a change.
-        render_sources.concat(@builder.include_sources).each do |path|
+        data_sources.concat(og_sources).concat(@builder.include_sources).each do |path|
           next if watched_root_path?(path) || Server.watcher_ignored?(path)
           next if Utils::PathUtils.absolute?(path) || Utils::PathUtils.escapes_parent?(path)
           begin
             info = File.info?(path)
-            mtimes[path] = info && info.file? ? {info.modification_time, info.size.to_i64, watch_digest(path, info, prev, now_ms, racy), nil} : MISSING_STAMP
+            if info && info.file? && Utils::PathUtils.resolves_within?(path, Dir.current)
+              mtimes[path] = {info.modification_time, info.size.to_i64, watch_digest(path, info, prev, now_ms, racy), nil}
+            else
+              mtimes[path] = MISSING_STAMP
+            end
           rescue ex
             Logger.debug "Failed to read file info for #{path}: #{ex.message}"
           end

@@ -135,7 +135,7 @@ The development server (`hwaro serve`) uses a more targeted incremental strategy
 | Content files only | Re-parse and re-render only affected pages + neighbors, plus any listing page the edit changed (see below) |
 | Template files only | Re-render only pages whose template closure includes an edited template (all pages when tracking is off, the graph has dynamic references, or the edited file is under `templates/hooks/`); a full rebuild when the edited file is a `[[content.generate]]` `body_template` or a partial it includes |
 | Config file | Full rebuild |
-| Static files only | Copy only changed files; a full rebuild when a file lands where the build writes a page or a generated file (`robots.txt`, a feed, a taxonomy page, an alias stub, …), feeds a cache-busting `?v=` hash, or is read by a literal `load_data()` path in a template |
+| Static files only | Copy only changed files; a full rebuild when a file lands where the build writes a page or a generated file (`robots.txt`, a feed, a taxonomy page, an alias stub, …), feeds a cache-busting `?v=` hash, or is read by `load_data()` in a template |
 
 A **listing page** is one whose template closure renders a global set — the
 homepage's "latest posts" loop over `site.pages`, an archive, a paginated
@@ -156,9 +156,10 @@ excerpts) still re-renders just the edited page.
 
 Serve also watches an `[assets] source_dir` that lives outside `static/`, so
 bundle sources kept in their own directory rebuild on save like any other
-asset. A file a template reads through a literal `load_data()` path, and the
-`[og.auto_image]` logo and background image, are watched wherever they live;
-saving one runs a full rebuild, including inside the asset source directory.
+asset. Serve also watches files read by `load_data()` inside the project,
+including paths computed when templates render. An edit, removal, or creation
+of a previously missing input triggers a full rebuild. The `[og.auto_image]`
+logo and background image also trigger full rebuilds when edited.
 
 A file symlink in a watched directory triggers a rebuild when it resolves to a different target, even if both targets have the same modification time and size.
 
