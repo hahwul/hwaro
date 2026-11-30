@@ -403,7 +403,7 @@ describe Hwaro::Content::Seo::Pwa do
         content = File.read(File.join(dir, "sw.js"))
         # Cache name is a content hash (hex), not a wall-clock timestamp, so
         # identical input yields byte-identical sw.js across builds.
-        content.should match(/CACHE_NAME = 'hwaro-[0-9a-f]+'/)
+        content.should match(/CACHE_NAME = CACHE_PREFIX \+ '[0-9a-f]+'/)
         content.should_not contain("hwaro-v1")
 
         # Regenerating from identical input must produce the same cache name.
@@ -478,6 +478,27 @@ describe Hwaro::Content::Seo::Pwa do
         content.should contain("addEventListener")
         content.should contain("install")
         content.should contain("fetch")
+      end
+    end
+
+    it "scopes cache cleanup and fetch lookups to the registered worker" do
+      {"cache-first", "network-first", "stale-while-revalidate"}.each do |strategy|
+        Dir.mktmpdir do |dir|
+          site = make_site(<<-TOML)
+            [pwa]
+            enabled = true
+            cache_strategy = "#{strategy}"
+            TOML
+
+          Hwaro::Content::Seo::Pwa.generate(site, dir)
+
+          worker = File.read(File.join(dir, "sw.js"))
+          worker.should contain("encodeURIComponent(self.registration.scope) + ':'")
+          worker.should contain("name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME")
+          worker.should contain("caches.match(request, { cacheName: CACHE_NAME })")
+          worker.scan("caches.match(").size.should eq(1)
+          worker.should contain("matchCached(event.request)")
+        end
       end
     end
 
@@ -597,7 +618,7 @@ describe Hwaro::Content::Seo::Pwa do
         worker = File.read(File.join(dir, "sw.js"))
         worker.scan(%r{"/repo/guide/\?v=2"}).size.should eq(1)
         worker.should_not contain(%("/repo/guide?v=2"))
-        worker.should contain(%(caches.match("/repo/guide/")))
+        worker.should contain(%(matchCached("/repo/guide/")))
       end
     end
 
@@ -650,7 +671,7 @@ describe Hwaro::Content::Seo::Pwa do
         # The missing offline page is dropped from precache...
         content.should_not contain("/nope-offline.html")
         # ...and the navigation fallback uses the root instead.
-        content.should contain(%(caches.match("/")))
+        content.should contain(%(matchCached("/")))
       end
     end
 
@@ -666,7 +687,7 @@ describe Hwaro::Content::Seo::Pwa do
         Hwaro::Content::Seo::Pwa.generate(site, dir)
 
         content = File.read(File.join(dir, "sw.js"))
-        content.should contain(%(caches.match("/offline.html")))
+        content.should contain(%(matchCached("/offline.html")))
       end
     end
 
@@ -717,9 +738,9 @@ describe Hwaro::Content::Seo::Pwa do
           # The hardcoded root fallback must follow the subpath too. The
           # fallback chains via .then — `match(a) || match(b)` compares
           # Promises (always truthy), which made the root fallback dead code.
-          content.should contain(%(caches.match("/myrepo/offline.html").then(offline => offline || caches.match("/myrepo/"))))
+          content.should contain(%(matchCached("/myrepo/offline.html").then(offline => offline || matchCached("/myrepo/"))))
           # No bare-root key should leak through.
-          content.should_not contain(%(caches.match("/")))
+          content.should_not contain(%(matchCached("/")))
         end
       end
 
@@ -739,7 +760,7 @@ describe Hwaro::Content::Seo::Pwa do
 
           content = File.read(File.join(dir, "sw.js"))
           navigate = content.index!("event.request.mode === 'navigate'")
-          navigate.should be < content.index!("caches.match(event.request)")
+          navigate.should be < content.index!("matchCached(event.request)")
           content[navigate, 200].should contain("fetch(event.request).catch(")
         end
       end

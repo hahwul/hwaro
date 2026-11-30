@@ -55,7 +55,7 @@ private def precache_urls(sw_source : String) : Array(String)
 end
 
 private def cache_name(sw_source : String) : String
-  sw_source[/CACHE_NAME = '([^']+)'/, 1]
+  sw_source[/CACHE_NAME = CACHE_PREFIX \+ '([^']+)'/, 1]
 end
 
 describe "PWA generation phase order (A3/A10)" do
@@ -110,7 +110,7 @@ describe "PWA generation phase order (A3/A10)" do
         precache_urls(worker).should eq([
           "/project/about/", "/project/about/?view=compact", "https://cdn.example.com/app.js",
         ])
-        worker.should contain(%(caches.match("/project/about/")))
+        worker.should contain(%(matchCached("/project/about/")))
         manifest = JSON.parse(File.read("public/manifest.json"))
         manifest["start_url"].should eq("/project/about#intro")
       end
