@@ -296,6 +296,51 @@ describe "build: dotted names outside content/" do
   end
 end
 
+describe "build: a page file where another page needs a directory" do
+  it "honors source order with either path shape first" do
+    {false, true}.each do |nested_first|
+      first = nested_first ? "index.html/child" : "/"
+      second = nested_first ? "/" : "index.html/child"
+      log = with_captured_log do
+        build_site(
+          DOTS_CONFIG + "\n[sitemap]\nenabled = true\n",
+          content_files: {
+            "a.md" => "+++\npath = #{first.inspect}\n+++\nFirst page",
+            "b.md" => "+++\npath = #{second.inspect}\n+++\nSecond page",
+          },
+          template_files: {"page.html" => "{{ content }}"},
+          parallel: nested_first,
+        ) do
+          file = nested_first ? "public/index.html/child/index.html" : "public/index.html"
+          File.read(file).should contain("First page")
+          planned = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+          planned.select { |entry| entry.kind == "page" }.map(&.source).should eq(["content/a.md"])
+          sitemap = File.read("public/sitemap.xml")
+          sitemap.includes?("http://localhost/index.html/child").should eq(nested_first)
+        end
+      end
+      log.should contain("'b.md' collides with 'a.md' (a file where the other needs a directory)")
+    end
+  end
+
+  it "publishes a previously suppressed page once its blocking file is retired" do
+    build_site(
+      DOTS_CONFIG,
+      content_files: {
+        "index.md" => "Home",
+        "other.md" => "+++\npath = \"index.html/child\"\n+++\nNested page",
+      },
+      template_files: {"page.html" => "{{ content }}"},
+      cache: true,
+    ) do |_, builder|
+      File.file?("public/index.html").should be_true
+      File.delete("content/index.md")
+      builder.run(Hwaro::Config::Options::BuildOptions.new(cache: true)).should be_true
+      File.read("public/index.html/child/index.html").should contain("Nested page")
+    end
+  end
+end
+
 describe "build: alias targets that name the same file" do
   # `/foo/`, `/foo/index.html` and `/foo/index.htm` are one file on disk, so
   # they must share a collision key. `aliases = ["/index.html"]` kept its own
