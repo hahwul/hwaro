@@ -299,6 +299,52 @@ describe "Cache: Full rebuild flag" do
   end
 end
 
+describe "Cache: Changing output directories" do
+  it "does not prune a static path from a different tree during a full rebuild" do
+    build_site(
+      BASIC_CONFIG,
+      content_files: {"post.md" => "Post body"},
+      template_files: {"page.html" => "{{ content }}"},
+      static_files: {"keep.txt" => "Published static file"},
+      output_dir: "dist",
+      cache: true,
+    ) do
+      File.delete("static/keep.txt")
+      FileUtils.mkdir_p("preview")
+      File.write("preview/keep.txt", "Existing preview file")
+
+      builder = Hwaro::Core::Build::Builder.new
+      Hwaro::Content::Hooks.all.each { |hook| builder.register(hook) }
+      builder.run(Hwaro::Config::Options::BuildOptions.new(output_dir: "preview", cache: true, full: true)).should be_true
+
+      File.read("preview/keep.txt").should eq("Existing preview file")
+      File.read("preview/post/index.html").should contain("Post body")
+      File.read("dist/keep.txt").should eq("Published static file")
+    end
+  end
+
+  it "does not prune page paths from the old tree that lie inside the new tree" do
+    build_site(
+      BASIC_CONFIG,
+      content_files: {"post.md" => "+++\npath = \"preview/keep\"\n+++\nPost body"},
+      template_files: {"page.html" => "{{ content }}"},
+      output_dir: "dist",
+      cache: true,
+    ) do
+      File.delete("content/post.md")
+      preserved = "dist/preview/keep/index.html"
+      File.read(preserved).should contain("Post body")
+      File.write(preserved, "Existing preview file")
+
+      builder = Hwaro::Core::Build::Builder.new
+      Hwaro::Content::Hooks.all.each { |hook| builder.register(hook) }
+      builder.run(Hwaro::Config::Options::BuildOptions.new(output_dir: "dist/preview", cache: true)).should be_true
+
+      File.read(preserved).should eq("Existing preview file")
+    end
+  end
+end
+
 describe "Cache: Content checksum verification" do
   it "detects change via checksum even if mtime is ambiguous" do
     Dir.mktmpdir do |dir|

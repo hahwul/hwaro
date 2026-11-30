@@ -197,6 +197,10 @@ scratch on every switch. `hwaro serve --cache` keeps a separate cache (see
 below), so a serve session never costs the next `hwaro build --cache` its
 record of `public/`.
 
+When you switch output directories, Hwaro keeps existing files in a directory
+it would leave intact on a cold build. This also applies with `--full` and when
+the new output directory is nested inside the previous one.
+
 If a generated search index, search shard, or feed is deleted from the output
 directory, the next `--cache` build recreates it from rendered page content.
 
