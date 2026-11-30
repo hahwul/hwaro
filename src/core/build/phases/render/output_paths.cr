@@ -151,20 +151,13 @@ module Hwaro::Core::Build::Phases::Render
             next
           end
 
-          # A file cannot sit where another output needs a directory. A stub
-          # that is a FILE (`/legacy.html`) loses to whatever is already
-          # published under that name (`legacy.html/index.html`,
-          # `legacy.html/post/index.html`), and any stub loses to an earlier
-          # stub file on its own path (`/o.html/sub/` after `/o.html`).
-          # Unarbitrated, the second writer failed the build with an I/O
-          # error. A page's alias onto its own path is dropped by
-          # `each_alias_output`.
-          stub_file = !(file_key == "index.html" || file_key.ends_with?("/index.html"))
-          clash = nil
-          if stub_file
-            dirs = (claimed_dirs ||= output_dirs(by_file))
-            clash = dirs[Utils::PathUtils.output_fold_key(file_key)]?.try { |spelling, dir_owner, alias_claim| {dir_owner, spelling == file_key, alias_claim} }
-          end
+          # Every stub writes a file, including a pretty alias such as
+          # `/old/` that writes `old/index.html`. Reject a stub when that
+          # file is a directory claimed by a page or an earlier alias, or
+          # when a parent directory was claimed as an earlier alias file.
+          dirs = (claimed_dirs ||= output_dirs(by_file))
+          fold_key = Utils::PathUtils.output_fold_key(file_key)
+          clash = dirs[fold_key]?.try { |spelling, dir_owner, alias_claim| {dir_owner, spelling == file_key, alias_claim} }
           unless clash || stub_files.empty?
             dir = File.dirname(file_key)
             until dir == "."
@@ -195,7 +188,6 @@ module Hwaro::Core::Build::Phases::Render
             end
           end
 
-          fold_key = Utils::PathUtils.output_fold_key(file_key)
           if (prev_path = by_fold[fold_key]?) && prev_path != page.path
             Logger.warn "Duplicate alias output path '#{norm}' — alias on '#{page.path}' differs from '#{prev_path}' only in letter case or Unicode form, which name the same file on macOS and Windows"
             folds_case = Utils::PathUtils.case_folding_fs?(Dir.current) if folds_case.nil?
@@ -208,8 +200,8 @@ module Hwaro::Core::Build::Phases::Render
           end
 
           by_file[file_key] = page.path
-          stub_files[Utils::PathUtils.output_fold_key(file_key)] ||= {file_key, page.path} if stub_file
-          claimed_dirs.try { |claimed| claim_output_dirs(claimed, file_key, page.path) }
+          stub_files[fold_key] ||= {file_key, page.path}
+          claim_output_dirs(dirs, file_key, page.path)
         end
 
         winners[norm] = page.path

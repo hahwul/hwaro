@@ -380,6 +380,29 @@ describe "build: alias targets that name the same file" do
       log.should contain("alias on 'zz.md' collides with 'legacy.html/post.md'")
     end
 
+    it "yields when an index.html redirect names a directory an authored page needs" do
+      {
+        {"/index.html", "index.html/child"},
+        {"/old/", "old/index.html/child"},
+      }.each do |redirect, nested_path|
+        log = with_captured_log do
+          build_site(
+            DOTS_CONFIG,
+            content_files: {
+              "alias.md"  => "+++\naliases = [#{redirect.inspect}]\n+++\nAlias page",
+              "nested.md" => "+++\npath = #{nested_path.inspect}\n+++\nNested page",
+            },
+            template_files: {"page.html" => "{{ content }}"},
+          ) do
+            File.read("public/#{nested_path}/index.html").should contain("Nested page")
+            planned = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+            planned.select { |entry| entry.kind == "alias" }.should be_empty
+          end
+        end
+        log.should contain("alias on 'alias.md' collides with 'nested.md' (a file where the other needs a directory)")
+      end
+    end
+
     it "keeps a sibling alias when another directory differs only by case" do
       build_site(
         DOTS_CONFIG,
@@ -421,6 +444,8 @@ describe "build: alias targets that name the same file" do
       {
         {"/o.html", "/o.html/sub/", "public/o.html"},
         {"/o.html/index.html", "/o.html", "public/o.html/index.html"},
+        {"/o/", "/o/index.html/sub/", "public/o/index.html"},
+        {"/o/index.html/sub/", "/o/", "public/o/index.html/sub/index.html"},
       }.each do |first, second, written|
         log = with_captured_log do
           build_site(
