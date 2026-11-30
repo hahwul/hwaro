@@ -31,7 +31,7 @@ private def derived_changeset(static : Array(String) = [] of String, content_fil
 end
 
 private def derived_cache_name : String
-  File.read("public/sw.js")[/CACHE_NAME = '([^']+)'/, 1]
+  File.read("public/sw.js")[/CACHE_NAME = CACHE_PREFIX \+ '([^']+)'/, 1]
 end
 
 describe "serve: outputs derived from copied files" do
