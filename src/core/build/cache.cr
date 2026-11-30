@@ -199,6 +199,13 @@ module Hwaro
         @[JSON::Field(key: "output_dir", emit_null: false)]
         property output_dir : String = ""
 
+        # Resolved directory for a symlinked output. Entry paths still use the
+        # configured spelling, which the renderer uses for publishing.
+        # An older cache knows only that spelling and must rebuild through a
+        # symlink once to establish which target it describes.
+        @[JSON::Field(key: "output_target", emit_null: false)]
+        property output_target : String? = nil
+
         # True once a hwaro that spells page URLs in NFC (PermalinkResolver)
         # wrote this cache; stamped by Cache#save like generator_version, and
         # false for older caches. See `Cache#pre_nfc_tree?`.
@@ -420,11 +427,12 @@ module Hwaro
           return unless @enabled
 
           invalidated = false
-          output_key = Cache.output_dir_key(output_dir)
+          output_key, output_target = Cache.output_dir_identity(output_dir)
           @templates_changed = !@metadata.template_hash.empty? && @metadata.template_hash != template_hash
 
           output_dir_changed = false
-          if !@metadata.output_dir.empty? && !output_key.empty? && @metadata.output_dir != output_key
+          if !@metadata.output_dir.empty? && !output_key.empty? &&
+             {@metadata.output_dir, @metadata.output_target} != {output_key, output_target}
             Logger.info "  Cache: output directory changed — invalidating all entries."
             invalidated = true
             output_dir_changed = true
@@ -466,7 +474,10 @@ module Hwaro
           # dropped instead.
           @metadata.template_hash = template_hash
           @metadata.config_hash = config_hash
-          @metadata.output_dir = output_key unless output_key.empty?
+          unless output_key.empty?
+            @metadata.output_dir = output_key
+            @metadata.output_target = output_target
+          end
         end
 
         # The render reads the last build recorded (see
@@ -522,8 +533,8 @@ module Hwaro
         # `set_global_checksums`, which re-stamps `output_dir`.
         def tracks_output_dir?(output_dir : String) : Bool
           return false unless @enabled && @loaded
-          key = Cache.output_dir_key(output_dir)
-          !key.empty? && @metadata.output_dir == key
+          key, target = Cache.output_dir_identity(output_dir)
+          !key.empty? && {@metadata.output_dir, @metadata.output_target} == {key, target}
         end
 
         # The tree was written by a hwaro that spelled page URLs the way the
@@ -561,9 +572,12 @@ module Hwaro
         # another one is none of this build's business.
         def self.discard_if_tracking(output_dir : String, cache_path : String = CACHE_FILE) : Nil
           return unless File.file?(cache_path)
-          key = output_dir_key(output_dir)
+          key, target = output_dir_identity(output_dir)
           return if key.empty?
-          File.delete(cache_path) if CacheData.from_json(File.read(cache_path)).metadata.output_dir == key
+          metadata = CacheData.from_json(File.read(cache_path)).metadata
+          if metadata.output_dir == key || (metadata.output_target || metadata.output_dir) == (target || key)
+            File.delete(cache_path)
+          end
         rescue JSON::ParseException | JSON::SerializableError | File::Error | IO::Error
           # Unreadable or legacy: tracks_output_dir? is already false for it.
         end
@@ -869,11 +883,13 @@ module Hwaro
           @mutex.synchronize do
             produced = @metadata.generated_outputs
             output_dir = @metadata.output_dir
+            output_target = @metadata.output_target
             discard_entries_recording_outputs
             @metadata = CacheMetadata.new
             # Keep the cleanup records and the directory they belong to.
             # A full rebuild may still prune retired outputs from this tree.
             @metadata.output_dir = output_dir
+            @metadata.output_target = output_target
             @metadata.generated_outputs = produced
             @dirty = true
           end
@@ -1100,11 +1116,25 @@ module Hwaro
         # `/ci/b/dist` compare equal.
         def self.output_dir_key(output_dir : String) : String
           return "" if output_dir.empty?
-          expanded = File.expand_path(output_dir)
+          output_key_relative_to(File.expand_path(output_dir), File.expand_path(Dir.current))
+        end
+
+        # Keep both the configured spelling (used by entry paths) and the
+        # physical tree. Resolving ancestors also covers `-o links/public`
+        # where `links` is a symlink. In-project targets stay portable.
+        def self.output_dir_identity(output_dir : String) : {String, String?}
+          return {"", nil} if output_dir.empty?
+          path = File.expand_path(output_dir)
+          root = File.expand_path(Dir.current)
+          key = output_key_relative_to(path, root)
+          real_key = output_key_relative_to(Utils::PathUtils.resolved_real_path(path), Utils::PathUtils.resolved_real_path(root))
+          {key, real_key == key ? nil : real_key}
+        end
+
+        private def self.output_key_relative_to(expanded : String, root : String) : String
           # expand_path preserves a trailing separator; `public/` and `public`
           # are the same directory and must produce the same key.
           expanded = Utils::PathUtils.chomp_separator(expanded)
-          root = File.expand_path(Dir.current)
           relative = Utils::PathUtils.relative_path(expanded, root)
           relative && !relative.empty? ? relative : expanded
         end

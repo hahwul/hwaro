@@ -206,6 +206,10 @@ When you switch output directories, Hwaro keeps existing files in a directory
 it would leave intact on a cold build. This also applies with `--full` and when
 the new output directory is nested inside the previous one.
 
+Changing the target of an output directory symlink also switches trees.
+Hwaro rebuilds the site in the new target and applies the usual output
+directory ownership rules there.
+
 If a generated search index, search shard, or feed is deleted from the output
 directory, the next `--cache` build recreates it from rendered page content.
 
