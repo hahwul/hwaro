@@ -287,6 +287,8 @@ module Hwaro::Core::Build::Phases::Render
   ) : {Set(String), Bool?}
     suppressed = Set(String).new
     folds_case : Bool? = nil
+    index_dirs = {} of String => String
+    folded_index_dirs = {} of String => String
     writers.each do |page|
       url = page.url
       if prev_path = winners[url]?
@@ -323,8 +325,19 @@ module Hwaro::Core::Build::Phases::Render
         end
 
         fold_key = Utils::PathUtils.output_fold_key(file_key)
-        if prev_path = by_fold[fold_key]?
-          Logger.warn "Duplicate output path '#{url}' — '#{page.path}' differs from '#{prev_path}' only in letter case or Unicode form, which name the same file on macOS and Windows" unless quiet
+        if owner = index_directory_collision(file_key, by_file, index_dirs)
+          Logger.warn "Duplicate output path '#{url}' — '#{page.path}' collides with '#{owner}' (a file where the other needs a directory) and is not written" unless quiet
+          winners[url] = owner
+          suppressed << page.path
+          next
+        end
+
+        folded_file_owner = by_fold[fold_key]?
+        if prev_path = folded_file_owner || index_directory_collision(fold_key, by_fold, folded_index_dirs)
+          unless quiet
+            detail = folded_file_owner ? "the same file" : "a file and directory at the same path"
+            Logger.warn "Duplicate output path '#{url}' — '#{page.path}' differs from '#{prev_path}' only in letter case or Unicode form, which name #{detail} on macOS and Windows"
+          end
           # Probed lazily: a collision like this is rare, and the probe costs
           # two stat calls. `Dir.current` stands in for the output directory,
           # which hwaro always writes inside the project it was invoked on.
@@ -334,17 +347,41 @@ module Hwaro::Core::Build::Phases::Render
             suppressed << page.path
             next
           end
-        else
-          by_fold[fold_key] = page.path
         end
 
+        by_fold[fold_key] ||= page.path
         by_file[file_key] = page.path
+        each_index_directory(file_key) { |dir| index_dirs[dir] ||= page.path }
+        each_index_directory(fold_key) { |dir| folded_index_dirs[dir] ||= page.path }
       end
 
       winners[url] = page.path
     end
 
     {suppressed, folds_case}
+  end
+
+  # Only directories named index.html can conflict with a page's HTML file.
+  # A claim can run into an earlier one in either direction.
+  private def index_directory_collision(file : String, files : Hash(String, String), directories : Hash(String, String)) : String?
+    if owner = directories[file]?
+      return owner
+    end
+    each_index_directory(file) do |dir|
+      if owner = files[dir]?
+        return owner
+      end
+    end
+    nil
+  end
+
+  private def each_index_directory(file : String, & : String ->) : Nil
+    return unless file.includes?("index.html/")
+    dir = File.dirname(file)
+    until dir == "."
+      yield dir if File.basename(dir) == "index.html"
+      dir = File.dirname(dir)
+    end
   end
 
   # The writers that would lose their URL to another page; no warnings, no

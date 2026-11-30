@@ -195,6 +195,13 @@ weight = 2
 
 Lower weight appears first.
 
+### Output Path Conflicts
+
+If two pages need the same output path as both a file and a directory (for
+example, `/guide/` and `/guide/index.html/chapter/`), Hwaro warns and publishes
+the first page in source path order. Authored pages take precedence over pages
+from `[[content.generate]]`.
+
 ### URL Aliases
 
 ```markdown
