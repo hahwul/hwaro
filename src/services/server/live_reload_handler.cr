@@ -1,5 +1,6 @@
 require "http/server"
 require "http/web_socket"
+require "uuid"
 require "./dev_path"
 
 module Hwaro
@@ -65,6 +66,9 @@ module Hwaro
       # WebSocket so a tab opened mid-failure still gets the overlay
       # without waiting for the next save.
       @current_error : String? = nil
+      # A successful build changes the revision. A new server starts with a
+      # different one, so a tab open across a restart can catch up too.
+      @revision = UUID.random.to_s
 
       def call(context)
         if context.request.path == LIVE_RELOAD_PATH
@@ -147,6 +151,7 @@ module Hwaro
           else
             client.queue.send("clear-error")
           end
+          client.queue.send("revision:#{{revision: @revision, healthy: @current_error.nil?}.to_json}")
         end
         socket.on_message do |message|
           @sockets_mutex.synchronize { client.css_swap = true } if message == CSS_SWAP_HELLO
@@ -217,7 +222,7 @@ module Hwaro
       def notify_reload
         # A successful reload implicitly clears any previous error —
         # the client script removes the overlay before reloading.
-        @sockets_mutex.synchronize { @current_error = nil }
+        advance_revision
         broadcast("reload")
       end
 
@@ -226,9 +231,16 @@ module Hwaro
       # with one of `paths` (every same-origin one when `paths` is empty)
       # without reloading; any other client reloads as before.
       def notify_css(paths : Array(String))
-        @sockets_mutex.synchronize { @current_error = nil }
-        css = "css:#{{"paths" => paths}.to_json}"
+        revision = advance_revision
+        css = "css:#{{paths: paths, revision: revision}.to_json}"
         broadcast { |client| client.css_swap? ? css : "reload" }
+      end
+
+      private def advance_revision : String
+        @sockets_mutex.synchronize do
+          @current_error = nil
+          @revision = UUID.random.to_s
+        end
       end
 
       # Push a build-error message so connected browsers can render an
@@ -289,6 +301,7 @@ module Hwaro
         (function() {
           var reconnectDelay = 1000;
           var maxDelay = 30000;
+          var revision = null;
           var OVERLAY_ID = '__hwaro_build_error__';
           function showError(message) {
             var existing = document.getElementById(OVERLAY_ID);
@@ -366,10 +379,20 @@ module Hwaro
                 location.reload();
               } else if (data === 'clear-error') {
                 clearError();
+              } else if (typeof data === 'string' && data.indexOf('revision:') === 0) {
+                var state = JSON.parse(data.slice('revision:'.length));
+                if (state.healthy && revision !== null && state.revision !== revision) {
+                  location.reload();
+                }
+                if (state.healthy || revision === null) revision = state.revision;
               } else if (typeof data === 'string' && data.indexOf('css:') === 0) {
                 clearError();
                 var paths = [];
-                try { paths = JSON.parse(data.slice('css:'.length)).paths || []; } catch (e) {}
+                try {
+                  var css = JSON.parse(data.slice('css:'.length));
+                  paths = css.paths || [];
+                  if (css.revision) revision = css.revision;
+                } catch (e) {}
                 swapCss(paths);
               } else if (typeof data === 'string' && data.indexOf('error:') === 0) {
                 try {
