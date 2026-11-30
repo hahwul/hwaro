@@ -386,4 +386,71 @@ describe "serve: [highlight] lexers_dir grammars" do
   ensure
     Hwaro::Content::Processors::CustomLexers.apply(Hwaro::Models::Config.new)
   end
+
+  it "ignores byte-identical grammar rewrites from build hooks" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", %(title = "t"\nbase_url = "https://example.com"\n[highlight]\nlexers_dir = "lexers"\n))
+        FileUtils.mkdir_p("lexers")
+        path = "lexers/mydsl.xml"
+        File.write(path, grammar.call("let"))
+        File.touch(path, Time.utc - 10.seconds)
+
+        server = Hwaro::Services::Server.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false, highlight: true)
+        options.serve_mode = true
+        with_captured_log { server.watch_spec_builder.run(options).should be_true }
+        server.watch_spec_resolve_roots.should eq(["lexers"])
+
+        before = server.watch_spec_scan
+        File.touch(path, Time.utc - 5.seconds)
+        rewritten = server.watch_spec_scan
+        rewritten[path][0].should_not eq(before[path][0])
+        server.watch_spec_detect(before, rewritten).empty?.should be_true
+
+        File.write(path, grammar.call("mut"))
+        File.touch(path, Time.utc - 3.seconds)
+        server.watch_spec_detect(rewritten, server.watch_spec_scan).modified_data.should eq([path])
+      end
+    end
+  ensure
+    Hwaro::Content::Processors::CustomLexers.apply(Hwaro::Models::Config.new)
+  end
+
+  it "re-highlights pages when a grammar is under an ignored content directory" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          title = "t"
+          base_url = "https://example.com"
+          [highlight]
+          lexers_dir = "content/lexers"
+          [content]
+          ignore = ["lexers/**"]
+          TOML
+        FileUtils.mkdir_p("content/lexers")
+        FileUtils.mkdir_p("templates")
+        File.write("templates/page.html", "{{ content }}")
+        File.write("content/p.md", "+++\ntitle = \"P\"\n+++\n\n```mydsl\nlet x\n```\n")
+        path = "content/lexers/mydsl.xml"
+        File.write(path, grammar.call("let"))
+
+        server = Hwaro::Services::Server.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false, highlight: true)
+        options.serve_mode = true
+        options.preserve_output = true
+        with_captured_log { server.watch_spec_builder.run(options).should be_true }
+        File.read("public/p/index.html").should contain(%(<span class="hljs-keyword">let</span> x))
+
+        before = server.watch_spec_scan
+        File.write(path, grammar.call("emit"))
+        changeset = server.watch_spec_detect(before, server.watch_spec_scan)
+        changeset.modified_data.should eq([path])
+        server.watch_spec_apply(changeset, options)
+        File.read("public/p/index.html").should contain(%(hljs">let x))
+      end
+    end
+  ensure
+    Hwaro::Content::Processors::CustomLexers.apply(Hwaro::Models::Config.new)
+  end
 end
