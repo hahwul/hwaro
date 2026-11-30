@@ -218,6 +218,7 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - A single Sass `@import` may list both local partials and CSS imports. The compiler expands the partials and emits the CSS imports as separate statements, preserving any comma-separated media queries.
 - `@import` of the same file re-emits its CSS each time (classic Sass behavior); `@use` loads once.
 - Configuring a module that itself uses `@forward` (`@use "lib" with (...)`) is an error rather than silently ignored.
+- In `@at-root (without: media)`, surrounding conditions such as `@supports` still apply. When an `@at-root` query escapes style-rule nesting, explicit `&` and `#{&}` still resolve to the original selector.
 - Output with non-ASCII content gets a single leading `@charset "UTF-8";`; source `@charset` declarations are dropped (dart-sass behavior).
 - Values are substituted as text: interpolating a variable whose value contains an unbalanced quote character can confuse downstream whitespace/quote handling. Keep quote characters inside quoted strings.
 - Only lowercase `.scss` extensions are treated as Sass sources; other casings publish verbatim like any static file.

@@ -294,6 +294,46 @@ describe "Sass control flow" do
     css = compile("@media screen { .e { @at-root (with: all) { .f { color: red; } } } }")
     css.should contain("@media screen {\n  .e .f {\n    color: red;")
   end
+
+  it "preserves at-rules nested inside an escaped condition" do
+    css = compile(<<-SCSS)
+      @media screen {
+        @SUPPORTS (display: grid) {
+          .a {
+            @at-root (without: media) { .b { display: grid; } }
+            .remaining { color: red; }
+          }
+        }
+      }
+      SCSS
+    css.should contain("@media screen {\n  @SUPPORTS (display: grid) {\n    .a .remaining {")
+    css.should contain("\n@SUPPORTS (display: grid) {\n  .a .b {")
+  end
+
+  it "retains only the selected at-rule and resolves explicit parent selectors" do
+    css = compile(<<-'SCSS')
+      @MEDIA screen {
+        @SUPPORTS (display: grid) {
+          .a {
+            @at-root (with: supports) {
+              &.active { display: grid; }
+              #{&}--alt { display: grid; }
+              .plain { display: grid; }
+            }
+          }
+        }
+      }
+      SCSS
+    css.should start_with("@SUPPORTS (display: grid) {\n  .a.active {")
+    css.should contain(".a--alt {")
+    css.should contain("\n  .plain {")
+    css.should_not contain("@MEDIA")
+  end
+
+  it "resumes normal selector nesting after escaping keyframes" do
+    css = compile("@keyframes fade { @at-root (without: keyframes) { .fade { .inner { color: blue; } } } }")
+    css.should contain(".fade .inner {\n  color: blue;")
+  end
 end
 
 describe "Sass loop budget" do

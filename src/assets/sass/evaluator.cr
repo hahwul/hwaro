@@ -1556,18 +1556,24 @@ module Hwaro
           {selectors, breaks}
         end
 
-        # `@at-root (with: ...)` / `(without: ...)`. Escaped at-rule
-        # contexts are left by re-targeting the sink at the container of
-        # the outermost escaped frame; kept style-rule nesting means the
-        # parent selectors stay visible so nested rules resolve normally.
-        private def eval_at_root_query(node : Ast::AtRootNode, query : Ast::AtRootQuery) : Nil
-          target_sink = @sink
-          kept_frames = @at_frames
-          if idx = @at_frames.index { |frame| query.escapes_at?(frame.at.name) }
-            target_sink = @at_frames[idx].container
-            kept_frames = @at_frames[0...idx]
-          end
+        # Copy the retained at-rules after the first escaped one. Their
+        # original blocks stay in place for the rest of the enclosing body.
+        private def escape_at_root_frames(query : Ast::AtRootQuery) : Nil
+          frames = @at_frames
+          return unless first_escaped = frames.index { |frame| query.escapes_at?(frame.at.name) }
 
+          @sink = frames[first_escaped].container
+          @at_frames = frames.first(first_escaped)
+          frames.each_with_index do |frame, index|
+            next if index <= first_escaped || query.escapes_at?(frame.at.name)
+            at = Css::AtRule.new(frame.at.name, frame.at.prelude)
+            emit(at)
+            @at_frames << AtFrame.new(at, @sink)
+            @sink = at.children
+          end
+        end
+
+        private def eval_at_root_query(node : Ast::AtRootNode, query : Ast::AtRootQuery) : Nil
           saved_sink = @sink
           saved_frames = @at_frames
           saved_rule = @current_rule
@@ -1575,18 +1581,23 @@ module Hwaro
           saved_parents = @parent_selectors
           saved_breaks = @parent_breaks
           saved_at = @current_at
+          saved_at_root = @at_root_parents
+          saved_keyframes = @in_keyframes
           saved_env = @env
 
-          @sink = target_sink
-          @at_frames = kept_frames
-          @current_at = kept_frames.last?.try(&.at)
+          escape_at_root_frames(query)
+          @current_at = @at_frames.last?.try(&.at)
+          @in_keyframes = saved_keyframes && @at_frames.any? { |frame| Extend.keyframes_name?(frame.at.name) }
           @current_rule = nil
           @current_rule_sink = nil
-          @parent_selectors = query.escapes_rules? ? nil : saved_parents
-          @parent_breaks = query.escapes_rules? ? nil : saved_breaks
           @env = Environment.new(saved_env)
           begin
-            if query.escapes_rules? || saved_parents.nil?
+            if query.escapes_rules?
+              @at_root_parents = saved_parents || saved_at_root
+              @parent_selectors = nil
+              @parent_breaks = nil
+              eval_nodes(node.children)
+            elsif saved_parents.nil?
               eval_nodes(node.children)
             else
               # Rules kept: re-wrap the body in the enclosing selectors so
@@ -1613,6 +1624,8 @@ module Hwaro
             @parent_selectors = saved_parents
             @parent_breaks = saved_breaks
             @current_at = saved_at
+            @at_root_parents = saved_at_root
+            @in_keyframes = saved_keyframes
             @env = saved_env
           end
         end
@@ -2510,7 +2523,7 @@ module Hwaro
 
         # :nodoc:
         def expr_parent_selectors : Array(String)?
-          @parent_selectors
+          @parent_selectors || @at_root_parents
         end
 
         # sass:meta functions that need evaluator state (scopes, mixins,
