@@ -197,6 +197,28 @@ describe Hwaro::Services::Exporters::HugoExporter do
       end
     end
 
+    it "exports bare internal links with balanced parentheses in the source path" do
+      Dir.mktmpdir do |dir|
+        content_dir = File.join(dir, "content")
+        output_dir = File.join(dir, "export")
+        FileUtils.mkdir_p(content_dir)
+        File.write(File.join(content_dir, "guide_(v(2)).md"), "+++\ntitle = \"Guide\"\npath = \"guides/current\"\n+++\nBody.\n")
+        File.write(File.join(content_dir, "post.md"), <<-MARKDOWN)
+          +++
+          title = "Post"
+          +++
+
+          [Guide](@/guide_(v(2)).md#intro "Read more")
+          MARKDOWN
+
+        options = Hwaro::Config::Options::ExportOptions.new(target_type: "hugo", content_dir: content_dir, output_dir: output_dir)
+        Hwaro::Services::Exporters::HugoExporter.new.run(options).success.should be_true
+
+        content = File.read(File.join(output_dir, "content", "post.md"))
+        content.should contain(%([Guide](/guides/current/#intro "Read more")))
+      end
+    end
+
     it "exports files without draft field as published" do
       Dir.mktmpdir do |dir|
         content_dir = File.join(dir, "content")

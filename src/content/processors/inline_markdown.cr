@@ -494,21 +494,7 @@ module Hwaro
             dest = String.new(bytes[i + 4, close - i - 4]).gsub(' ', "%20")
             i = close + 4
           else
-            depth = 0
-            j = i
-            while j < bytes.size
-              byte = bytes[j]
-              break if space?(byte)
-              if byte === '('
-                depth += 1
-                return if depth > MAX_DEST_PAREN_DEPTH
-              elsif byte === ')'
-                break if depth.zero?
-                depth -= 1
-              end
-              j += 1
-            end
-            return unless depth.zero?
+            return unless j = bare_destination_end(bytes, i)
             dest = String.new(bytes[i, j - i])
             i = j
           end
@@ -536,6 +522,27 @@ module Hwaro
           m = skip_space(bytes, j + closer.bytesize)
           return unless bytes[m]? === ')'
           {dest, String.new(bytes[title_start, j - title_start]), m + 1}
+        end
+
+        # Returns the byte offset after a bare Markdown link destination.
+        # Nested parentheses belong to the destination; the first unmatched
+        # closing parenthesis ends the link.
+        def bare_destination_end(bytes : Bytes, start : Int32) : Int32?
+          depth = 0
+          pos = start
+          while pos < bytes.size
+            byte = bytes[pos]
+            break if space?(byte)
+            if byte === '('
+              depth += 1
+              return if depth > MAX_DEST_PAREN_DEPTH
+            elsif byte === ')'
+              break if depth.zero?
+              depth -= 1
+            end
+            pos += 1
+          end
+          pos if depth.zero?
         end
 
         private def space?(byte : UInt8) : Bool

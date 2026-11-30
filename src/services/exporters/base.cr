@@ -7,6 +7,7 @@ require "../content_lister"
 require "../file_action"
 require "../../models/config"
 require "../../content/processors/fence_tracker"
+require "../../content/processors/inline_markdown"
 require "../../config/options/export_options"
 require "../../utils/errors"
 require "../../utils/file_safe"
@@ -594,8 +595,10 @@ module Hwaro
           end
         end
 
-        ANGLE_LINK_TARGET = /<@\/[^<>\r\n]+>/
-        INTERNAL_LINK_RE  = /\[([^\]]*)\]\((#{ANGLE_LINK_TARGET.source}|@\/[^\s)]++)((?:\s[^)]*)?)\)/
+        ANGLE_LINK_TARGET      = /<@\/[^<>\r\n]+>/
+        INLINE_LINK_OPEN_RE    = /\[[^\]]*\]\((?=<@\/|@\/)/
+        INLINE_ANGLE_TARGET_RE = /\G#{ANGLE_LINK_TARGET.source}/
+        INLINE_LINK_TAIL_RE    = /\G(?:\s[^)]*)?\)/
 
         # A reference-style link definition (`[ref]: @/posts/a.md "Title"`),
         # which the build resolves exactly like an inline link.
@@ -628,12 +631,7 @@ module Hwaro
         protected def rewrite_internal_links(body : String) : String
           return body unless body.includes?("@/")
 
-          code = code_byte_ranges(body)
-          body = body.gsub(INTERNAL_LINK_RE) do |whole, match|
-            start = match.byte_begin(0)
-            next whole if code.any?(&.includes?(start))
-            "[#{match[1]}](#{rewrite_link_destination(match[2])}#{match[3]})"
-          end
+          body = rewrite_inline_internal_links(body, code_byte_ranges(body))
           return body unless body.includes?("@/")
 
           # Offsets moved with the inline rewrites, so re-measure the code.
@@ -641,6 +639,34 @@ module Hwaro
           body.gsub(REFERENCE_DEF_RE) do |whole, match|
             next whole if code.any?(&.includes?(match.byte_begin(0)))
             "#{match[1]}#{rewrite_link_destination(match[2])}"
+          end
+        end
+
+        private def rewrite_inline_internal_links(body : String, code : Array(Range(Int32, Int32))) : String
+          bytes = body.to_slice
+          options = body.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
+          String.build do |io|
+            offset = 0
+            search = 0
+            while opening = INLINE_LINK_OPEN_RE.match_at_byte_index(body, search, options)
+              start = opening.byte_begin(0)
+              search = opening.byte_end(0)
+              next if code.any?(&.includes?(start))
+
+              finish = if bytes[search] === '<'
+                         INLINE_ANGLE_TARGET_RE.match_at_byte_index(body, search, options).try(&.byte_end(0))
+                       else
+                         Content::Processors::InlineMarkdown.bare_destination_end(bytes, search)
+                       end
+              next unless finish && finish > search + 2
+              next unless closing = INLINE_LINK_TAIL_RE.match_at_byte_index(body, finish, options)
+
+              io.write bytes[offset, search - offset]
+              io << rewrite_link_destination(body.byte_slice(search, finish - search))
+              offset = finish
+              search = closing.byte_end(0)
+            end
+            io.write bytes[offset, bytes.size - offset]
           end
         end
 
