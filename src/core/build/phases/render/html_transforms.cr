@@ -29,17 +29,10 @@ module Hwaro::Core::Build::Phases::Render
   # (`alt="Home > Docs"`) is not the end of the tag. Possessive, so a long
   # unquoted value (an inline `src=data:…`) does not exhaust the PCRE JIT
   # stack one backtrack frame per character.
-  IMG_TAG_RE   = /<img\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>/
-  IMG_SRC_RE   = /\ssrc\s*=\s*("([^"]*)"|'([^']*)')/
-  IMG_SIZE_RE  = /\s(?:width|height)\s*=/i
-  IMG_SIZES_RE = /\ssizes\s*=\s*("[^"]*"|'[^']*')/i
+  IMG_TAG_RE = /<img(?=[\s>\/])#{Utils::TextUtils::HTML_TAG_ATTRS}>/
   # A comment (an unterminated `<!--` is not one, as in html_comment_spans),
   # or a <picture> open/close tag.
   PICTURE_TOKEN_RE = /<!--[\s\S]*?-->|<picture(?=[\s>\/])|<\/picture\s*>/i
-  # An actual `srcset` attribute (or a lazy-loader's `data-srcset`) — not
-  # alt/title text that merely says "srcset". A `data-srcset` image is the
-  # lazy-loader's to size; a real `srcset` beside it would load eagerly.
-  IMG_SRCSET_RE = /[\s\-]srcset\s*=/i
 
   private def apply_responsive_images(html : String, page : Models::Page, config : Models::Config) : String
     dimensions = config.image_processing.dimensions
@@ -66,14 +59,26 @@ module Hwaro::Core::Build::Phases::Render
       # Per chunk: the `match.begin` checked against these is a chunk offset.
       pictures = picture_spans(chunk) if webp_map
       chunk.gsub(IMG_TAG_RE) do |tag, match|
-        has_srcset = tag.matches?(IMG_SRCSET_RE)
+        src = nil
+        sizes_attribute = nil
+        has_srcset = has_dimensions = false
+        tag.scan(Utils::TextUtils::HTML_ATTRIBUTE_RE) do |attr|
+          name = attr[1].downcase
+          case name
+          when "src"             then src ||= attr[2]? || attr[3]? || attr[4]?
+          when "width", "height" then has_dimensions = true
+          when "sizes"           then sizes_attribute ||= attr[0].strip
+          else
+            # A lazy-loader's data-srcset also owns its variants.
+            has_srcset ||= name == "srcset" || name.ends_with?("-srcset")
+          end
+        end
         next tag if has_srcset && !dimensions
-        m = tag.match(IMG_SRC_RE)
-        next tag unless m
+        next tag unless src
         # The lookup key is the FILE the attribute names: entities decoded as a
         # browser would, and the `?query` / `#fragment` cut off before the
         # percent-decode (a literal `?` in a filename arrives as `%3F`).
-        src = HTML.unescape(m[2]? || m[3]? || "")
+        src = HTML.unescape(src)
         src = src[0, src.index(/[?#]/) || src.size]
         next tag if src.empty? || src.includes?('\0')
         next tag if src.starts_with?("http://") || src.starts_with?("https://") ||
@@ -111,12 +116,12 @@ module Hwaro::Core::Build::Phases::Render
         end
         if widths && !widths.empty? && !has_srcset
           additions = %( srcset="#{srcset_for.call(widths)}")
-          additions += %( sizes="100vw") unless tag =~ /\ssizes\s*=/
+          additions += %( sizes="100vw") unless sizes_attribute
         end
         webp = webp_map.try(&.[key]?) unless has_srcset
         webp = nil if webp && (webp.empty? || webp.keys.max < (widths.try(&.keys.max?) || 0) ||
                       pictures.try(&.any?(&.includes?(match.begin(0)))))
-        if dimensions && !tag.matches?(IMG_SIZE_RE) && (source = Content::Hooks::ImageHooks.resolve_source(key, config))
+        if dimensions && !has_dimensions && (source = Content::Hooks::ImageHooks.resolve_source(key, config))
           # The bytes decide the size, so a cached page must re-render when
           # they change.
           Content::Processors::TemplateEngine.record_file_read(source)
@@ -126,8 +131,8 @@ module Hwaro::Core::Build::Phases::Render
         end
         img = additions.empty? ? tag : tag.sub("<img", "<img#{additions}")
         next img unless webp
-        sizes = tag.match(IMG_SIZES_RE).try(&.[1]) || %("100vw")
-        %(<picture><source type="image/webp" srcset="#{srcset_for.call(webp)}" sizes=#{sizes}>#{img}</picture>)
+        sizes = sizes_attribute || %(sizes="100vw")
+        %(<picture><source type="image/webp" srcset="#{srcset_for.call(webp)}" #{sizes}>#{img}</picture>)
       end
     end
   end

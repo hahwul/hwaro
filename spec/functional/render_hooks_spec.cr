@@ -124,6 +124,38 @@ describe "Render hooks: link resolution interactions" do
 end
 
 describe "Render hooks: responsive images" do
+  it "reads image attributes without treating text inside values as attributes" do
+    config = <<-TOML
+      base_url = "https://example.com"
+      [image_processing]
+      enabled = true
+      dimensions = true
+      widths = [5]
+      TOML
+    content = <<-MD
+      ![Demo width=label and srcset=example](/hero.png)
+
+      <img alt='Demo src="/other.png" and sizes=hint' src="/hero.png">
+
+      <img src=/hero.png alt=unquoted>
+
+      <img src="/hero.png" width="12" data-srcset="/authored.png 5w">
+      MD
+
+    build_site(
+      config,
+      content_files: {"page.md" => content},
+      template_files: {"page.html" => "{{ content }}"},
+      static_files: {"hero.png" => png_body(20, 10), "other.png" => png_body(30, 15)},
+    ) do
+      html = File.read("public/page/index.html")
+      html.scan(%(width="20" height="10")).size.should eq(3)
+      html.scan(%(srcset="/hero_5w.png 5w" sizes="100vw")).size.should eq(3)
+      html.should contain(%(<img src="/hero.png" width="12" data-srcset="/authored.png 5w">))
+      html.should_not contain("/other_5w.png")
+    end
+  end
+
   it "still applies srcset (from image_processing) and loading=lazy to a hook-rendered <img>" do
     config = <<-TOML
       title = "Test Site"
