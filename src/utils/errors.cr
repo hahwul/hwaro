@@ -102,15 +102,15 @@ module Hwaro
       Errors.exit_for(@code)
     end
 
-    # Structured payload used by --json / quiet-mode emission sites.
+    # Filesystem error details can include paths with non-UTF-8 bytes.
     def to_error_payload
       payload = {
         "status" => "error",
         "error"  => {
           "code"     => @code,
           "category" => @category.to_s,
-          "message"  => message || "",
-          "hint"     => @hint,
+          "message"  => message.try(&.scrub) || "",
+          "hint"     => @hint.try(&.scrub),
         },
       }
       payload

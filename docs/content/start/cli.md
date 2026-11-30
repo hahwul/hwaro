@@ -103,7 +103,8 @@ Pass `--wizard` in an interactive terminal to open a guided flow: it asks for
 the directory, a scaffold, and the site title, then shows a
 summary and asks to confirm before writing anything. When a path argument is
 given (`hwaro init my-site --wizard`), the wizard skips the directory prompt
-and uses that path directly.
+and uses that path directly. If the title contains invalid UTF-8, the wizard
+asks for it again before showing the summary.
 
 Without `--wizard`, `hwaro init` initializes immediately with defaults, the
 same behaviour scripts and CI already relied on.
@@ -140,7 +141,7 @@ Nested files under `templates/shortcodes/` keep their directory structure.
 | --wizard | Run the interactive wizard (TTY only) |
 | --agents MODE | AGENTS.md content mode: `remote` (lightweight, default) or `local` (full embedded reference) |
 | -f, --force | Force creation even if directory is not empty (keeps existing files) |
-| --clean | Remove existing files in the target before scaffolding (implies `--force`; refuses `/`, your home directory, and targets with a `.git` entry anywhere in their directory tree) |
+| --clean | Remove existing files in the target before scaffolding (implies `--force`; refuses the filesystem root, your home directory, Git metadata paths, and targets containing a `.git` entry) |
 | --skip-agents-md | Skip creating AGENTS.md file |
 | --skip-sample-content | Skip the sample content. The pages the scaffold's navigation links to (homepage, section indexes, About, …) are still created, as front-matter-only stubs |
 | --skip-taxonomies | Skip taxonomies configuration and templates |
@@ -153,6 +154,14 @@ Nested files under `templates/shortcodes/` keep their directory structure.
 
 Short options can be bundled, for example `hwaro init my-site -fj` for forced
 initialization with JSON output.
+
+For paths with invalid UTF-8 bytes, JSON output uses replacement characters for
+those bytes. The filesystem path retains its original bytes.
+
+When the target already exists, `--clean` resolves it before removing files
+and scaffolds into that same directory. This also applies when the input
+path is a symlink or contains `..`. The JSON result's `path` names the
+directory used for scaffolding.
 
 If `--clean` cannot remove an entry, it reports the filesystem error and stops before scaffolding.
 

@@ -76,6 +76,19 @@ describe "hwaro init --json" do
     end
   end
 
+  it "reports the resolved project path if cleaning removes the requested path" do
+    Dir.mktmpdir do |dir|
+      site = File.join(dir, "site")
+      child = File.join(site, "child")
+      Dir.mkdir_p(child)
+      code, doc, _ = init_run(dir, ["init", File.join(child, ".."), "--clean", "-j"])
+
+      code.should eq(Hwaro::Errors::EXIT_SUCCESS)
+      JSON.parse(doc)["path"].as_s.should eq(File.realpath(site))
+      File.file?(File.join(site, "config.toml")).should be_true
+    end
+  end
+
   it "rejects a language list with no codes before writing files" do
     Dir.mktmpdir do |dir|
       ["", " , , "].each do |langs|
@@ -99,6 +112,24 @@ describe "hwaro init --json" do
           JSON.parse(doc)["error"]["message"].as_s.should contain("#{flag} value is not valid UTF-8")
           Dir.children(dir).should be_empty
         end
+      end
+    end
+
+    it "encodes non-UTF-8 paths in both success and error payloads" do
+      Dir.mktmpdir do |dir|
+        path = "site-\xE9"
+        code, doc, _ = init_run(dir, ["init", path, "-j"])
+
+        code.should eq(Hwaro::Errors::EXIT_SUCCESS)
+        doc.valid_encoding?.should be_true
+        JSON.parse(doc)["path"].as_s.should eq("site-\uFFFD")
+        File.file?(File.join(dir, path, "config.toml")).should be_true
+
+        code, doc, _ = init_run(dir, ["init", path, "-j"])
+
+        code.should eq(Hwaro::Errors::EXIT_USAGE)
+        doc.valid_encoding?.should be_true
+        JSON.parse(doc)["error"]["message"].as_s.should contain("site-\uFFFD")
       end
     end
   {% end %}

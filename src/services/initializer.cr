@@ -59,7 +59,8 @@ module Hwaro
 
         TOML
 
-      def run(options : Config::Options::InitOptions)
+      # Returns the path where the scaffold was written.
+      def run(options : Config::Options::InitOptions) : String
         scaffold = if remote = options.scaffold_remote
                      Scaffolds::Remote.new(remote)
                    else
@@ -97,8 +98,7 @@ module Hwaro
         clean : Bool = false,
         site_title : String? = nil,
         from_wizard : Bool = false,
-      )
-        @target_path = target_path
+      ) : String
         @planned.clear
         @planned_dirs.clear
         # Per-run state: `config_created` below reads @entries, so a reused
@@ -106,9 +106,8 @@ module Hwaro
         @entries.clear
         @created_count = 0
 
-        if clean && Dir.exists?(target_path)
-          clean_target(target_path)
-        end
+        target_path = clean_target(target_path) if clean
+        @target_path = target_path
 
         unless Dir.exists?(target_path)
           begin
@@ -289,6 +288,7 @@ module Hwaro
           Logger.info "Run `hwaro build` to generate the site, then `hwaro serve` to preview."
           Logger.info "Set `base_url` in config.toml before deploying (defaults to http://localhost:3000)."
         end
+        target_path
       rescue ex : File::Error
         # Every write after the target directory itself — content/, templates/,
         # static/, archetypes/, config.toml, AGENTS.md — can fail the same way
@@ -458,38 +458,64 @@ module Hwaro
         end
       end
 
-      private def clean_target(target_path : String)
-        if protected_clean_root?(target_path)
+      private def clean_target(requested_path : String) : String
+        existing = Dir.exists?(requested_path)
+        expanded_path = File.expand_path(requested_path)
+        real_path = existing ? File.realpath(requested_path) : Hwaro::Utils::PathUtils.resolved_real_path(requested_path)
+
+        # Check both spellings: a link may point into a .git directory, or
+        # .git itself may link to metadata stored elsewhere.
+        if git_metadata_path?(expanded_path) || git_metadata_path?(real_path)
           raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_USAGE,
-            message: "Refusing to --clean '#{target_path}': it is the filesystem root or your home directory.",
+            message: "Refusing to --clean '#{requested_path}': target is inside Git metadata.",
+            hint: "Choose a project directory outside .git.",
+          )
+        end
+        return requested_path unless existing
+
+        if protected_clean_root?(real_path)
+          raise Hwaro::HwaroError.new(
+            code: Hwaro::Errors::HWARO_E_USAGE,
+            message: "Refusing to --clean '#{requested_path}': it is the filesystem root or your home directory.",
             hint: "Point hwaro init at a dedicated project directory, e.g. hwaro init my-site --clean.",
           )
         end
 
-        entries = Dir.children(target_path)
-        return if entries.empty?
+        # A symlink or a component before '..' may be one of the entries
+        # being removed. Keep scaffolding at the directory we cleaned.
+        target_path = if Path[expanded_path] != Path[real_path] || Path[requested_path].parts.includes?("..")
+                        real_path
+                      else
+                        requested_path
+                      end
+        entries = Dir.children(real_path)
+        return target_path if entries.empty?
 
-        if git_entry = find_git_entry(target_path)
+        if git_entry = find_git_entry(real_path)
           raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_USAGE,
-            message: "Refusing to --clean '#{target_path}': target contains a .git entry at '#{git_entry}'.",
+            message: "Refusing to --clean '#{requested_path}': target contains a .git entry at '#{git_entry}'.",
             hint: "Choose a project directory that does not contain a repository, worktree or submodule.",
           )
         end
 
         Logger.info "Cleaning #{entries.size} existing entr#{entries.size == 1 ? "y" : "ies"} from '#{target_path}'..."
         entries.each do |entry|
-          full = File.join(target_path, entry)
-          FileUtils.rm_r(full)
-          Logger.action :remove, full, Logger::Role::Warn
+          FileUtils.rm_r(File.join(real_path, entry))
+          Logger.action :remove, File.join(target_path, entry), Logger::Role::Warn
         end
+        target_path
       rescue ex : File::Error
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_IO,
-          message: "Failed to clean '#{target_path}': #{ex.message}",
+          message: "Failed to clean '#{requested_path}': #{ex.message}",
           hint: "Check that you have permission to read the directory and remove its contents.",
         )
+      end
+
+      private def git_metadata_path?(path : String) : Bool
+        Path[path].each_part.any? { |part| part.compare(".git", case_insensitive: true) == 0 }
       end
 
       # Check the whole subtree before removing an entry. Git worktrees and
@@ -510,14 +536,12 @@ module Hwaro
 
       # `/` and `$HOME` are never a project directory; `hwaro init --clean`
       # typed in the wrong terminal tab would otherwise empty them.
-      private def protected_clean_root?(target_path : String) : Bool
-        real = File.realpath(target_path)
+      private def protected_clean_root?(real_path : String) : Bool
+        path = Path[real_path]
         # `anchor`, not `root`: on Windows the root of `C:/` is `/`.
-        return true if Path[real].anchor == Path[real]
+        return true if path.anchor == path
         home = ENV[{{ flag?(:windows) ? "USERPROFILE" : "HOME" }}]?
-        !!(home && !home.empty? && Dir.exists?(home) && File.realpath(home) == real)
-      rescue File::Error
-        false
+        !!(home && !home.empty? && Dir.exists?(home) && Path[File.realpath(home)] == path)
       end
 
       private def create_directory(path : String)
