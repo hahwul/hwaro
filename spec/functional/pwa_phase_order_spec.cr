@@ -138,6 +138,31 @@ describe "PWA generation phase order (A3/A10)" do
     end
   end
 
+  it "resolves local precache files under a percent-encoded deployment path" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_pwa_site
+        File.write("config.toml", <<-TOML)
+          base_url = "https://example.com/site%20name"
+          [pwa]
+          enabled = true
+          offline_page = "/about"
+          precache_urls = ["/info%20sheet.txt"]
+          TOML
+        FileUtils.mkdir_p("static")
+        File.write("static/info sheet.txt", "Info")
+
+        pwa_builder.run(pwa_options).should be_true
+        worker = File.read("public/sw.js")
+        precache_urls(worker).should eq(["/site%20name/info%20sheet.txt", "/site%20name/", "/site%20name/about/"])
+
+        File.write("content/index.md", "---\ntitle: Home\n---\nNew home body")
+        pwa_builder.run(pwa_options(preserve: true)).should be_true
+        cache_name(File.read("public/sw.js")).should_not eq(cache_name(worker))
+      end
+    end
+  end
+
   it "regenerates sw.js on a template-only re-render (A10)" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

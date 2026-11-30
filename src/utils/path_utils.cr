@@ -261,6 +261,14 @@ module Hwaro
         segments.join("/")
       end
 
+      # Match the deployment prefix on the URL path, before decoding the
+      # remainder for a filesystem lookup.
+      def strip_url_base_path(path : String, base_path : String) : String
+        return path if base_path.empty?
+        return "" if path == base_path
+        path.starts_with?("#{base_path}/") ? path.lchop(base_path) : path
+      end
+
       # NFC form of `value` (the identity for ASCII, which is nearly every
       # path). Config patterns are typed precomposed while macOS, zip and
       # Dropbox hand out decomposed (NFD) file names, so every

@@ -135,6 +135,8 @@ A directory URL such as `/offline` or `/offline/` resolves to the built `offline
 
 The service worker ignores URL fragments when precaching and looking up cached responses. URLs that differ only by their fragment share one cache entry. Query strings still distinguish entries, and the manifest keeps any fragment in `start_url` for app launches.
 
+An encoded deployment path (for example, `https://example.com/site%20name`) stays encoded in the generated precache URLs. Hwaro looks up each file relative to the site's output directory.
+
 ## See Also
 
 - [Configuration](/start/config/) — Full config reference
