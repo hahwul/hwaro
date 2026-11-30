@@ -122,6 +122,54 @@ end
 # A literal `load_data()` path outside every watch root was never stamped, so
 # editing it rebuilt nothing for the rest of the session.
 describe "serve: load_data sources outside the watch roots" do
+  [{"static/prices.json", false}, {"inputs/prices.json", true}].each do |path, cache|
+    it "rebuilds when a dynamically resolved #{path} changes or disappears" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          File.write("config.toml", %(title = "t"\nbase_url = "https://example.com"\n))
+          FileUtils.mkdir_p("content")
+          FileUtils.mkdir_p("templates")
+          FileUtils.mkdir_p(File.dirname(path))
+          File.write("templates/page.html", %({% set data = load_data(path=page.extra.source) %}{{ data.v | default("missing") }}))
+          File.write("content/p.md", %(+++\ntitle = "P"\n[extra]\nsource = "#{path}"\n+++\n))
+          File.write(path, %({"v":"one"}))
+
+          server = Hwaro::Services::Server.new
+          options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false)
+          options.serve_mode = true
+          options.preserve_output = true
+          options.cache = cache
+          with_captured_log { server.watch_spec_builder.run(options).should be_true }
+          File.read("public/p/index.html").should eq("one")
+
+          if cache
+            server = Hwaro::Services::Server.new
+            with_captured_log { server.watch_spec_builder.run(options).should be_true }
+            server.watch_spec_builder.load_data_sources.should contain(path)
+          end
+
+          before = server.watch_spec_scan
+          File.write(path, %({"v":"two"}))
+          File.touch(path, Time.utc + 2.seconds)
+          after = server.watch_spec_scan
+          change = server.watch_spec_detect(before, after)
+          change.empty?.should be_false
+          server.watch_spec_apply(change, options)
+          File.read("public/p/index.html").should eq("two")
+
+          File.delete(path)
+          missing = server.watch_spec_scan
+          server.watch_spec_apply(server.watch_spec_detect(after, missing), options)
+          File.read("public/p/index.html").should eq("missing")
+
+          File.write(path, %({"v":"back"}))
+          server.watch_spec_apply(server.watch_spec_detect(missing, server.watch_spec_scan), options)
+          File.read("public/p/index.html").should eq("back")
+        end
+      end
+    end
+  end
+
   it "rebuilds the pages printing the data when the file changes" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

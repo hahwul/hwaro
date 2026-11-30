@@ -14,6 +14,7 @@
 
 require "csv"
 require "crinja"
+require "digest/md5"
 require "./filters/*"
 require "../../utils/crinja_utils"
 
@@ -700,8 +701,19 @@ module Hwaro
         # sessions pick up edits. Mutex-guarded — workers call load_data
         # concurrently under -Dpreview_mt. Without this, a load_data() call
         # in a base layout re-read and re-parsed the file once per page.
-        @@load_data_cache = {} of String => {Int64, Crinja::Value}
+        @@load_data_cache = {} of String => {Int64, Crinja::Value, String}
+        # Project-relative paths and the bytes seen by templates. Keep missing
+        # inputs so the serve watcher notices when a file becomes available.
+        @@load_data_sources = {} of String => String?
         @@load_data_mutex = Mutex.new
+
+        def self.load_data_sources : Set(String)
+          @@load_data_mutex.synchronize { @@load_data_sources.keys.to_set }
+        end
+
+        def self.load_data_source_stale?(path : String, digest : String?) : Bool
+          @@load_data_mutex.synchronize { @@load_data_sources.has_key?(path) && @@load_data_sources[path] != digest }
+        end
 
         # Drop every memoized load_data() result. Called at the start of each
         # build (Builder#run), so the memo only ever spans ONE build.
@@ -722,6 +734,7 @@ module Hwaro
         def self.clear_load_data_cache : Nil
           @@load_data_mutex.synchronize do
             @@load_data_cache.clear
+            @@load_data_sources.clear
             # A new build (or serve rebuild) gets its warnings again — the
             # author may have fixed the path, or not, and needs to see which.
             @@load_data_warned.clear
@@ -735,6 +748,9 @@ module Hwaro
             path = arguments["path"].to_s
 
             result = Crinja::Value.new(nil)
+            relative : String? = nil
+            digest : String? = nil
+            format = TemplateEngine.data_format(path)
 
             begin
               # Restrict file access to the project directory (cwd)
@@ -744,8 +760,9 @@ module Hwaro
               resolved = File.expand_path(path, project_root)
               # Recorded before the existence check: a page rendered while the
               # file was missing changes once it appears.
-              if relative = Hwaro::Utils::PathUtils.relative_path(resolved, project_root)
-                TemplateEngine.record_file_read(relative) unless relative.empty?
+              relative = Hwaro::Utils::PathUtils.relative_path(resolved, project_root).try(&.presence)
+              if relative
+                TemplateEngine.record_file_read(relative)
               end
               resolved = begin
                 File.realpath(resolved)
@@ -756,7 +773,6 @@ module Hwaro
               is_file = resolved &&
                         Hwaro::Utils::PathUtils.within?(resolved, project_root) &&
                         (info = File.info?(resolved)) && info.file?
-              format = data_format(path)
               if is_file && format.nil?
                 warn_load_data_once(path, "has an unsupported file type (supported: .json, .toml, .yaml, .yml, .csv)")
               elsif resolved && format && is_file && info
@@ -766,15 +782,16 @@ module Hwaro
                 # One lock across lookup + parse: data files are tiny, and it
                 # also means N parallel workers cold-starting on the same
                 # file parse it once instead of racing to parse in duplicate.
-                result = @@load_data_mutex.synchronize do
+                result, digest = @@load_data_mutex.synchronize do
                   cached = @@load_data_cache[resolved]?
                   if cached && cached[0] == mtime
-                    cached[1]
-                  elsif parsed = Utils::CrinjaUtils.parse_data_string(Utils::TextUtils.strip_bom(File.read(resolved)), format)
-                    @@load_data_cache[resolved] = {mtime, parsed}
-                    parsed
+                    {cached[1], cached[2]}
                   else
-                    Crinja::Value.new(nil)
+                    bytes = File.read(resolved)
+                    digest = Digest::MD5.hexdigest(bytes)
+                    parsed = Utils::CrinjaUtils.parse_data_string(Utils::TextUtils.strip_bom(bytes), format)
+                    @@load_data_cache[resolved] = {mtime, parsed, digest} if parsed
+                    {parsed || Crinja::Value.new(nil), digest}
                   end
                 end
               elsif resolved && !Hwaro::Utils::PathUtils.within?(resolved, project_root)
@@ -785,6 +802,10 @@ module Hwaro
             rescue ex
               warn_load_data_once(path, "could not be loaded: #{ex.message}")
               result = Crinja::Value.new(nil)
+            ensure
+              if relative && format
+                @@load_data_mutex.synchronize { @@load_data_sources[relative] = digest }
+              end
             end
 
             result
@@ -817,7 +838,7 @@ module Hwaro
         # case-insensitive like the `data/` loader: `data/Team.JSON` is
         # `site.data.Team` there, and `load_data` of the same file used to
         # return none without a word.
-        private def data_format(path : String) : String?
+        def self.data_format(path : String) : String?
           lower = path.downcase
           if lower.ends_with?(".json")
             "json"
