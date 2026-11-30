@@ -29,6 +29,11 @@ hwaro build --cache
 
 On the first run, Hwaro builds every page and saves checksums to `.hwaro_cache.json`. On subsequent builds, only changed files are re-processed.
 
+If a cached build fails after it starts preparing the output directory, the
+next `--cache` build starts fresh under the usual output directory ownership
+rules. Hwaro saves the new cache after all build phases, including PWA file
+generation, finish successfully.
+
 To make caching the default for `hwaro build`, set it in `config.toml`:
 
 ```toml

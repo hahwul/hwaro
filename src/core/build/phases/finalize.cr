@@ -21,10 +21,7 @@ module Hwaro::Core::Build::Phases::Finalize
       # Serve rebuilds keep their output directory; see
       # `sweep_stale_derived_outputs` (a no-op on the first build).
       sweep_stale_derived_outputs(ctx.options.output_dir)
-      if ctx.options.cache
-        prune_orphaned_cached_outputs(ctx, build_cache)
-        build_cache.save
-      end
+      prune_orphaned_cached_outputs(ctx, build_cache) if ctx.options.cache
       # With `--cache` too: the cache file knows nothing of what a serve
       # rebuild wrote before it failed (it saved none), the builder does.
       # A no-op on a process's first build.
@@ -38,6 +35,9 @@ module Hwaro::Core::Build::Phases::Finalize
       # Cache hits and fast-start's deferred pages were not rendered here.
       write_html_stats(complete: ctx.stats.cache_hits == 0 && @deferred_pages.try(&.empty?) != false)
     end
+    # AfterFinalize also writes output (for example, the service worker).
+    # Publish the cache only after those hooks succeed.
+    @cache.try(&.save) if ctx.options.cache && result == Lifecycle::HookResult::Continue
     profiler.end_phase
     result
   end

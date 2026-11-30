@@ -17,11 +17,6 @@ module Hwaro::Core::Build::Phases::Render
 
     all_pages = ctx.all_pages
 
-    # From here this build rewrites the output; see Cache#invalidate_on_disk.
-    # Under serve too: its cache file describes its own tree, and a failed
-    # rebuild is followed by one that reads the file back.
-    build_cache.invalidate_on_disk if cache_enabled
-
     # Filter pages for caching. Listing pages (homepage, section indexes,
     # archives, taxonomy widgets) render content derived from the global
     # page/section set even when their own source is unchanged, so fold a

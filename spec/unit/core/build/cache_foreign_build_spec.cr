@@ -85,6 +85,53 @@ describe "--cache after a build that rewrote the output behind its back" do
       %w[a b c].each { |name| File.read("public/posts/#{name}/index.html").should contain("V1") }
     end
   end
+
+  it "clears search UI assets left by a failure before rendering" do
+    with_foreign_site do
+      original = File.read("config.toml")
+      foreign_build(cache: true).should be_true
+
+      File.write("config.toml", original + <<-TOML)
+
+        [search]
+        enabled = true
+        ui = true
+
+        [[content.schema]]
+        sections = ["posts"]
+
+        [content.schema.fields.description]
+        type = "string"
+        required = true
+        TOML
+      foreign_build(cache: true).should be_false
+      File.file?("public/assets/hwaro-search/search.js").should be_true
+
+      File.write("config.toml", original)
+      foreign_build(cache: true).should be_true
+      File.exists?("public/assets/hwaro-search/search.js").should be_false
+      File.exists?("public/assets/hwaro-search/search.css").should be_false
+      File.file?(".hwaro_cache.json").should be_true
+    end
+  end
+
+  it "waits to save the cache until the PWA hook finishes" do
+    with_foreign_site do
+      foreign_build(cache: true).should be_true
+
+      File.open("config.toml", "a") { |file| file << "\n[pwa]\nenabled = true\n" }
+      File.write("content/blocked.md", "+++\npath = \"sw.js/blocked\"\n+++\nbody")
+      foreign_build(cache: true).should be_false
+      File.file?("public/manifest.json").should be_true
+      Dir.exists?("public/sw.js").should be_true
+      File.exists?(".hwaro_cache.json").should be_false
+
+      File.delete("content/blocked.md")
+      foreign_build(cache: true).should be_true
+      File.file?("public/sw.js").should be_true
+      File.file?(".hwaro_cache.json").should be_true
+    end
+  end
 end
 
 # `hwaro serve --cache` keeps its own cache file beside its own tree, and every
