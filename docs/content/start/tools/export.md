@@ -173,6 +173,7 @@ Internal links using the `@/` prefix are automatically converted to absolute pat
 A section `_index.md` and a page-bundle `index.md` both map to their directory
 URL. Inline links and reference definitions can enclose destinations in angle
 brackets, for example `<@/my guide.md>` for a path containing spaces.
+An inline destination can also contain balanced parentheses without angle brackets.
 Percent-encoded paths such as `@/my%20guide.md` also resolve to the page's
 exported URL, including a URL set by its `path` front matter.
 Links shown inside code blocks or inline code spans are left exactly as
