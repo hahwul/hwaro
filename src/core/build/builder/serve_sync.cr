@@ -145,7 +145,7 @@ module Hwaro
           return false unless config && config.sass.enabled
 
           compiler = Assets::SassCompiler.new(config.sass, config.static)
-          count = compiler.compile_all(output_dir)
+          count = compiler.compile_all(output_dir, sass_import_observer)
           compiler.written_paths.each { |path| claim_generated_output(path) }
           Logger.outcome("compiled", "#{count} sass #{count == 1 ? "file" : "files"}") if count > 0
 
@@ -187,7 +187,7 @@ module Hwaro
           return false unless config && config.assets.enabled
 
           old_manifest = Content::Hooks::AssetHooks.manifest
-          pipeline = Assets::Pipeline.new(config.assets, config.sass.enabled)
+          pipeline = Assets::Pipeline.new(config.assets, config.sass.enabled, sass_import_observer)
           pipeline.process(output_dir)
           Content::Hooks::AssetHooks.replace_manifest(pipeline.manifest)
           if pipeline.manifest.size > 0
@@ -289,6 +289,22 @@ module Hwaro
             end
           end
           sources
+        end
+
+        def sass_import_observer : Assets::Sass::Importer::Observer?
+          return unless @context.try(&.options.serve_mode)
+          ->(path : String, digest : String?) do
+            @sass_imports[path] = digest
+            nil
+          end
+        end
+
+        def sass_import_sources : Array(String)
+          @sass_imports.keys
+        end
+
+        def sass_import_stale?(path : String, digest : String?) : Bool
+          @sass_imports.has_key?(path) && @sass_imports[path] != digest
         end
 
         # Project-relative paths every include call and transclusion has read

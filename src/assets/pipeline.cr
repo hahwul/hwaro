@@ -32,7 +32,8 @@ module Hwaro
       # compile through the built-in compiler only when the feature is on;
       # otherwise they concatenate verbatim (pre-Sass behavior, and the
       # escape hatch for sources outside the supported subset).
-      def initialize(@config : Models::AssetsConfig, @sass_enabled : Bool = false)
+      def initialize(@config : Models::AssetsConfig, @sass_enabled : Bool = false,
+                     @on_sass_import : Sass::Importer::Observer? = nil)
         @manifest = {} of String => String
         @written_paths = [] of String
       end
@@ -113,7 +114,7 @@ module Hwaro
             # `.scss` bundle entries compile before concatenation when the
             # built-in Sass feature is on; verbatim otherwise.
             if @sass_enabled && file.ends_with?(".scss")
-              content = SassCompiler.compile_source(content, source)
+              content = SassCompiler.compile_source(content, source, @on_sass_import)
             end
             content = rebase_css_urls(content, file, bundle_dir) if css_bundle && publishes_source_dir?
             # `@import` is only honoured before every other rule, so one in a

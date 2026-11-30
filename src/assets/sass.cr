@@ -41,9 +41,10 @@ module Hwaro
       # bounds import resolution to the project directory. Raises
       # `Sass::SyntaxError` — build-facing callers convert it to a
       # classified `HwaroError`.
-      def self.compile(source : String, path : String = "(inline)", root : String = Dir.current) : String
+      def self.compile(source : String, path : String = "(inline)", root : String = Dir.current,
+                       on_import : Importer::Observer? = nil) : String
         sheet = Parser.parse(source, path)
-        importer = Importer.new(root)
+        importer = Importer.new(root, on_import)
         evaluator = Evaluator.new(importer, path)
         evaluator.seed_load_stack(File.expand_path(path, importer.root)) unless path == "(inline)"
         nodes = evaluator.evaluate(sheet)

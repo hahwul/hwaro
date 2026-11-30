@@ -161,7 +161,9 @@ module Hwaro
           elsif watched_root_path?(path) || watched_config_file?(path)
             # New file (exists now, didn't before)
             added_files << path
-          elsif @builder.include_source_stale?(path, new_stamp[2]) || Content::Processors::TemplateEngine.load_data_source_stale?(path, new_stamp[2])
+          elsif @builder.include_source_stale?(path, new_stamp[2]) ||
+                Content::Processors::TemplateEngine.load_data_source_stale?(path, new_stamp[2]) ||
+                @builder.sass_import_stale?(path, new_stamp[2])
             # A newly learned source only counts as changed if it moved
             # after the build read it and before this first scan.
             classify_modified(path, modified_content, modified_content_files, modified_templates, modified_static, modified_data)
@@ -546,18 +548,21 @@ module Hwaro
           end
         end
 
-        # Files an include call, a transclusion, `load_data()` or
+        # Files an include call, a transclusion, `load_data()`, Sass or
         # the auto OG images read from outside the roots
         # (`examples/site/config.toml`), learned from the last build. Stamped
         # one by one; a missing one gets MISSING_STAMP, so creating it later
         # registers as a change.
-        data_sources.concat(og_sources).concat(@builder.include_sources).each do |path|
+        dependencies = data_sources.concat(og_sources).concat(@builder.include_sources).concat(@builder.sass_import_sources)
+        project_root = File.realpath(Dir.current) unless dependencies.empty?
+        dependencies.each do |path|
           next if watched_root_path?(path) || Server.watcher_ignored?(path)
           next if Utils::PathUtils.absolute?(path) || Utils::PathUtils.escapes_parent?(path)
           begin
             info = File.info?(path)
-            if info && info.file? && Utils::PathUtils.resolves_within?(path, Dir.current)
-              mtimes[path] = {info.modification_time, info.size.to_i64, watch_digest(path, info, prev, now_ms, racy), nil}
+            target = File.realpath(path) if info && info.file?
+            if info && target && project_root && Utils::PathUtils.within?(target, project_root)
+              mtimes[path] = {info.modification_time, info.size.to_i64, watch_digest(path, info, prev, now_ms, racy, target), target}
             else
               mtimes[path] = MISSING_STAMP
             end

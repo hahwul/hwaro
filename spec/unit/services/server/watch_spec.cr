@@ -199,6 +199,70 @@ describe "serve: load_data sources outside the watch roots" do
   end
 end
 
+describe "serve: Sass imports outside watch roots" do
+  [false, true].each do |bundle|
+    entry_type = bundle ? "bundle" : "static entry"
+
+    it "rebuilds a Sass #{entry_type} when its transitive partial changes or returns" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          config = %(title = "t"\nbase_url = "https://example.com"\n[sass]\nenabled = true\nminify = false\n)
+          if bundle
+            config += <<-TOML
+
+              [assets]
+              enabled = true
+              source_dir = "bundle-src"
+              fingerprint = false
+              minify = false
+
+              [[assets.bundles]]
+              name = "style.css"
+              files = ["style.scss"]
+              TOML
+          end
+          File.write("config.toml", config)
+          source_dir = bundle ? "bundle-src" : "static"
+          output = bundle ? "public/assets/style.css" : "public/style.css"
+          FileUtils.mkdir_p(source_dir)
+          FileUtils.mkdir_p("shared")
+          partial = "shared/_palette.scss"
+          File.write(File.join(source_dir, "style.scss"), %(@use "../shared/tokens";\nbody { color: tokens.$color; }\n))
+          File.write("shared/_tokens.scss", %(@use "palette";\n$color: palette.$accent;\n))
+          File.write(partial, "$accent: red;\n")
+
+          server = Hwaro::Services::Server.new
+          options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false)
+          options.serve_mode = true
+          options.preserve_output = true
+          with_captured_log { server.watch_spec_builder.run(options).should be_true }
+          File.read(output).should contain("color: red")
+          server.watch_spec_resolve_roots
+
+          before = server.watch_spec_scan
+          File.write(partial, "$accent: blue;\n")
+          after = server.watch_spec_scan
+          change = server.watch_spec_detect(before, after)
+          change.modified_data.should eq([partial])
+          server.watch_spec_apply(change, options)
+          File.read(output).should contain("color: blue")
+
+          File.delete(partial)
+          missing = server.watch_spec_scan
+          expect_raises(Hwaro::HwaroError, "can't find stylesheet") do
+            server.watch_spec_apply(server.watch_spec_detect(after, missing), options)
+          end
+
+          File.write(partial, "$accent: lime;\n")
+          restored = server.watch_spec_detect(missing, server.watch_spec_scan)
+          server.watch_spec_apply(restored, options)
+          File.read(output).should contain("color: lime")
+        end
+      end
+    end
+  end
+end
+
 # Same for the auto OG images' logo: `logo = "brand/logo.png"` sits outside
 # every root, so swapping it never regenerated the images.
 describe "serve: OG image assets outside the watch roots" do

@@ -7,6 +7,7 @@
 # is an ambiguity error (dart-sass behavior). Resolved paths must stay
 # inside the project root.
 
+require "digest/md5"
 require "./errors"
 require "../../utils/path_utils"
 
@@ -14,9 +15,11 @@ module Hwaro
   module Assets
     module Sass
       class Importer
+        alias Observer = Proc(String, String?, Nil)
+
         getter root : String
 
-        def initialize(root : String = Dir.current)
+        def initialize(root : String = Dir.current, @observer : Observer? = nil)
           @root = File.expand_path(root)
         end
 
@@ -62,14 +65,31 @@ module Hwaro
                                  url : String, path : String, line : Int32, column : Int32) : {String, String}?
           partial_path = guard(File.expand_path(partial, base_dir), url, path, line, column)
           plain_path = guard(File.expand_path(plain, base_dir), url, path, line, column)
-          if File.file?(partial_path) && File.file?(plain_path)
+          partial_exists = File.file?(partial_path)
+          plain_exists = File.file?(plain_path)
+          # Watch failed lookups too. Creating a missing partial can repair
+          # compilation or change the resolution of an existing import.
+          observe(partial_path) unless partial_exists
+          observe(plain_path) unless plain_exists
+          if partial_exists && plain_exists
+            observe(partial_path)
+            observe(plain_path)
             raise SyntaxError.new(
               "ambiguous import \"#{url}\": both #{display_path(partial_path)} and #{display_path(plain_path)} exist",
               path, line, column)
           end
-          return {partial_path, File.read(partial_path)} if File.file?(partial_path)
-          return {plain_path, File.read(plain_path)} if File.file?(plain_path)
-          nil
+          source_path = partial_exists ? partial_path : (plain_exists ? plain_path : nil)
+          return unless source_path
+
+          source = File.read(source_path)
+          observe(source_path, Digest::MD5.hexdigest(source)) if @observer
+          {source_path, source}
+        end
+
+        private def observe(path : String, digest : String? = nil) : Nil
+          if (observer = @observer) && (relative = Hwaro::Utils::PathUtils.relative_path(path, @root))
+            observer.call(relative, digest)
+          end
         end
 
         private def guard(expanded : String, url : String, path : String, line : Int32, column : Int32) : String
