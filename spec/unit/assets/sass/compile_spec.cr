@@ -248,6 +248,28 @@ describe Hwaro::Assets::Sass do
       css.should contain("@supports (display: grid) {\n  .a {\n    display: grid;")
     end
 
+    it "evaluates SassScript in either bound of a media range" do
+      css = compile(<<-SCSS)
+        @use "sass:math";
+        $min: 40rem;
+        $max: 60rem;
+        @MEDIA ($min + 1rem <= width < $max - 1rem), ((width >= ($min / 2)) or (height = math.div(640px, 2))) {
+          .a { color: red; }
+        }
+        SCSS
+      css.should contain("@MEDIA (41rem <= width < 59rem), ((width >= 20rem) or (height = 320px)) {")
+    end
+
+    it "leaves literal ratios and separators in media ranges intact" do
+      css = compile(<<-SCSS)
+        $limit: 60rem;
+        @media (aspect-ratio>3/2), (width<$limit / 2), (width > calc(100% - 10px)), (min-width: $limit + 2rem) {
+          .a { color: red; }
+        }
+        SCSS
+      css.should contain("@media (aspect-ratio>3/2), (width<30rem), (width > calc(100% - 10px)), (min-width: 62rem) {")
+    end
+
     it "merges @media nested inside @media" do
       css = compile("@media screen { @media (min-width: 5px) { .a { color: red; } } }")
       css.should contain("@media screen and (min-width: 5px) {")

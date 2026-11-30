@@ -736,7 +736,8 @@ module Hwaro
           name = node.name.downcase
           # Both @supports and the supports() qualifier on a CSS @import
           # can test browser support for CSS math. Folding changes the test.
-          prelude = resolve_prelude(node.prelude, fold_calc: !name.in?("supports", "import"))
+          template = name == "media" ? evaluate_media_ranges(node.prelude) : node.prelude
+          prelude = resolve_prelude(template, fold_calc: !name.in?("supports", "import"))
 
           children = node.children
           unless children
@@ -2386,7 +2387,117 @@ module Hwaro
           value.interp_css
         end
 
-        # At-rule preludes evaluate expressions only inside feature
+        private alias PreludeAtom = Char | Ast::VarRef | Ast::Interp
+
+        private record MediaRangeFrame, start : Int32, comparisons : Array(Int32)?
+
+        # Split media range operands before substitution so the expression
+        # evaluator can still distinguish a variable from a literal (as in
+        # `$width / 2` versus `3/2`). Keep separators and other queries intact.
+        private def evaluate_media_ranges(template : Ast::TextTemplate) : Ast::TextTemplate
+          return template unless template.pieces.any? { |p| p.is_a?(String) && p.matches?(/[<>=]/) }
+
+          atoms = [] of PreludeAtom
+          template.pieces.each do |piece|
+            if piece.is_a?(String)
+              piece.each_char { |char| atoms << char }
+            else
+              atoms << piece
+            end
+          end
+
+          frames = [] of MediaRangeFrame
+          pieces = [] of Ast::Piece
+          quote : Char? = nil
+          skip_next = false
+          cursor = 0
+          atoms.each_with_index do |atom, index|
+            if skip_next
+              skip_next = false
+              next
+            end
+            next unless atom.is_a?(Char)
+            if atom == '\\'
+              skip_next = true
+              next
+            elsif quote
+              quote = nil if atom == quote
+              next
+            end
+
+            case atom
+            when '"', '\''
+              quote = atom
+            when '(', '['
+              previous = index > 0 ? atoms[index - 1].as?(Char) : nil
+              # Function arguments and brackets have their own expression
+              # syntax. Only query parentheses can introduce a range.
+              condition = atom == '(' && !Scanner.ident_char?(previous) &&
+                          (frames.empty? || !frames.last.comparisons.nil?)
+              frames << MediaRangeFrame.new(index + 1, condition ? [] of Int32 : nil)
+            when ':'
+              if frame = frames.last?
+                frames[-1] = MediaRangeFrame.new(frame.start, nil)
+              end
+            when '<', '>', '='
+              if comparisons = frames.last?.try(&.comparisons)
+                if atom == '=' && atoms[index + 1]? == '='
+                  frames[-1] = MediaRangeFrame.new(frames.last.start, nil)
+                else
+                  comparisons << index
+                end
+                skip_next = atoms[index + 1]? == '='
+              end
+            when ')', ']'
+              next unless frame = frames.pop?
+              next unless (comparisons = frame.comparisons) && comparisons.size.in?(1..2) && frame.start >= cursor
+              cursor = append_media_range(pieces, atoms, template, frame.start, comparisons + [index], cursor)
+            end
+          end
+          return template if cursor == 0
+          append_prelude_atoms(pieces, atoms, cursor, atoms.size)
+          Ast::TextTemplate.new(pieces, template.line, template.column)
+        end
+
+        # Leave spaces and comparison signs outside the SassScript operands.
+        private def append_media_range(pieces : Array(Ast::Piece), atoms : Array(PreludeAtom), template : Ast::TextTemplate,
+                                       start : Int32, ends : Array(Int32), cursor : Int32) : Int32
+          ends.each do |stop|
+            while start < stop && atoms[start].as?(Char).try(&.ascii_whitespace?)
+              start += 1
+            end
+            finish = stop
+            while finish > start && atoms[finish - 1].as?(Char).try(&.ascii_whitespace?)
+              finish -= 1
+            end
+            append_prelude_atoms(pieces, atoms, cursor, start)
+            operand = [] of Ast::Piece
+            append_prelude_atoms(operand, atoms, start, finish)
+            pieces << resolve_decl_value(Ast::TextTemplate.new(operand, template.line, template.column)).text
+            cursor = finish
+            start = stop + 1
+            start += 1 if (atoms[stop] == '<' || atoms[stop] == '>') && atoms[start]? == '='
+          end
+          cursor
+        end
+
+        private def append_prelude_atoms(pieces : Array(Ast::Piece), atoms : Array(PreludeAtom),
+                                         start : Int32, stop : Int32) : Nil
+          buf = String::Builder.new
+          (start...stop).each do |index|
+            atom = atoms[index]
+            if atom.is_a?(Char)
+              buf << atom
+            else
+              pieces << buf.to_s unless buf.empty?
+              buf = String::Builder.new
+              pieces << atom
+            end
+          end
+          pieces << buf.to_s unless buf.empty?
+        end
+
+        # At-rule preludes evaluate expressions inside feature
         # values — the `(feature: VALUE)` spans of @media/@supports —
         # so `@media (min-width: map-get($bp, md))` and breakpoint
         # arithmetic work (dart-sass parity) while the query structure
