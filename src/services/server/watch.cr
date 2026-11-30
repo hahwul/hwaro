@@ -118,7 +118,7 @@ module Hwaro
         read_sources = [] of Set(String)
         render_sources = watched_render_sources unless @extra_watch_roots.empty?
         hidden = ->(path : String) do
-          if content_ignored?(path) && !colocated_asset_source?(path)
+          if content_ignored?(path) && !colocated_asset_source?(path) && !lexers_path?(path)
             sources = read_sources.first? || explicit_read_sources.tap { |found| read_sources << found }
             !sources.includes?(path)
           else
@@ -193,10 +193,11 @@ module Hwaro
       # A `content/` path the last build's `[content] ignore` hides. The build
       # never discovers it, so editing, adding or removing it is no change —
       # unless another build input can read it. This covers `include_md`,
-      # `include_code`, a literal `load_data()`, bundle entries and Sass
-      # partials. Transclusion resolves discovered pages, so it cannot read
-      # an ignored file. The snapshots keep stamping every path, so editing
-      # the patterns does not look like a burst of additions or removals.
+      # `include_code`, a literal `load_data()`, bundle entries, Sass
+      # partials and custom lexer grammars. Transclusion resolves discovered
+      # pages, so it cannot read an ignored file. The snapshots keep stamping
+      # every path, so editing the patterns does not look like a burst of
+      # additions or removals.
       private def content_ignored?(path : String) : Bool
         return false unless path.starts_with?("content/")
         !!@builder.config.try(&.content_files.ignored?(path.lchop("content/")))
@@ -459,9 +460,11 @@ module Hwaro
       # before every other bucket, since the directory may sit under a fixed
       # root (`data/lexers`) or share an extra root with the assets sources.
       private def lexers_path?(path : String) : Bool
-        return false unless dir = @builder.config.try(&.highlight.lexers_dir)
+        return false unless path.ends_with?(".xml")
+        return false unless highlight = (@builder.config || @startup_config).try(&.highlight)
+        return false unless highlight.enabled && highlight.server? && (dir = highlight.lexers_dir)
         dir = Path[dir].normalize.to_s
-        dir != "." && path.starts_with?("#{dir}/")
+        dir != "." && !File.basename(path).starts_with?('.') && File.dirname(path) == dir
       end
 
       # Is `path` under a fixed or config-resolved watch root?
@@ -659,7 +662,7 @@ module Hwaro
       # stamp-only outside their timestamp tick.
       private def digest_watched?(path : String) : Bool
         path.starts_with?("data/") || path.starts_with?("i18n/") ||
-          colocated_asset_source?(path) ||
+          colocated_asset_source?(path) || lexers_path?(path) ||
           # An include source outside the roots: it rides the data bucket's
           # full rebuild, so it needs the same byte-identical-rewrite guard.
           !(watched_root_path?(path) || watched_config_file?(path))

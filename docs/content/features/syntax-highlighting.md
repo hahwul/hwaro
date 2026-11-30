@@ -165,6 +165,8 @@ those is the quickest start.
   page, under `hwaro build --cache` and in `hwaro serve`, which watches
   the directory (only a `lexers_dir` inside the project: an absolute path
   or one starting with `../` is read by every build but not watched).
+  A watched grammar can live under a path excluded by `[content] ignore`.
+  Rewriting a grammar with identical bytes does not trigger a rebuild.
 - **Client mode:** Highlight.js cannot read these grammars, so
   `lexers_dir` is ignored (with a warning) when `mode = "client"`.
 
