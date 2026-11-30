@@ -6,6 +6,10 @@ module Hwaro
   module Services
     module Importers
       class ObsidianImporter < Base
+        private record LinkTargets,
+          by_name : Hash(String, String),
+          by_path : Hash(String, String)
+
         # Obsidian wiki-link pattern: [[Page Name]] or [[Page Name|Display Text]].
         # Inside a table Obsidian requires the alias pipe escaped
         # (`[[Page\|Text]]`); the backslash belongs to the pipe, not the name.
@@ -52,10 +56,10 @@ module Hwaro
             )
           end
 
-          # First pass: build a name → URL map of every imported note so
+          # First pass: index every imported note by name and path so
           # second-pass `[[Wiki-Link]]` resolution can produce absolute URLs
           # instead of slugs that resolve relative to the current page.
-          # Keys are case-insensitive matches on filename, title, and aliases.
+          # Filenames, vault paths, titles and aliases are matched case-insensitively.
           # The pass also caches each file's raw bytes so the second pass below
           # reuses them instead of re-reading every note from disk (2N → N reads).
           content_cache = {} of String => String
@@ -72,11 +76,9 @@ module Hwaro
           walk_files(path, skip_dir: ->(entry : String) { entry.starts_with?(".") }, source_root: path)
         end
 
-        # Build a name → URL map covering every note in the vault. Keys are
-        # lowercased lookup names: the filename (with and without extension),
-        # the front-matter `title`, and every `aliases:` entry. Values are
-        # absolute site paths (e.g. `/posts/note-2/`) computed the same way
-        # `import_file` builds the on-disk destination.
+        # Index vault paths independently of filenames, titles and aliases
+        # so a name from another note cannot overwrite an actual path.
+        # Both indexes point to the site URL assigned by import_file.
         #
         # The lookup is case-insensitive because Obsidian itself treats
         # wiki-links that way (`[[Note]]` and `[[note]]` resolve to the same
@@ -87,8 +89,9 @@ module Hwaro
           output_dir : String,
           include_drafts : Bool,
           content_cache : Hash(String, String) = {} of String => String,
-        ) : Hash(String, String)
-          map = Hash(String, String).new
+        ) : LinkTargets
+          by_name = {} of String => String
+          by_path = {} of String => String
           # Replays the run's destination claims (`import_file` claims them in
           # this same order), so notes sharing a title map to the `-1`, `-2`…
           # file each one will actually be written to.
@@ -142,10 +145,11 @@ module Hwaro
             end
             url = "/#{section}/#{slug}/"
 
-            # Register every name a wiki-link could plausibly use.
-            [basename, "#{basename}.md", title, relative_path, relative_path_no_ext, *aliases].each do |key|
-              next if key.empty?
-              map[key.downcase.strip] = url
+            by_path[relative_path.downcase.strip] = url
+            by_path[relative_path_no_ext.downcase.strip] = url
+            [basename, "#{basename}.md", title, *aliases].each do |name|
+              key = name.downcase.strip
+              by_name[key] = url unless key.empty?
             end
           rescue ex
             # Don't fail the whole import if one note's YAML is malformed;
@@ -153,13 +157,13 @@ module Hwaro
             # per-file import below will surface the actual error.
             Logger.debug "build_link_map: skipped #{file_path}: #{ex.message}"
           end
-          map
+          LinkTargets.new(by_name, by_path)
         end
 
         # Map a `[[Wiki-Link]]` target to either an absolute site URL (when
         # the target was found in the vault) or the slugified fallback (so
         # external references still produce *some* link rather than nothing).
-        private def resolve_wikilink(page : String, link_map : Hash(String, String), note_dir : String = "") : String
+        private def resolve_wikilink(page : String, link_map : LinkTargets, note_dir : String) : String
           # Obsidian links can include a `#heading` anchor (`[[Note#Section]]`)
           # and `^block-ref` ids (`[[Note#^abc]]`). Strip those before lookup
           # and re-append the anchor in slugified form afterwards.
@@ -170,18 +174,17 @@ module Hwaro
           end
 
           key = name.strip.downcase
-          url = link_map[key]?
-          # A link with a folder (`[[Sub/Note]]`, `[[../Other/Note]]`) is
-          # relative to the linking note's folder, or a partial path Obsidian
-          # matches against the end of a note's vault path. Only the
-          # whole-vault path was looked up, so these fell back to a broken
-          # relative slug.
-          # ponytail: the suffix match scans every key; index vault paths by
-          # basename if vaults with thousands of such links get slow.
-          if url.nil? && key.includes?('/')
-            url = link_map[Path.posix(note_dir.downcase, key).normalize.to_s]? ||
-                  link_map.find { |k, _| k.ends_with?("/#{key}") }.try(&.[1])
-          end
+          # Bare filenames prefer a note in the same folder. For qualified
+          # links, try the vault path, the note-relative path, then a suffix
+          # of an actual vault path. Titles and aliases are fallbacks.
+          relative = link_map.by_path[Path.posix(note_dir.downcase, key).normalize.to_s]? unless key.empty?
+          url = if key.includes?('/')
+                  link_map.by_path[key]? || relative ||
+                    link_map.by_path.find { |path, _| path.ends_with?("/#{key}") }.try(&.[1])
+                else
+                  relative
+                end
+          url ||= link_map.by_name[key]?
           if url
             return anchor.empty? ? url : "#{url}##{Utils::TextUtils.slugify(anchor.lchop('#').lchop('^'))}"
           end
@@ -199,7 +202,7 @@ module Hwaro
           include_drafts : Bool,
           verbose : Bool,
           force : Bool,
-          link_map : Hash(String, String) = {} of String => String,
+          link_map : LinkTargets,
           content_cache : Hash(String, String) = {} of String => String,
         ) : Symbol
           raw = content_cache[file_path]? || read_text(file_path)
@@ -439,7 +442,7 @@ module Hwaro
           tags.uniq
         end
 
-        private def convert_obsidian_syntax(body : String, link_map : Hash(String, String) = {} of String => String, note_dir : String = "") : String
+        private def convert_obsidian_syntax(body : String, link_map : LinkTargets, note_dir : String) : String
           tracker = Content::Processors::FenceTracker.new
           in_math_block = false
           lines = body.split("\n").map do |line|
