@@ -124,6 +124,28 @@ describe "Render hooks: link resolution interactions" do
 end
 
 describe "Render hooks: responsive images" do
+  it "keeps the escapes in a deployment path and generates usable variant URLs" do
+    config = <<-TOML
+      base_url = "https://example.com/문서%20name"
+      [image_processing]
+      enabled = true
+      dimensions = true
+      widths = [5]
+      TOML
+
+    build_site(
+      config,
+      content_files: {"page.md" => "![Hero](/hero%20image.png)"},
+      template_files: {"page.html" => "{{ content }}"},
+      static_files: {"hero image.png" => png_body(20, 10)},
+    ) do
+      File.exists?("public/hero image_5w.png").should be_true
+      html = File.read("public/page/index.html")
+      html.should contain(%(srcset="/%EB%AC%B8%EC%84%9C%20name/hero%20image_5w.png 5w"))
+      html.should contain(%(width="20" height="10"))
+    end
+  end
+
   it "reads image attributes without treating text inside values as attributes" do
     config = <<-TOML
       base_url = "https://example.com"

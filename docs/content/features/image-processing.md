@@ -106,6 +106,7 @@ dimensions = true   # does not need enabled = true
 - Only images that resolve to a local file are touched: page bundle assets, `static/` files and `[content.files]` copies. External URLs and missing or unreadable files are left as they are.
 - A tag that already sets `width` or `height` keeps those attributes. Hwaro reads the tag's `src` attribute, including unquoted values in authored HTML.
 - When responsive `srcset` variants are added, the attributes are still the original image's size.
+- Generated `srcset` URLs retain percent escapes in the `base_url` deployment path and percent-encode the variant filename separately.
 
 ## How It Works
 

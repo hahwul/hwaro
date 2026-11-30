@@ -4,6 +4,7 @@ require "digest/sha1"
 require "../../models/config"
 require "../../models/site"
 require "../../utils/logger"
+require "../../utils/path_utils"
 require "../processors/image_processor"
 
 module Hwaro
@@ -315,9 +316,7 @@ module Hwaro
         end
 
         private def self.precache_relative_path(url_path : String, base_path : String) : String
-          relative = URI.decode(url_path)
-          relative = relative[base_path.size..] if !base_path.empty? && relative.starts_with?(base_path)
-          relative.lchop('/')
+          URI.decode(Utils::PathUtils.strip_url_base_path(url_path, base_path)).lchop('/')
         end
 
         # Extensions whose intrinsic size can be read from the file header.

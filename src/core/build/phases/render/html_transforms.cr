@@ -45,11 +45,13 @@ module Hwaro::Core::Build::Phases::Render
     resize_map = config.image_processing.enabled ? Content::Hooks::ImageHooks.resize_map_readonly : {} of String => Hash(Int32, String)
     return html if resize_map.empty? && !dimensions
     webp_map = Content::Hooks::ImageHooks.format_map_readonly("webp") if config.image_processing.enabled
+    base_path = config.base_path
+    encoded_base_path = Utils::TextUtils.encode_url_path(base_path)
     srcset_for = ->(variants : Hash(Int32, String)) do
       # Prefix each candidate with the subpath (base_path) so responsive
       # images resolve on subpath deployments; the resize map stores bare
       # root-relative paths. Mirrors the resize_image() template helper.
-      variants.to_a.sort_by { |(w, _)| w }.map { |(w, url)| "#{URI.encode_path(config.with_base_path(url))} #{w}w" }.join(", ")
+      variants.to_a.sort_by { |(w, _)| w }.map { |(w, url)| "#{encoded_base_path}#{URI.encode_path(url)} #{w}w" }.join(", ")
     end
 
     # An `<img>` inside <script>/<style>/<textarea> is text, not an image:
@@ -85,7 +87,9 @@ module Hwaro::Core::Build::Phases::Render
                     src.starts_with?("//") || src.starts_with?("data:")
 
         key = if src.starts_with?("/")
-                src
+                # The link pass prefixes root-relative URLs before this
+                # lookup. Remove that prefix while its escapes still match.
+                Utils::PathUtils.strip_url_base_path(src, base_path)
               else
                 base = page.url.ends_with?("/") ? page.url : "#{page.url}/"
                 # normalize: `./hero.png` and `../other/x.png` name the same
@@ -96,14 +100,6 @@ module Hwaro::Core::Build::Phases::Render
         # is keyed by the decoded filesystem path — decode before the lookup.
         key = URI.decode(key)
         next tag if key.includes?('\0') # a `%00`: not a file, never measurable
-        # prefix_root_relative_links runs before this pass and may already have
-        # rewritten a root-relative src with the subpath, but the resize map is
-        # keyed by bare root-relative paths — strip the base_path back off so the
-        # lookup hits (then with_base_path re-adds it to the emitted candidates).
-        # Only a root-relative src: a page-relative one was joined to the page
-        # URL above, which never carries the base path.
-        bp = config.base_path
-        key = key[bp.size..] if src.starts_with?('/') && !bp.empty? && key.starts_with?("#{bp}/")
 
         additions = ""
         widths = resize_map[key]?
