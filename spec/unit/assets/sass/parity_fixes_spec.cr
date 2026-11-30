@@ -381,6 +381,22 @@ describe "Sass dart parity fixes" do
       css.should eq(%(@import "print.css" supports(width: max((1px + 2px), 10px));) + "\n")
     end
 
+    it "keeps custom property support tests literal except for interpolation" do
+      css = compile_source(<<-'SCSS')
+        $property: tokens;
+        $size: 2px;
+        @supports ((--#{$property}: $literal #{$size}) and (--math: 1 + 2)) or (width: $size) {
+          .a { color: red; }
+        }
+        SCSS
+      css.should contain("@supports ((--tokens: $literal 2px) and (--math: 1 + 2)) or (width: 2px) {")
+    end
+
+    it "keeps raw custom property tokens only inside an import's supports qualifier" do
+      css = compile_source(%(@import "print.css" SUPPORTS(--test: 1 + 2) (--range: 1 + 2);))
+      css.should eq(%(@import "print.css" SUPPORTS(--test: 1 + 2) (--range: 3);) + "\n")
+    end
+
     it "evaluates Sass functions alongside preserved CSS math" do
       css = compile_source(<<-SCSS)
         @use "sass:math";

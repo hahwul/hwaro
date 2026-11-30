@@ -734,10 +734,8 @@ module Hwaro
 
         private def eval_at_rule(node : Ast::RawAtRuleNode) : Nil
           name = node.name.downcase
-          # Both @supports and the supports() qualifier on a CSS @import
-          # can test browser support for CSS math. Folding changes the test.
           template = name == "media" ? evaluate_media_ranges(node.prelude) : node.prelude
-          prelude = resolve_prelude(template, fold_calc: !name.in?("supports", "import"))
+          prelude = resolve_prelude(template, name)
 
           children = node.children
           unless children
@@ -2502,8 +2500,9 @@ module Hwaro
         # so `@media (min-width: map-get($bp, md))` and breakpoint
         # arithmetic work (dart-sass parity) while the query structure
         # itself stays verbatim.
-        private def resolve_prelude(template : Ast::TextTemplate,
-                                    fold_calc : Bool = true) : String
+        private def resolve_prelude(template : Ast::TextTemplate, name : String) : String
+          # CSS math inside a feature test is part of the syntax being tested.
+          fold_calc = !name.in?("supports", "import")
           segments = [] of {Bool, Ast::TextTemplate} # {is_value, sub-template}
           current = [] of Ast::Piece
           buf = String::Builder.new
@@ -2511,9 +2510,17 @@ module Hwaro
           in_value = false
           value_depth = 0
           depth = 0
+          supports_depth = name == "supports" ? 0 : nil
+          custom_property_depth : Int32? = nil
 
           template.pieces.each do |piece|
             unless piece.is_a?(String)
+              if piece.is_a?(Ast::VarRef) && in_value && value_depth == custom_property_depth
+                literal = piece.lexeme
+                buf << literal
+                buf_size += literal.size
+                next
+              end
               if buf_size > 0
                 current << buf.to_s
                 buf = String::Builder.new
@@ -2547,6 +2554,12 @@ module Hwaro
                 end
               when '('
                 depth += 1
+                import_supports = name == "import" && depth == 1 && supports_qualifier?(chars, i)
+                supports_depth = depth if import_supports
+                if supports_depth && !in_value && (import_supports || i == 0 || !Scanner.ident_char?(chars[i - 1])) &&
+                   custom_property_test?(chars, i + 1)
+                  custom_property_depth = depth
+                end
                 buf << c
                 buf_size += 1
               when ')'
@@ -2557,10 +2570,12 @@ module Hwaro
                     buf = String::Builder.new
                     buf_size = 0
                   end
-                  segments << {true, Ast::TextTemplate.new(current, template.line, template.column)}
+                  segments << {depth != custom_property_depth, Ast::TextTemplate.new(current, template.line, template.column)}
                   current = [] of Ast::Piece
                   in_value = false
                 end
+                custom_property_depth = nil if depth == custom_property_depth
+                supports_depth = nil if depth == supports_depth
                 depth -= 1
                 buf << c
                 buf_size += 1
@@ -2602,6 +2617,19 @@ module Hwaro
             end
           end
           collapse_ws(text)
+        end
+
+        private def supports_qualifier?(chars : Array(Char), opener : Int32) : Bool
+          start = opener - "supports".size
+          start >= 0 && (start == 0 || !Scanner.ident_char?(chars[start - 1])) &&
+            chars[start...opener].join.compare("supports", case_insensitive: true) == 0
+        end
+
+        private def custom_property_test?(chars : Array(Char), start : Int32) : Bool
+          while chars[start]?.try(&.ascii_whitespace?)
+            start += 1
+          end
+          chars[start]? == '-' && chars[start + 1]? == '-'
         end
 
         # Serializes a computed value for storage in a variable or a
