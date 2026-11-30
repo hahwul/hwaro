@@ -167,7 +167,9 @@ module Hwaro
                           end
 
           sw_content = <<-JS
-            const CACHE_NAME = 'hwaro-#{cache_version}';
+            const CACHE_PREFIX = 'hwaro-' + encodeURIComponent(self.registration.scope) + ':';
+            const CACHE_NAME = CACHE_PREFIX + '#{cache_version}';
+            const matchCached = request => caches.match(request, { cacheName: CACHE_NAME });
             const PRECACHE_URLS = [
               #{precache_json}
             ];
@@ -182,7 +184,8 @@ module Hwaro
               event.waitUntil(
                 caches.keys().then(names =>
                   Promise.all(
-                    names.filter(name => name !== CACHE_NAME).map(name => caches.delete(name))
+                    names.filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+                         .map(name => caches.delete(name))
                   )
                 )
               );
@@ -206,20 +209,20 @@ module Hwaro
               if (event.request.mode === 'navigate') {
                 event.respondWith(
                   fetch(event.request).catch(() =>
-                    caches.match(#{offline_url}).then(cached => cached || caches.match(#{root_url}))
+                    matchCached(#{offline_url}).then(cached => cached || matchCached(#{root_url}))
                   )
                 );
                 return;
               }
               event.respondWith(
-                caches.match(event.request).then(cached =>
+                matchCached(event.request).then(cached =>
                   cached || fetch(event.request).then(response => {
                     if (response.ok && response.type === 'basic') {
                       const clone = response.clone();
                       caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
                     }
                     return response;
-                  }).catch(() => caches.match(#{offline_url}))
+                  }).catch(() => matchCached(#{offline_url}))
                 )
               );
             });
@@ -238,9 +241,9 @@ module Hwaro
                   }
                   return response;
                 }).catch(() =>
-                  caches.match(event.request).then(cached =>
+                  matchCached(event.request).then(cached =>
                     cached || (event.request.mode === 'navigate'
-                      ? caches.match(#{offline_url}).then(offline => offline || caches.match(#{root_url}))
+                      ? matchCached(#{offline_url}).then(offline => offline || matchCached(#{root_url}))
                       : undefined)
                   )
                 )
@@ -259,13 +262,13 @@ module Hwaro
               if (event.request.mode === 'navigate') {
                 event.respondWith(
                   fetch(event.request).catch(() =>
-                    caches.match(#{offline_url}).then(cached => cached || caches.match(#{root_url}))
+                    matchCached(#{offline_url}).then(cached => cached || matchCached(#{root_url}))
                   )
                 );
                 return;
               }
               event.respondWith(
-                caches.match(event.request).then(cached => {
+                matchCached(event.request).then(cached => {
                   const fetchPromise = fetch(event.request).then(response => {
                     if (response.ok && response.type === 'basic') {
                       const clone = response.clone();
