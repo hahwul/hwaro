@@ -8,7 +8,8 @@
 # - Collapse whitespace
 # - Remove whitespace around structural characters
 # - Strip trailing semicolons before }
-# - Preserve url() contents, string literals and hex escape terminators
+# - Preserve url() contents, string literals, hex escape terminators and
+#   custom property values that contain brace blocks
 #
 # Comments, string literals and `url(...)` values are recognised in a
 # SINGLE left-to-right scan rather than by three ordered regex passes.
@@ -100,6 +101,14 @@ module Hwaro
           term = 0_u8
           while i < n
             b = bytes[i]
+            if stmt_start && b == '-'.ord && bytes[i + 1]? == '-'.ord &&
+               (stop = custom_brace_value_end(bytes, i, n))
+              stash(io, preserves, String.new(bytes[i, stop - i]))
+              last = 0_u8
+              stmt_start = false
+              i = stop
+              next
+            end
             escaped = false
             case b
             when '\\'.ord
@@ -173,10 +182,11 @@ module Hwaro
               end
               # Unterminated literal: emit verbatim, like the old regex pass.
             when 'u'.ord, 'U'.ord
-              if stop = scan_url(bytes, i, n, preserves, io)
+              if url = scan_url(bytes, i, n)
+                i, value = url
+                stash(io, preserves, value)
                 last = 0_u8
                 stmt_start = false
-                i = stop
                 next
               end
             end
@@ -192,6 +202,72 @@ module Hwaro
             i += 1
           end
         end
+      end
+
+      # The bytes of a custom property value can be consumed by other
+      # CSS or read through CSSOM. Brace blocks in a value keep their
+      # internal whitespace and semicolons.
+      private def custom_brace_value_end(bytes : Bytes, start : Int32, n : Int32) : Int32?
+        i = start + 2
+        while i < n
+          byte = bytes[i]
+          if ident_byte?(byte)
+            i += 1
+          elsif byte == '\\'.ord
+            i = hex_escape_space_end(bytes, i, n) || i + 2
+          else
+            break
+          end
+        end
+        return if i == start + 2
+        while i < n && space_byte?(bytes[i])
+          i += 1
+        end
+        return unless bytes[i]? == ':'.ord && (first = bytes[i + 1]?)
+        # A pseudo-class can appear after the colon in a type selector
+        # such as `--theme:hover`. A space or an opening brace identifies
+        # the spelling emitted for Sass custom property values.
+        return unless space_byte?(first) || first == '{'.ord
+
+        i += 1
+        closing = [] of UInt8
+        has_brace = false
+        while i < n
+          byte = bytes[i]
+          case byte
+          when '\\'.ord
+            i += 2
+            next
+          when '"'.ord, '\''.ord
+            i = scan_string_end(bytes, i, n)
+            return if i < 0
+            next
+          when '/'.ord
+            if bytes[i + 1]? == '*'.ord
+              i = skip_comment(bytes, i, n)
+              next
+            end
+          when 'u'.ord, 'U'.ord
+            if url = scan_url(bytes, i, n)
+              i = url[0]
+              next
+            end
+          when '('.ord
+            closing << ')'.ord.to_u8
+          when '['.ord
+            closing << ']'.ord.to_u8
+          when '{'.ord
+            has_brace = true
+            closing << '}'.ord.to_u8
+          when ';'.ord
+            return has_brace ? i : nil if closing.empty?
+          when '}'.ord, ')'.ord, ']'.ord
+            return has_brace ? i : nil if byte == '}'.ord && closing.empty?
+            return unless closing.pop? == byte
+          end
+          i += 1
+        end
+        n if has_brace && closing.empty?
       end
 
       # A hex escape consumes up to six digits and one CSS whitespace. CSS
@@ -273,10 +349,9 @@ module Hwaro
 
       # Recognise `url( ... )` at `start` (case-insensitive, and only when
       # `url` is a standalone identifier). On success the normalised value —
-      # inner whitespace trimmed, quoting preserved — is stashed and the
-      # index just past the closing `)` is returned. Returns nil when this
-      # is not a url token, so the caller falls back to copying bytes.
-      private def scan_url(bytes : Bytes, start : Int32, n : Int32, preserves : Array(String), io : IO) : Int32?
+      # inner whitespace trimmed, quoting preserved — is returned with
+      # the index just past the closing `)`.
+      private def scan_url(bytes : Bytes, start : Int32, n : Int32) : {Int32, String}?
         return unless start + 4 <= n
         return unless lower(bytes[start]) == 'u'.ord &&
                       lower(bytes[start + 1]) == 'r'.ord &&
@@ -322,8 +397,7 @@ module Hwaro
 
         q = quote == 0_u8 ? "" : quote.unsafe_chr.to_s
         # Keep the author's casing of the function name (`URL(` stays `URL(`).
-        stash(io, preserves, "#{String.new(bytes[start, 3])}(#{q}#{inner}#{q})")
-        i + 1
+        {i + 1, "#{String.new(bytes[start, 3])}(#{q}#{inner}#{q})"}
       end
 
       private def lower(b : UInt8) : Int32
