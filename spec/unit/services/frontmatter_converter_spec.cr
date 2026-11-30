@@ -353,6 +353,59 @@ describe Hwaro::Services::FrontmatterConverter do
   end
 
   describe "#convert_to_toml" do
+    it "rejects duplicated YAML scalar keys in nested mappings" do
+      Dir.mktmpdir do |dir|
+        file_path = File.join(dir, "post.md")
+        content = <<-MARKDOWN
+          ---
+          title: Post
+          extra:
+            - name: First
+              "name": Second
+          ---
+
+          Body
+          MARKDOWN
+        File.write(file_path, content)
+
+        converter = Hwaro::Services::FrontmatterConverter.new(dir)
+        log = with_captured_log do
+          {converter.convert_to_toml, converter.convert_to_json}.each do |result|
+            result.success.should be_false
+            result.content_error_count.should eq(1)
+            File.read(file_path).should eq(content)
+          end
+        end
+        log.should contain(%(Duplicate YAML key "name"))
+      end
+    end
+
+    it "preserves explicit values that override merged YAML defaults" do
+      Dir.mktmpdir do |dir|
+        file_path = File.join(dir, "post.md")
+        File.write(file_path, <<-MARKDOWN)
+          ---
+          title: Post
+          defaults: &defaults
+            name: Default
+            status: Ready
+          extra:
+            <<: *defaults
+            name: Override
+          ---
+
+          Body
+          MARKDOWN
+
+        Hwaro::Services::FrontmatterConverter.new(dir).convert_to_json.success.should be_true
+        converted = File.read(file_path)
+        finish = Hwaro::Utils::FrontmatterScanner.find_json_end(converted).not_nil!
+        extra = JSON.parse(converted.byte_slice(0, finish))["extra"]
+        extra["name"].as_s.should eq("Override")
+        extra["status"].as_s.should eq("Ready")
+      end
+    end
+
     it "rejects duplicate JSON keys without rewriting the source" do
       Dir.mktmpdir do |dir|
         file_path = File.join(dir, "post.md")

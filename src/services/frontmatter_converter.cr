@@ -443,9 +443,53 @@ module Hwaro
       end
 
       private def parse_yaml_for_conversion(source : String) : YAML::Any
+        if root = YAML::Nodes.parse(source).nodes.first?
+          check_duplicate_yaml_keys(root)
+        end
         parsed = YAML.parse(source)
         check_yaml_keys(parsed)
         parsed
+      end
+
+      # YAML.parse builds a hash and overwrites repeated keys. Check the
+      # source nodes before materializing it so conversion can report the
+      # duplicate without discarding either value.
+      private def check_duplicate_yaml_keys(node : YAML::Nodes::Node, depth : Int32 = 0) : Nil
+        Utils::Nesting.check!(depth)
+        case node
+        when YAML::Nodes::Mapping
+          seen = Set(YAML::Any).new
+          node.each do |key, child|
+            check_duplicate_yaml_keys(key, depth + 1)
+            check_duplicate_yaml_keys(child, depth + 1)
+            next unless scalar = yaml_alias_target(key).as?(YAML::Nodes::Scalar)
+            parsed = YAML::Any.new(YAML::Schema::Core.parse_scalar(scalar))
+            next if parsed == "<<" && key.tag != "tag:yaml.org,2002:str" && yaml_merge_value?(child)
+            key.raise("Duplicate YAML key #{parsed.inspect}") unless seen.add?(parsed)
+          end
+        when YAML::Nodes::Sequence
+          node.each { |child| check_duplicate_yaml_keys(child, depth + 1) }
+        end
+      end
+
+      private def yaml_alias_target(node : YAML::Nodes::Node) : YAML::Nodes::Node
+        node.is_a?(YAML::Nodes::Alias) ? (node.value || node) : node
+      end
+
+      # A merge can supply defaults for explicit keys in the same mapping.
+      # Only keys written directly in that mapping take part in the check.
+      private def yaml_merge_value?(node : YAML::Nodes::Node) : Bool
+        case target = yaml_alias_target(node)
+        when YAML::Nodes::Mapping
+          target.tag != "tag:yaml.org,2002:set"
+        when YAML::Nodes::Sequence
+          target.all? do |item|
+            mapping = yaml_alias_target(item)
+            mapping.is_a?(YAML::Nodes::Mapping) && mapping.tag != "tag:yaml.org,2002:set"
+          end
+        else
+          false
+        end
       end
 
       # JSON and TOML require string keys. Distinct YAML keys such as `1`
