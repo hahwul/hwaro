@@ -165,6 +165,34 @@ describe Hwaro::Services::Importers::ObsidianImporter do
       end
     end
 
+    it "prefers actual note paths over colliding filenames and aliases" do
+      Dir.mktmpdir do |dir|
+        Dir.mkdir_p(File.join(dir, "Books"))
+        Dir.mkdir_p(File.join(dir, "Team"))
+        File.write(File.join(dir, "Books", "Plan.md"), "---\ntitle: Roadmap\n---\nBooks plan.\n")
+        File.write(File.join(dir, "Team", "Plan.md"), "Team plan.\n")
+        File.write(File.join(dir, "zz-alias.md"), "---\naliases: [Books/Plan, Old Name]\n---\nAnother note.\n")
+        File.write(File.join(dir, "Books", "Reader.md"), <<-OBSIDIAN)
+          [[Plan|local]] [[Books/Plan|qualified]] [[./Plan|relative]]
+          [[../Team/Plan|cross-folder]] [[Old Name|alias]]
+          OBSIDIAN
+
+        output_dir = File.join(dir, "output")
+        Hwaro::Services::Importers::ObsidianImporter.new.run(Hwaro::Config::Options::ImportOptions.new(
+          source_type: "obsidian",
+          path: dir,
+          output_dir: output_dir,
+        ))
+
+        content = File.read(File.join(output_dir, "books", "reader.md"))
+        content.should contain("[local](/books/roadmap/)")
+        content.should contain("[qualified](/books/roadmap/)")
+        content.should contain("[relative](/books/roadmap/)")
+        content.should contain("[cross-folder](/team/plan/)")
+        content.should contain("[alias](/posts/zz-alias/)")
+      end
+    end
+
     it "resolves wiki-links via the front-matter `aliases:` list" do
       # Obsidian's killer feature for wiki-links is renaming a note without
       # breaking inbound links — the alias list keeps the old names valid.
