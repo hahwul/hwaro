@@ -246,6 +246,47 @@ describe "build: output directory reached through a symlink" do
       end
     end
   end
+
+  it "rebuilds a retargeted output and keeps the new tree's unrelated files" do
+    {"", "/site"}.each do |suffix|
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          guard_project(dir)
+          FileUtils.mkdir_p("first#{suffix}")
+          FileUtils.mkdir_p("second#{suffix}/about")
+          File.write("second#{suffix}/about/index.html", "Stale about page")
+          File.write("second#{suffix}/asset.txt", "Unrelated file in the new output")
+          File.symlink("first", "current")
+
+          run_build_cached("current#{suffix}").should be_true
+          File.delete("static/asset.txt")
+          File.delete("current")
+          File.symlink("second", "current")
+          run_build_cached("current#{suffix}").should be_true
+
+          File.read("second#{suffix}/about/index.html").should contain("About body")
+          File.read("second#{suffix}/asset.txt").should eq("Unrelated file in the new output")
+          File.read("first#{suffix}/asset.txt").should eq("asset")
+          File.symlink?("current").should be_true
+        end
+      end
+    end
+  end
+
+  it "invalidates the cache when a plain build writes directly into its symlink target" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        guard_project(dir)
+        Dir.mkdir("target")
+        File.symlink("target", "current")
+        run_build_cached("current").should be_true
+        File.file?(".hwaro_cache.json").should be_true
+
+        run_build("target").should be_true
+        File.exists?(".hwaro_cache.json").should be_false
+      end
+    end
+  end
 end
 
 # =============================================================================
