@@ -419,6 +419,16 @@ describe Hwaro::Utils::CssMinifier do
       Hwaro::Utils::CssMinifier.minify(css).should eq("*,::before{--tw-pan-x: ;--tw-pan-y: ;--tw-ring-inset: }")
     end
 
+    it "preserves the token stream of a custom property containing a brace block" do
+      css = %q(.a { --tokens: stage { data: url(x{); text: "};"; list: [{ size: 1px; }]; } final; color: red; })
+      Hwaro::Utils::CssMinifier.minify(css).should eq(%q(.a{--tokens: stage { data: url(x{); text: "};"; list: [{ size: 1px; }]; } final;color:red}))
+    end
+
+    it "preserves a compact custom block without treating a type selector as a property" do
+      css = "@media screen { --theme:hover { color: red; } .a { --tokens:{ x: 1; }; } }"
+      Hwaro::Utils::CssMinifier.minify(css).should eq("@media screen{--theme:hover{color:red}.a{--tokens:{ x: 1; }}}")
+    end
+
     it "preserves var() function calls" do
       css = "body { color: var(--main-color); }"
       result = Hwaro::Utils::CssMinifier.minify(css)

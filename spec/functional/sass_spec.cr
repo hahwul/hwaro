@@ -47,6 +47,22 @@ describe "Sass build integration" do
     end
   end
 
+  it "keeps interpolated brace tokens in minified Sass custom property values" do
+    config = SASS_CONFIG.sub("minify = false", "minify = true")
+    source = <<-'SCSS'
+      $width: 4px;
+      .a { --payload: stage { width: #{$width}; } final; color: red; }
+      SCSS
+    build_site(
+      config,
+      content_files: {"index.md" => INDEX_MD},
+      template_files: {"index.html" => PAGE_TEMPLATE, "page.html" => PAGE_TEMPLATE},
+      static_files: {"css/style.scss" => source},
+    ) do
+      File.read("public/css/style.css").should eq(".a{--payload: stage { width: 4px; } final;color:red}")
+    end
+  end
+
   it "copies raw scss verbatim when [sass] is disabled (back-compat)" do
     config = <<-TOML
       title = "No Sass"
