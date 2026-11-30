@@ -261,9 +261,17 @@ end
 
     it "answers 405 with Allow for unsupported methods" do
       with_dev_server(base_path: mount || "") do |port, _|
-        response = dev_client(port, &.post(at.call("/")))
-        response.status_code.should eq(405)
-        response.headers["Allow"].should eq("GET, HEAD, OPTIONS")
+        paths = [at.call("/"), at.call("/guide"), at.call("/guide//index.html")]
+        paths.concat(["/", mount]) if mount
+        dev_client(port) do |client|
+          paths.each do |path|
+            response = client.post(path)
+            response.status_code.should eq(405), "POST #{path} returned #{response.status_code}"
+            response.headers["Allow"].should eq("GET, HEAD, OPTIONS")
+            response.headers["Location"]?.should be_nil
+            response.body.should eq("405 Method Not Allowed")
+          end
+        end
       end
     end
 

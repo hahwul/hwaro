@@ -461,7 +461,7 @@ hwaro serve --base-url http://localhost:3000/myblog/
 
 **요청 처리:**
 
-- 서버는 `GET`, `HEAD`, `OPTIONS`에 응답합니다. 그 외 메서드는 404 페이지가 아니라 `Allow: GET, HEAD, OPTIONS` 헤더와 함께 `405 Method Not Allowed`를 반환합니다.
+- 서버는 `GET`, `HEAD`, `OPTIONS`에 응답합니다. 그 외 메서드는 디렉터리나 서브패스 리디렉션을 처리하기 전에 `Allow: GET, HEAD, OPTIONS` 헤더와 함께 `405 Method Not Allowed`를 반환합니다.
 - 잘못된 형식의 요청 경로(예: 퍼센트 인코딩된 NUL 바이트)는 `400 Bad Request`를 반환합니다.
 - `HEAD`는 대응하는 `GET`과 정확히 같은 헤더(라이브 리로드가 주입된 HTML의 `Content-Length`까지 포함)를 반환하며, 본문은 없습니다.
 - 텍스트 응답(`.txt`, `.json`, `.xml`, `.js`, `.css`, `.svg`, …)은 파일 크기와 관계없이 항상 `; charset=utf-8`을 포함합니다.
