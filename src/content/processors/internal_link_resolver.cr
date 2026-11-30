@@ -34,11 +34,6 @@ module Hwaro
         # JIT stack (`Regex::Error`) on backtracking frames.
         TAG_REGEX = /<([a-zA-Z][^\s\/>]*)((?:"[^"]*+"|'[^']*+'|[^>"']++)*+)>/
 
-        # One attribute of a tag (`$1` = name, quoted, or, after minification,
-        # unquoted value in `$2`/`$3`/`$4`). The leading whitespace keeps
-        # `data-id=` out.
-        ATTR_REGEX = /\s([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/
-
         # Every anchor target in `html`, entity-decoded: an `id` on any element,
         # or a `name` on `<a>` - the only element a browser scrolls to by name.
         # `<meta name="description">` and `<input name="q">` are not targets, so
@@ -47,7 +42,7 @@ module Hwaro
           ids = Set(String).new
           html.scan(TAG_REGEX) do |tag|
             anchor = tag[1].compare("a", case_insensitive: true) == 0
-            tag[2].scan(ATTR_REGEX) do |attr|
+            tag[2].scan(Utils::TextUtils::HTML_ATTRIBUTE_RE) do |attr|
               key = attr[1]
               next unless key.compare("id", case_insensitive: true) == 0 ||
                           (anchor && key.compare("name", case_insensitive: true) == 0)

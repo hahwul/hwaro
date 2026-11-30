@@ -890,6 +890,11 @@ module Hwaro
       # so the tag still ends at its `>` exactly as a `[^>]*` scan did.
       HTML_TAG_ATTRS_QUOTED_VALUES = %q((?:[^>=]++|=\s*+"[^"]*+"|=\s*+'[^']*+'|=)*+)
 
+      # One HTML attribute: name in $1 and the double-quoted, single-quoted,
+      # or unquoted value in $2, $3, or $4. Scan from the start of the
+      # attribute list so quoted values are consumed whole.
+      HTML_ATTRIBUTE_RE = /\s([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/
+
       # Raw-text HTML elements whose *content* is code, not display text.
       # `<style>`/`<script>` bodies must be dropped along with their tags;
       # otherwise the CSS/JS source survives tag-stripping and pollutes
