@@ -7,11 +7,14 @@
 # `tool validate` share this one stripper so they agree on what counts.
 
 require "../content/processors/fence_tracker"
+require "../content/processors/inline_markdown"
 
 module Hwaro
   module Utils
     module MarkdownCode
       extend self
+
+      INLINE_CODE_SPAN_RE = Content::Processors::InlineMarkdown::INLINE_CODE_SPAN_RE
 
       # Markdown links inside fenced code blocks or inline code spans are
       # documentation examples (e.g. a `![Diagram](/images/diagram.png)`
@@ -32,7 +35,7 @@ module Hwaro
           if in_comment
             if idx = line.index("-->")
               in_comment = false
-              result << line[(idx + 3)..].gsub(/`[^`\n]*`/, "")
+              result << line[(idx + 3)..].gsub(INLINE_CODE_SPAN_RE, "")
             else
               result << '\n'
             end
@@ -44,7 +47,7 @@ module Hwaro
             next
           end
 
-          stripped = line.gsub(/`[^`\n]*`/, "")
+          stripped = line.gsub(INLINE_CODE_SPAN_RE, "")
           # A comment opened on this line: keep the text before it.
           if idx = stripped.index("<!--")
             if close = stripped.index("-->", idx)

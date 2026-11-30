@@ -56,7 +56,7 @@ failing CI.
 
 ## How It Works
 
-1. Scans each Markdown file in `content/`, skipping front matter and code blocks, including fences inside blockquotes
+1. Scans each Markdown file in `content/`, skipping front matter, fenced code blocks (including inside blockquotes) and inline code spans
 2. Finds external URLs (http/https links) and internal links (relative/absolute paths)
 3. Sends concurrent HEAD requests to external URLs (falling back to GET when a
    host rejects HEAD with 405/403/501, following up to 5 redirects)
