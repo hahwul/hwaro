@@ -69,7 +69,7 @@ module Hwaro::Core::Build::Phases::Initialize
       # own `static/.hwaro-dev` (published by copy_static_files below like any
       # hidden static file) is not mistaken for one.
       dev_marker_found = !ctx.options.serve_mode && Utils::DevMarker.present?(output_dir)
-      fresh = setup_output_dir(output_dir, keep_output, ctx.options.parallel)
+      fresh = setup_output_dir(output_dir, keep_output, ctx.options.parallel, write_ahead: build_cache)
       # A kept tree survives a killed process (a cold or `--cache` build
       # wipes it, and a killed `--cache` build also drops its cache), so a
       # serve/`--preserve-output` run clears the dead processes' leftovers
@@ -80,8 +80,7 @@ module Hwaro::Core::Build::Phases::Initialize
       # web server may be serving the tree behind it while this build runs.
       @output_tree_fresh = fresh && !ctx.options.serve_mode && !File.symlink?(output_dir.rstrip(File::SEPARATOR))
       @output_cwd = Dir.current
-      copy_static_files(output_dir, verbose, keep_output,
-        write_ahead: keep_output ? build_cache : nil)
+      copy_static_files(output_dir, verbose, keep_output)
 
       if ctx.options.serve_mode
         # Serve output is never deployable (dev base_url baked into every
@@ -181,12 +180,16 @@ module Hwaro::Core::Build::Phases::Initialize
 
   # True when the directory is empty now because this call created or
   # cleared it (never for a kept tree).
-  private def setup_output_dir(output_dir : String, incremental : Bool = false, parallel : Bool = true) : Bool
+  private def setup_output_dir(output_dir : String, incremental : Bool = false, parallel : Bool = true, *, write_ahead : Cache? = nil) : Bool
     # Sanity-check the destination on EVERY path, not just the one that wipes
     # it. `--cache`, `--preserve-output` and `hwaro serve` all take the
     # incremental branch, and `build --cache -o content` used to exit 0 after
     # scattering `index.html` files through the source tree.
     guard_output_dir!(output_dir)
+    # Initialize can change the tree before Render (directory cleanup,
+    # static copies, search UI assets). Keep the loaded entries in memory
+    # for this build, and withdraw the on-disk record before the first write.
+    write_ahead.try(&.invalidate_on_disk)
     existed_before = Dir.exists?(output_dir)
     # In incremental mode (--cache), keep existing output to avoid
     # re-generating unchanged pages and re-copying unchanged static files.
@@ -400,7 +403,7 @@ module Hwaro::Core::Build::Phases::Initialize
     end
   end
 
-  private def copy_static_files(output_dir : String, verbose : Bool, incremental : Bool = false, write_ahead : Cache? = nil)
+  private def copy_static_files(output_dir : String, verbose : Bool, incremental : Bool = false)
     return unless Dir.exists?("static")
 
     # Single source of truth for both cold and incremental builds: walk
@@ -411,12 +414,6 @@ module Hwaro::Core::Build::Phases::Initialize
     files_to_copy = collect_static_files("static", output_dir, static_publish_config, incremental)
     return if files_to_copy.empty?
 
-    # The copy can land on a page's output that only this build's render
-    # puts back (a `static/` path colliding with a page URL). If the build
-    # then fails before rendering, the cache file must not keep vouching for
-    # that page, or the next warm build skips it and ships the static bytes.
-    # Same write-ahead rule as the render phase (Cache#invalidate_on_disk).
-    write_ahead.try(&.invalidate_on_disk)
     copy_static_pairs(files_to_copy)
 
     label = incremental ? "static files (#{files_to_copy.size} updated)" : "static files"
