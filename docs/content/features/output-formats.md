@@ -161,6 +161,11 @@ public/
   posts/hello/index.json   <- [outputs].page = ["json"]
 ```
 
+If another page needs the format's file path as a directory, `hwaro build`
+reports both source files before rendering. For example, JSON output for
+`/guide/` conflicts with a page under `/guide/index.json/`. Change the
+nested page's output path or remove the JSON format for `/guide/`.
+
 ## Pagination
 
 Formats apply once per page/section, on **page 1 only**. A paginated section's
