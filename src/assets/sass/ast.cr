@@ -283,6 +283,7 @@ module Hwaro
 
           # True when the named at-rule context is escaped.
           def escapes_at?(at_name : String) : Bool
+            at_name = at_name.downcase
             case mode
             when :without then names.includes?(at_name) || names.includes?("all")
             else               !(names.includes?(at_name) || names.includes?("all"))
