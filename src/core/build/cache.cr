@@ -617,8 +617,8 @@ module Hwaro
           entry = @mutex.synchronize { @entries[file_path]? }
           return true unless entry
 
-          # Check if output exists
-          if !output_path.empty? && !File.exists?(output_path)
+          # A directory at an expected file path is missing output too.
+          if !output_path.empty? && !File.file?(output_path)
             return true
           end
 
@@ -629,7 +629,7 @@ module Hwaro
           # a different checkout path, Docker vs native, a renamed project dir),
           # because those paths are stored absolute.
 
-          return true if extra_outputs.any? { |p| !File.exists?(p) }
+          return true if extra_outputs.any? { |p| !File.file?(p) }
 
           # Alias redirect stubs and `/page/N/` pagination pages are written
           # only by this page's render, so a deleted one (`rm -rf
@@ -637,7 +637,7 @@ module Hwaro
           # back: every warm build saw the page itself as up to date. Only
           # files the render actually wrote are recorded, so a path missing
           # here was removed by someone else.
-          return true if entry.derived_paths.any? { |p| !File.exists?(p) }
+          return true if entry.derived_paths.any? { |p| !File.file?(p) }
 
           # A parent section's [cascade] changed what this page inherits —
           # the source file is unchanged but the rendered output isn't.

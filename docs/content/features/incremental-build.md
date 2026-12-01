@@ -58,7 +58,7 @@ Each cached entry tracks:
 - **File modification time (mtime) and size** — fast first check
 - **Content checksum (MD5)** — verifies actual change when mtime differs, catching false positives from file touches
 
-When mtime and size haven't changed, the file is considered unchanged without reading its content. When either differs, Hwaro computes and compares the content hash to confirm the change is real. A page whose output file (or one of its alias stubs or pagination pages) is missing from the output directory is re-rendered as well.
+When mtime and size haven't changed, the file is considered unchanged without reading its content. When either differs, Hwaro computes and compares the content hash to confirm the change is real. A page is also re-rendered when its HTML, an alternate format, an alias stub, or a pagination file is missing or has been replaced by a directory. If that directory contains unrelated files, the cached build reports a path conflict and preserves those files.
 
 When another page takes over an alias URL, a cached build removes the old redirect file if it is no longer published.
 

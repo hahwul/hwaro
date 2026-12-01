@@ -506,7 +506,14 @@ module Hwaro::Core::Build::Phases::Write
       begin
         Hwaro::Utils::FileSafe.atomic_write(path, content)
       rescue ex : Hwaro::HwaroError
-        raise ex unless remove_stale_dir_in_the_way(path) { true }
+        raise ex unless (output_dir = @kept_output_dir) && Dir.exists?(path)
+        # A cache miss may be a file that was replaced by a directory.
+        # Its contents must be retired build outputs before we remove them.
+        retired = if @cache.try(&.enabled?)
+                    live_pages = @page_output_files.keys.map { |file| File.join(output_dir, file) }.to_set
+                    retired_output_check(output_dir, live_pages)
+                  end
+        raise ex unless remove_stale_dir_in_the_way(path) { |file| retired.nil? || retired.call(file) }
         Hwaro::Utils::FileSafe.atomic_write(path, content)
       end
     end
