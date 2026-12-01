@@ -12,6 +12,8 @@
 # - {{ value | filter }} - filters
 
 require "../../config/options/init_options"
+require "../../content/multilingual"
+require "../../utils/path_utils"
 require "../config_snippets"
 require "./design_tokens"
 require "./embedded_fonts"
@@ -32,8 +34,8 @@ module Hwaro
 
         # Returns the content files to emit for a multilingual project.
         # The first language in `languages` is the default (no filename
-        # suffix); each additional language gets a `.{lang}.md` copy of
-        # every Markdown file with a translation-TODO notice inserted.
+        # suffix); each additional language gets a copy of each default
+        # Markdown file that does not already have a translation.
         #
         # Scaffolds can override this when they want to ship real
         # translations, but the default preserves the scaffold's own
@@ -46,16 +48,25 @@ module Hwaro
           base = content_files(skip_taxonomies)
           return base if languages.size <= 1
 
-          result = {} of String => String
-          base.each { |path, body| result[path] = body }
+          result = base.dup
+          existing = base.keys.map { |path| Content::Multilingual.normalize_markdown_extension(path) }.to_set
+          sources = base.compact_map do |path, body|
+            next unless ext = Content::Multilingual.page_extension(path)
+            if code = Utils::PathUtils.language_suffix(File.basename(path, ext)) { |suffix| languages.includes?(suffix) }
+              next unless code == languages.first
+              path = path.rchop(".#{code}#{ext}") + ext
+              next if existing.includes?(Content::Multilingual.normalize_markdown_extension(path))
+            end
+            {path, body}
+          end
 
-          # languages[0] is the default language (no suffix); clone every
-          # Markdown file for each additional language.
           languages[1..].each do |lang|
-            base.each do |path, body|
-              next unless path.ends_with?(".md")
+            sources.each do |path, body|
+              localized_path = localize_path(path, lang)
+              next if existing.includes?(Content::Multilingual.normalize_markdown_extension(localized_path))
+
               localized_body = localize_internal_links(body, lang)
-              result[localize_path(path, lang)] = prepend_translation_notice(localized_body, lang)
+              result[localized_path] = prepend_translation_notice(localized_body, lang)
             end
           end
 

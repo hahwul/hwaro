@@ -411,23 +411,35 @@ describe Hwaro::Services::Initializer do
       end
 
       {% unless flag?(:win32) %}
-        it "reports a removal failure and stops before scaffolding" do
+        it "reports partial removal and can resume cleanup after permissions are fixed" do
           Dir.mktmpdir do |target|
-            locked = File.join(target, "locked")
-            Dir.mkdir(locked)
+            Dir.mkdir(File.join(target, "one"))
+            Dir.mkdir(File.join(target, "two"))
+            removed, blocked = Dir.children(target)
+            locked = File.join(target, blocked)
             File.write(File.join(locked, "keep.txt"), "keep")
             File.chmod(locked, 0o555)
             begin
               next if File::Info.writable?(locked)
 
+              options = Hwaro::Config::Options::InitOptions.new(path: target, clean: true)
+              initializer = Hwaro::Services::Initializer.new
               error = expect_raises(Hwaro::HwaroError, /Failed to clean/) do
-                Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, clean: true))
+                initializer.run(options)
               end
 
               error.code.should eq(Hwaro::Errors::HWARO_E_IO)
-              Dir.children(target).should eq(["locked"])
-            ensure
+              error.message.to_s.should contain("after removing 1 of 2 top-level entries")
+              error.message.to_s.should contain(locked)
+              Dir.children(target).should eq([blocked])
+              File.exists?(File.join(target, removed)).should be_false
+
               File.chmod(locked, 0o755)
+              initializer.run(options)
+              Dir.exists?(locked).should be_false
+              File.file?(File.join(target, "config.toml")).should be_true
+            ensure
+              File.chmod(locked, 0o755) if Dir.exists?(locked)
             end
           end
         end

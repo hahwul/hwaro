@@ -387,6 +387,7 @@ class FetchStubRemote < Hwaro::Services::Scaffolds::Remote
   @@failing = Set(String).new
   @@calls = [] of String
   class_property stray_entries = [] of JSON::Any
+  class_property file_bodies = {} of String => String
 
   def self.failing=(paths : Set(String))
     @@failing = paths
@@ -414,6 +415,7 @@ class FetchStubRemote < Hwaro::Services::Scaffolds::Remote
     @@calls << "tree:#{branch}"
     return if missing_ok && branch != "feature/x"
     paths = ["config.toml", "templates/page.html", "data/menu.yml", "docs/config.toml"]
+    paths = (paths + @@file_bodies.keys).uniq
     entries = JSON.parse(paths.map { |p| {path: p, type: "blob"} }.to_json).as_a
     entries + @@stray_entries
   end
@@ -421,18 +423,20 @@ class FetchStubRemote < Hwaro::Services::Scaffolds::Remote
   private def fetch_file(owner : String, repo : String, branch : String, path : String) : String
     @@calls << "file:#{branch}:#{path}"
     raise "HTTP 503" if @@failing.includes?(path)
-    "body of #{path}"
+    @@file_bodies[path]? || "body of #{path}"
   end
 end
 
 describe "Remote scaffold fetching" do
   it "fails the scaffold instead of writing empty files when a download fails" do
+    FetchStubRemote.calls.clear
     FetchStubRemote.failing = Set{"templates/page.html"}
     err = expect_raises(Hwaro::HwaroError) do
       with_captured_log { FetchStubRemote.new("github:o/r") }
     end
     err.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
     (err.message || "").should contain("templates/page.html")
+    FetchStubRemote.calls.count("file:main:templates/page.html").should eq(2)
   ensure
     FetchStubRemote.failing = Set(String).new
   end
@@ -460,6 +464,40 @@ describe "Remote scaffold fetching" do
     with_captured_log { FetchStubRemote.new("https://github.com/o/r/tree/feature/x/docs") }
     FetchStubRemote.calls.should contain("tree:feature")
     FetchStubRemote.calls.should contain("file:feature/x:docs/config.toml")
+  end
+
+  it "preserves the upstream locale files when the remote supplies its config" do
+    FetchStubRemote.file_bodies = {
+      "docs/config.toml"         => "default_language = \"en\"\n[languages.en]\n[languages.ko]\n",
+      "docs/content/index.md"    => "+++\ntitle = \"Home\"\n+++\nEnglish body",
+      "docs/content/index.ko.md" => "+++\ntitle = \"홈\"\n+++\nKorean body",
+    }
+    remote = FetchStubRemote.new("https://github.com/o/r/tree/feature/x/docs")
+
+    pages = remote.multilingual_content_files(["en", "ko"])
+    pages.should eq({
+      "index.md"    => "+++\ntitle = \"Home\"\n+++\n",
+      "index.ko.md" => "+++\ntitle = \"홈\"\n+++\n",
+    })
+  ensure
+    FetchStubRemote.file_bodies = {} of String => String
+  end
+
+  it "generates missing variants and preserves translations when generating a config" do
+    FetchStubRemote.file_bodies = {
+      "docs/config.toml"               => "",
+      "docs/content/index.md"          => "+++\ntitle = \"Home\"\n+++\n",
+      "docs/content/index.ko.markdown" => "+++\ntitle = \"홈\"\n+++\n",
+      "docs/content/about.en.markdown" => "+++\ntitle = \"About\"\n+++\n",
+    }
+    remote = FetchStubRemote.new("https://github.com/o/r/tree/feature/x/docs")
+    pages = remote.multilingual_content_files(["en", "ko"])
+
+    pages.keys.sort!.should eq(["about.en.markdown", "about.ko.markdown", "index.ko.markdown", "index.md"])
+    pages["index.ko.markdown"].should eq("+++\ntitle = \"홈\"\n+++\n")
+    pages["about.ko.markdown"].should contain("Translate this page to 'ko'")
+  ensure
+    FetchStubRemote.file_bodies = {} of String => String
   end
 end
 
