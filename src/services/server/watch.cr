@@ -571,18 +571,9 @@ module Hwaro
           end
         end
 
-        # The env overlay feeds every rebuild through Models::Config.load —
-        # its edits were invisible to the watcher (silently ignored for the
-        # whole session) before it was stat'ed here.
-        watched_config_files.each do |cfg|
-          next unless File.exists?(cfg)
-          begin
-            info = File.info(cfg)
-            mtimes[cfg] = {info.modification_time, info.size.to_i64, nil, nil}
-          rescue ex
-            Logger.debug "Failed to read #{cfg} info: #{ex.message}"
-          end
-        end
+        # There are at most two config files. Hash their bytes each poll so
+        # same-size edits with identical mtimes still force a rebuild.
+        mtimes.merge!(config_stamps)
 
         @racy_watch_paths = racy
         mtimes
@@ -600,11 +591,8 @@ module Hwaro
         path == "config.toml" || path == @env_config_file
       end
 
-      # Stamp + content digest of each watched config file, taken either side
-      # of a hook-running build. These always carry a digest, unlike the
-      # watcher's own config stamps (scan_mtimes leaves that slot nil): this
-      # reads one or two small files once per full build, not a whole tree on
-      # every poll.
+      # Stamp + content digest of the base config and active env overlay,
+      # used by both the watcher and the hook-rewrite comparison.
       private def config_stamps : Hash(String, FileStamp)
         stamps = {} of String => FileStamp
         watched_config_files.each do |cfg|
@@ -643,21 +631,10 @@ module Hwaro
       # event is dropped even if the developer edited the config in between:
       # the build that followed the edit read it.
       #
-      # Comparing
-      # the STAMP, not just the bytes, is what keeps `touch config.toml`
-      # alive: a touch after the build moves the mtime off the recorded one
-      # and is reported as a config change, exactly as documented. (On a
-      # filesystem with 1-second mtime granularity a touch landing in the
-      # same second as the build's own rewrite is indistinguishable from it
-      # and gets absorbed; touching again a moment later forces the rebuild.)
-      #
-      # Only mtime and size are compared because the watcher's config stamps
-      # carry no digest — byte-identity was already established, against the
-      # pre-build bytes, when the entry was recorded.
+      # Comparing the whole stamp preserves `touch config.toml` after the
+      # build and detects changed bytes even when mtime and size match.
       private def built_config_rewrite?(path : String, new_stamp : FileStamp) : Bool
-        built = @config_rewritten_by_build[path]?
-        return false if built.nil?
-        built[0] == new_stamp[0] && built[1] == new_stamp[1]
+        @config_rewritten_by_build[path]? == new_stamp
       end
 
       # Keep digests for inputs that force a full rebuild when edited. That

@@ -48,6 +48,10 @@ module Hwaro
       def hook_loop_run_full_build(options : Hwaro::Config::Options::BuildOptions) : Bool
         run_full_build(options)
       end
+
+      def hook_loop_watch_env(env : String)
+        @env_config_file = "config.#{env}.toml"
+      end
     end
   end
 end
@@ -235,6 +239,42 @@ describe "serve hook rebuild-loop regression (#760)" do
           changes = server.hook_loop_detect_changes(baseline, server.hook_loop_scan(baseline))
           changes.config_changed.should be_true
           changes.needs_full_rebuild?.should be_true
+        end
+      end
+    end
+
+    ["config.toml", "config.preview.toml"].each do |path|
+      it "detects new bytes in #{path} when the mtime and size stay the same" do
+        Dir.mktmpdir do |dir|
+          Dir.cd(dir) do
+            write_config_rewrite_site
+            File.touch("config.toml", Time.utc - 10.seconds)
+            server = Hwaro::Services::Server.new
+            options = hook_loop_options
+            if path == "config.preview.toml"
+              File.write(path, %(title = "Config Loop"\n))
+              options.env = "preview"
+              server.hook_loop_watch_env("preview")
+            end
+            server.hook_loop_capture_baseline
+            server.hook_loop_run_full_build(options).should be_true
+            baseline = server.hook_loop_initial_watch_mtimes
+            before = server.hook_loop_scan(baseline)
+            # The unchanged rewrite from the pre-hook is still absorbed.
+            server.hook_loop_detect_changes(baseline, before).empty?.should be_true
+
+            contents = File.read(path)
+            updated = contents.sub("Config Loop", "Second Loop")
+            updated.should_not eq(contents)
+            File.write(path, updated)
+            File.touch(path, before[path][0])
+            after = server.hook_loop_scan(before)
+            after[path][0].should eq(before[path][0])
+            after[path][1].should eq(before[path][1])
+            changes = server.hook_loop_detect_changes(before, after)
+            changes.config_files.should eq([path])
+            changes.needs_full_rebuild?.should be_true
+          end
         end
       end
     end

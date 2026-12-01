@@ -134,7 +134,7 @@ The development server (`hwaro serve`) uses a more targeted incremental strategy
 |-------------|----------|
 | Content files only | Re-parse and re-render only affected pages + neighbors, plus any listing page the edit changed (see below) |
 | Template files only | Re-render only pages whose template closure includes an edited template (all pages when tracking is off, the graph has dynamic references, or the edited file is under `templates/hooks/`); a full rebuild when the edited file is a `[[content.generate]]` `body_template` or a partial it includes |
-| Config file | Full rebuild |
+| Base config or active environment override | Full rebuild, including content edits that preserve size and modification time |
 | Static files only | Copy only changed files; a full rebuild when a file lands where the build writes a page or a generated file (`robots.txt`, a feed, a taxonomy page, an alias stub, …), feeds a cache-busting `?v=` hash, or is read by `load_data()` in a template |
 
 A **listing page** is one whose template closure renders a global set — the
