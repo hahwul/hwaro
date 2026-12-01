@@ -293,7 +293,9 @@ describe "CSS hot-swap" do
         Fiber.yield
       end
       handler.notify_css(["/css/a.css"])
-      handler.css_swap_spec_queued[0].last.should eq(%(css:{"paths":["/css/a.css"]}))
+      message = handler.css_swap_spec_queued[0].last
+      message.should start_with("css:")
+      JSON.parse(message.lchop("css:"))["paths"].as_a.map(&.as_s).should eq(["/css/a.css"])
       frames_out.close
     end
 
@@ -307,7 +309,10 @@ describe "CSS hot-swap" do
       handler.@current_error.should be_nil
       queued = handler.css_swap_spec_queued
       # The writer fiber may already hold the first (replay) message.
-      queued[0].last.should eq(%(css:{"paths":["/css/a.css"]}))
+      queued[0].last.should start_with("css:")
+      payload = JSON.parse(queued[0].last.lchop("css:"))
+      payload["paths"].as_a.map(&.as_s).should eq(["/css/a.css"])
+      payload["revision"].as_s.should eq(handler.@revision)
       queued[1].last.should eq("reload")
     end
   end

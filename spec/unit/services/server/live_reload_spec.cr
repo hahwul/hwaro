@@ -40,6 +40,26 @@ private def livereload_status_for_origin(origin : String) : Int32
   context.response.status_code
 end
 
+private def with_livereload_socket(port : Int32, &)
+  socket = HTTP::WebSocket.new("127.0.0.1", Hwaro::Services::LiveReloadHandler::LIVE_RELOAD_PATH,
+    port: port, headers: HTTP::Headers{"Origin" => "http://127.0.0.1:#{port}"})
+  messages = Channel(String).new(4)
+  socket.on_message { |message| messages.send(message) }
+  spawn { socket.run }
+  yield messages
+ensure
+  socket.try(&.close)
+end
+
+private def receive_livereload_message(messages : Channel(String)) : String
+  select
+  when message = messages.receive
+    message
+  when timeout(2.seconds)
+    raise "Timed out waiting for a live-reload message"
+  end
+end
+
 describe Hwaro::Services::LiveReloadInjectHandler do
   describe "#inject_script" do
     it "injects script before </body>" do
@@ -91,6 +111,51 @@ end
 describe Hwaro::Services::LiveReloadHandler do
   it "defines the livereload path constant" do
     Hwaro::Services::LiveReloadHandler::LIVE_RELOAD_PATH.should eq("/__hwaro_livereload")
+  end
+
+  it "replays the current build revision and advances it after offline saves" do
+    handler = Hwaro::Services::LiveReloadHandler.new
+    server = HTTP::Server.new([handler.as(HTTP::Handler)])
+    address = server.bind_unused_port("127.0.0.1")
+    spawn { server.listen }
+    until server.listening?
+      Fiber.yield
+    end
+
+    read_revision = ->(messages : Channel(String)) do
+      message = receive_livereload_message(messages)
+      message.should start_with("revision:")
+      JSON.parse(message.lchop("revision:"))
+    end
+
+    first = with_livereload_socket(address.port) do |messages|
+      receive_livereload_message(messages).should eq("clear-error")
+      read_revision.call(messages)
+    end
+    first["healthy"].as_bool.should be_true
+
+    with_livereload_socket(address.port) do |messages|
+      receive_livereload_message(messages).should eq("clear-error")
+      read_revision.call(messages).should eq(first)
+    end
+
+    handler.notify_build_error("broken")
+    with_livereload_socket(address.port) do |messages|
+      receive_livereload_message(messages).should start_with("error:")
+      failed = read_revision.call(messages)
+      failed["healthy"].as_bool.should be_false
+      failed["revision"].should eq(first["revision"])
+    end
+
+    handler.notify_reload
+    with_livereload_socket(address.port) do |messages|
+      receive_livereload_message(messages).should eq("clear-error")
+      updated = read_revision.call(messages)
+      updated["healthy"].as_bool.should be_true
+      updated["revision"].should_not eq(first["revision"])
+    end
+  ensure
+    server.try(&.close)
   end
 
   # The handler tracks the latest unresolved build error so a tab
