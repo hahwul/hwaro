@@ -685,7 +685,9 @@ module Hwaro
 
         # Built up front so UnservablePathHandler can delegate to it and reuse
         # the real 404 body; it is still appended last as the fallthrough.
-        inject_handler = live_reload ? LiveReloadInjectHandler.new(output_dir) : nil
+        lr_handler = live_reload ? LiveReloadHandler.new : nil
+        @live_reload_handler = lr_handler
+        inject_handler = lr_handler ? LiveReloadInjectHandler.new(output_dir, lr_handler) : nil
         not_found = NotFoundHandler.new(output_dir, inject_handler)
 
         # FIRST among the routing handlers, above BasePathHandler: the hard
@@ -697,11 +699,7 @@ module Hwaro
         # running before the mount is safe.
         handlers << UnservablePathHandler.new(not_found)
         handlers << BasePathHandler.new(base_path) unless base_path.empty?
-        if live_reload
-          lr_handler = LiveReloadHandler.new
-          @live_reload_handler = lr_handler
-          handlers << lr_handler
-        end
+        handlers << lr_handler if lr_handler
         # Before IndexRewriteHandler, so `/About` 404s instead of being
         # redirected to `/About/` first.
         handlers << CaseMismatchHandler.new(output_dir, not_found)

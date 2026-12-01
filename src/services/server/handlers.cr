@@ -211,10 +211,11 @@ module Hwaro
         context.response.status_code = 404
         context.response.content_type = "text/html; charset=utf-8"
 
+        revision = @injector.try(&.current_revision)
         path_404 = File.join(@public_dir, "404.html")
         body = File.exists?(path_404) ? File.read(path_404) : "404 Not Found"
         if injector = @injector
-          body = injector.inject_script(body)
+          body = injector.inject_script(body, revision)
         end
         # HEAD must carry the headers of the matching GET but no body. Crystal
         # never suppresses a handler-written body, so printing here desynced

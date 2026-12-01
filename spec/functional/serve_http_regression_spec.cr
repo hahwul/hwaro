@@ -52,9 +52,8 @@ private def with_dev_server(
     Hwaro::Services::Server.register_utf8_mime_types
     # DevHTTPServer, exactly as `Server#run_with_options` builds it — the
     # malformed-request rescue lives there, not in the handler chain.
-    server = Hwaro::Services::DevHTTPServer.new(
-      Hwaro::Services::Server.new.serve_http_build_handlers(dir, base_path, headers, live_reload)
-    )
+    handlers = Hwaro::Services::Server.new.serve_http_build_handlers(dir, base_path, headers, live_reload)
+    server = Hwaro::Services::DevHTTPServer.new(handlers)
     address = server.bind_unused_port("127.0.0.1")
     spawn { server.listen }
     # `listening?` flips synchronously inside `#listen`, so once it is true the
@@ -64,7 +63,7 @@ private def with_dev_server(
     end
 
     begin
-      yield address.port, dir
+      yield address.port, dir, handlers
     ensure
       server.close
     end
@@ -301,6 +300,28 @@ end
 end
 
 describe "hwaro serve HTTP behaviour" do
+  it "includes the build revision in the HTML before the first socket connection" do
+    with_dev_server do |port, _, handlers|
+      handler = handlers.find(&.is_a?(Hwaro::Services::LiveReloadHandler)).as(Hwaro::Services::LiveReloadHandler)
+
+      dev_client(port) do |client|
+        page = client.get("/")
+        missing = client.get("/missing")
+        old_revision = handler.@revision
+        page.body.should contain(%(data-hwaro-revision="#{old_revision}"))
+        missing.status_code.should eq(404)
+        missing.body.should contain(%(data-hwaro-revision="#{old_revision}"))
+
+        handler.notify_reload
+        new_revision = handler.@revision
+        new_revision.should_not eq(old_revision)
+        replacement = client.get("/")
+        replacement.body.should contain(%(data-hwaro-revision="#{new_revision}"))
+        client.head("/").headers["Content-Length"].to_i.should eq(replacement.body.bytesize)
+      end
+    end
+  end
+
   # Finding 6
   it "includes the injected script in the Content-Length reported to HEAD" do
     with_dev_server do |port, _|

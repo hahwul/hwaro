@@ -219,6 +219,10 @@ module Hwaro
         client.queue.close
       end
 
+      def current_revision : String
+        @sockets_mutex.synchronize { @revision }
+      end
+
       def notify_reload
         # A successful reload implicitly clears any previous error —
         # the client script removes the overlay before reloading.
@@ -301,7 +305,7 @@ module Hwaro
         (function() {
           var reconnectDelay = 1000;
           var maxDelay = 30000;
-          var revision = null;
+          var revision = document.currentScript && document.currentScript.getAttribute("data-hwaro-revision");
           var OVERLAY_ID = '__hwaro_build_error__';
           function showError(message) {
             var existing = document.getElementById(OVERLAY_ID);
@@ -415,7 +419,11 @@ module Hwaro
         </script>
         JS
 
-      def initialize(@public_dir : String)
+      def initialize(@public_dir : String, @live_reload : LiveReloadHandler? = nil)
+      end
+
+      def current_revision : String?
+        @live_reload.try(&.current_revision)
       end
 
       def call(context)
@@ -479,13 +487,17 @@ module Hwaro
           return
         end
 
+        # Capture before reading the file. A rebuild that finishes during
+        # the read can cause an extra reload, but cannot label old HTML with
+        # the already-published revision.
+        revision = current_revision
         unless File.file?(resolved)
           call_next(context)
           return
         end
 
         html = File.read(resolved)
-        injected = inject_script(html)
+        injected = inject_script(html, revision)
 
         context.response.content_type = "text/html; charset=utf-8"
         # Set the length explicitly so HEAD matches GET byte-for-byte and so
@@ -512,16 +524,21 @@ module Hwaro
         !DevPath.canonical_target(path).nil?
       end
 
-      def inject_script(html : String) : String
+      def inject_script(html : String, revision : String? = nil) : String
+        script = if revision
+                   LIVE_RELOAD_SCRIPT.sub("<script>", %(<script data-hwaro-revision="#{revision}">))
+                 else
+                   LIVE_RELOAD_SCRIPT
+                 end
         # Use rindex to find the LAST </body> tag (the real one, not one in content)
         if idx = html.rindex("</body>")
-          String.build(html.bytesize + LIVE_RELOAD_SCRIPT.bytesize) do |io|
+          String.build(html.bytesize + script.bytesize) do |io|
             io << html[0, idx]
-            io << LIVE_RELOAD_SCRIPT
+            io << script
             io << html[idx, html.size - idx]
           end
         else
-          html + LIVE_RELOAD_SCRIPT
+          html + script
         end
       end
     end
