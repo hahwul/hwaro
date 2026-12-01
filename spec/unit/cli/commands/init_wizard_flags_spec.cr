@@ -125,6 +125,28 @@ describe "hwaro init --wizard flag handling" do
         end
       end
     end
+
+    it "asks for a valid UTF-8 title before confirming" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          log = run_init_command(["site", "--wizard", "--scaffold", "simple"], "\xE9\n한글 제목\ny\n")
+
+          log.scan("Site title").size.should eq(2)
+          TOML.parse(File.read("site/config.toml"))["title"].as_s.should eq("한글 제목")
+        end
+      end
+    end
+
+    it "leaves the target untouched if input ends after an invalid title" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          log = run_init_command(["site", "--wizard", "--scaffold", "simple"], "\xE9\n")
+
+          log.should_not contain("Create project?")
+          Dir.children(".").should be_empty
+        end
+      end
+    end
   end
 
   describe "positional detection (gh: flag value used as <path>)" do

@@ -73,8 +73,8 @@ module Hwaro
                        end
                      end
 
-          title = Prompt.ask("Site title", default: "My Hwaro Site")
-          return if title.nil?
+          title = ask_site_title
+          return unless title
 
           Logger::Receipt.new("init")
             .row("path", path == "." ? "current directory" : path)
@@ -89,6 +89,13 @@ module Hwaro
           options.site_title = title
           options.from_wizard = true
           options
+        end
+
+        private def ask_site_title : String?
+          while title = Prompt.ask("Site title", default: "My Hwaro Site")
+            return title if title.valid_encoding?
+            Logger.warn "  Enter a site title in valid UTF-8."
+          end
         end
       end
     end

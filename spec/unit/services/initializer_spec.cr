@@ -305,6 +305,53 @@ describe Hwaro::Services::Initializer do
         end
       end
 
+      it "refuses to initialize inside Git metadata with --clean" do
+        Dir.mktmpdir do |dir|
+          objects = File.join(dir, ".git", "objects")
+          Dir.mkdir_p(objects)
+          entry = File.join(objects, "existing")
+          File.write(entry, "keep")
+          missing = File.join(objects, "missing")
+          initializer = Hwaro::Services::Initializer.new
+
+          [objects, missing].each do |target|
+            error = expect_raises(Hwaro::HwaroError, /inside Git metadata/) do
+              initializer.run(Hwaro::Config::Options::InitOptions.new(path: target, clean: true))
+            end
+            error.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+          end
+
+          File.read(entry).should eq("keep")
+          Dir.children(objects).should eq(["existing"])
+        end
+      end
+
+      it "keeps cleaning and scaffolding at the same directory when an alias is removed" do
+        Dir.mktmpdir do |target|
+          link = File.join(target, "alias")
+          File.symlink(target, link)
+          File.write(File.join(target, "old.txt"), "old")
+
+          Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: link, clean: true))
+
+          File.exists?(link).should be_false
+          File.exists?(File.join(target, "old.txt")).should be_false
+          File.file?(File.join(target, "config.toml")).should be_true
+        end
+      end
+
+      it "does not recreate a deleted path component before a parent segment" do
+        Dir.mktmpdir do |target|
+          child = File.join(target, "child")
+          Dir.mkdir(child)
+
+          Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: File.join(child, ".."), clean: true))
+
+          Dir.exists?(child).should be_false
+          File.file?(File.join(target, "config.toml")).should be_true
+        end
+      end
+
       it "refuses to clean the home directory" do
         Dir.mktmpdir do |dir|
           home = File.join(dir, "home")

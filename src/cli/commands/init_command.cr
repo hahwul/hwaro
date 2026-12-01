@@ -24,7 +24,7 @@ module Hwaro
         FLAGS = [
           # Project setup
           FlagInfo.new(short: "-f", long: "--force", description: "Allow init even if directory is not empty (keeps existing files, adds missing scaffold files)"),
-          FlagInfo.new(short: nil, long: "--clean", description: "Remove existing files in target before scaffolding (implies --force; refuses /, the home directory, and targets with a .git entry anywhere inside)"),
+          FlagInfo.new(short: nil, long: "--clean", description: "Remove existing files in target before scaffolding (implies --force; protects the filesystem root, home directory, and Git metadata)"),
           FlagInfo.new(short: nil, long: "--scaffold", description: "Scaffold type or remote source (e.g., blog, github:user/repo)", takes_value: true, value_hint: "TYPE"),
           FlagInfo.new(short: nil, long: "--include-multilingual", description: "Enable multilingual support (e.g., en,ko)", takes_value: true, value_hint: "LANGS"),
           FlagInfo.new(short: nil, long: "--minimal-config", description: "Generate minimal config.toml without comments and optional sections"),
@@ -133,12 +133,12 @@ module Hwaro
         # result object.
         private def run_initializer(options : Config::Options::InitOptions)
           initializer = Services::Initializer.new
-          initializer.run(options)
+          path = initializer.run(options)
           return unless @json_output
 
           payload = {
             "status"        => "ok",
-            "path"          => options.path,
+            "path"          => path.scrub,
             "scaffold"      => options.scaffold_remote || options.scaffold.to_s,
             "files_created" => initializer.created_count,
           }
@@ -204,7 +204,7 @@ module Hwaro
 
             # Project setup
             parser.on("-f", "--force", "Allow init even if directory is not empty (keeps existing files)") { force = true }
-            parser.on("--clean", "Remove existing files in target before scaffolding (implies --force; refuses /, the home directory, and targets with a .git entry anywhere inside)") { clean = true }
+            parser.on("--clean", "Remove existing files in target before scaffolding (implies --force; protects the filesystem root, home directory, and Git metadata)") { clean = true }
             parser.on("--scaffold TYPE", "Scaffold type or remote source (e.g., blog, github:user/repo)") do |type|
               CLI.utf8_flag!("--scaffold", type)
               @scaffold_given = true
