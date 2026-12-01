@@ -28,6 +28,7 @@ module Hwaro::Core::Build::Phases::Render
     # used to be whichever worker finished last, flapping run-to-run. First:
     # a loser publishes no bundle files (withheld_bundle_dirs) or asset URLs.
     @output_url_winners = compute_output_url_winners(all_pages)
+    validate_pagination_output_directories(site, templates, output_dir)
     validate_format_output_directories(all_pages, site.config, output_dir)
     publish_asset_sources(ctx)
 

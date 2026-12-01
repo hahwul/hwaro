@@ -78,6 +78,55 @@ module Hwaro::Core::Build::Phases::Render
     Content::Pagination::Paginator.new(site.config).paginate(section, section_pages)
   end
 
+  # Check both directions of a file/directory collision before render
+  # workers can write either side. Compute pagination only for sections
+  # with a possible conflict, since the page count determines if it exists.
+  private def validate_pagination_output_directories(site : Models::Site, templates : Hash(String, String), output_dir : String) : Nil
+    return if site.sections.empty?
+    directory_pattern = /(?:\A|\/)index\.html\//i
+    return unless @page_output_files.any? { |file, _| file.matches?(directory_pattern) } ||
+                  site.sections.any? { |section| "#{section.paginate_path}/".matches?(directory_pattern) }
+
+    folds_case = Utils::PathUtils.case_folding_fs?(Dir.exists?(output_dir) ? output_dir : Dir.current)
+    files = folds_case ? @page_output_files.transform_keys { |file| Utils::PathUtils.output_fold_key(file) } : @page_output_files
+    # Pager base => earliest page number where a page needs the file as a
+    # directory, plus the conflicting path and the page's source.
+    blocked_directories = {} of String => {Int32, String, String}
+    files.each do |file, owner|
+      each_index_directory(file) do |directory|
+        base, _, number_text = File.dirname(directory).rpartition('/')
+        next unless (number = number_text.to_i?) && number >= 2 && number.to_s == number_text
+        previous = blocked_directories[base]?
+        blocked_directories[base] = {number, directory, owner} if !previous || number < previous[0]
+      end
+    end
+
+    site.sections.sort_by(&.path).each do |section|
+      next if section.output_suppressed || !section.render
+      next unless directory = url_output_path(section.url.lchop("/").rstrip("/"))
+      base = Path.posix(directory, section.paginate_path).to_s
+      base = Utils::PathUtils.output_fold_key(base) if folds_case
+      conflict = blocked_directories[base]?
+      # An authored file may also block a parent shared by all pager pages.
+      each_index_directory(Path.posix(base, "2", "index.html").to_s) do |parent|
+        if owner = files[parent]?
+          conflict = {2, parent, owner}
+          break
+        end
+      end
+      next unless conflict
+      next unless paginated_section?(section, determine_template(section, templates, site))
+      number, path, owner = conflict
+      next if number > section_pagination(section, site).paginated_pages.size
+
+      raise Hwaro::HwaroError.new(
+        code: Hwaro::Errors::HWARO_E_IO,
+        message: "Pagination page #{number} of '#{section.path}' conflicts with page '#{owner}': '#{path}' is needed as both a file and a directory.",
+        hint: "Change the section's paginate_path or move '#{owner}' to another URL.",
+      )
+    end
+  end
+
   # Where pager page `page_number` (>= 2) of `page` is written, or nil when
   # it is not.
   private def paginated_output_path(page : Models::Page, page_number : Int32, output_dir : String, paginate_path : String = "page") : String?

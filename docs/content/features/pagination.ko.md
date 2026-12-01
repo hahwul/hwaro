@@ -41,6 +41,12 @@ paginate_path = "page"
 | pagination_enabled | bool | — | 이 섹션의 페이지네이션을 켜거나 끕니다. `paginate`와 사이트 전역 `[pagination]` 설정보다 우선합니다 |
 | paginate_path | string | "page" | 페이지 URL 패턴 |
 
+페이지네이션 파일과 콘텐츠 페이지가 같은 경로를 각각 파일과 디렉터리로
+필요로 하면 `hwaro build`는 렌더링 전에 충돌을 알려줍니다. 예를 들어
+`/posts/page/2/`의 페이지네이션 출력과 `/posts/page/2/index.html/` 아래의
+페이지가 충돌합니다. 섹션의 `paginate_path`를 바꾸거나 콘텐츠 페이지를
+다른 URL로 옮기세요.
+
 별도의 `template`을 지정한 섹션도 `paginate`(또는 `pagination_enabled = true`)를 설정하면 페이지네이션이 적용되며, 해당 템플릿에서 `section_list`, `pagination`, `paginator`를 사용할 수 있습니다. 설정하지 않으면 사이트 전역 `[pagination]`이 켜져 있어도 커스텀 템플릿은 모든 페이지를 그대로 나열합니다.
 
 ### 생성되는 URL

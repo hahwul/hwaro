@@ -41,6 +41,12 @@ paginate_path = "page"
 | pagination_enabled | bool | — | Turn pagination on or off for this section, overriding `paginate` and the site-wide `[pagination]` setting |
 | paginate_path | string | "page" | URL pattern for pages |
 
+If a generated pager file and a content page need the same path as both a file
+and a directory, `hwaro build` reports the conflict before rendering. For
+example, the pager at `/posts/page/2/` conflicts with a page under
+`/posts/page/2/index.html/`. Change the section's `paginate_path` or move the
+content page to another URL.
+
 A section that names its own `template` paginates too once it sets `paginate` (or `pagination_enabled = true`); its template then receives `section_list`, `pagination` and `paginator`. Without that, a custom template keeps listing every page even when `[pagination]` is enabled site-wide.
 
 ### Generated URLs
