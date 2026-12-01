@@ -45,6 +45,69 @@ describe "Pagination: Paginator variables" do
   end
 end
 
+describe "Pagination: file and directory conflicts" do
+  it "finds the same conflict in cached and clean builds and recovers as page counts change" do
+    build_site(
+      PAGINATION_CONFIG,
+      content_files: {
+        "blog/_index.md" => "Blog",
+        "blog/a.md"      => "First",
+        "blog/b.md"      => "Second",
+        "blog/c.md"      => "Third",
+      },
+      template_files: {"page.html" => "{{ content }}", "section.html" => "PAGE={{ paginator.current_index }}|{{ section_list }}{{ pagination }}"},
+      cache: true,
+    ) do |_, builder|
+      pager_path = "blog/page/2/index.html"
+      before = File.read("public/#{pager_path}")
+      File.write("content/notes.md", "+++\npath = \"#{pager_path}/notes\"\n+++\nNotes")
+
+      warm = Hwaro::Config::Options::BuildOptions.new(cache: true, parallel: true)
+      cold = Hwaro::Config::Options::BuildOptions.new(output_dir: "clean", parallel: false)
+      message = /Pagination page 2 of 'blog\/_index.md' conflicts with page 'notes.md'/
+      warm_error = expect_raises(Hwaro::HwaroError, message) { builder.run(warm) }
+      clean_builder = Hwaro::Core::Build::Builder.new
+      Hwaro::Content::Hooks.all.each { |hook| clean_builder.register(hook) }
+      clean_error = expect_raises(Hwaro::HwaroError, message) { clean_builder.run(cold) }
+      warm_error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+      warm_error.message.should eq(clean_error.message)
+      File.read("public/#{pager_path}").should eq(before)
+
+      File.delete("content/blog/c.md")
+      builder.run(warm).should be_true
+      File.read("public/#{pager_path}/notes/index.html").should contain("Notes")
+
+      File.delete("content/notes.md")
+      File.write("content/blog/c.md", "Third")
+      builder.run(warm).should be_true
+      clean_builder.run(cold).should be_true
+      trees = %w[public clean].map do |root|
+        Dir.glob("#{root}/**/*").select { |path| File.file?(path) }
+          .to_h { |path| {Hwaro::Utils::PathUtils.relative_path(path, root), File.read(path)} }
+      end
+      trees[0].should eq(trees[1])
+      File.read("public/#{pager_path}").should eq(before)
+    end
+  end
+
+  it "rejects a custom paginate_path blocked by the section's own HTML file" do
+    build_site(
+      PAGINATION_CONFIG,
+      content_files: {
+        "blog/_index.md" => "+++\npaginate = 1\n+++\nBlog",
+        "blog/a.md"      => "First",
+        "blog/b.md"      => "Second",
+      },
+      template_files: {"page.html" => "{{ content }}", "section.html" => "{{ section_list }}"},
+    ) do |_, builder|
+      File.write("content/blog/_index.md", "+++\npaginate = 1\npaginate_path = \"index.html\"\n+++\nBlog")
+      message = /Pagination page 2 of 'blog\/_index.md' conflicts with page 'blog\/_index.md'/
+      expect_raises(Hwaro::HwaroError, message) { builder.run(Hwaro::Config::Options::BuildOptions.new) }
+      expect_raises(Hwaro::HwaroError, message) { Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new) }
+    end
+  end
+end
+
 describe "Pagination: Navigation links" do
   it "generates pagination HTML with prev/next links" do
     build_site(

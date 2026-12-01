@@ -83,6 +83,7 @@ module Hwaro
 
           all_pages = ctx.all_pages
           @output_url_winners = compute_output_url_winners(all_pages)
+          validate_pagination_output_directories(site, templates, output_dir)
 
           planned = [] of PlannedUrl
           output_writers(all_pages).each do |page|
