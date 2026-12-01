@@ -493,9 +493,11 @@ module Hwaro
         return target_path if entries.empty?
 
         if git_entry = find_git_entry(real_path)
+          relative_entry = Path[git_entry].relative_to(real_path).to_s
+          reported_entry = File.join(requested_path, relative_entry)
           raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_USAGE,
-            message: "Refusing to --clean '#{requested_path}': target contains a .git entry at '#{git_entry}'.",
+            message: "Refusing to --clean '#{requested_path}': target contains a .git entry at '#{reported_entry}'.",
             hint: "Choose a project directory that does not contain a repository, worktree or submodule.",
           )
         end
