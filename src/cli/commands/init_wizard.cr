@@ -73,20 +73,26 @@ module Hwaro
                        end
                      end
 
-          title = ask_site_title
-          return unless title
-
-          Logger::Receipt.new("init")
+          receipt = Logger::Receipt.new("init")
             .row("path", path == "." ? "current directory" : path)
             .row("scaffold", remote || scaffold.to_s)
-            .row("title", title)
-            .emit
+
+          if options.force && !options.clean && File.file?(File.join(path, "config.toml"))
+            receipt.row("config", "keep existing config.toml")
+          elsif remote
+            receipt.row("config", "use remote scaffold settings")
+          else
+            title = ask_site_title
+            return unless title
+            options.site_title = title
+            receipt.row("title", title)
+          end
+          receipt.emit
 
           return unless Prompt.confirm?("Create project?", default: true)
 
           options.path = path
           options.scaffold = scaffold
-          options.site_title = title
           options.from_wizard = true
           options
         end

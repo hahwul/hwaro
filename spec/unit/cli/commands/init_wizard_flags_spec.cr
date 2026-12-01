@@ -115,6 +115,22 @@ describe "hwaro init --wizard flag handling" do
       end
     end
 
+    it "goes straight to confirmation when --force keeps the existing config" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          config = "title = \"Original\"\n"
+          File.write("config.toml", config)
+
+          log = run_init_command([".", "--wizard", "--force", "--scaffold", "simple"], "y\n")
+
+          log.should_not contain("Site title")
+          log.should contain("keep existing config.toml")
+          File.read("config.toml").should eq(config)
+          File.file?("content/index.md").should be_true
+        end
+      end
+    end
+
     it "still uses a real positional as the target directory" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do
@@ -229,11 +245,13 @@ describe "hwaro init --wizard flag handling" do
     it "skips the scaffold picker for a remote scaffold and shows it in the receipt" do
       base = Hwaro::Config::Options::InitOptions.new(scaffold_remote: "github:owner/repo")
 
-      options, log = run_wizard("\nRemote Site\n\n", base: base)
+      options, log = run_wizard("\n\n", base: base)
 
       options.should_not be_nil
       options.not_nil!.scaffold_remote.should eq("github:owner/repo")
+      options.not_nil!.site_title.should be_nil
       log.should_not contain("Enter for simple")
+      log.should_not contain("Site title")
       log.should contain("github:owner/repo")
     end
 

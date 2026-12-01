@@ -77,6 +77,11 @@ module Hwaro
           @content_data
         end
 
+        # An upstream config defines its own locales and content layout.
+        def multilingual_content_files(languages : Array(String), skip_taxonomies : Bool = false) : Hash(String, String)
+          @config_data.strip.empty? ? super : content_files(skip_taxonomies)
+        end
+
         def template_files(skip_taxonomies : Bool = false) : Hash(String, String)
           @template_data
         end

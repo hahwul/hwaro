@@ -104,7 +104,9 @@ the directory, a scaffold, and the site title, then shows a
 summary and asks to confirm before writing anything. When a path argument is
 given (`hwaro init my-site --wizard`), the wizard skips the directory prompt
 and uses that path directly. If the title contains invalid UTF-8, the wizard
-asks for it again before showing the summary.
+asks for it again before showing the summary. For a remote scaffold or an
+existing `config.toml` kept by `--force`, the summary shows where the settings
+come from and the wizard skips the title prompt.
 
 Without `--wizard`, `hwaro init` initializes immediately with defaults, the
 same behaviour scripts and CI already relied on.
@@ -132,6 +134,10 @@ A malformed remote URL exits with `HWARO_E_USAGE` before creating any files.
 Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`, `archetypes/`, and content structure from the repository. Content files keep only front matter (metadata) so you can see the expected page structure without the original body text. A `/tree/<branch>/` URL fetches that branch; otherwise the repository's default branch is used. If any file fails to download, nothing is written and init exits with `HWARO_E_NETWORK`. Set the `GITHUB_TOKEN` environment variable to avoid API rate limits or to fetch from a private repository.
 
 Nested files under `templates/shortcodes/` keep their directory structure.
+
+If the remote supplies a `config.toml`, its language settings and translation
+files are kept. `--include-multilingual` takes effect when Hwaro generates
+the config for the remote scaffold, and fills in missing translations.
 
 **Options:**
 
@@ -163,7 +169,9 @@ and scaffolds into that same directory. This also applies when the input
 path is a symlink or contains `..`. The JSON result's `path` names the
 directory used for scaffolding.
 
-If `--clean` cannot remove an entry, it reports the filesystem error and stops before scaffolding.
+If `--clean` cannot finish removing an entry, it reports the failed entry and
+the number of top-level entries already removed, then stops before scaffolding.
+Fix the reported filesystem error and rerun the command to finish.
 
 `init` refuses to create scaffold files or directories that would resolve outside the target
 directory through a symlink, and checks every destination before writing, so a refused run

@@ -207,6 +207,7 @@ module Hwaro
             # Use the remote's config as-is (respecting its custom settings), ignore --min/--full.
             config_content = remote_config
             verbatim_remote = true
+            Logger.warn "  Remote scaffold includes config.toml. --include-multilingual leaves its translation files as supplied." if is_multilingual
           end
         elsif minimal_config
           config_content = scaffold.minimal_config_content(skip_taxonomies, multilingual_languages)
@@ -503,9 +504,18 @@ module Hwaro
         end
 
         Logger.info "Cleaning #{entries.size} existing entr#{entries.size == 1 ? "y" : "ies"} from '#{target_path}'..."
-        entries.each do |entry|
-          FileUtils.rm_r(File.join(real_path, entry))
-          Logger.action :remove, File.join(target_path, entry), Logger::Role::Warn
+        entries.each_with_index do |entry, removed|
+          reported_path = File.join(target_path, entry)
+          begin
+            FileUtils.rm_r(File.join(real_path, entry))
+          rescue ex : File::Error
+            raise Hwaro::HwaroError.new(
+              code: Hwaro::Errors::HWARO_E_IO,
+              message: "Failed to clean '#{requested_path}' after removing #{removed} of #{entries.size} top-level entries. Could not finish removing '#{reported_path}': #{ex.message}",
+              hint: "The last entry may be partially removed. Fix the reported filesystem error, then rerun with --clean to finish.",
+            )
+          end
+          Logger.action :remove, reported_path, Logger::Role::Warn
         end
         target_path
       rescue ex : File::Error
