@@ -362,6 +362,9 @@ module Hwaro
         # nothing includes any more stops escalating.
         @include_sources : Hash(String, String?) = {} of String => String?
         @include_sources_mutex : Mutex = Mutex.new
+        # Project-relative SCSS paths probed by the synchronous Sass compilers,
+        # including missing imports that the developer can add while serving.
+        @sass_imports = {} of String => String?
         # page path => {raw content, wikilink index, include-expanded raw}:
         # `expanded_raw_content`, shared by the render and the per-page scans
         # (fingerprints, serve's template-change selection). Valid while the
@@ -929,6 +932,7 @@ module Hwaro
           # one filesystem timestamp tick does not move; a build must read
           # the data files as they are now, not as a previous build saw them.
           Content::Processors::TemplateEngine.clear_load_data_cache
+          @sass_imports.clear
           Content::Processors::Filters::DateFilters.clear_locale_warnings
           # Same for the SRI digests (keyed on mtime + size, so this is
           # belt-and-braces) and the record `hooks.post` is checked against.

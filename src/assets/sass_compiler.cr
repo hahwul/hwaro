@@ -37,7 +37,7 @@ module Hwaro
       # (`_*.scss`) and statically-excluded paths are skipped; the raw
       # sources themselves are excluded from the static copy separately
       # (Models::Config#sass_source?).
-      def compile_all(output_dir : String) : Int32
+      def compile_all(output_dir : String, on_import : Sass::Importer::Observer? = nil) : Int32
         @written_paths = [] of String
         return 0 unless @config.enabled
         return 0 unless Dir.exists?(SOURCE_DIR)
@@ -63,7 +63,7 @@ module Hwaro
             Logger.warn "  Sass: #{relative} compiles to #{css_path}, which also exists as a static source — remove one of the two."
           end
 
-          css = SassCompiler.compile_source(File.read(src_path), src_path)
+          css = SassCompiler.compile_source(File.read(src_path), src_path, on_import)
           css = Utils::CssMinifier.minify(css) if @config.minify
 
           entries << {css_path, css}
@@ -84,8 +84,8 @@ module Hwaro
       # Compiles one SCSS source, converting compiler errors into
       # classified build errors. Also used by the asset pipeline for
       # `.scss` bundle entries.
-      def self.compile_source(source : String, path : String) : String
-        Sass.compile(source, path: path)
+      def self.compile_source(source : String, path : String, on_import : Sass::Importer::Observer? = nil) : String
+        Sass.compile(source, path: path, on_import: on_import)
       rescue ex : Sass::SyntaxError
         raise Hwaro::HwaroError.new(
           Hwaro::Errors::HWARO_E_CONTENT,

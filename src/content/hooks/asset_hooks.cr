@@ -99,7 +99,7 @@ module Hwaro
             return
           end
 
-          pipeline = Assets::Pipeline.new(config.assets, config.sass.enabled)
+          pipeline = Assets::Pipeline.new(config.assets, config.sass.enabled, ctx.builder.try(&.sass_import_observer))
           pipeline.process(ctx.output_dir)
 
           AssetHooks.replace_manifest(pipeline.manifest)
