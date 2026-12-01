@@ -16,6 +16,39 @@ module Hwaro::Core::Build::Phases::OutputFormats
     "csv"  => "text/csv",
   }
 
+  # Match an index.<fmt> directory in a planned HTML path. Keep the trailing
+  # slash out of the match so adjacent format directories are both found.
+  private FORMAT_DIRECTORY = /(?:\A|\/)index\.(?:#{Models::OutputsConfig::VALID_FORMATS.join("|")})(?=\/)/i
+
+  private def validate_format_output_directories(pages : Array(Models::Page), config : Models::Config, output_dir : String) : Nil
+    directories = {} of String => String
+    @page_output_files.each do |file, source|
+      file.scan(FORMAT_DIRECTORY) do |match|
+        directory = file.byte_slice(0, match.byte_end(0))
+        directories[directory] ||= source
+      end
+    end
+    return if directories.empty?
+
+    folds_case = Utils::PathUtils.case_folding_fs?(output_dir)
+    files = folds_case ? @page_output_files.transform_keys { |file| Utils::PathUtils.output_fold_key(file) } : @page_output_files
+    pages_by_path = pages.index_by(&.path)
+    directories.keys.sort!.each do |directory|
+      key = folds_case ? Utils::PathUtils.output_fold_key(directory) : directory
+      parent, _, filename = key.rpartition('/')
+      next unless owner = files[Path.posix(parent, "index.html").to_s]?
+      format = filename.lchop("index.")
+      next unless effective_output_formats(pages_by_path[owner], config).includes?(format)
+
+      blocking_page = directories[directory]
+      raise Hwaro::HwaroError.new(
+        code: Hwaro::Errors::HWARO_E_IO,
+        message: "Output format '#{format}' for '#{owner}' needs '#{directory}' as a file, but page '#{blocking_page}' needs it as a directory.",
+        hint: "Change the output path of '#{blocking_page}' or remove '#{format}' from the output formats for '#{owner}'.",
+      )
+    end
+  end
+
   # Effective set of extra output formats for `page`, after applying (in
   # order): the generated/redirect/404 exclusions, a front matter override
   # (`outputs = [...]`, which takes total precedence — including an explicit

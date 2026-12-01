@@ -122,6 +122,48 @@ describe "Output formats: [outputs].page" do
   end
 end
 
+describe "Output formats: page directory conflicts" do
+  it "reports both planned outputs in serial and parallel builds" do
+    {false, true}.each do |parallel|
+      error = expect_raises(Hwaro::HwaroError, /Output format 'json' for 'guide.md'.*'guide\/index.json'.*'changes.md'/) do
+        build_site(
+          PAGE_OUTPUTS_CONFIG,
+          content_files: {
+            "guide.md"   => "Guide",
+            "changes.md" => "+++\npath = \"guide/index%2Ejson/changelog\"\noutputs = []\n+++\nChangelog",
+          },
+          template_files: {"page.html" => "{{ content }}", "page.json.jinja" => "{}"},
+          parallel: parallel,
+        ) { }
+      end
+      error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+    end
+  end
+
+  it "detects a newly introduced conflict before replacing a cached format file" do
+    build_site(
+      PAGE_OUTPUTS_CONFIG,
+      content_files: {"guide.md" => "Guide"},
+      template_files: {"page.html" => "{{ alternate_output_tags }}{{ content }}", "page.json.jinja" => "{}"},
+      cache: true,
+    ) do |_, builder|
+      output = "public/guide/index.json"
+      File.read(output).should eq("{}")
+      File.write("content/changes.md", "+++\npath = \"guide/index.json/changelog\"\noutputs = []\n+++\nChangelog")
+
+      options = Hwaro::Config::Options::BuildOptions.new(cache: true)
+      expect_raises(Hwaro::HwaroError, /Output format 'json' for 'guide.md'/) { builder.run(options) }
+      File.read(output).should eq("{}")
+      File.exists?("#{output}/changelog/index.html").should be_false
+
+      File.write("content/guide.md", "+++\noutputs = []\n+++\nGuide")
+      builder.run(options).should be_true
+      File.read("#{output}/changelog/index.html").should contain("Changelog")
+      File.read("public/guide/index.html").should_not contain("application/json")
+    end
+  end
+end
+
 describe "Output formats: alternate_output_tags" do
   it "resolves the sibling format href under a subpath base_url" do
     build_site(
