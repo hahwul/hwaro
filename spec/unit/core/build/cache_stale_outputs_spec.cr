@@ -63,6 +63,37 @@ class Hwaro::Core::Build::Builder
 end
 
 describe "warm --cache builds" do
+  it "repairs directories that replaced primary, alternate and alias output files" do
+    with_cached_site do
+      File.open("config.toml", "a") { |file| file << "\n[outputs]\npage = [\"json\"]\n" }
+      File.write("templates/page.json.jinja", %({"title":"{{ page.title }}"}))
+      cached_build
+
+      paths = %w[public/posts/gone/index.html public/posts/gone/index.json public/legacy/index.html]
+      expected = paths.to_h { |path| {path, File.read(path)} }
+      paths.each do |path|
+        File.delete(path)
+        Dir.mkdir(path)
+        cached_build.context.not_nil!.stats.pages_rendered.should eq(1)
+        File.read(path).should eq(expected[path])
+      end
+      cached_build.context.not_nil!.stats.pages_rendered.should eq(0)
+    end
+  end
+
+  it "keeps unrelated files in a directory that replaced a cached page" do
+    with_cached_site do
+      cached_build
+      path = "public/posts/keep/index.html"
+      File.delete(path)
+      Dir.mkdir(path)
+      File.write("#{path}/local.txt", "keep this file")
+
+      expect_raises(Hwaro::HwaroError, /a directory already exists/) { cached_build }
+      File.read("#{path}/local.txt").should eq("keep this file")
+    end
+  end
+
   {false, true}.each do |stream|
     it "removes a cached alias when another page takes its URL (stream=#{stream})" do
       with_cached_site do
