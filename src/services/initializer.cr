@@ -207,7 +207,7 @@ module Hwaro
             # Use the remote's config as-is (respecting its custom settings), ignore --min/--full.
             config_content = remote_config
             verbatim_remote = true
-            Logger.warn "  --include-multilingual applies to remote scaffolds without a config.toml. Using the remote project's language settings." if is_multilingual
+            Logger.warn "  Remote scaffold includes config.toml. --include-multilingual leaves its translation files as supplied." if is_multilingual
           end
         elsif minimal_config
           config_content = scaffold.minimal_config_content(skip_taxonomies, multilingual_languages)
