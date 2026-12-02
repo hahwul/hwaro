@@ -206,8 +206,6 @@ describe Hwaro::Assets::SassCompiler do
       end
     end
 
-    # Full builds copy the raw sibling first and clobber it here, while a serve
-    # session re-copies the raw file OVER the compiled one on edit.
     it "warns when a hand-written sibling .css occupies the same output path" do
       Dir.mktmpdir do |dir|
         Dir.mkdir_p(File.join(dir, "static"))

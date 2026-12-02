@@ -53,7 +53,7 @@ Every non-partial `*.scss` compiles to a sibling `.css` in the output (`static/c
 - **Bundles** — `[[assets.bundles]]` `files` entries may name `.scss` files; while `[sass]` is enabled they compile before concatenation and then flow through the normal minify → fingerprint pipeline. With `[sass]` disabled, bundle entries concatenate verbatim (the escape hatch for pre-compiled or out-of-subset sources).
 - **Watch** — `hwaro serve` recompiles all Sass entries and bundles when a `.scss` file changes in a watched directory. Serve watches project-local files imported by an entry or bundle, including transitive imports outside the default watch directories. It detects when a previously missing import becomes available, and it watches partials under `content/` and `templates/`, including files skipped by `[content] ignore`. Compile errors appear in the browser error overlay.
 
-If `[static] exclude` keeps a Sass entry out of the build, its sibling `.css` file is served and updated as a regular static asset.
+When a Sass entry and a hand-written `.css` file share the same output path, Hwaro warns and gives the Sass entry priority. During a rebuild that keeps the output directory, a Sass compile error leaves the last compiled stylesheet in place. If you remove the Sass entry or exclude it with `[static] exclude`, the sibling `.css` file is published as a regular static asset.
 
 ## Configuration
 
