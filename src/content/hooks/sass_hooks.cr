@@ -31,7 +31,7 @@ module Hwaro
             ->(paths : Array(String)) { owner.reclaim_generated_output_paths(paths, ctx.output_dir) }
           end
           count = compiler.compile_all(ctx.output_dir, builder.try(&.sass_import_observer), before_publish: prepare)
-          builder.try { |owner| compiler.written_paths.each { |path| owner.claim_generated_output(path) } }
+          builder.try { |owner| compiler.written_paths.each { |path| owner.claim_sass_output(path) } }
           Logger.info "  Sass: #{count} file(s) compiled." if count > 0
         end
       end

@@ -368,6 +368,48 @@ private def write_shadow_site
 end
 
 describe "serve watch parity: static edits over generated outputs" do
+  {false, true}.each do |serve|
+    it "preserves generated output over a Sass stylesheet (serve: #{serve})" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          File.write("config.toml", <<-TOML)
+            title = "Stylesheet collision"
+            base_url = "https://example.com"
+            [sass]
+            enabled = true
+            [sitemap]
+            enabled = true
+            filename = "theme.css"
+            TOML
+          Dir.mkdir("content")
+          Dir.mkdir("templates")
+          Dir.mkdir("static")
+          File.write("content/index.md", "# Home")
+          File.write("templates/page.html", "{{ content }}")
+          File.write("static/theme.scss", "body { color: red; }")
+          File.write("static/independent.scss", "p { color: red; }")
+
+          server = Hwaro::Services::Server.new
+          builder = server.watch_parity_builder
+          options = serve ? watch_parity_options : Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true)
+          builder.run(options).should be_true
+          sitemap = File.read("public/theme.css")
+          sitemap.should contain("<urlset")
+
+          File.write("static/theme.scss", "body { color: blue; }")
+          File.write("static/independent.scss", "p { color: green; }")
+          if serve
+            server.watch_parity_apply_changeset(watch_parity_changeset(static: %w[static/theme.scss static/independent.scss]), options)
+          else
+            builder.run(options).should be_true
+          end
+          File.read("public/theme.css").should eq(sitemap)
+          File.read("public/independent.css").should contain("color:green")
+        end
+      end
+    end
+  end
+
   it "lets the generated file win again when a shadowing static file is edited" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

@@ -106,10 +106,11 @@ module Hwaro
         # files, the PWA files, and the alias stubs / `/page/N/` pages page
         # renders derived. A cold build writes all of them after copying
         # `static/`, so a static file at one of these paths never wins there.
-        private def generated_output_paths(output_dir : String) : Array(String)
+        private def generated_output_paths(output_dir : String, *, include_sass : Bool = true) : Array(String)
           paths = [] of String
           @generated_claims_mutex.synchronize do
             paths.concat(@generator_output_claims)
+            paths.concat(@sass_output_claims) if include_sass
             @last_feed_outputs.try { |feeds| paths.concat(feeds) }
             @last_taxonomy_outputs.try(&.each { |relative| paths << File.join(output_dir, relative) })
           end
@@ -129,6 +130,16 @@ module Hwaro
           paths
         end
 
+        # The static-only Sass pass does not run all the generators that
+        # normally write after Sass, so escalate when one owns the same path.
+        def sass_overlaps_generated_output?(output_dir : String) : Bool
+          cwd = Dir.current
+          generated_css = generated_output_paths(output_dir, include_sass: false).compact_map do |path|
+            File.expand_path(path, cwd) if path.ends_with?(".css")
+          end.to_set
+          !generated_css.empty? && sass_entry_outputs(output_dir).any?(&.in?(generated_css))
+        end
+
         # Recompile all SCSS entries into the output directory. Used by
         # serve mode when a `.scss` source changes — such files publish as
         # compiled `.css`, never verbatim. No-ops unless [sass] is enabled.
@@ -142,7 +153,7 @@ module Hwaro
 
           compiler = Assets::SassCompiler.new(config.sass, config.static)
           count = compiler.compile_all(output_dir, sass_import_observer)
-          compiler.written_paths.each { |path| claim_generated_output(path) }
+          compiler.written_paths.each { |path| claim_sass_output(path) }
           Logger.outcome("compiled", "#{count} sass #{count == 1 ? "file" : "files"}") if count > 0
 
           # Bundle entries with `.scss` sources only recompile inside the asset

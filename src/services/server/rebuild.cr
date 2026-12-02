@@ -171,6 +171,11 @@ module Hwaro
         # same one the copy paths use, so the gate can't drift.
         bundles_changed = false
         if (config = @builder.config) && changeset.modified_static.any? { |p| config.sass_source?(p) }
+          if @builder.sass_overlaps_generated_output?(output_dir)
+            @static_changed_pages = true
+            Logger.info "  A Sass stylesheet shares a generated output path — rebuilding to preserve the generated file."
+            return run_full_build(build_options)
+          end
           bundles_changed = @builder.recompile_sass(output_dir)
         elsif changeset.modified_static.any? { |p| @builder.asset_bundle_source?(p) }
           # Plain (non-Sass) CSS/JS bundle sources only ever rebuilt inside
