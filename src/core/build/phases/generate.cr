@@ -111,6 +111,17 @@ module Hwaro::Core::Build::Phases::Generate
     llms_paths = Content::Seo::Llms.published_outputs(config, output_dir)
     robots_path = File.join(output_dir, File.basename(config.robots.filename)) if config.robots.enabled
 
+    # The sitemap index on disk can list numbered parts retired by this
+    # build. Validate the configured sitemap path without reading that index.
+    sitemap_paths = Content::Seo::Sitemap.published_outputs(config, output_dir, include_parts: false)
+    configured_paths = sitemap_paths.map { |path| {path, "[sitemap] filename"} }
+    configured_paths.concat(feed_paths.map { |path| {path, "[feeds]"} })
+    configured_paths << {robots_path, "[robots] filename"} if robots_path
+    llms_paths.each_with_index do |path, index|
+      configured_paths << {path, index == 0 ? "[llms] filename" : "[llms] full_filename"}
+    end
+    validate_seo_output_paths(configured_paths, output_dir)
+
     # Resolve file/directory transitions before starting the parallel writers.
     if @kept_output_dir
       paths = Content::Seo::Sitemap.published_outputs(config, output_dir) + feed_paths + llms_paths
@@ -161,6 +172,27 @@ module Hwaro::Core::Build::Phases::Generate
     replaced << {robots_path, "set [robots] enabled = false"} if robots_path
     replaced.concat(llms_paths.map { |path| {path, "set [llms] enabled = false"} })
     warn_replaced_outputs(replaced, all_pages, output_dir)
+  end
+
+  # Parallel and serial builds must reject the same conflicting writers.
+  private def validate_seo_output_paths(outputs : Array({String, String}), output_dir : String) : Nil
+    return if outputs.size < 2
+
+    root = File.expand_path(output_dir)
+    folds_case = Utils::PathUtils.case_folding_fs?(root)
+    owners = {} of String => String
+    outputs.each do |path, setting|
+      relative = Utils::PathUtils.relative_path(File.expand_path(path), root) || path
+      key = folds_case ? Utils::PathUtils.output_fold_key(relative) : relative
+      if owner = owners[key]?
+        raise Hwaro::HwaroError.new(
+          code: Hwaro::Errors::HWARO_E_CONFIG,
+          message: "SEO output path #{relative.inspect} is shared by #{owner} and #{setting}.",
+          hint: "Give each output a distinct path or disable one of the conflicting outputs.",
+        )
+      end
+      owners[key] = setting
+    end
   end
 
   # The search index. Kept separate from `generate_seo_outputs` because the
