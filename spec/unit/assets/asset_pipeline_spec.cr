@@ -21,6 +21,56 @@ describe Hwaro::Assets::Pipeline do
   # Bundling — combining files
   # ===========================================================================
   describe "#process — bundling" do
+    {false, true}.each do |fingerprint|
+      it "preserves existing bundles when a later Sass bundle fails (fingerprint: #{fingerprint})" do
+        Dir.mktmpdir do |dir|
+          Dir.cd(dir) do
+            Dir.mkdir("styles")
+            File.write("styles/first.scss", "body { color: red; }")
+            File.write("styles/second.scss", "p { color: red; }")
+            config = make_config(source_dir: "styles", fingerprint: fingerprint)
+            config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "first.css", files: ["first.scss"])
+            config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "second.css", files: ["second.scss"])
+
+            pipeline = Hwaro::Assets::Pipeline.new(config, sass_enabled: true)
+            pipeline.process("public")
+            previous = pipeline.written_paths.to_h { |path| {path, File.read(path)} }
+            previous.size.should eq(2)
+
+            File.write("styles/first.scss", "body { color: blue; }")
+            File.write("styles/second.scss", "@error 'broken later bundle';")
+            rebuild = Hwaro::Assets::Pipeline.new(config, sass_enabled: true)
+            expect_raises(Hwaro::HwaroError, /broken later bundle/) { rebuild.process("public") }
+            Dir.glob("public/assets/*.css").sort!.should eq(previous.keys.sort!)
+            previous.each { |path, contents| File.read(path).should eq(contents) }
+            rebuild.written_paths.should be_empty
+            rebuild.manifest.should be_empty
+
+            File.write("styles/second.scss", "p { color: green; }")
+            rebuild.process("public")
+            rebuild.written_paths.size.should eq(2)
+            File.read(File.join("public", rebuild.manifest["first.css"].lchop('/'))).should contain("color: blue;")
+            File.read(File.join("public", rebuild.manifest["second.css"].lchop('/'))).should contain("color: green;")
+          end
+        end
+      end
+    end
+
+    it "allows a bundle to read the output of an earlier Sass bundle" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          File.write("theme.scss", "body { color: red; }")
+          config = make_config(source_dir: ".")
+          config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "theme.css", files: ["theme.scss"])
+          config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "copy.css", files: ["public/assets/theme.css"])
+
+          Hwaro::Assets::Pipeline.new(config, sass_enabled: true).process("public")
+
+          File.read("public/assets/copy.css").should eq(File.read("public/assets/theme.css"))
+        end
+      end
+    end
+
     it "bundles multiple CSS files" do
       Dir.mktmpdir do |dir|
         static_dir = File.join(dir, "static")

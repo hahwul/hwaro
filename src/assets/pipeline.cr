@@ -17,6 +17,8 @@ require "./sass_compiler"
 module Hwaro
   module Assets
     class Pipeline
+      private record BundleOutput, name : String, path : String, url : String, contents : String
+
       # Manifest mapping original names to fingerprinted output paths
       # e.g. "main.css" => "/assets/main.a1b2c3d4.css"
       getter manifest : Hash(String, String)
@@ -57,12 +59,42 @@ module Hwaro
         # in the output of every build that produced no bundle (all sources
         # missing, or `bundles` empty) — a stray directory a cold build ships
         # and a `--cache` build, which prunes emptied directories, does not.
+        defer_publish = stage_sass_bundles?(assets_output)
+        staged = [] of BundleOutput
         @config.bundles.each do |bundle|
-          process_bundle(bundle, assets_output)
+          next unless built = build_bundle(bundle, assets_output)
+
+          if defer_publish
+            staged << built
+          else
+            publish_bundle(built)
+          end
+        end
+        staged.each { |built| publish_bundle(built) }
+      end
+
+      # A later Sass error must leave the previous bundles on disk. Preserve
+      # sequential publication when a bundle can read another's output.
+      private def stage_sass_bundles?(assets_output : String) : Bool
+        return false unless @sass_enabled && @config.bundles.any? { |bundle| bundle.files.any?(&.ends_with?(".scss")) }
+        # A bundle named *.scss can also be read through a Sass import.
+        return false if @config.bundles.any?(&.name.ends_with?(".scss"))
+
+        source_dir = File.expand_path(@config.source_dir)
+        source_root = Utils::PathUtils.resolved_real_path(source_dir)
+        assets_root = Utils::PathUtils.resolved_real_path(File.expand_path(assets_output))
+        return false if Utils::PathUtils.within?(source_root, assets_root)
+        return true unless Utils::PathUtils.within?(assets_root, source_root)
+
+        @config.bundles.none? do |bundle|
+          bundle.files.any? do |file|
+            source = File.expand_path(File.join(source_dir, file))
+            Utils::PathUtils.within?(Utils::PathUtils.resolved_real_path(source), assets_root)
+          end
         end
       end
 
-      private def process_bundle(bundle : Models::AssetBundleConfig, assets_output : String)
+      private def build_bundle(bundle : Models::AssetBundleConfig, assets_output : String) : BundleOutput?
         separator = bundle_separator(bundle.name)
         css_bundle = File.extname(bundle.name).downcase == ".css"
         # Output-root-relative directory the bundle is published in
@@ -150,7 +182,6 @@ module Hwaro
                         bundle.name
                       end
 
-        # Write the bundle
         output_path = File.join(assets_output, output_name)
         # A bundle `name` may legitimately carry a subdirectory ("vendor/x.css"),
         # so it is joined rather than basenamed — which means it can also carry
@@ -159,15 +190,16 @@ module Hwaro
           Logger.warn "Asset pipeline: bundle '#{bundle.name}' resolves outside the asset output directory; skipping."
           return
         end
-        Hwaro::Utils::FileSafe.mkdir_p(File.dirname(output_path))
-        File.write(output_path, contents)
-        @written_paths << output_path
-
-        # Record in manifest
         manifest_path = "/" + File.join(@config.output_dir, output_name)
-        @manifest[bundle.name] = manifest_path
+        BundleOutput.new(bundle.name, output_path, manifest_path, contents)
+      end
 
-        Logger.debug "  Asset: #{bundle.name} → #{manifest_path} (#{contents.bytesize} bytes)"
+      private def publish_bundle(bundle : BundleOutput) : Nil
+        Hwaro::Utils::FileSafe.mkdir_p(File.dirname(bundle.path))
+        File.write(bundle.path, bundle.contents)
+        @written_paths << bundle.path
+        @manifest[bundle.name] = bundle.url
+        Logger.debug "  Asset: #{bundle.name} → #{bundle.url} (#{bundle.contents.bytesize} bytes)"
       end
 
       # `static/` is copied to the output root verbatim, so a file beside a
