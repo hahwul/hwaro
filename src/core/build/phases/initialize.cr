@@ -31,6 +31,18 @@ module Hwaro::Core::Build::Phases::Initialize
       # the first), so the Finalize prune can tell what this build produced.
       mark_build_output_epoch
 
+      # A cache can account for obsolete files only in the tree it describes.
+      # Serve also preserves its output across rebuilds.
+      keep_output = (cache_enabled && cache_tracks_output) || ctx.options.preserve_output
+      @output_cwd = Dir.current
+      if cache_enabled && keep_output && !ctx.options.serve_mode && Dir.exists?(output_dir)
+        guard_output_dir!(output_dir)
+        files_to_copy = static_files_to_copy(output_dir, incremental: true)
+        # Report static directory conflicts before withdrawing the cache. A
+        # retry should still recognize the previous build and keep its tree.
+        prepare_static_directory_replacements(files_to_copy, output_dir)
+      end
+
       if cache_enabled
         if ctx.options.full
           build_cache.clear
@@ -51,18 +63,6 @@ module Hwaro::Core::Build::Phases::Initialize
       # file describes, and it will not update it.
       Cache.discard_if_tracking(output_dir) unless cache_enabled || ctx.options.serve_mode
 
-      # `preserve_output` keeps existing output files between rebuilds (used
-      # by `hwaro serve` watch rebuilds) so mtime-based skip logic in hooks
-      # like image processing can actually short-circuit. For a cold build
-      # we always wipe to guarantee a clean state.
-      #
-      # `--cache` keeps the tree only when the cache actually describes it
-      # (see Cache#tracks_output_dir?): the Finalize prune can only remove
-      # what the cache remembers writing, so a missing/corrupt cache or one
-      # written for another `-o` left deleted pages published for good. That
-      # build re-renders everything anyway, so the cold (ownership-checked)
-      # wipe costs nothing but the static copy.
-      keep_output = (cache_enabled && cache_tracks_output) || ctx.options.preserve_output
       # Read before setup_output_dir — the cold-build wipe would erase the
       # evidence that a serve session (an older hwaro shared the output dir)
       # had written here. `present?` matches the marker's content, so a user's
@@ -79,8 +79,7 @@ module Hwaro::Core::Build::Phases::Initialize
       # A symlinked output directory is a publish-through-the-link setup: a
       # web server may be serving the tree behind it while this build runs.
       @output_tree_fresh = fresh && !ctx.options.serve_mode && !File.symlink?(output_dir.rstrip(File::SEPARATOR))
-      @output_cwd = Dir.current
-      copy_static_files(output_dir, verbose, keep_output)
+      copy_static_files(output_dir, verbose, keep_output, files_to_copy: files_to_copy)
 
       if ctx.options.serve_mode
         # Serve output is never deployable (dev base_url baked into every
@@ -403,17 +402,23 @@ module Hwaro::Core::Build::Phases::Initialize
     end
   end
 
-  private def copy_static_files(output_dir : String, verbose : Bool, incremental : Bool = false)
-    return unless Dir.exists?("static")
-
+  private def static_files_to_copy(output_dir : String, incremental : Bool) : Array({String, String, Time})
+    return [] of {String, String, Time} unless Dir.exists?("static")
     # Single source of truth for both cold and incremental builds: walk
     # `static/` once (including hidden entries like `.well-known/`), drop
     # excluded cruft, then copy the survivors in parallel. Keeping both modes
     # on the same path guarantees `--cache` and cold builds publish exactly
     # the same files (see issues #610/#611).
-    files_to_copy = collect_static_files("static", output_dir, static_publish_config, incremental)
+    collect_static_files("static", output_dir, static_publish_config, incremental)
+  end
+
+  private def copy_static_files(output_dir : String, verbose : Bool, incremental : Bool = false, *, files_to_copy : Array({String, String, Time})? = nil)
+    files_to_copy ||= static_files_to_copy(output_dir, incremental)
     return if files_to_copy.empty?
 
+    if kept = @kept_output_dir
+      prepare_static_directory_replacements(files_to_copy, kept, remove: true)
+    end
     copy_static_pairs(files_to_copy)
 
     label = incremental ? "static files (#{files_to_copy.size} updated)" : "static files"
@@ -570,7 +575,7 @@ module Hwaro::Core::Build::Phases::Initialize
       # Racy-git: an exact match that copy_stamp_trusted? refuses falls
       # through to the byte compare.
       trusted = copy_stamp_trusted?(dest_path, info.modification_time, now)
-      if incremental && (dest_info = File.info?(dest_path)) &&
+      if incremental && (dest_info = File.info?(dest_path)) && dest_info.file? &&
          info.size == dest_info.size
         delta = (info.modification_time - dest_info.modification_time).abs
         next if delta.zero? && trusted
@@ -608,22 +613,31 @@ module Hwaro::Core::Build::Phases::Initialize
     false
   end
 
+  # Static copies run before page rendering. Reclaim directories made up of
+  # tracked output files and leave directories containing unrelated files intact.
+  private def prepare_static_directory_replacements(files_to_copy : Array({String, String, Time}), output_dir : String, *, remove : Bool = false) : Nil
+    directories = files_to_copy.select { |_, dest, _| Dir.exists?(dest) }
+    return if directories.empty?
+
+    retired = retired_output_check(output_dir, Set(String).new)
+    directories.each do |src, dest, _|
+      if retired_output_directory?(dest, output_dir, &retired)
+        FileUtils.rm_rf(dest) if remove
+      else
+        raise Hwaro::HwaroError.new(
+          code: Hwaro::Errors::HWARO_E_IO,
+          message: "Cannot publish static file #{src.inspect} to #{dest.inspect}: a directory already exists.",
+          hint: "Move the files in that directory or choose another path for the static file.",
+        )
+      end
+    end
+  end
+
   # Copy the given `{src, dest}` pairs using a parallel worker pool. Directory
   # creation stays sequential to avoid the check-then-create race that fires
   # under the multi-threaded runtime.
   private def copy_static_pairs(files_to_copy : Array({String, String, Time}))
-    files_to_copy.each do |_, dest, _|
-      mkdir_output(File.dirname(dest))
-      # A kept tree can also hold a DIRECTORY where this file now goes (the
-      # source was `static/x/…` last build, or a page published `/x/`), and
-      # `FileUtils.cp` copies INTO a directory: `public/x/x` instead of
-      # `public/x`. Nothing has been written this build yet, so whatever is
-      # there is the previous build's.
-      if (kept = @kept_output_dir) && File.info?(dest, follow_symlinks: false).try(&.directory?) &&
-         Utils::OutputGuard.safe_to_delete_directory?(dest, kept)
-        FileUtils.rm_rf(dest)
-      end
-    end
+    files_to_copy.each { |_, dest, _| mkdir_output(File.dirname(dest)) }
 
     # One `getcwd` for the whole copy rather than one per file: the canonical
     # form recorded below is only needed so filter_changed_pages can compare
@@ -641,7 +655,9 @@ module Hwaro::Core::Build::Phases::Initialize
     failure_mutex = Mutex.new
 
     ParallelHelper.each_concurrently(files_to_copy, worker_count) do |(src, dest, src_mtime), _worker_id|
-      FileUtils.cp(src, dest)
+      # Copy to the claimed path itself. FileUtils.cp would copy into a
+      # directory at that path and leave the requested file unpublished.
+      File.copy(src, dest)
       # A page can render to this very path; the render runs after this
       # copy and must win, which it only does if it is not skipped as a
       # cache hit (see Builder#note_static_copy). Canonical form, so the

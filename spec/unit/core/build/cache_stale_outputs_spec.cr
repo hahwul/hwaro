@@ -38,11 +38,11 @@ private def with_cached_site(&)
   end
 end
 
-private def cached_build(stream : Bool = false, minify : Bool = false)
+private def cached_build(stream : Bool = false, minify : Bool = false, full : Bool = false)
   builder = Hwaro::Core::Build::Builder.new
   Hwaro::Content::Hooks.all.each { |hookable| builder.register(hookable) }
   builder.run(Hwaro::Config::Options::BuildOptions.new(
-    output_dir: "public", parallel: false, cache: true, highlight: false, stream: stream, minify: minify,
+    output_dir: "public", parallel: false, cache: true, highlight: false, stream: stream, minify: minify, full: full,
   )).should be_true
   builder
 end
@@ -887,6 +887,50 @@ describe "warm --cache builds" do
 
         File.file?("public/dir").should be_true
         File.read("public/dir").should eq("file")
+      end
+    end
+
+    it "preserves unrelated files across retries when a static file would replace a directory" do
+      with_cached_site do
+        FileUtils.mkdir_p("static/photos")
+        File.write("static/photos/old.txt", "retired")
+        cached_build
+
+        File.write("public/photos/keep.txt", "keep")
+        cache = File.read(".hwaro_cache.json")
+        File.delete("static/photos/old.txt")
+        Dir.delete("static/photos")
+        File.write("static/photos", "new static file")
+
+        {false, true, false}.each do |full|
+          error = expect_raises(Hwaro::HwaroError, /directory already exists/) { cached_build(full: full) }
+          error.code.should eq("HWARO_E_IO")
+          error.message.to_s.should contain("static/photos")
+          error.message.to_s.should contain("public/photos")
+          File.read("public/photos/keep.txt").should eq("keep")
+          File.read("public/photos/old.txt").should eq("retired")
+          File.read(".hwaro_cache.json").should eq(cache)
+        end
+
+        File.delete("public/photos/keep.txt")
+        cached_build
+        File.read("public/photos").should eq("new static file")
+      end
+    end
+
+    it "fails instead of nesting a static file in a directory of the same name in a shared output tree" do
+      with_cached_site do
+        FileUtils.mkdir_p("static")
+        File.write("static/photos", "new static file")
+        FileUtils.mkdir_p("dist/photos")
+        File.write("dist/photos/keep.txt", "keep")
+
+        builder = Hwaro::Core::Build::Builder.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "dist", parallel: false, highlight: false)
+        error = expect_raises(Hwaro::HwaroError) { builder.run(options) }
+        error.code.should eq("HWARO_E_IO")
+        File.read("dist/photos/keep.txt").should eq("keep")
+        File.exists?("dist/photos/photos").should be_false
       end
     end
 
