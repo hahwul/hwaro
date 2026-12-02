@@ -33,6 +33,15 @@ module Hwaro
           !static_config.excluded?(Path[path].relative_to(SOURCE_DIR).to_s)
       end
 
+      # An eligible Sass entry owns the sibling CSS path in both full builds
+      # and serve. Check eligibility before withholding the static copy.
+      def self.shadows_static_css?(relative : String, static_config : Models::StaticConfig, project_root : String) : Bool
+        return false unless relative.ends_with?(".css")
+
+        entry = File.join(SOURCE_DIR, relative.chomp(".css") + ".scss")
+        entry_source?(entry, static_config) && Utils::PathUtils.publishable_project_source?(entry, project_root)
+      end
+
       # Compiles every entry file and returns the compiled count. Partials
       # (`_*.scss`) and statically-excluded paths are skipped; the raw
       # sources themselves are excluded from the static copy separately

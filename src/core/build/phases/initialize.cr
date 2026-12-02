@@ -523,6 +523,8 @@ module Hwaro::Core::Build::Phases::Initialize
     files_to_copy = [] of {String, String, Time}
     glob_match = File::MatchOptions.glob_default | File::MatchOptions::DotFiles
     now = Time.utc.to_unix_ms
+    project_root = Dir.current
+    sass_on = @config.try(&.sass.enabled)
     @static_dirs.clear
 
     Dir.glob(File.join(src_dir, "**", "*"), match: glob_match) do |src_path|
@@ -542,6 +544,9 @@ module Hwaro::Core::Build::Phases::Initialize
 
       # POSIX separators, to compare with output file keys.
       @static_dirs << Path[relative].parent.to_posix.to_s
+      # Leave the previous compiled CSS in place if Sass compilation fails.
+      next if sass_on && Assets::SassCompiler.shadows_static_css?(relative, static_config, project_root)
+
       dest_path = File.join(output_dir, relative)
       # Claimed BEFORE the unchanged-skip below: the claim list records what
       # this build PUBLISHES, not what it copied. A `--cache` build never

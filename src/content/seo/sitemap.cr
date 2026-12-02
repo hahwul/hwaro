@@ -16,10 +16,12 @@ module Hwaro
         # A sitemap too large for one file is an index plus the parts it
         # lists; those are read back from the index on disk, so a skipped
         # (unchanged) sitemap claims them too.
-        def self.published_outputs(config : Models::Config, output_dir : String) : Array(String)
+        def self.published_outputs(config : Models::Config, output_dir : String, *, include_parts : Bool = true) : Array(String)
           return [] of String unless config.sitemap.enabled
           filename = File.basename(config.sitemap.filename)
           main = Path[output_dir, filename].to_s
+          return [main] unless include_parts
+
           [main] + (1..listed_part_count(main)).map { |i| Path[output_dir, part_name(filename, i)].to_s }
         end
 
