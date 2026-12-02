@@ -466,14 +466,17 @@ module Hwaro
         # publishes (a superseded `main.<hash>.css`, the `amp/` tree after
         # `[amp]` is switched off). Empty on a process's first build.
         @previous_generated_claims : Set(String) = Set(String).new
-        # The claims above that a GENERATOR made — every claimer but the
-        # static copy (404.html, feeds, sitemap, robots, llms, the search
-        # index, taxonomy pages, raw content files, bundles). On a cold build
+        # Claims from generators other than Sass (404.html, feeds, sitemap,
+        # robots, llms, the search index, taxonomy pages, raw content files,
+        # bundles). On a cold build
         # each of them is written after `static/` is copied, so a static file
         # at one of these paths loses; the serve static lane needs to know
         # when an edit lands on one (see `copy_changed_static`). Reset with
         # the claims; guarded by @generated_claims_mutex.
         @generator_output_claims : Set(String) = Set(String).new
+        # Sass writes between the static copy and rendering. Keep its claims
+        # separately so serve can detect an overlapping generated output.
+        @sass_output_claims : Set(String) = Set(String).new
         # The generator claims above that are the Write phase's own content
         # copies (`[content.files]`/raw files, bundle assets): those lose to a
         # page or a real generator at the same path, so they must not count as
@@ -610,15 +613,23 @@ module Hwaro
         #
         # `static_copy` marks the Initialize phase's copy of `static/`: it is
         # a claim like any other, but not a generator's (see
-        # `@generator_output_claims`); `content_copy` marks the Write phase's
-        # content copies (see `@content_copy_claims`).
-        def claim_generated_output(path : String, static_copy : Bool = false, content_copy : Bool = false) : Nil
+        # `@generator_output_claims`). `sass_copy` records a stylesheet in its
+        # own set, and `content_copy` identifies the Write phase's content copies.
+        def claim_generated_output(path : String, static_copy : Bool = false, content_copy : Bool = false, *, sass_copy : Bool = false) : Nil
           @generated_claims_mutex.synchronize do
             @generated_output_claims << path
-            @generator_output_claims << path unless static_copy
+            @generator_output_claims << path unless static_copy || sass_copy
+            @sass_output_claims << path if sass_copy
             @content_copy_claims << path if content_copy
             @taxonomy_pass_outputs.try(&.<<(path))
           end
+        end
+
+        def claim_sass_output(path : String) : Nil
+          claim_generated_output(path, sass_copy: true)
+          # Like a static copy, Sass can replace the bytes of a later output
+          # before that writer decides whether its cached file still stands.
+          note_static_copy(File.expand_path(path, output_cwd))
         end
 
         # Everything claimed since the last reset.
@@ -631,6 +642,7 @@ module Hwaro
             @previous_generated_claims = @carry_prune_baselines ? @previous_generated_claims | @generated_output_claims : @generated_output_claims
             @generated_output_claims = Set(String).new
             @generator_output_claims = Set(String).new
+            @sass_output_claims = Set(String).new
             @content_copy_claims = Set(String).new
           end
           @generated_claims_current = true

@@ -48,6 +48,7 @@ Every non-partial `*.scss` compiles to a sibling `.css` in the output (`static/c
 ## Rules
 
 - **Entries** — `*.scss` files whose name does not start with `_` compile to a sibling `.css` at the same relative path in the output.
+- **Generated files** — A sitemap or feed that uses the same output path as a compiled stylesheet takes precedence in full, cached, and watched builds.
 - **Partials** — `_*.scss` files never compile standalone and never publish; they are only reachable via `@use`/`@import`.
 - **Raw sources are not published** — while `[sass]` is enabled, `.scss` files are excluded from the verbatim static copy.
 - **Bundles** — `[[assets.bundles]]` `files` entries may name `.scss` files; while `[sass]` is enabled they compile before concatenation and then flow through the normal minify → fingerprint pipeline. With `[sass]` disabled, bundle entries concatenate verbatim (the escape hatch for pre-compiled or out-of-subset sources).
