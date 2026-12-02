@@ -46,7 +46,8 @@ module Hwaro
       # (`_*.scss`) and statically-excluded paths are skipped; the raw
       # sources themselves are excluded from the static copy separately
       # (Models::Config#sass_source?).
-      def compile_all(output_dir : String, on_import : Sass::Importer::Observer? = nil) : Int32
+      def compile_all(output_dir : String, on_import : Sass::Importer::Observer? = nil,
+                      before_publish : Proc(Array(String), Nil)? = nil) : Int32
         @written_paths = [] of String
         return 0 unless @config.enabled
         return 0 unless Dir.exists?(SOURCE_DIR)
@@ -75,16 +76,17 @@ module Hwaro
           css = SassCompiler.compile_source(File.read(src_path), src_path, on_import)
           css = Utils::CssMinifier.minify(css) if @config.minify
 
-          entries << {css_path, css}
+          entries << {File.join(output_dir, css_path), css}
         end
 
         # A failed entry must leave the previous stylesheets in place during
         # serve. Finish compilation before replacing any output files.
-        entries.each do |css_path, css|
-          dest_path = File.join(output_dir, css_path)
+        before_publish.try(&.call(entries.map(&.first))) unless entries.empty?
+        entries.each do |dest_path, css|
           Hwaro::Utils::FileSafe.mkdir_p(File.dirname(dest_path))
           Hwaro::Utils::FileSafe.atomic_write(dest_path, css)
           @written_paths << dest_path
+          css_path = Path[dest_path].relative_to(output_dir).to_s
           Logger.debug "  Sass: #{css_path.chomp(".css")}.scss → #{css_path} (#{css.bytesize} bytes)"
         end
         @written_paths.size
