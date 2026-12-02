@@ -905,8 +905,9 @@ describe "warm --cache builds" do
         {false, true, false}.each do |full|
           error = expect_raises(Hwaro::HwaroError, /directory already exists/) { cached_build(full: full) }
           error.code.should eq("HWARO_E_IO")
-          error.message.to_s.should contain("static/photos")
-          error.message.to_s.should contain("public/photos")
+          message = error.message.to_s.gsub(/\\+/, "/")
+          message.should contain("static/photos")
+          message.should contain("public/photos")
           File.read("public/photos/keep.txt").should eq("keep")
           File.read("public/photos/old.txt").should eq("retired")
           File.read(".hwaro_cache.json").should eq(cache)
