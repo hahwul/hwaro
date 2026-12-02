@@ -47,6 +47,33 @@ describe "Sass build integration" do
     end
   end
 
+  it "reclaims cached files and directories that block compiled stylesheets" do
+    build_site(
+      SASS_CONFIG,
+      content_files: {"index.md" => INDEX_MD},
+      template_files: {"index.html" => PAGE_TEMPLATE, "page.html" => PAGE_TEMPLATE},
+      static_files: {
+        "flat.css/old.txt" => "retired directory asset",
+        "nested.css"       => "retired static file",
+      },
+      cache: true,
+    ) do
+      File.delete("static/flat.css/old.txt")
+      Dir.delete("static/flat.css")
+      File.write("static/flat.scss", "body { color: red; }")
+      File.delete("static/nested.css")
+      Dir.mkdir("static/nested.css")
+      File.write("static/nested.css/style.scss", "p { color: blue; }")
+
+      fresh_builder = Hwaro::Core::Build::Builder.new
+      Hwaro::Content::Hooks.all.each { |hook| fresh_builder.register(hook) }
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, parallel: false)
+      fresh_builder.run(options).should be_true
+      File.read("public/flat.css").should contain("color: red;")
+      File.read("public/nested.css/style.css").should contain("color: blue;")
+    end
+  end
+
   it "keeps the compiled stylesheet during a failed rebuild with a static CSS sibling" do
     build_site(
       SASS_CONFIG,

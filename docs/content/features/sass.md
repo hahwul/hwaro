@@ -55,6 +55,8 @@ Every non-partial `*.scss` compiles to a sibling `.css` in the output (`static/c
 
 When a Sass entry and a hand-written `.css` file share the same output path, Hwaro warns and gives the Sass entry priority. During a rebuild that keeps the output directory, a Sass compile error leaves the last compiled stylesheet in place. If you remove the Sass entry or exclude it with `[static] exclude`, the sibling `.css` file is published as a regular static asset.
 
+In a cached or watched rebuild, a compiled stylesheet can take the place of a directory from an earlier build, or publish under a path that used to be an output file. Hwaro clears the retired paths after Sass compilation succeeds.
+
 ## Configuration
 
 | Option | Type | Default | Description |

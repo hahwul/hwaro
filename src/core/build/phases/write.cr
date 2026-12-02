@@ -291,6 +291,23 @@ module Hwaro::Core::Build::Phases::Write
     remove_stale_file_in_the_way(path) if retired.call(path)
   end
 
+  # Prepare planned files and their parent directories before a generator
+  # writes. A kept tree can still contain the previous build's output at
+  # either kind of path.
+  def reclaim_generated_output_paths(paths : Array(String), output_dir : String) : Nil
+    return unless @kept_output_dir
+
+    reclaim_generated_output_directories(paths, output_dir)
+    root = File.expand_path(output_dir)
+    paths.each do |path|
+      parent = File.dirname(File.expand_path(path))
+      while parent != root && !Dir.exists?(parent)
+        reclaim_generated_output_file(parent, output_dir)
+        parent = File.dirname(parent)
+      end
+    end
+  end
+
   private def live_generated_replacement_paths(output_dir : String) : Set(String)
     live = content_copy_shadowed_outputs(output_dir)
     live.concat(bundle_asset_outputs(output_dir))
