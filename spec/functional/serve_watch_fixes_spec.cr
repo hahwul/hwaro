@@ -403,6 +403,34 @@ describe "serve watch-lane regressions" do
     end
   end
 
+  it "rebuilds when a Sass partial is edited through a linked directory" do
+    posix_only!("directory symlinks")
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_minimal_site
+        File.open("config.toml", "a") { |file| file << "\n[sass]\nenabled = true\nminify = false\n" }
+        Dir.mkdir("static")
+        Dir.mkdir("styles")
+        File.symlink("../styles", "static/theme")
+        File.write("styles/_palette.scss", "$color: red;")
+        File.write("static/entry.scss", %(@use "theme/palette";\nbody { color: palette.$color; }))
+
+        server = Hwaro::Services::Server.new
+        options = watch_options
+        server.watch_fixes_builder.run(options).should be_true
+        File.read("public/entry.css").should contain("color: red;")
+
+        before = server.watch_fixes_scan_mtimes
+        File.write("styles/_palette.scss", "$color: rebeccapurple;")
+        after = server.watch_fixes_scan_mtimes
+        changes = server.watch_fixes_detect_changes(before, after)
+        changes.all_changed_files.should eq(["static/theme/_palette.scss"])
+        server.watch_fixes_apply_changeset(changes, options)
+        File.read("public/entry.css").should contain("color: rebeccapurple;")
+      end
+    end
+  end
+
   # Serve bakes the dev origin into its tags, so `[assets] sri` adds no
   # integrity there (another host name for the same server would fail every
   # check). `asset_integrity()` still answers, and the static lane — which

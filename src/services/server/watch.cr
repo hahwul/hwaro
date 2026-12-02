@@ -548,22 +548,24 @@ module Hwaro
           end
         end
 
-        # Files an include call, a transclusion, `load_data()`, Sass or
-        # the auto OG images read from outside the roots
-        # (`examples/site/config.toml`), learned from the last build. Stamped
-        # one by one; a missing one gets MISSING_STAMP, so creating it later
-        # registers as a change.
-        dependencies = data_sources.concat(og_sources).concat(@builder.include_sources).concat(@builder.sass_import_sources)
+        # Stamp explicit dependencies outside the roots one by one. A Sass
+        # import inside a root can also be absent from the glob when it goes
+        # through a directory symlink, which the root walk does not follow.
+        sass_imports = @builder.sass_import_sources.to_set
+        dependencies = data_sources.concat(og_sources).concat(@builder.include_sources).concat(sass_imports)
         project_root = File.realpath(Dir.current) unless dependencies.empty?
         dependencies.each do |path|
-          next if watched_root_path?(path) || Server.watcher_ignored?(path)
+          next if mtimes.has_key?(path) || Server.watcher_ignored?(path)
+          inside_watch_root = watched_root_path?(path)
+          next if inside_watch_root && !sass_imports.includes?(path)
           next if Utils::PathUtils.absolute?(path) || Utils::PathUtils.escapes_parent?(path)
           begin
             info = File.info?(path)
             target = File.realpath(path) if info && info.file?
             if info && target && project_root && Utils::PathUtils.within?(target, project_root)
               mtimes[path] = {info.modification_time, info.size.to_i64, watch_digest(path, info, prev, now_ms, racy, target), target}
-            else
+            elsif !inside_watch_root
+              # Keep normal addition and removal handling for watched roots.
               mtimes[path] = MISSING_STAMP
             end
           rescue ex
