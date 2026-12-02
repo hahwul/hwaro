@@ -64,6 +64,8 @@ When another page takes over an alias URL, a cached build removes the old redire
 
 A cached build can publish a sitemap, feed, search index, `robots.txt`, or `llms.txt` where a previous build left a directory. Hwaro removes the directory when it contains only retired build outputs. Move any still-published or unrelated files out of the directory to resolve a file path conflict. The search index can also create its shard directory in place of a retired output file.
 
+When a file under `static/` needs to replace an output directory containing unrelated files, Hwaro reports the conflict before updating the output or discarding the cache. Move those files or change the static file's path, then rerun the build.
+
 ### Dependency invalidation
 
 Beyond per-file checksums, Hwaro tracks what each page actually depends on:

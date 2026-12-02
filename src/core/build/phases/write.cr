@@ -586,10 +586,16 @@ module Hwaro::Core::Build::Phases::Write
   # `legacy.html` now wins its path). Finalize prunes the old files only
   # after the render, so the write failed until the tree was wiped by hand.
   # True when it was removed.
-  private def remove_stale_dir_in_the_way(path : String, & : String -> Bool) : Bool
+  private def remove_stale_dir_in_the_way(path : String, &block : String -> Bool) : Bool
     return false unless kept = @kept_output_dir
+    return false unless retired_output_directory?(path, kept, &block)
+    FileUtils.rm_rf(path)
+    true
+  end
+
+  private def retired_output_directory?(path : String, output_dir : String, & : String -> Bool) : Bool
     return false unless File.info?(path, follow_symlinks: false).try(&.directory?)
-    return false unless Utils::OutputGuard.safe_to_delete_directory?(path, kept)
+    return false unless Utils::OutputGuard.safe_to_delete_directory?(path, output_dir)
     claims = generated_output_claims.map { |claim| File.expand_path(claim) }.to_set
     pending = [path]
     until pending.empty?
@@ -606,7 +612,6 @@ module Hwaro::Core::Build::Phases::Write
         end
       end
     end
-    FileUtils.rm_rf(path)
     true
   end
 
