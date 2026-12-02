@@ -61,14 +61,10 @@ module Hwaro
             # When Sass is on, a hand-written sibling of an SCSS entry must not
             # overwrite the compiled CSS during serve (full build ends with
             # SCSS winning). Skip the copy and leave the compiled output.
-            if sass_on && relative.ends_with?(".css")
-              scss_sibling = relative.sub(/\.css\z/i, ".scss")
-              scss_src = File.join("static", scss_sibling)
-              if Assets::SassCompiler.entry_source?(scss_src, static_config) &&
-                 Utils::PathUtils.publishable_project_source?(scss_src, cwd)
-                Logger.warn "  Sass: skipping static copy of #{relative} — sibling #{scss_sibling} compiles to the same path."
-                next
-              end
+            if sass_on && Assets::SassCompiler.shadows_static_css?(relative, static_config, cwd)
+              scss_sibling = relative.chomp(".css") + ".scss"
+              Logger.warn "  Sass: skipping static copy of #{relative} — sibling #{scss_sibling} compiles to the same path."
+              next
             end
             dest_path = File.join(output_dir, relative)
             # Parity with copy_changed_content_files: a watcher path outside

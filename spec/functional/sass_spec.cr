@@ -47,6 +47,30 @@ describe "Sass build integration" do
     end
   end
 
+  it "keeps the compiled stylesheet during a failed rebuild with a static CSS sibling" do
+    build_site(
+      SASS_CONFIG,
+      content_files: {"index.md" => INDEX_MD},
+      template_files: {"index.html" => PAGE_TEMPLATE, "page.html" => PAGE_TEMPLATE},
+      static_files: {
+        "css/style.scss" => "body { color: red; }",
+        "css/style.css"  => "body { color: blue; }",
+      },
+    ) do |_, builder|
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", preserve_output: true)
+      original = File.read("public/css/style.css")
+      original.should contain("color: red;")
+
+      File.write("static/css/style.scss", "@error 'broken stylesheet';")
+      expect_raises(Hwaro::HwaroError, /broken stylesheet/) { builder.run(options) }
+      File.read("public/css/style.css").should eq(original)
+
+      File.delete("static/css/style.scss")
+      builder.run(options).should be_true
+      File.read("public/css/style.css").should eq("body { color: blue; }")
+    end
+  end
+
   it "keeps interpolated brace tokens in minified Sass custom property values" do
     config = SASS_CONFIG.sub("minify = false", "minify = true")
     source = <<-'SCSS'
