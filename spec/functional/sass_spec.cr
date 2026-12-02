@@ -71,6 +71,47 @@ describe "Sass build integration" do
     end
   end
 
+  {
+    "directory" => {"style.scss", "public/style.css/local.txt", "public/style.css"},
+    "file"      => {"css/style.scss", "public/css", "public/css/style.css"},
+  }.each do |kind, (source, blocker, output)|
+    it "keeps the cache and unrelated #{kind} contents across Sass build retries" do
+      build_site(
+        SASS_CONFIG,
+        content_files: {"index.md" => INDEX_MD},
+        template_files: {"index.html" => PAGE_TEMPLATE, "page.html" => PAGE_TEMPLATE},
+        static_files: {"keep.txt" => "published"},
+        cache: true,
+      ) do
+        source = File.join("static", source)
+        Dir.mkdir_p(File.dirname(source))
+        File.write(source, "body { color: red; }")
+        Dir.mkdir_p(File.dirname(blocker))
+        File.write(blocker, "unrelated file")
+
+        cache_path = Hwaro::Core::Build::Cache.path_for(serve_mode: false)
+        previous_cache = File.read(cache_path)
+        {false, true}.each do |full|
+          builder = Hwaro::Core::Build::Builder.new
+          Hwaro::Content::Hooks.all.each { |hook| builder.register(hook) }
+          options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, full: full, parallel: false)
+          error = expect_raises(Hwaro::HwaroError) { builder.run(options) }
+          error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+          File.read(blocker).should eq("unrelated file")
+          File.read(cache_path).should eq(previous_cache)
+          error.message.not_nil!.should contain("Cannot publish Sass output")
+        end
+
+        File.delete(blocker)
+        Dir.delete(File.dirname(blocker)) if kind == "directory"
+        builder = Hwaro::Core::Build::Builder.new
+        Hwaro::Content::Hooks.all.each { |hook| builder.register(hook) }
+        builder.run(Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true)).should be_true
+        File.read(output).should contain("color: red;")
+      end
+    end
+  end
+
   it "keeps interpolated brace tokens in minified Sass custom property values" do
     config = SASS_CONFIG.sub("minify = false", "minify = true")
     source = <<-'SCSS'

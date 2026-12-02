@@ -41,6 +41,7 @@ module Hwaro::Core::Build::Phases::Initialize
         # Report static directory conflicts before withdrawing the cache. A
         # retry should still recognize the previous build and keep its tree.
         prepare_static_directory_replacements(files_to_copy, output_dir)
+        validate_sass_output_paths(output_dir)
       end
 
       if cache_enabled
@@ -635,6 +636,41 @@ module Hwaro::Core::Build::Phases::Initialize
           hint: "Move the files in that directory or choose another path for the static file.",
         )
       end
+    end
+  end
+
+  # A failed build withdraws its cache before writing. Reject an existing
+  # Sass output blocker first so a retry still recognizes the kept tree.
+  private def validate_sass_output_paths(output_dir : String) : Nil
+    root = File.expand_path(output_dir)
+    retired : Proc(String, Bool)? = nil
+    sass_entry_outputs(output_dir).each do |path|
+      blocker = Dir.exists?(path) ? path : blocking_sass_output_parent(path, root)
+      next unless blocker
+
+      retired ||= retired_output_check(output_dir, Set(String).new)
+      if blocker == path
+        next if retired_output_directory?(path, output_dir, &retired)
+      elsif File.info?(blocker, follow_symlinks: false).try(&.file?) &&
+            Utils::OutputGuard.safe_to_delete_file?(blocker, output_dir) && retired.call(blocker)
+        next
+      end
+
+      relative_path = Utils::PathUtils.relative_path(path, output_cwd) || path
+      relative_blocker = Utils::PathUtils.relative_path(blocker, output_cwd) || blocker
+      raise Hwaro::HwaroError.new(
+        code: Hwaro::Errors::HWARO_E_IO,
+        message: "Cannot publish Sass output #{relative_path.inspect}: #{relative_blocker.inspect} is already in use.",
+        hint: "Move the file or directory that blocks the stylesheet, or rename the Sass entry.",
+      )
+    end
+  end
+
+  private def blocking_sass_output_parent(path : String, root : String) : String?
+    parent = File.dirname(path)
+    while parent != root && !Dir.exists?(parent)
+      return parent if File.info?(parent, follow_symlinks: false)
+      parent = File.dirname(parent)
     end
   end
 

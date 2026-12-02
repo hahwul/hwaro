@@ -66,6 +66,8 @@ A cached build can publish a sitemap, feed, search index, `robots.txt`, or `llms
 
 When a file under `static/` needs to replace an output directory containing unrelated files, Hwaro reports the conflict before updating the output or discarding the cache. Move those files or change the static file's path, then rerun the build.
 
+Hwaro also checks for blockers at compiled Sass output paths before updating a cached build. Move the blocking file or directory, or rename the Sass entry, then rerun the build.
+
 ### Dependency invalidation
 
 Beyond per-file checksums, Hwaro tracks what each page actually depends on:
