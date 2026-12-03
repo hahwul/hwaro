@@ -480,11 +480,6 @@ module Hwaro
           combos
         end
 
-        # Pseudo-classes whose argument is a selector list: a `&` inside
-        # resolves to the whole parent list (dart-sass), not per parent.
-        SELECTOR_PSEUDOS = {"not", "is", "where", "has", "matches", "any", "-webkit-any", "-moz-any",
-                            "host", "host-context", "slotted", "current"}
-
         # Rewrites every `&` sitting inside a selector pseudo's parentheses
         # (`:not(&)`, `:is(&, .h)`, `:not(&-x)`) with the parent list
         # substituted into that argument once. dart-sass interleaves the
@@ -551,14 +546,14 @@ module Hwaro
         private def resolve_selector_pseudo(name : String, inner : String, parents : Array(String)) : String?
           return unless inner.includes?('&')
           name = name.downcase
-          if name.in?("nth-child", "nth-last-child")
+          if Extend::NTH_PSEUDOS.includes?(name)
             # The An+B formula appears once. Only the list after `of`
             # participates in selector expansion.
-            return unless clause = /\A(.+?\s+of)\b\s*(.+)\z/i.match(inner)
+            return unless clause = Extend::NTH_SELECTOR_CLAUSE.match(inner)
             selectors = clause[2]
             return if count_parent_refs(selectors) == 0
             "#{clause[1]} #{expand_pseudo_argument(selectors, parents)}"
-          elsif SELECTOR_PSEUDOS.includes?(name) && count_parent_refs(inner) > 0
+          elsif Extend::SELECTOR_PSEUDOS.includes?(name) && count_parent_refs(inner) > 0
             expand_pseudo_argument(inner, parents)
           end
         end
@@ -1728,6 +1723,15 @@ module Hwaro
               # NOT preserved).
               offset = 1
               results.each do |(added, ext_i)|
+                # Before placeholder pruning, replace the original pseudo
+                # in place. Keeping it too would let `:not(%p)` become `*`
+                # and match elements that extend the placeholder.
+                if ext_i < 0 && Extend.placeholder?(sel)
+                  seen << added
+                  selectors[i] = added
+                  sel = added
+                  next
+                end
                 next if seen.includes?(added)
                 if ext_i < 0
                   if variants.includes?(sel)
@@ -3084,7 +3088,7 @@ module Hwaro
                     i += 1
                   end
                 when '\\'
-                  stop = css_escape_end(chars, i)
+                  stop = Scanner.css_escape_end(chars, i)
                   while i + 1 < stop
                     i += 1
                     io << chars[i]
@@ -3096,25 +3100,6 @@ module Hwaro
             end
           end
           result
-        end
-
-        # CSS hex escapes consume up to six digits and one optional
-        # whitespace terminator. A following space is a separate token.
-        private def css_escape_end(chars : Array(Char), start : Int32) : Int32
-          i = start + 1
-          return i unless first = chars[i]?
-          return i + 1 unless first.hex?
-
-          while i - start <= 6 && chars[i]?.try(&.hex?)
-            i += 1
-          end
-          case chars[i]?
-          when '\r'
-            i += chars[i + 1]? == '\n' ? 2 : 1
-          when ' ', '\t', '\n', '\f'
-            i += 1
-          end
-          i
         end
 
         private def error_at(line : Int32, column : Int32, message : String) : NoReturn

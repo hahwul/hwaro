@@ -80,6 +80,25 @@ module Hwaro
           c.ascii_alphanumeric? || c == '_' || c == '-' || c.ord > 0x7F
         end
 
+        # A hex escape consumes up to six digits and one optional CSS
+        # whitespace terminator. Any following space is a separate token.
+        def self.css_escape_end(chars : Array(Char), start : Int32) : Int32
+          i = start + 1
+          return i unless first = chars[i]?
+          return i + 1 unless first.hex?
+
+          while i - start <= 6 && chars[i]?.try(&.hex?)
+            i += 1
+          end
+          case chars[i]?
+          when '\r'
+            i += chars[i + 1]? == '\n' ? 2 : 1
+          when ' ', '\t', '\n', '\f'
+            i += 1
+          end
+          i
+        end
+
         # Reads an identifier (CSS ident charset; no escape support).
         def read_ident : String
           String.build do |io|
