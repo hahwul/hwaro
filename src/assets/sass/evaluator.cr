@@ -709,8 +709,8 @@ module Hwaro
           decl = Css::Decl.new(name, value, node.important)
           if rule = open_rule
             rule.items << decl
-          elsif at = @current_at
-            at.items << decl
+          elsif @current_at
+            emit(decl)
           else
             error_at(node.line, node.column, "declarations may only appear within style rules")
           end
@@ -735,8 +735,6 @@ module Hwaro
         private def emit_comment(text : String) : Nil
           if rule = open_rule
             rule.items << Css::Comment.new(text)
-          elsif at = @current_at
-            at.items << Css::Comment.new(text)
           else
             emit(Css::Comment.new(text))
           end
@@ -2526,10 +2524,11 @@ module Hwaro
           depth = 0
           supports_depth = name == "supports" ? 0 : nil
           custom_property_depth : Int32? = nil
+          style_depth : Int32? = nil
 
           template.pieces.each do |piece|
             unless piece.is_a?(String)
-              if piece.is_a?(Ast::VarRef) && in_value && value_depth == custom_property_depth
+              if piece.is_a?(Ast::VarRef) && (style_depth || (in_value && value_depth == custom_property_depth))
                 literal = piece.lexeme
                 buf << literal
                 buf_size += literal.size
@@ -2568,7 +2567,12 @@ module Hwaro
                 end
               when '('
                 depth += 1
-                import_supports = name == "import" && depth == 1 && supports_qualifier?(chars, i)
+                # Container style tests take CSS tokens. Explicit
+                # interpolation still works inside their condition.
+                if name == "container" && !in_value && !style_depth && prelude_function?(chars, i, "style")
+                  style_depth = depth
+                end
+                import_supports = name == "import" && depth == 1 && prelude_function?(chars, i, "supports")
                 supports_depth = depth if import_supports
                 if supports_depth && !in_value && (import_supports || i == 0 || !Scanner.ident_char?(chars[i - 1])) &&
                    custom_property_test?(chars, i + 1)
@@ -2590,13 +2594,14 @@ module Hwaro
                 end
                 custom_property_depth = nil if depth == custom_property_depth
                 supports_depth = nil if depth == supports_depth
+                style_depth = nil if depth == style_depth
                 depth -= 1
                 buf << c
                 buf_size += 1
               when ':'
                 buf << c
                 buf_size += 1
-                if !in_value && depth >= 1
+                if !style_depth && !in_value && depth >= 1
                   # Keep the whitespace after ':' on the verbatim side so
                   # original spacing survives when nothing computes.
                   while i + 1 < chars.size && chars[i + 1].ascii_whitespace?
@@ -2633,10 +2638,10 @@ module Hwaro
           collapse_ws(text)
         end
 
-        private def supports_qualifier?(chars : Array(Char), opener : Int32) : Bool
-          start = opener - "supports".size
+        private def prelude_function?(chars : Array(Char), opener : Int32, name : String) : Bool
+          start = opener - name.size
           start >= 0 && (start == 0 || !Scanner.ident_char?(chars[start - 1])) &&
-            chars[start...opener].join.compare("supports", case_insensitive: true) == 0
+            chars[start...opener].join.compare(name, case_insensitive: true) == 0
         end
 
         private def custom_property_test?(chars : Array(Char), start : Int32) : Bool
