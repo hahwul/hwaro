@@ -110,6 +110,35 @@ describe "Sass selector fixes" do
     end
   end
 
+  describe "placeholders in selector pseudo arguments" do
+    it "keeps the real arms of selector lists and discards wholly unmatched pseudos" do
+      css = compile_source(<<-SCSS)
+        .a:has(> :where(%missing, .live), > %another) { x: y; }
+        .b:nth-child(odd of %missing, .live) { x: y; }
+        .c:is(%missing) { x: y; }
+        SCSS
+      css.should eq(".a:has(> :where(.live)) {\n  x: y;\n}\n\n.b:nth-child(odd of .live) {\n  x: y;\n}\n")
+    end
+
+    it "removes a wholly unmatched negation while keeping its selector compound" do
+      css = compile_source(".a :not(%missing) + :not(:is(%more)) { x: y; } .b:not(%missing, .disabled) { x: y; }")
+      css.should eq(".a * + * {\n  x: y;\n}\n\n.b:not(.disabled) {\n  x: y;\n}\n")
+    end
+
+    it "keeps placeholder extensions inside their pseudo without reviving the original negation" do
+      css = compile_source(<<-SCSS)
+        .a:not(%hidden, .archived) { x: y; }
+        .b:nth-child(odd of %hidden) { x: y; }
+        .hidden { @extend %hidden; }
+        SCSS
+      css.should eq(".a:not(.hidden, .archived) {\n  x: y;\n}\n\n.b:nth-child(odd of .hidden) {\n  x: y;\n}\n")
+    end
+
+    it "keeps the descendant space after a selector escape during placeholder removal" do
+      compile_source(".\\31  :is(%missing, .live) { x: y; }").should start_with(".\\31  :is(.live) {")
+    end
+  end
+
   describe "& inside an @at-root block" do
     it "still names the enclosing rule, through mixins too" do
       css = compile_source(<<-SCSS)

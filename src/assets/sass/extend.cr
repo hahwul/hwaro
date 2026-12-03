@@ -29,6 +29,12 @@ module Hwaro
       module Extend
         extend self
 
+        SELECTOR_PSEUDOS = {"not", "is", "where", "has", "matches", "any", "-webkit-any", "-moz-any",
+                            "host", "host-context", "slotted", "current"}
+        NTH_PSEUDOS         = {"nth-child", "nth-last-child"}
+        NTH_SELECTOR_CLAUSE = /\A(.+?\s+of)\b\s*(.+)\z/i
+        MAX_PSEUDO_DEPTH    = 256
+
         # One `@extend` directive: the extending rule's resolved selectors,
         # one target selector, and the location for error reporting.
         record Request, extenders : Array(String), target : String,
@@ -108,23 +114,40 @@ module Hwaro
         # to its argument list (unchanged text when nothing unified).
         private def extend_pseudo_args(simple : String, target : String,
                                        extenders : Array(String)) : String?
-          return unless simple.starts_with?(':')
-          open = simple.index('(')
-          return unless open && simple.ends_with?(')')
-          inner = simple[(open + 1)...-1]
+          return unless parts = selector_pseudo_parts(simple)
+          _, prefix, inner = parts
           args = Parser.split_top_level_commas(inner).map(&.strip).reject(&.empty?)
           found = false
+          expanded = [] of String
           additions = [] of String
           args.each do |arg|
+            expanded << arg
             results = extend_selector(arg, target, extenders)
             next unless results
             found = true
+            # Placeholder arms will disappear from the output. Put their
+            # replacements at the same position among the surviving arms.
+            destination = target.starts_with?('%') ? expanded : additions
             results.each do |(sel, _)|
-              additions << sel unless args.includes?(sel) || additions.includes?(sel)
+              destination << sel unless args.includes?(sel) || destination.includes?(sel)
             end
           end
           return unless found
-          simple[0..open] + (args + additions).join(", ") + ")"
+          prefix + (expanded + additions).join(", ") + ")"
+        end
+
+        private def selector_pseudo_parts(simple : String) : {String, String, String}?
+          return unless simple.starts_with?(':') && simple.ends_with?(')') && (open = simple.index('('))
+
+          start = simple.starts_with?("::") ? 2 : 1
+          name = simple[start...open].downcase
+          prefix = simple[0..open]
+          inner = simple[(open + 1)...-1]
+          if SELECTOR_PSEUDOS.includes?(name)
+            {name, prefix, inner}
+          elsif NTH_PSEUDOS.includes?(name) && (clause = NTH_SELECTOR_CLAUSE.match(inner))
+            {name, prefix + clause[1] + " ", clause[2]}
+          end
         end
 
         # Combines the extended selector's prefix with the extender's
@@ -193,7 +216,7 @@ module Hwaro
             when '\\'
               # An escaped character is literal — `.sale\%-badge` is a
               # plain CSS class, not a placeholder.
-              i += 2
+              i = Scanner.css_escape_end(chars, i)
             when '"', '\''
               j = skip_string(chars, i)
               return false unless j
@@ -204,7 +227,7 @@ module Hwaro
               i = j
             when '%'
               n = chars[i + 1]?
-              return true if n && (n.ascii_letter? || n == '_' || n == '-' || n.ord > 0x7F)
+              return true if n && (n.ascii_letter? || n == '_' || n == '-' || n == '\\' || n.ord > 0x7F)
               i += 1
             else
               i += 1
@@ -213,8 +236,8 @@ module Hwaro
           false
         end
 
-        # Removes placeholder selectors from every rule (recursively,
-        # skipping @keyframes bodies) and drops rules with none left.
+        # Removes placeholders and impossible selector-list arms from
+        # every rule, skipping @keyframes bodies.
         def scrub_placeholders(nodes : Array(Css::Node)) : Nil
           nodes.reject! do |node|
             case node
@@ -225,8 +248,8 @@ module Hwaro
                 kept = [] of String
                 kept_breaks = [] of Bool
                 node.selectors.each_with_index do |s, i|
-                  next if placeholder?(s)
-                  kept << s
+                  next unless cleaned = without_placeholders(s)
+                  kept << cleaned
                   kept_breaks << (node.breaks[i]? || false)
                 end
                 node.selectors.replace(kept)
@@ -240,6 +263,35 @@ module Hwaro
               false
             end
           end
+        end
+
+        private def without_placeholders(selector : String, depth : Int32 = 0) : String?
+          return selector unless placeholder?(selector)
+          return if depth >= MAX_PSEUDO_DEPTH
+          return unless items = parse_items(selector)
+          cleaned = items.map do |item|
+            next item unless item.is_a?(Compound)
+
+            simples = [] of String
+            item.simples.each do |simple|
+              return if simple.starts_with?('%')
+              parts = placeholder?(simple) ? selector_pseudo_parts(simple) : nil
+              unless parts
+                simples << simple
+                next
+              end
+
+              name, prefix, inner = parts
+              args = Parser.split_top_level_commas(inner).compact_map { |arg| without_placeholders(arg.lstrip, depth + 1) }
+              if args.empty?
+                return unless name == "not"
+              else
+                simples << prefix + args.join(", ") + ")"
+              end
+            end
+            Compound.new(simples.empty? ? ["*"] : simples).as(Item)
+          end
+          serialize_items(cleaned)
         end
 
         def keyframes_name?(name : String) : Bool
@@ -280,7 +332,7 @@ module Hwaro
             c = chars[i]
             if c == '\\'
               # An escaped character (`.sm\:flex`, `.a\ b`) is part of the name.
-              i = {i + 2, chars.size}.min
+              i = Scanner.css_escape_end(chars, i)
               next
             end
             break if c.ascii_whitespace? || c == '>' || c == '+' || c == '~'
@@ -312,7 +364,7 @@ module Hwaro
           while i < chars.size
             case c = chars[i]
             when '\\'
-              i += 2
+              i = Scanner.css_escape_end(chars, i)
             when '['
               j = skip_bracket(chars, i)
               return unless j
