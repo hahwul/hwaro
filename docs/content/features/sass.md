@@ -164,6 +164,8 @@ The same functions are available under `sass:color` with the modern names: `colo
 .a { border-color: color.scale(#336699, $lightness: -20%); }
 ```
 
+`color.adjust`, `color.scale`, and `color.change` accept `$space: rgb` or `$space: hsl`. Hue adjustments convert `deg`, `grad`, `rad`, and `turn` to degrees. `color.channel` can read fractional RGB components before the result is written to CSS.
+
 A computed color serializes as `#rrggbb` when opaque and `rgba(r, g, b, a)` otherwise. A color you *don't* modify keeps the exact spelling you wrote, so `#FFF` stays `#FFF`.
 
 Colors compare by channel across spellings: `#ffffff == #FFF`, `red == #f00`, and `rgb(255, 0, 0) == #ff0000` are all true (dart-sass semantics).

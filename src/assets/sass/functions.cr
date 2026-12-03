@@ -187,6 +187,11 @@ module Hwaro
           value
         end
 
+        private def self.hue_angle!(name : String, value : Value) : Float64
+          number = number!(name, value)
+          finite!(name, number) * (Number.conversion_factor(number.unit, "deg") || 1.0)
+        end
+
         # Percentage-style amount (`10%` or bare `10`). Out-of-range values
         # raise rather than clamp: silently turning `lighten($c, -10%)` into
         # a no-op, or `darken($c, 200%)` into black, hides the mistake in
@@ -982,9 +987,24 @@ module Hwaro
         # RGB and HSL adjustments describe the same color two ways; letting
         # both through would make the result depend on which is applied
         # first, so dart-sass rejects the combination outright.
-        private def self.reject_mixed_spaces!(name : String, rgb : Bool, hsl : Bool) : Nil
-          return unless rgb && hsl
-          raise SoftEvalError.new("#{name}() can't mix RGB and HSL arguments")
+        private def self.validate_component_space!(name : String, space : Value?, rgb : Bool, hsl : Bool) : Nil
+          unless space
+            raise SoftEvalError.new("#{name}() can't mix RGB and HSL arguments") if rgb && hsl
+            return
+          end
+
+          ident = string!(name, space)
+          if ident.quoted
+            raise SoftEvalError.new("#{name}() expects an unquoted $space, got #{space.to_css}")
+          end
+          case ident.text.downcase
+          when "rgb"
+            raise SoftEvalError.new("#{name}(): color space rgb doesn't have HSL channels") if hsl
+          when "hsl"
+            raise SoftEvalError.new("#{name}(): color space hsl doesn't have RGB channels") if rgb
+          else
+            raise SoftEvalError.new("#{name}(): unsupported color space #{ident.text.inspect}")
+          end
         end
 
         ADJUST_KWARGS = ["red", "green", "blue", "hue", "saturation", "lightness", "alpha"]
@@ -1022,10 +1042,18 @@ module Hwaro
           end
         end
 
+        private def self.rgb_amount!(name : String, mode : ComponentMode, value : Value, min : Float64, max : Float64) : Float64
+          number = number!(name, value)
+          if !mode.scale? && number.unit == "%"
+            number = Number.new(number.value / 100.0 * 255.0)
+          end
+          amount!(name, number, min, max)
+        end
+
         private def self.compound_color(name : String, mode : ComponentMode,
                                         args : Array(Value), kwargs : Hash(String, Value)) : Value
           params = mode.scale? ? SCALE_KWARGS : ADJUST_KWARGS
-          bound = bind!(name, args, kwargs, ["color"] + params, required: 1)
+          bound = bind!(name, args, kwargs, ["color"] + params + ["space"], required: 1)
           color = color!(name, bound[0].as(Value))
 
           # `bound` is [color, *params]; re-key it by parameter name.
@@ -1035,9 +1063,9 @@ module Hwaro
           hue, saturation, lightness = given["hue"]?, given["saturation"]?, given["lightness"]?
           alpha = given["alpha"]?
 
-          reject_mixed_spaces!(name,
-            !(red.nil? && green.nil? && blue.nil?),
-            !(hue.nil? && saturation.nil? && lightness.nil?))
+          has_rgb = !(red.nil? && green.nil? && blue.nil?)
+          has_hsl = !(hue.nil? && saturation.nil? && lightness.nil?)
+          validate_component_space!(name, bound[-1], has_rgb, has_hsl)
 
           result =
             if hue || saturation || lightness
@@ -1046,7 +1074,7 @@ module Hwaro
               # than clamping, and `scale` has no meaningful limit for it
               # (which is why $hue isn't in SCALE_KWARGS).
               if hue
-                degrees = finite!(name, number!(name, hue))
+                degrees = hue_angle!(name, hue)
                 h = mode.change? ? degrees : h + degrees
               end
               if saturation
@@ -1058,13 +1086,15 @@ module Hwaro
                 l = combine(mode, l, amount!(name, lightness, min, max), 100.0)
               end
               ColorV.from_hsl(h, s, l, color.alpha)
-            else
+            elsif has_rgb
               min, max = component_range(mode, 255.0)
               ColorV.new(
-                red ? combine(mode, color.red, amount!(name, red, min, max), 255.0) : color.red,
-                green ? combine(mode, color.green, amount!(name, green, min, max), 255.0) : color.green,
-                blue ? combine(mode, color.blue, amount!(name, blue, min, max), 255.0) : color.blue,
+                red ? combine(mode, color.red, rgb_amount!(name, mode, red, min, max), 255.0) : color.red,
+                green ? combine(mode, color.green, rgb_amount!(name, mode, green, min, max), 255.0) : color.green,
+                blue ? combine(mode, color.blue, rgb_amount!(name, mode, blue, min, max), 255.0) : color.blue,
                 color.alpha)
+            else
+              color
             end
 
           if alpha
@@ -1111,7 +1141,7 @@ module Hwaro
           "adjust-hue" => Fn.new do |args, kwargs|
             bound = bind!("adjust-hue", args, kwargs, ["color", "degrees"], required: 2)
             color = color!("adjust-hue", bound[0].as(Value))
-            adjust_hsl(color, hue: finite!("adjust-hue", number!("adjust-hue", bound[1].as(Value))))
+            adjust_hsl(color, hue: hue_angle!("adjust-hue", bound[1].as(Value)))
           end,
           "darken" => Fn.new do |args, kwargs|
             bound = bind!("darken", args, kwargs, ["color", "amount"], required: 2)
@@ -1194,9 +1224,9 @@ module Hwaro
             else          channel_arg.to_css
             end
           case channel.downcase(Unicode::CaseOptions::ASCII)
-          when "red"        then Number.new(color.red8.to_f)
-          when "green"      then Number.new(color.green8.to_f)
-          when "blue"       then Number.new(color.blue8.to_f)
+          when "red"        then Number.new(color.red)
+          when "green"      then Number.new(color.green)
+          when "blue"       then Number.new(color.blue)
           when "alpha"      then Number.new(color.alpha)
           when "hue"        then Number.new(color.hue, "deg")
           when "saturation" then Number.new(color.saturation, "%")
@@ -1238,7 +1268,7 @@ module Hwaro
               end
             end
           arity!("color.hwb() channels", items, 3)
-          hue = finite!("color.hwb", number!("color.hwb", items[0]))
+          hue = hue_angle!("color.hwb", items[0])
           whiteness = amount!("color.hwb", items[1])
           blackness = amount!("color.hwb", items[2])
           color = Builtins.hwb_color(hue, whiteness, blackness)
