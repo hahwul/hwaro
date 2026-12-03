@@ -1,6 +1,46 @@
 require "../../../spec_helper"
 require "../../../../src/assets/sass"
 
+describe "Sass functions with CSS names" do
+  it "resolves a scoped function from a nested Sass import" do
+    source = <<-SCSS
+      .parent {
+        @function local($value) { @return $value * 2; }
+        @import "child";
+      }
+      @font-face { src: local("Example"); }
+      SCSS
+    css = compile_with({
+      "_child.scss" => ".child { value: local(2px); }",
+      "main.scss"   => source,
+    }, "main.scss")
+    css.should contain(".parent .child {\n  value: 4px;")
+    css.should contain(%(src: local("Example");))
+  end
+
+  it "revisits CSS calls in a mixin after a Sass function of that name becomes visible" do
+    css = compile(<<-SCSS)
+      @mixin padding { padding: env(safe-area-inset-top, 3px); }
+      .before { @include padding; }
+      @function env($name, $value) { @return $value * 2; }
+      .after { @include padding; }
+      SCSS
+    css.should contain(".before {\n  padding: env(safe-area-inset-top, 3px);")
+    css.should contain(".after {\n  padding: 6px;")
+  end
+
+  it "calls a scoped calc inside SassScript and folds CSS calc outside it" do
+    css = compile(<<-SCSS)
+      .inner {
+        @function calc($value) { @return $value + 4px; }
+        @if calc(2px) == 6px { width: calc($value: 1px); }
+      }
+      .outer { width: calc(1px + 2px); }
+      SCSS
+    css.should eq(".inner {\n  width: 5px;\n}\n\n.outer {\n  width: 3px;\n}\n")
+  end
+end
+
 describe "Sass functions" do
   # ===========================================================================
   # @function / @return

@@ -231,17 +231,18 @@ module Hwaro
         # Lexer: TextTemplate pieces -> token list
         # ---------------------------------------------------------------
 
-        # Function names whose parenthesized span belongs to CSS and must
-        # pass through verbatim, never parsed as Sass arguments. `var()` is
+        # Function names whose parenthesized span belongs to CSS unless
+        # a user function with the same name is in scope. `var()` is
         # deliberately NOT here: dart-sass parses its fallback argument as
         # SassScript (`var(--x, escape-svg($d))` must call the function),
         # and the computes? gate still passes plain `var(--x, 10px)`
         # through verbatim.
-        RAW_SPAN_FNS = %w[url env attr counter counters expression format local]
+        SHADOWABLE_SPAN_FNS = %w[env attr counter counters format local calc]
+        RAW_SPAN_FNS        = SHADOWABLE_SPAN_FNS + %w[url expression]
 
         # :nodoc:
         class Lexer
-          def initialize(template : Ast::TextTemplate)
+          def initialize(template : Ast::TextTemplate, @host : Host? = nil)
             @pieces = template.pieces
             @piece_i = 0
             @char_i = 0
@@ -479,11 +480,12 @@ module Hwaro
 
           private def raw_span_fn?(name : String) : Bool
             down = name.downcase
+            return false if (host = @host) && SHADOWABLE_SPAN_FNS.includes?(down) && host.expr_scoped_fn?(name)
             # `calc` and its vendor spellings (`-webkit-calc`), as dart-sass
             # strips the prefix. Not any name ending in "calc": Foundation's
             # own `rem-calc()` / `unitless-calc()` are Sass functions, and a
             # verbatim span shipped `rem-calc(0, $base: 16px)` as text.
-            RAW_SPAN_FNS.includes?(down) || down == "calc" || down.matches?(/\A-[a-z0-9]+-calc\z/)
+            RAW_SPAN_FNS.includes?(down) || down.matches?(/\A-[a-z0-9]+-calc\z/)
           end
 
           # Balanced-paren verbatim span starting at `start` (cursor on
@@ -1118,8 +1120,8 @@ module Hwaro
         # Parses a template into an expression tree; nil when the text is
         # outside the expression grammar (lenient callers then use the
         # legacy verbatim path).
-        def self.parse(template : Ast::TextTemplate) : Node?
-          toks = Lexer.new(template).lex
+        def self.parse(template : Ast::TextTemplate, host : Host? = nil) : Node?
+          toks = Lexer.new(template, host).lex
           return if toks.empty?
           Parser.new(toks).parse
         rescue DepthExceeded
@@ -1137,9 +1139,9 @@ module Hwaro
         # the lexer's included — must convert to SoftEvalError here: a raw
         # ParseFailure escaping the compiler bypasses error classification
         # entirely and surfaces as an unlocated crash.
-        def self.parse!(template : Ast::TextTemplate) : Node
+        def self.parse!(template : Ast::TextTemplate, host : Host? = nil) : Node
           toks = begin
-            Lexer.new(template).lex
+            Lexer.new(template, host).lex
           rescue ParseFailure
             raise SoftEvalError.new("invalid expression")
           end
