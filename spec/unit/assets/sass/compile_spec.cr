@@ -332,6 +332,32 @@ describe Hwaro::Assets::Sass do
       css.should_not contain(".a from")
     end
 
+    it "keeps an empty keyframes definition that replaces an earlier animation" do
+      css = compile(<<-SCSS)
+        @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes fade {}
+        @media (prefers-reduced-motion: reduce) {
+          @-webkit-keyframes fade { from { opacity: null; } }
+        }
+        SCSS
+      css.scan(/@keyframes fade/).size.should eq(2)
+      Hwaro::Utils::CssMinifier.minify(css).should eq("@keyframes fade{from{opacity:0}to{opacity:1}}@keyframes fade{}@media (prefers-reduced-motion:reduce){@-webkit-keyframes fade{}}")
+    end
+
+    it "preserves an unquoted URL prefix in nested document rules" do
+      css = compile(<<-'SCSS')
+        $origin: "https://example.test";
+        .a {
+          @-moz-document url-prefix(https://example.test/docs/), url-prefix(#{$origin}/blog/) {
+            color: red;
+          }
+        }
+        .after { color: blue; }
+        SCSS
+      css.should contain("@-moz-document url-prefix(https://example.test/docs/), url-prefix(https://example.test/blog/) {\n  .a {")
+      css.should contain(".after {\n  color: blue;")
+    end
+
     it "omits empty rules and at-rules" do
       css = compile(".a { }\n@media print { .b { } }")
       css.should_not contain(".a")
