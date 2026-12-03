@@ -63,6 +63,8 @@ When a bundle includes SCSS and the inputs are independent of bundle outputs, Hw
 
 A CSS bundle is published under `output_dir`, not beside its source files. When `source_dir` is `static`, a relative `url(...)` that points at a file next to the source stylesheet is rewritten to reach the same file from the bundle. For example, `url(img/x.png)` in `static/css/a.css` becomes `url(../css/img/x.png)` in `assets/main.css`. Absolute, `data:` and protocol URLs, and relative URLs with no matching file beside the source, are left as written, and so is `url(...)` text inside a CSS string or comment.
 
+When a cached build changes a bundle path between `app.js` and `app.js/main.js`, Hwaro can replace files or directories that contain only retired build outputs. During `serve`, a response already reading a bundle can finish with the previous bytes while a new version is published.
+
 ## Template Usage
 
 Use the `asset()` function in templates to reference bundled assets:

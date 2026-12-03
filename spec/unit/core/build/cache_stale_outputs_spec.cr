@@ -748,6 +748,40 @@ describe "warm --cache builds" do
   # mkdir needed a directory failed this and every later warm build, and a
   # DIRECTORY where a file goes swallowed the copy (`public/x/x`).
   describe "an output that changed between file and directory" do
+    { {"app.js/old.js", "app.js"}, {"app.js", "app.js/new.js"} }.each do |old_name, new_name|
+      it "publishes an asset bundle that moves from #{old_name} to #{new_name}" do
+        with_cached_site do
+          site_config = File.read("config.toml")
+          bundle_config = ->(name : String) do
+            site_config + <<-TOML
+
+              [assets]
+              enabled = true
+              source_dir = "inputs"
+              fingerprint = false
+              minify = false
+
+              [[assets.bundles]]
+              name = "#{name}"
+              files = ["input.js"]
+              TOML
+          end
+          FileUtils.mkdir_p("inputs")
+          File.write("inputs/input.js", "old();")
+          File.write("config.toml", bundle_config.call(old_name))
+          cached_build
+          File.read("public/assets/#{old_name}").should eq("old();")
+
+          File.write("inputs/input.js", "newVersion();")
+          File.write("config.toml", bundle_config.call(new_name))
+          cached_build
+
+          File.file?("public/assets/#{old_name}").should be_false
+          File.read("public/assets/#{new_name}").should eq("newVersion();")
+        end
+      end
+    end
+
     it "publishes a generated 404 in place of a retired output directory" do
       with_cached_site do
         FileUtils.mkdir_p("static/404.html")

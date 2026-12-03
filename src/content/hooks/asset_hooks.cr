@@ -99,8 +99,12 @@ module Hwaro
             return
           end
 
-          pipeline = Assets::Pipeline.new(config.assets, config.sass.enabled, ctx.builder.try(&.sass_import_observer))
-          pipeline.process(ctx.output_dir)
+          builder = ctx.builder
+          pipeline = Assets::Pipeline.new(config.assets, config.sass.enabled, builder.try(&.sass_import_observer))
+          prepare = builder.try do |owner|
+            ->(paths : Array(String)) { owner.reclaim_generated_output_paths(paths, ctx.output_dir) }
+          end
+          pipeline.process(ctx.output_dir, before_publish: prepare)
 
           AssetHooks.replace_manifest(pipeline.manifest)
 
@@ -109,9 +113,7 @@ module Hwaro
           # used to leave the previous `main.<hash>.css` behind, published and
           # deployed forever. Claiming what this build wrote lets the Finalize
           # phase delete the ones it no longer writes.
-          if builder = ctx.builder
-            pipeline.written_paths.each { |path| builder.claim_generated_output(path) }
-          end
+          builder.try { |owner| pipeline.written_paths.each { |path| owner.claim_generated_output(path) } }
 
           if pipeline.manifest.size > 0
             Logger.info "  Assets: #{pipeline.manifest.size} bundle(s) processed."

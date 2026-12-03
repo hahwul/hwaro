@@ -21,6 +21,26 @@ describe Hwaro::Assets::Pipeline do
   # Bundling — combining files
   # ===========================================================================
   describe "#process — bundling" do
+    it "keeps an open reader on the previous bundle while publishing its replacement" do
+      posix_only!("Windows can prevent renaming an open file")
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          Dir.mkdir("inputs")
+          config = make_config(source_dir: "inputs")
+          config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "app.js", files: ["app.js"])
+          File.write("inputs/app.js", "old();")
+          Hwaro::Assets::Pipeline.new(config).process("public")
+
+          File.open("public/assets/app.js") do |previous|
+            File.write("inputs/app.js", "newVersion();")
+            Hwaro::Assets::Pipeline.new(config).process("public")
+            previous.gets_to_end.should eq("old();")
+            File.read("public/assets/app.js").should eq("newVersion();")
+          end
+        end
+      end
+    end
+
     {false, true}.each do |fingerprint|
       it "preserves existing bundles when a later Sass bundle fails (fingerprint: #{fingerprint})" do
         Dir.mktmpdir do |dir|
