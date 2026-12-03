@@ -3,8 +3,8 @@
 # The evaluator flattens SCSS nesting into this small model: style rules
 # hold declarations (and passthrough comments); at-rules hold either
 # declarations (@font-face), nested rules (@media after bubbling), or
-# both. Minification is not a serializer concern — compiled output flows
-# through the existing Utils::CssMinifier when [sass] minify is on.
+# both in source order. Compiled output flows through the existing
+# Utils::CssMinifier when [sass] minify is on.
 
 module Hwaro
   module Assets
@@ -17,7 +17,14 @@ module Hwaro
           property group_end : Bool = false
         end
 
-        record Decl, name : String, value : String, important : Bool
+        class Decl < Node
+          getter name : String
+          getter value : String
+          getter important : Bool
+
+          def initialize(@name, @value, @important)
+          end
+        end
 
         class Comment < Node
           getter text : String
@@ -38,13 +45,12 @@ module Hwaro
           def initialize(@selectors, @breaks = [] of Bool)
           end
 
-          getter items = [] of Decl | Comment
+          getter items = [] of Node
         end
 
         class AtRule < Node
           getter name : String
           getter prelude : String
-          getter items = [] of Decl | Comment
           getter children = [] of Node
 
           def initialize(@name, @prelude)
@@ -114,7 +120,7 @@ module Hwaro
               # Dropping it reorders layer precedence and silently changes
               # which rule wins.
               return true if node.name.compare("layer", case_insensitive: true) == 0
-              !node.items.empty? || node.children.any? { |c| emit?(c) }
+              node.children.any? { |c| emit?(c) }
             else
               true
             end
@@ -143,40 +149,29 @@ module Hwaro
                 io << selector
               end
               io << " {\n"
-              write_items(io, node.items, indent + 1)
+              write_nodes(io, node.items, indent + 1)
               io << pad << "}\n"
             when AtRule
               io << pad << "@" << node.name
               io << " " << node.prelude unless node.prelude.empty?
               io << " {\n"
-              write_items(io, node.items, indent + 1)
               write_nodes(io, node.children, indent + 1)
               io << pad << "}\n"
             when Raw
               io << pad << node.text << "\n"
+            when Decl
+              io << pad << node.name << ":"
+              # A null value kept alive by !important is empty — don't
+              # print the value's leading space or the output carries a
+              # double space (`y:  !important`); dart emits `y: !important`.
+              # An empty value WITHOUT !important keeps the space: the
+              # custom-property `--empty: ;` serializes with it (dart).
+              io << " " unless node.value.empty? && node.important
+              io << node.value
+              io << " !important" if node.important
+              io << ";\n"
             when Comment
               io << pad << node.text << "\n"
-            end
-          end
-
-          private def write_items(io : IO, items : Array(Decl | Comment), indent : Int32) : Nil
-            pad = "  " * indent
-            items.each do |item|
-              case item
-              in Decl
-                io << pad << item.name << ":"
-                # A null value kept alive by !important is empty — don't
-                # print the value's leading space or the output carries a
-                # double space (`y:  !important`); dart emits `y: !important`.
-                # An empty value WITHOUT !important keeps the space: the
-                # custom-property `--empty: ;` serializes with it (dart).
-                io << " " unless item.value.empty? && item.important
-                io << item.value
-                io << " !important" if item.important
-                io << ";\n"
-              in Comment
-                io << pad << item.text << "\n"
-              end
             end
           end
         end

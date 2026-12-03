@@ -248,6 +248,50 @@ describe Hwaro::Assets::Sass do
       css.should contain("@supports (display: grid) {\n  .a {\n    display: grid;")
     end
 
+    it "preserves declarations and comments on both sides of a page margin rule" do
+      compile(<<-SCSS).should eq(<<-CSS + "\n")
+        @page :first {
+          margin: 1cm;
+          @top-center { content: "Title"; }
+          /* page size */
+          size: A4;
+        }
+        SCSS
+        @page :first {
+          margin: 1cm;
+          @top-center {
+            content: "Title";
+          }
+          /* page size */
+          size: A4;
+        }
+        CSS
+    end
+
+    it "reopens a bubbled media block for a comment after an inner query" do
+      css = compile(<<-SCSS)
+        @media screen {
+          .a { color: red; }
+          @media (width > 1px) { .b { color: blue; } }
+          /* after the inner query */
+          .c { color: green; }
+        }
+        SCSS
+      css.should contain("@media screen {\n  /* after the inner query */\n  .c {")
+    end
+
+    it "keeps CSS style conditions raw and interpolates explicit Sass expressions" do
+      css = compile(<<-'SCSS')
+        $width: 3px;
+        .card {
+          @container theme (STYLE((--label: $literal) and (--gap: #{2 * $width}) and (--size: calc(1px + 2px)))) and (min-width: $width * 2) {
+            color: red;
+          }
+        }
+        SCSS
+      css.should contain("@container theme (STYLE((--label: $literal) and (--gap: 6px) and (--size: calc(1px + 2px)))) and (min-width: 6px) {\n  .card {")
+    end
+
     it "evaluates SassScript in either bound of a media range" do
       css = compile(<<-SCSS)
         @use "sass:math";

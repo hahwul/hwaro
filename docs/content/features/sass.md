@@ -213,6 +213,8 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - Variables in at-rule preludes and values substitute directly (`@media (min-width: $bp)` works); selectors and property names require `#{...}` interpolation (same as dart-sass).
 - At-rule preludes evaluate expressions inside `(feature: value)` spans. In `@media`, the bounds of range conditions also evaluate SassScript, including both bounds in a chained comparison. Comparison operators and the query structure are preserved.
 - Custom property tests with a literal `--` prefix in `@supports` or a CSS import's `supports()` qualifier preserve raw value tokens such as `$name` and `1 + 2`. `#{...}` still interpolates.
+- `@container style()` preserves CSS condition tokens such as `$name` and `calc(1px + 2px)`. Use `#{...}` to insert a Sass variable or expression.
+- Descriptor blocks keep declarations and comments in source order around nested at-rules, such as margin rules inside `@page`.
 - Nested `@media` conditions merge with `and`. Comma-separated lists combine in outer-first order, omitting incompatible media types. Type names match case-insensitively and `all` matches any type. A fully disjoint block emits no CSS. Queries with top-level `not` or `or`, and queries separated by another at-rule such as `@supports`, retain their nesting. Inner queries that can merge stay inside any enclosing condition that could not be merged.
 - `&` substitution is textual, so `&__elem` concatenates without validating the compound selector.
 - Selector escapes preserve literal escaped spaces and whitespace after hexadecimal escapes, including the separate space for a descendant combinator. This also applies to minified CSS.
