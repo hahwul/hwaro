@@ -84,9 +84,9 @@ module Hwaro
           getter name : TextTemplate
           getter value : TextTemplate
           getter important : Bool
-          getter custom_property : Bool
+          getter raw_value : Bool
 
-          def initialize(@name, @value, @important, @custom_property, line, column)
+          def initialize(@name, @value, @important, @raw_value, line, column)
             super(line, column)
           end
         end

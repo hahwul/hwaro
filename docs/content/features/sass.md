@@ -69,6 +69,8 @@ In a cached or watched rebuild, a compiled stylesheet can take the place of a di
 
 Custom property values can include a balanced brace block alongside other tokens. This works in style rules, mixins, and descriptor blocks such as `@font-face`, including when the name uses interpolation after a literal `--` prefix (`--#{$name}`). CSS minification preserves the tokens and spacing of these brace-block values.
 
+CSS custom functions with a literal `--` prefix, such as `@function --accent(--color <color>) returns <color>`, pass through to the browser. Their `result` descriptors preserve CSS tokens and accept Sass interpolation (`#{...}`).
+
 Hwaro implements a practical SCSS subset, the features hand-written site stylesheets actually use:
 
 | Feature | Support |

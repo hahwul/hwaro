@@ -694,7 +694,7 @@ module Hwaro
           name = collapse_ws(resolve_template(node.name, allow_vars: false))
           null_value = false
           value =
-            if node.custom_property
+            if node.raw_value
               resolve_template(node.value, allow_vars: true).strip
             else
               resolved = resolve_decl_value(node.value)
@@ -702,8 +702,8 @@ module Hwaro
               resolved.text
             end
           # A null (or computed-empty) value omits the declaration
-          # (dart-sass semantics). Custom properties stay verbatim.
-          if !node.custom_property && (null_value || value.empty?) && !node.important
+          # (dart-sass semantics). Raw CSS values stay verbatim.
+          if !node.raw_value && (null_value || value.empty?) && !node.important
             return
           end
           decl = Css::Decl.new(name, value, node.important)
@@ -1254,7 +1254,7 @@ module Hwaro
             when Ast::DeclarationNode
               eval_declaration(Ast::DeclarationNode.new(
                 prefix_property(node.name, child.name), child.value,
-                child.important, child.custom_property, child.line, child.column))
+                child.important, child.raw_value, child.line, child.column))
             when Ast::NestedPropsNode
               eval_nested_props(Ast::NestedPropsNode.new(
                 prefix_property(node.name, child.name), child.value,

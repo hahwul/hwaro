@@ -9,7 +9,7 @@
 # - Remove whitespace around structural characters
 # - Strip trailing semicolons before }
 # - Preserve url() contents, string literals, hex escape terminators and
-#   custom property values that contain brace blocks
+#   custom property and CSS function result values that contain brace blocks
 #
 # Comments, string literals and `url(...)` values are recognised in a
 # SINGLE left-to-right scan rather than by three ordered regex passes.
@@ -101,8 +101,8 @@ module Hwaro
           term = 0_u8
           while i < n
             b = bytes[i]
-            if stmt_start && b == '-'.ord && bytes[i + 1]? == '-'.ord &&
-               (stop = custom_brace_value_end(bytes, i, n))
+            if stmt_start && ((b == '-'.ord && bytes[i + 1]? == '-'.ord) || lower(b) == 'r'.ord) &&
+               (stop = raw_brace_value_end(bytes, i, n))
               stash(io, preserves, String.new(bytes[i, stop - i]))
               last = 0_u8
               stmt_start = false
@@ -204,11 +204,12 @@ module Hwaro
         end
       end
 
-      # The bytes of a custom property value can be consumed by other
-      # CSS or read through CSSOM. Brace blocks in a value keep their
-      # internal whitespace and semicolons.
-      private def custom_brace_value_end(bytes : Bytes, start : Int32, n : Int32) : Int32?
-        i = start + 2
+      # Brace blocks in custom properties and CSS function result
+      # descriptors keep their internal whitespace and semicolons.
+      private def raw_brace_value_end(bytes : Bytes, start : Int32, n : Int32) : Int32?
+        custom = bytes[start] == '-'.ord
+        i = custom ? start + 2 : start
+        name_start = i
         while i < n
           byte = bytes[i]
           if ident_byte?(byte)
@@ -219,14 +220,19 @@ module Hwaro
             break
           end
         end
-        return if i == start + 2
+        if custom
+          return if i == name_start
+        else
+          size = i - name_start
+          return unless size == 6 && String.new(bytes[start, size]).compare("result", case_insensitive: true) == 0
+        end
         while i < n && space_byte?(bytes[i])
           i += 1
         end
         return unless bytes[i]? == ':'.ord && (first = bytes[i + 1]?)
         # A pseudo-class can appear after the colon in a type selector
-        # such as `--theme:hover`. A space or an opening brace identifies
-        # the spelling emitted for Sass custom property values.
+        # such as `--theme:hover` or `result:hover`. A space or an opening
+        # brace identifies the raw declaration emitted by Sass.
         return unless space_byte?(first) || first == '{'.ord
 
         i += 1

@@ -9,6 +9,36 @@ private def compile_source(source : String) : String
 end
 
 describe "Sass raw token passthrough" do
+  describe "CSS functions" do
+    it "distinguishes typed CSS custom functions from Sass functions" do
+      css = compile_source(<<-'SCSS')
+        $name: tint;
+        @function double($n) { @return $n * 2; }
+        @function --#{$name}(--base <color>) returns <color> {
+          result: color-mix(in srgb, var(--base), white #{double(10%)});
+        }
+        .card { color: --tint(red); padding: double(1rem); }
+        SCSS
+      css.should contain("@function --tint(--base <color>) returns <color> {\n  result: color-mix(in srgb, var(--base), white 20%);")
+      css.should contain("color: --tint(red);\n  padding: 2rem;")
+      Hwaro::Utils::CssMinifier.minify(css).should contain("@function --tint(--base <color>) returns <color>{result:color-mix(in srgb,var(--base),white 20%)}")
+    end
+
+    it "keeps result tokens raw in CSS functions and nested conditions" do
+      css = compile_source(<<-'SCSS')
+        @FUNCTION --tokens() {
+          result: $literal;
+          @supports (display: grid) { RESULT: {value: 1 + 2;} #{1 + 2}; }
+        }
+        .other { result: 1 + 2; }
+        SCSS
+      css.should contain("result: $literal;")
+      css.should contain("RESULT: {value: 1 + 2;} 3;")
+      css.should contain(".other {\n  result: 3;")
+      Hwaro::Utils::CssMinifier.minify(css).should contain("{RESULT: {value: 1 + 2;} 3}")
+    end
+  end
+
   describe "CSS selector escapes" do
     it "keeps ampersands literal after a square bracket in a quoted attribute" do
       css = compile_source(%([data-name="] &"] { color: red; }))
