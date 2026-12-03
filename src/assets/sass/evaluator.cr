@@ -134,6 +134,7 @@ module Hwaro
           @return_value = nil.as(Value?)
           # Expression trees of this compile's templates (see `parse_expr`).
           @parsed_exprs = {} of Ast::TextTemplate => Expr::Node
+          @has_scoped_span_functions = false
           @call_depth = 0
           # Bumped when text spliced into a quoted string carries that
           # string's own quote (see `resolve_template`).
@@ -203,6 +204,7 @@ module Hwaro
             @env.declare_mixin(node.name, MixinClosure.new(node, @env, @path))
           when Ast::FunctionDefNode
             @env.declare_function(node.name, FunctionClosure.new(node, @env, @path))
+            @has_scoped_span_functions ||= Expr::SHADOWABLE_SPAN_FNS.includes?(node.name.downcase)
           when Ast::RuleNode
             # A top-level style rule's output forms a "group" — the
             # serializer puts a blank line after its last root node
@@ -1776,11 +1778,14 @@ module Hwaro
 
         # `Expr.parse`, memoized per template: a function body, mixin or
         # loop re-evaluates the same templates on every call, and the tree
-        # depends on the template alone (it is never mutated). Identity
+        # normally depends on the template alone. Identity
         # keys hold the template, so its address cannot be reused. Only
         # successes are kept — a failed parse (and its nesting warning)
         # happens again as before.
         private def parse_expr(template : Ast::TextTemplate) : Expr::Node?
+          # A scoped function can claim a CSS span after this template was
+          # first evaluated, or be visible in only one caller's scope.
+          return Expr.parse(template, self) if @has_scoped_span_functions
           if node = @parsed_exprs[template]?
             return node
           end
@@ -1790,6 +1795,7 @@ module Hwaro
         end
 
         private def parse_expr!(template : Ast::TextTemplate) : Expr::Node
+          return Expr.parse!(template, self) if @has_scoped_span_functions
           @parsed_exprs[template]? || (@parsed_exprs[template] = Expr.parse!(template))
         end
 
