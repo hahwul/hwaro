@@ -1042,6 +1042,32 @@ describe "warm --cache builds" do
       end
     end
 
+    {false, true}.each do |unrelated_file|
+      it "handles a bundle asset replacing an output directory (unrelated file: #{unrelated_file})" do
+        with_cached_site do
+          FileUtils.mkdir_p("content/bundle/download")
+          File.write("content/bundle/index.md", %(+++\npath = "published"\n+++\nBundle page))
+          File.write("content/bundle/download/old.txt", "Old asset")
+          cached_build
+          File.read("public/published/download/old.txt").should eq("Old asset")
+          File.write("public/published/download/notes.txt", "Keep these notes") if unrelated_file
+
+          File.delete("content/bundle/download/old.txt")
+          Dir.delete("content/bundle/download")
+          File.write("content/bundle/download", "New asset")
+          cached_build
+
+          if unrelated_file
+            Dir.children("public/published/download").should eq(["notes.txt"])
+            File.read("public/published/download/notes.txt").should eq("Keep these notes")
+          else
+            File.file?("public/published/download").should be_true
+            File.read("public/published/download").should eq("New asset")
+          end
+        end
+      end
+    end
+
     it "still fails when a live static file and a page claim the same path" do
       with_cached_site do
         FileUtils.mkdir_p("static")

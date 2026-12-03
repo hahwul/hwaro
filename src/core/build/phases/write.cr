@@ -421,6 +421,13 @@ module Hwaro::Core::Build::Phases::Write
         shadowed ||= content_copy_shadowed_outputs(output_dir)
         next if content_copy_shadowed?(source_path, dest_path, shadowed)
 
+        # A bundle asset owns an exact path. Keep live or unrelated files
+        # in a directory at that path instead of copying the asset into it.
+        if Dir.exists?(dest_path) && !reclaim_output_directory(dest_path, output_dir, live_generated_replacement_paths(output_dir))
+          Logger.warn "Not publishing #{source_path}: #{dest_path} is needed as a directory."
+          next
+        end
+
         # Claimed even when the copy below is skipped as unchanged: the claim
         # list is "what this build publishes", and a file missing from it is
         # deleted by the next `--cache` build (see Phases::Finalize).
