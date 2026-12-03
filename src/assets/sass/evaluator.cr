@@ -531,13 +531,12 @@ module Hwaro
                 end
                 name = chars[name_start...j].join
                 close = chars[j]? == '(' ? matching_delimiter(chars, j, '(', ')') : nil
-                if close && SELECTOR_PSEUDOS.includes?(name.downcase) &&
-                   (inner = chars[(j + 1)...close].join).includes?('&') && count_parent_refs(inner) > 0
-                  io << name << '(' << expand_pseudo_argument(inner, parents) << ')'
+                io << name
+                if close && (argument = resolve_selector_pseudo(name, chars[(j + 1)...close].join, parents))
+                  io << '(' << argument << ')'
                   changed = true
                   i = close
                 else
-                  io << name
                   i = j - 1
                 end
               else
@@ -547,6 +546,21 @@ module Hwaro
             end
           end
           changed ? out : nil
+        end
+
+        private def resolve_selector_pseudo(name : String, inner : String, parents : Array(String)) : String?
+          return unless inner.includes?('&')
+          name = name.downcase
+          if name.in?("nth-child", "nth-last-child")
+            # The An+B formula appears once. Only the list after `of`
+            # participates in selector expansion.
+            return unless clause = /\A(.+?\s+of)\b\s*(.+)\z/i.match(inner)
+            selectors = clause[2]
+            return if count_parent_refs(selectors) == 0
+            "#{clause[1]} #{expand_pseudo_argument(selectors, parents)}"
+          elsif SELECTOR_PSEUDOS.includes?(name) && count_parent_refs(inner) > 0
+            expand_pseudo_argument(inner, parents)
+          end
         end
 
         private def expand_pseudo_argument(inner : String, parents : Array(String)) : String

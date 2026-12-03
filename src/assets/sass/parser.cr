@@ -1048,6 +1048,7 @@ module Hwaro
                 # dynamic pseudo selector (`.btn:#{$state} { }`) must stay
                 # a selector, not become a nested property block.
                 pseudo_like = @s.ident_start?(nxt) || nxt == ':' ||
+                              (nxt == '\\' && (escaped = @s.peek(2)) && !escaped.in?('\n', '\r', '\f')) ||
                               (nxt == '#' && @s.peek(2) == '{')
                 first_decl_colon ||= {pieces.size, buf.size} unless pseudo_like
               end

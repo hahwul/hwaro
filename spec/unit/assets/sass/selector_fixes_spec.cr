@@ -31,6 +31,16 @@ describe "Sass selector fixes" do
       compile_source(".a, .b { :not(:is(&)) { c: g } }").should contain(":not(:is(.a, .b)) {")
     end
 
+    it "expands the selector list after of without repeating the nth formula" do
+      compile_source(".a, .b { :nth-child(2n + 1 of & > .item, .extra) & { x: y } }").should eq(
+        ":nth-child(2n + 1 of .a > .item, .extra, .b > .item) .a, :nth-child(2n + 1 of .a > .item, .extra, .b > .item) .b {\n  x: y;\n}\n")
+    end
+
+    it "resolves nth-last-child inside another pseudo under @at-root" do
+      compile_source(".a, .b { @at-root :not(:nth-last-child(odd of &)) { x: y } }").should eq(
+        ":not(:nth-last-child(odd of .a, .b)) {\n  x: y;\n}\n")
+    end
+
     it "leaves a single parent unchanged" do
       compile_source(".a { :not(&) { c: d } }").should contain(":not(.a) {")
     end
@@ -59,6 +69,11 @@ describe "Sass selector fixes" do
 
     it "does not split a selector list on an escaped comma" do
       compile_source(".p { .c\\,d, .e { x: y } }").should contain(".p .c\\,d, .p .e {")
+    end
+
+    it "recognizes a pseudo-class beginning with an escape at either rule depth" do
+      compile_source(".button:\\68 over { x: y } .box { .button:\\68 over { x: y } }").should eq(
+        ".button:\\68 over {\n  x: y;\n}\n\n.box .button:\\68 over {\n  x: y;\n}\n")
     end
   end
 

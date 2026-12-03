@@ -75,7 +75,7 @@ Hwaro implements a practical SCSS subset, the features hand-written site stylesh
 |---------|---------|
 | `$variables` | ✅ with `!default` / `!global`, lexical scoping and shadowing |
 | Nested rules | ✅ including selector lists (cartesian combination) |
-| `&` parent selector | ✅ `&:hover`, `&.mod`, BEM `&__elem` / `&--mod` |
+| `&` parent selector | ✅ `&:hover`, `&.mod`, BEM `&__elem` / `&--mod`, selector lists in `:nth-child(… of &)` and `:nth-last-child(… of &)` |
 | `#{...}` interpolation | ✅ selectors, property names, values, at-rule preludes, strings, `url()`. Full expressions inside; strings render unquoted at every nesting level, lists included (`#{("a", "b")}` → `a, b`) |
 | Partials + `@use` | ✅ namespaces (`colors.$primary`), `as x`, `as *`, load-once, `with (...)` configuration |
 | `@forward` | ✅ `show` / `hide` filters, `as prefix-*` |
