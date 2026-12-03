@@ -19,7 +19,7 @@ module Hwaro
   module Assets
     module Sass
       class Parser
-        DESCRIPTOR_AT_RULES = %w[font-face page property counter-style font-palette-values viewport]
+        DESCRIPTOR_AT_RULES = %w[font-face page property counter-style font-palette-values viewport function]
 
         private record TemplateScan,
           template : Ast::TextTemplate,
@@ -62,6 +62,7 @@ module Hwaro
           @s = Scanner.new(source, path)
           @block_depth = 0
           @allow_properties = false
+          @in_css_function = false
         end
 
         def self.parse(source : String, path : String) : Ast::Stylesheet
@@ -203,6 +204,14 @@ module Hwaro
           @s.advance # '@'
           name = @s.read_ident
           @s.error("expected at-rule name after \"@\"", line, column) if name.empty?
+
+          if name.compare("function", case_insensitive: true) == 0
+            @s.skip_ws
+            if @s.peek == '-' && @s.peek(1) == '-'
+              nodes << parse_css_function(name, line, column)
+              return
+            end
+          end
 
           case name
           when "use"
@@ -419,7 +428,6 @@ module Hwaro
         end
 
         private def parse_function(line : Int32, column : Int32) : Ast::Node
-          @s.skip_ws
           name = @s.read_ident
           @s.error("expected function name after @function", line, column) if name.empty?
           @s.skip_ws
@@ -428,6 +436,16 @@ module Hwaro
           @s.skip_ws
           @s.error("expected \"{\" for @function #{name}", line, column) unless @s.peek == '{'
           Ast::FunctionDefNode.new(name, params, parse_block, line, column)
+        end
+
+        private def parse_css_function(name : String, line : Int32, column : Int32) : Ast::Node
+          saved_css_function = @in_css_function
+          @in_css_function = true
+          begin
+            parse_raw_at_rule(name, line, column)
+          ensure
+            @in_css_function = saved_css_function
+          end
         end
 
         private def parse_return(line : Int32, column : Int32) : Ast::Node
@@ -867,9 +885,9 @@ module Hwaro
         private def parse_rule_or_declaration : Ast::Node
           line = @s.line
           column = @s.column
-          if @allow_properties && @s.peek == '-' && @s.peek(1) == '-' &&
-             (custom = parse_custom_property(line, column))
-            return custom
+          if @allow_properties && ((@s.peek == '-' && @s.peek(1) == '-') ||
+             (@in_css_function && @s.peek.in?('r', 'R'))) && (raw = parse_raw_property(line, column))
+            return raw
           end
           # Custom-property values are raw token streams: `//` is text
           # there (`--api: https://x`), not a silent comment.
@@ -927,15 +945,21 @@ module Hwaro
           Ast::DeclarationNode.new(name_t, value_t, important, custom, line, column)
         end
 
-        # In a declaration context, a name beginning with literal `--`
-        # can include interpolation. Once the name is followed by a colon,
-        # read a raw value so balanced braces stay inside the declaration.
-        private def parse_custom_property(line : Int32, column : Int32) : Ast::DeclarationNode?
+        # Custom properties and CSS function result descriptors take raw
+        # component values, including balanced braces. A custom property
+        # name beginning with literal `--` may also include interpolation.
+        private def parse_raw_property(line : Int32, column : Int32) : Ast::DeclarationNode?
           start = @s.snapshot
-          name_pieces = [@s.read_ident.as(Ast::Piece)]
-          while @s.peek == '#' && @s.peek(1) == '{'
-            name_pieces << parse_interp
-            name_pieces << @s.read_ident if Scanner.ident_char?(@s.peek)
+          name = @s.read_ident
+          name_pieces = [name.as(Ast::Piece)]
+          if name.starts_with?("--")
+            while @s.peek == '#' && @s.peek(1) == '{'
+              name_pieces << parse_interp
+              name_pieces << @s.read_ident if Scanner.ident_char?(@s.peek)
+            end
+          elsif name.compare("result", case_insensitive: true) != 0
+            @s.restore(start)
+            return
           end
           @s.skip_ws
           unless @s.peek == ':'
