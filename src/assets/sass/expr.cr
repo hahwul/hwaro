@@ -731,7 +731,7 @@ module Hwaro
           # a located error where `parse!` is used.
           MAX_DEPTH = 512
 
-          def initialize(@toks : Array(Tok))
+          def initialize(@toks : Array(Tok), @storage : Bool = false)
             @pos = 0
             @depth = 0
           end
@@ -1048,6 +1048,9 @@ module Hwaro
           private def parse_paren : Node
             advance # '('
             return Lit.new(ListV.new(Array(Value).new, ListV::Sep::Space)) if accept(TokKind::RParen)
+            if empty = empty_stored_collection(TokKind::RParen, bracketed: false)
+              return empty
+            end
 
             first = parse_space
             if accept(TokKind::Colon)
@@ -1084,6 +1087,9 @@ module Hwaro
 
           private def parse_bracket : Node
             advance # '['
+            if empty = empty_stored_collection(TokKind::RBracket, bracketed: true)
+              return empty
+            end
             items = [] of Node
             sep = ListV::Sep::Space
             unless match?(TokKind::RBracket)
@@ -1108,6 +1114,23 @@ module Hwaro
             end
             fail unless accept(TokKind::RBracket)
             ListE.new(items, sep, bracketed: true)
+          end
+
+          # These markers occur only in value storage. Expanded CSS and
+          # inspect() use the usual empty list or map notation.
+          private def empty_stored_collection(close : TokKind, bracketed : Bool) : Lit?
+            return unless @storage && @toks[@pos + 1]?.try(&.kind) == close
+            value =
+              case peek.try(&.kind)
+              when TokKind::Colon
+                return if bracketed
+                MapV.new([] of MapEntry)
+              when TokKind::Comma then ListV.new(Array(Value).new, ListV::Sep::Comma, bracketed)
+              when TokKind::Slash then ListV.new(Array(Value).new, ListV::Sep::Slash, bracketed)
+              else                     return
+              end
+            @pos += 2
+            Lit.new(value)
           end
         end
 
@@ -1487,7 +1510,7 @@ module Hwaro
           node = parsed_storage(stripped)
           unless node
             template = Ast::TextTemplate.new([stripped.as(Ast::Piece)], 1, 1)
-            node = parse(template)
+            node = empty_collection_marker?(stripped) ? parse_stored_collection(template) : parse(template)
             unless node
               remember_unparseable(stripped)
               return coerce_unparsed(stripped)
@@ -1502,6 +1525,16 @@ module Hwaro
         rescue SoftEvalError
           remember_unparseable(text.strip)
           coerce_unparsed(text.strip)
+        end
+
+        def self.empty_collection_marker?(text : String) : Bool
+          (text.includes?('(') || text.includes?('[')) && text.matches?(/\([,:\/]\)|\[[,\/]\]/)
+        end
+
+        private def self.parse_stored_collection(template : Ast::TextTemplate) : Node?
+          Parser.new(Lexer.new(template).lex, storage: true).parse
+        rescue ParseFailure
+          nil
         end
 
         # Parse trees of storage text, which every variable read coerces

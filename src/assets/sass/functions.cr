@@ -592,21 +592,26 @@ module Hwaro
           "split" => Fn.new do |args, kwargs|
             args = args_with_kwargs("string.split", args, kwargs, %w[string separator limit])
             arity!("string.split", args, 2, 3)
-            text = string!("string.split", args[0]).text
-            sep = string!("string.split", args[1]).text
+            input = string!("string.split", args[0])
+            text = input.decoded
+            sep = string!("string.split", args[1]).decoded
             limit =
               if (arg = args[2]?) && !arg.is_a?(NullV)
-                number!("string.split", arg).int_value("string.split() limit")
+                count = number!("string.split", arg).int_value("string.split() limit")
+                raise SoftEvalError.new("string.split() limit must be at least 1") if count < 1
+                count
               end
             parts =
-              if sep.empty?
+              if text.empty?
+                [] of String
+              elsif sep.empty?
                 text.chars.map(&.to_s)
               elsif limit
                 text.split(sep, limit + 1)
               else
                 text.split(sep)
               end
-            ListV.new(parts.map { |p| Str.new(p, quoted: true).as(Value) },
+            ListV.new(parts.map { |p| Str.new(Str.encode(p), quoted: input.quoted).as(Value) },
               ListV::Sep::Comma, bracketed: true)
           end,
           "to-upper-case" => Fn.new do |args, kwargs|
