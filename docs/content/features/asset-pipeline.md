@@ -40,7 +40,7 @@ Bundle `files` may also name `.scss` sources. While `[sass]` is enabled they com
 | `enabled` | bool | `false` | Enable the asset pipeline |
 | `minify` | bool | `true` | Minify CSS/JS output |
 | `fingerprint` | bool | `true` | Add content hash to filenames |
-| `source_dir` | string | `"static"` | Directory containing source files. `hwaro serve` watches project subdirectories given as relative or absolute paths that are separate from the build output. |
+| `source_dir` | string | `"static"` | Directory containing source files. `hwaro serve` watches project subdirectories given as relative or absolute paths that are separate from the build output, including directories reached through project-local symlinks. |
 | `output_dir` | string | `"assets"` | Output subdirectory in the build output |
 | `sri` | bool | `false` | Add `integrity` attributes to the local CSS/JS tags Hwaro emits (see [Subresource Integrity](#subresource-integrity)). Works with `enabled = false` |
 

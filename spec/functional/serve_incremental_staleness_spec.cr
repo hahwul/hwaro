@@ -464,12 +464,22 @@ describe "serve watch parity: dependencies in an asset source directory" do
 end
 
 describe "serve watch parity: colocated bundle inputs" do
-  [{"templates/theme", false}, {"content/theme", false}, {"content/ignored", false}, {"content/ignored", true}].each do |source_dir, absolute|
+  [
+    {"templates/theme", false}, {"content/theme", false}, {"content/ignored", false},
+    {"content/ignored", true}, {"static/linked/theme", false}, {"static/linked/theme", true},
+  ].each do |source_dir, absolute|
     description = absolute ? "absolute #{source_dir}" : source_dir
     it "refreshes the bundle and its page URL after #{description} changes" do
+      linked = source_dir.starts_with?("static/linked/")
+      posix_only!("directory symlinks need privileges on Windows") if linked
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do
           write_listing_site
+          if linked
+            FileUtils.mkdir_p("static")
+            FileUtils.mkdir_p("bundle-inputs")
+            File.symlink("../bundle-inputs", "static/linked")
+          end
           File.write("content/posts/note.md", "+++\ntitle = \"Notes\"\n+++\nNotes\n")
           File.write("templates/page.html", %(<html><body>{{ content }}<script src="{{ asset(name='app.js') }}"></script></body></html>))
           configured_source_dir = absolute ? File.expand_path(source_dir) : source_dir
@@ -499,6 +509,7 @@ describe "serve watch parity: colocated bundle inputs" do
           server = Hwaro::Services::Server.new
           options = staleness_options
           options.preserve_output = true
+          server.staleness_resolve_extra_roots
           server.staleness_builder.run(options).should be_true
           original_bundle = Dir.glob("public/assets/app.*.js").first
 
@@ -524,13 +535,28 @@ describe "serve watch parity: colocated bundle inputs" do
             File.read("public/theme/app.js").should eq(File.read("clean/theme/app.js"))
           elsif source_dir == "content/ignored"
             File.exists?("public/ignored/app.js").should be_false
+          elsif linked
+            File.exists?("public/linked/theme/app.js").should be_false
           end
 
           # A pre-build hook can rewrite the bundle input without changing
           # its bytes. Do not send that rewrite through another full build.
           before = server.staleness_scan_mtimes
           File.touch(source, Time.local + 4.seconds)
-          server.staleness_detect_changes(before, server.staleness_scan_mtimes).empty?.should be_true
+          after = server.staleness_scan_mtimes
+          server.staleness_detect_changes(before, after).empty?.should be_true
+
+          if linked
+            FileUtils.mkdir_p("public/theme")
+            File.write("public/theme/app.js", "Output files must stay outside the watch roots")
+            File.delete("static/linked")
+            File.symlink("../public", "static/linked")
+            retargeted = server.staleness_scan_mtimes
+            retargeted.has_key?(source).should be_false
+            change = server.staleness_detect_changes(after, retargeted)
+            change.modified_data.should eq([source])
+            change.removed_files.should be_empty
+          end
         end
       end
     end

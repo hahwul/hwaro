@@ -133,7 +133,8 @@ module Hwaro
           next if old_stamp == new_stamp # unchanged (cheapest test first)
           next if hidden.call(path)
           if old_stamp
-            render_dependency = data_sources.includes?(path) || (!!og_sources.try(&.includes?(path)) && extra_watch_root?(path))
+            render_dependency = linked_asset_watch_path?(path) || data_sources.includes?(path) ||
+                                (!!og_sources.try(&.includes?(path)) && extra_watch_root?(path))
             if watched_config_file?(path)
               # A config stamp that moved only because OUR OWN last build
               # rewrote it byte-identically is the #760 config loop:
@@ -173,6 +174,12 @@ module Hwaro
         # --- Files that existed before but are now gone ---
         old_mtimes.each_key do |path|
           next if new_mtimes.has_key?(path) || hidden.call(path)
+          if linked_asset_watch_path?(path)
+            # The fixed-root walk never published these inputs verbatim.
+            # Rebuild their bundles without pruning a guessed static URL.
+            modified_data << path
+            next
+          end
           # An include source outside the roots leaves the snapshot when no
           # page includes it any more; a deleted one keeps a MISSING_STAMP.
           removed_files << path if watched_root_path?(path) || watched_config_file?(path)
@@ -412,6 +419,7 @@ module Hwaro
       # rebuild (see lexers_path?).
       private def resolve_extra_watch_roots(config : Models::Config?, output_dir : String) : Array(String)
         roots = [] of String
+        @linked_asset_watch_root = nil
         return roots unless config
         output = Path[output_dir].normalize.to_s
         if config.assets.enabled
@@ -422,10 +430,41 @@ module Hwaro
             source_dir = absolute_asset_watch_root(source_dir, project_dir, absolute_output)
           end
           asset_output = Utils::PathUtils.relative_path(absolute_output, project_dir) || output
-          add_watch_root(roots, source_dir, asset_output) if source_dir && !asset_output.empty?
+          if source_dir && !asset_output.empty?
+            source_dir = Path[source_dir].normalize.to_s
+            if covered_through_directory_link?(source_dir)
+              if root = linked_asset_watch_root(source_dir, absolute_output)
+                @linked_asset_watch_root = {path: root, output: absolute_output}
+                roots << root
+              end
+            else
+              add_watch_root(roots, source_dir, asset_output)
+            end
+          end
         end
         config.highlight.lexers_dir.try { |dir| add_watch_root(roots, dir, output) }
         roots
+      end
+
+      # A fixed root can be globbed by name, but its recursive walk never
+      # descends through a directory link below it.
+      private def covered_through_directory_link?(dir : String) : Bool
+        return false unless root = Server::WATCH_ROOTS.find { |r| dir.starts_with?("#{r}/") }
+        until dir == root
+          return true if File.symlink?(dir)
+          dir = File.dirname(dir)
+        end
+        false
+      end
+
+      private def linked_asset_watch_root(dir : String, output : String) : String?
+        project = Dir.current
+        return unless Utils::PathUtils.publishable_project_source?(dir, project)
+        absolute_asset_watch_root(dir, project, output)
+      end
+
+      private def linked_asset_watch_path?(path : String) : Bool
+        !!@linked_asset_watch_root.try { |root| path.starts_with?("#{root[:path]}/") }
       end
 
       private def absolute_asset_watch_root(source : String, project : String, output : String) : String?
@@ -506,6 +545,8 @@ module Hwaro
 
         dirs_to_watch.each do |dir|
           next unless watchable_root?(dir)
+          linked_asset_root = @linked_asset_watch_root.try { |root| root if root[:path] == dir }
+          next if linked_asset_root && !linked_asset_watch_root(dir, linked_asset_root[:output])
           # DotFiles: the build publishes hidden files (static/.well-known/*,
           # see the equivalent build-side fix), so the watcher must see their
           # edits too — a default glob never descends into dot-directories,
@@ -536,10 +577,12 @@ module Hwaro
               info = File.info?(file, follow_symlinks: false)
               next if info.nil?
               symlink = info.symlink?
+              next if linked_asset_root && symlink && !Utils::PathUtils.publishable_project_source?(file, Dir.current)
               info = File.info?(file, follow_symlinks: true) if symlink
               next if info.nil? || !info.type.file?
-              target = symlink ? File.realpath(file) : nil
-              render_dependency = data_sources.includes?(file) || (og_sources.includes?(file) && extra_watch_root?(file))
+              target = symlink || linked_asset_root ? File.realpath(file) : nil
+              render_dependency = !!linked_asset_root || data_sources.includes?(file) ||
+                                  (og_sources.includes?(file) && extra_watch_root?(file))
               digest = watch_digest(file, info, prev, now_ms, racy, target, render_dependency)
               mtimes[file] = {info.modification_time, info.size.to_i64, digest, target}
             rescue ex

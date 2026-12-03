@@ -88,6 +88,9 @@ module Hwaro
       # produced no event at all and the fingerprinted bundle kept serving its
       # pre-edit bytes for the whole session.
       @extra_watch_roots : Array(String) = [] of String
+      # A configured bundle directory behind a link skipped by a fixed-root
+      # walk. Keep its output root so each scan can revalidate the link.
+      @linked_asset_watch_root : NamedTuple(path: String, output: String)? = nil
       # The config `serve_build_options` loaded, kept so the watcher's root
       # resolution doesn't pay (and re-warn through) another load.
       @startup_config : Models::Config? = nil
