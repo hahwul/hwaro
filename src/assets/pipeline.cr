@@ -6,6 +6,7 @@
 require "digest/sha256"
 require "file_utils"
 require "../utils/css_minifier"
+require "../utils/file_safe"
 require "../utils/js_minifier"
 require "../utils/logger"
 require "../utils/output_guard"
@@ -40,7 +41,7 @@ module Hwaro
         @written_paths = [] of String
       end
 
-      def process(output_dir : String)
+      def process(output_dir : String, *, before_publish : Proc(Array(String), Nil)? = nil)
         return unless @config.enabled
 
         assets_output = File.join(output_dir, @config.output_dir)
@@ -67,9 +68,11 @@ module Hwaro
           if defer_publish
             staged << built
           else
+            before_publish.try(&.call([built.path]))
             publish_bundle(built)
           end
         end
+        before_publish.try(&.call(staged.map(&.path))) unless staged.empty?
         staged.each { |built| publish_bundle(built) }
       end
 
@@ -196,7 +199,7 @@ module Hwaro
 
       private def publish_bundle(bundle : BundleOutput) : Nil
         Hwaro::Utils::FileSafe.mkdir_p(File.dirname(bundle.path))
-        File.write(bundle.path, bundle.contents)
+        Hwaro::Utils::FileSafe.atomic_write_through_links(bundle.path, bundle.contents)
         @written_paths << bundle.path
         @manifest[bundle.name] = bundle.url
         Logger.debug "  Asset: #{bundle.name} → #{bundle.url} (#{bundle.contents.bytesize} bytes)"
