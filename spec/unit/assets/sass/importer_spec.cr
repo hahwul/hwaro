@@ -65,6 +65,62 @@ describe "Hwaro::Assets::Sass imports" do
       css.should contain(".lib {")
     end
 
+    it "prefers import-only files for @import while @use finds the regular module" do
+      source = <<-SCSS
+        @use "theme";
+        @import "theme.scss";
+        .a { modern: theme.$width; classic: $width; }
+        SCSS
+      css = compile_with({
+        "sass/_theme.scss"        => "$width: 4px;",
+        "sass/_theme.import.scss" => "$width: 8px;",
+        "sass/main.scss"          => source,
+      }, "sass/main.scss")
+      css.should eq(".a {\n  modern: 4px;\n  classic: 8px;\n}\n")
+    end
+
+    it "prefers file candidates over index candidates and honors an explicit trailing slash" do
+      source = <<-SCSS
+        @use "theme/" as theme;
+        @import "theme";
+        @import "theme/";
+        SCSS
+      css = compile_with({
+        "sass/theme.scss"               => ".file { color: red; }",
+        "sass/theme/_index.scss"        => ".module-index { color: blue; }",
+        "sass/theme/_index.import.scss" => ".import-index { color: green; }",
+        "sass/main.scss"                => source,
+      }, "sass/main.scss")
+      css.scan(/^\.[\w-]+/m).map(&.[0]).should eq([".module-index", ".file", ".import-index"])
+    end
+
+    it "reports ambiguity between partial and plain import-only candidates" do
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, /ambiguous import .*_theme\.import\.scss.*theme\.import\.scss/) do
+        compile_with({
+          "sass/theme.import.scss"  => ".theme { color: blue; }",
+          "sass/_theme.import.scss" => ".theme { color: green; }",
+          "sass/theme.scss"         => ".theme { color: red; }",
+          "sass/main.scss"          => %(@import "theme";),
+        }, "sass/main.scss")
+      end
+    end
+
+    it "observes absent import-only candidates that could take precedence after an edit" do
+      Dir.mktmpdir do |root|
+        File.write(File.join(root, "theme.scss"), ".theme { color: red; }")
+        observed = {} of String => String?
+        observer = ->(path : String, digest : String?) do
+          observed[path] = digest
+          nil
+        end
+        css = Hwaro::Assets::Sass.compile(%(@import "theme";), path: "main.scss", root: root, on_import: observer)
+        css.should contain("color: red;")
+        observed["_theme.import.scss"].should be_nil
+        observed["theme.import.scss"].should be_nil
+        observed["theme.scss"].should_not be_nil
+      end
+    end
+
     it "errors on missing imports with the directive location" do
       ex = expect_raises(Hwaro::Assets::Sass::SyntaxError, /can't find stylesheet to import: "ghost"/) do
         compile_with({"sass/main.scss" => "@import \"ghost\";"}, "sass/main.scss")

@@ -2157,7 +2157,7 @@ module Hwaro
         end
 
         private def eval_import(node : Ast::ImportNode) : Nil
-          canonical, source = @importer.load(node.url, @path, @path, node.line, node.column)
+          canonical, source = @importer.load(node.url, @path, @path, node.line, node.column, legacy_import: true)
           check_cycle(canonical, node.line, node.column)
           display = @importer.display_path(canonical)
           sheet = Parser.parse(source, display)
