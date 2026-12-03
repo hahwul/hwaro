@@ -44,7 +44,7 @@ Bundle `files` may also name `.scss` sources. While `[sass]` is enabled they com
 | `output_dir` | string | `"assets"` | Output subdirectory in the build output |
 | `sri` | bool | `false` | Add `integrity` attributes to the local CSS/JS tags Hwaro emits (see [Subresource Integrity](#subresource-integrity)). Works with `enabled = false` |
 
-An absolute source directory must exist when `hwaro serve` starts or a full rebuild reloads the configuration. Hwaro resolves directory symlinks before checking that the source is inside the project and separate from the build output.
+An absolute source directory outside the default watch directories must exist when `hwaro serve` starts or a full rebuild reloads the configuration. For a source directory under a default watch directory such as `static/`, `serve` picks up a missing directory or symlink when it returns. Hwaro resolves directory symlinks before checking that the source is inside the project and separate from the build output.
 
 ### Bundle definition
 

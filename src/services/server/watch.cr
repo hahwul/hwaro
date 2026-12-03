@@ -422,28 +422,37 @@ module Hwaro
         @linked_asset_watch_root = nil
         return roots unless config
         output = Path[output_dir].normalize.to_s
-        if config.assets.enabled
-          project_dir = Dir.current
-          absolute_output = File.expand_path(output, project_dir)
-          source_dir = config.assets.source_dir
-          if Path[source_dir].absolute?
-            source_dir = absolute_asset_watch_root(source_dir, project_dir, absolute_output)
-          end
-          asset_output = Utils::PathUtils.relative_path(absolute_output, project_dir) || output
-          if source_dir && !asset_output.empty?
-            source_dir = Path[source_dir].normalize.to_s
-            if covered_through_directory_link?(source_dir)
-              if root = linked_asset_watch_root(source_dir, absolute_output)
-                @linked_asset_watch_root = {path: root, output: absolute_output}
-                roots << root
-              end
-            else
-              add_watch_root(roots, source_dir, asset_output)
-            end
-          end
-        end
+        add_asset_watch_root(roots, config.assets.source_dir, output) if config.assets.enabled
         config.highlight.lexers_dir.try { |dir| add_watch_root(roots, dir, output) }
         roots
+      end
+
+      private def add_asset_watch_root(roots : Array(String), source_dir : String, output : String) : Nil
+        project = Dir.current
+        absolute_output = File.expand_path(output, project)
+        asset_output = Utils::PathUtils.relative_path(absolute_output, project) || output
+        return if asset_output.empty?
+
+        absolute_source = Path[source_dir].absolute?
+        if absolute_source
+          relative = Utils::PathUtils.relative_path(File.expand_path(source_dir, project), project).try(&.presence)
+          return unless relative
+          source_dir = relative
+        end
+        dir = Path[source_dir].normalize.to_s
+        if separate_asset_watch_root?(dir)
+          # Keep the configured path on rebuilds while the link or directory
+          # is missing. The scan validates the target before reading it.
+          @linked_asset_watch_root = {path: dir, output: absolute_output}
+          roots << dir
+        elsif !absolute_source || absolute_asset_watch_root(dir, project, absolute_output)
+          add_watch_root(roots, dir, asset_output)
+        end
+      end
+
+      private def separate_asset_watch_root?(dir : String) : Bool
+        return false unless Server::WATCH_ROOTS.any? { |root| dir.starts_with?("#{root}/") }
+        !watchable_root?(dir) || covered_through_directory_link?(dir)
       end
 
       # A fixed root can be globbed by name, but its recursive walk never
@@ -546,7 +555,9 @@ module Hwaro
         dirs_to_watch.each do |dir|
           next unless watchable_root?(dir)
           linked_asset_root = @linked_asset_watch_root.try { |root| root if root[:path] == dir }
-          next if linked_asset_root && !linked_asset_watch_root(dir, linked_asset_root[:output])
+          if linked_asset_root
+            next unless covered_through_directory_link?(dir) && linked_asset_watch_root(dir, linked_asset_root[:output])
+          end
           # DotFiles: the build publishes hidden files (static/.well-known/*,
           # see the equivalent build-side fix), so the watcher must see their
           # edits too — a default glob never descends into dot-directories,
@@ -581,7 +592,7 @@ module Hwaro
               info = File.info?(file, follow_symlinks: true) if symlink
               next if info.nil? || !info.type.file?
               target = symlink || linked_asset_root ? File.realpath(file) : nil
-              render_dependency = !!linked_asset_root || data_sources.includes?(file) ||
+              render_dependency = linked_asset_watch_path?(file) || data_sources.includes?(file) ||
                                   (og_sources.includes?(file) && extra_watch_root?(file))
               digest = watch_digest(file, info, prev, now_ms, racy, target, render_dependency)
               mtimes[file] = {info.modification_time, info.size.to_i64, digest, target}

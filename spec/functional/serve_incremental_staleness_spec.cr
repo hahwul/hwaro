@@ -556,6 +556,26 @@ describe "serve watch parity: colocated bundle inputs" do
             change = server.staleness_detect_changes(after, retargeted)
             change.modified_data.should eq([source])
             change.removed_files.should be_empty
+            server.staleness_apply_changeset(change, options)
+            File.exists?(served_bundle).should be_false
+
+            File.delete("static/linked")
+            File.symlink("../bundle-inputs", "static/linked")
+            restored = server.staleness_scan_mtimes
+            change = server.staleness_detect_changes(retargeted, restored)
+            change.added_files.should eq([source])
+            server.staleness_apply_changeset(change, options)
+            File.read(served_bundle).should eq(File.read(clean_bundle))
+            File.read("public/posts/note/index.html").should eq(File.read("clean/posts/note/index.html"))
+
+            File.delete("static/linked")
+            missing = server.staleness_scan_mtimes
+            server.staleness_apply_changeset(server.staleness_detect_changes(restored, missing), options)
+            File.exists?(served_bundle).should be_false
+
+            File.symlink("../bundle-inputs", "static/linked")
+            server.staleness_apply_changeset(server.staleness_detect_changes(missing, server.staleness_scan_mtimes), options)
+            File.read(served_bundle).should eq(File.read(clean_bundle))
           end
         end
       end
