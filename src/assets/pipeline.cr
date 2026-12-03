@@ -41,6 +41,20 @@ module Hwaro
         @written_paths = [] of String
       end
 
+      # Probe sources only when a bundle's configured path suggests an
+      # output conflict. The result uses the actual output name, including
+      # any fingerprint, and omits bundles whose inputs are unavailable.
+      def outputs_needing_validation(output_dir : String, &blocked : String -> Bool) : Array(String)
+        assets_output = File.join(output_dir, @config.output_dir)
+        return [] of String unless @config.enabled && Utils::OutputGuard.within_output_dir?(assets_output, output_dir)
+
+        @config.bundles.compact_map do |bundle|
+          candidate = File.join(assets_output, bundle.name)
+          next unless Utils::OutputGuard.within_output_dir?(candidate, assets_output) && blocked.call(candidate)
+          build_bundle(bundle, assets_output).try(&.path)
+        end
+      end
+
       def process(output_dir : String, *, before_publish : Proc(Array(String), Nil)? = nil)
         return unless @config.enabled
 
