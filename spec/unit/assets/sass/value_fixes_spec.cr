@@ -201,6 +201,37 @@ describe "Sass value fixes" do
   end
 
   describe "escapes in string functions" do
+    it "splits decoded characters and keeps unquoted input unquoted" do
+      css = compile_source(<<-'SCSS')
+        @use "sass:string";
+        .a {
+          letters: string.split(abc, "");
+          icon: string.split("\E000 a", "\61");
+          limited: string.split("a/b/c", "\2f", 1);
+        }
+        SCSS
+      css.should contain("letters: [a, b, c];")
+      css.should contain(%(limited: ["a", "b/c"];))
+      css.should contain(%(icon: ["\\e000", ""];))
+    end
+
+    it "preserves bracket and separator information in split results stored as variables" do
+      css = compile_source(<<-SCSS)
+        @use "sass:string";
+        @use "sass:list";
+        $empty: string.split("", "/");
+        $one: string.split("one", "/");
+        .a {
+          empty: $empty;
+          empty-separator: list.separator($empty);
+          one: $one;
+          one-separator: list.separator($one);
+          inspected: inspect($one);
+        }
+        SCSS
+      css.should contain("empty: [];\n  empty-separator: comma;")
+      css.should contain(%(one: ["one"];\n  one-separator: comma;\n  inspected: ["one",];))
+    end
     it "counts, slices, searches and compares decoded code points" do
       css = compile_source("@use \"sass:string\";\n$q: \"a\\\"b\"; $i: \"\\e900\"; $n: \"x\\\\y\";\n" \
                            ".a { l1: string.length($q); l2: string.length($i); l3: string.length($n); " \
@@ -226,6 +257,22 @@ describe "Sass value fixes" do
       css.should contain(%(c2: "\\f101z";))
       css.should contain(%(c3: "abcd";))
     end
+  end
+
+  it "round-trips empty maps and separated lists inside a stored map" do
+    css = compile_source(<<-SCSS)
+      @use "sass:list";
+      @use "sass:map";
+      @use "sass:meta";
+      $theme: (keys: map.keys(()), slots: map.remove((first: 1), first), slash: list.join((), (), $separator: slash));
+      .a {
+        keys: list.separator(map.get($theme, keys));
+        slots: meta.type-of(map.get($theme, slots));
+        slash: list.separator(map.get($theme, slash));
+        data: meta.inspect($theme);
+      }
+      SCSS
+    css.should eq(".a {\n  keys: comma;\n  slots: map;\n  slash: slash;\n  data: (keys: (), slots: (), slash: ());\n}\n")
   end
 
   describe "null list members" do

@@ -3029,14 +3029,17 @@ module Hwaro
         # is what keeps plain-CSS output byte-identical.
         private def var_display_text(storage : String) : String
           precise = Number.precise_spelling?(storage)
-          return storage unless precise || storage.includes?('(') || storage.includes?("null")
+          empty_marker = Expr.empty_collection_marker?(storage)
+          bracketed_comma = storage.includes?(",]")
+          return storage unless precise || empty_marker || bracketed_comma || storage.includes?('(') || storage.includes?("null")
           value = Expr.coerce(storage)
           # Full-precision storage numbers print in CSS's ten digits.
           return value.to_css if precise && !value.is_a?(MapV)
+          return value.inspect_css if empty_marker && value.is_a?(MapV)
           # Storage also keeps a list's null members (`append(null, 1px)`
           # stores `null 1px`); CSS output drops them.
           if value.is_a?(ListV) &&
-             (value.items.any? { |i| (i.is_a?(ListV) && !i.bracketed) || i.is_a?(NullV) } ||
+             (empty_marker || bracketed_comma || value.items.any? { |i| (i.is_a?(ListV) && !i.bracketed) || i.is_a?(NullV) } ||
              (value.sep == ListV::Sep::Comma && value.items.size == 1))
             value.to_css
           else

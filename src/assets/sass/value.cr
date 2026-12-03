@@ -521,8 +521,15 @@ module Hwaro
         # dropping them changes `length`) and parenthesizes unbracketed
         # sublists so nesting survives a storage round-trip.
         def inspect_css(storage : Bool = false) : String
-          return "()" if @items.empty?
-          if @sep == Sep::Comma && @items.size == 1 && !@bracketed
+          if @items.empty?
+            marker = ""
+            if storage
+              marker = "," if @sep.comma?
+              marker = "/" if @sep.slash?
+            end
+            return @bracketed ? "[#{marker}]" : "(#{marker})"
+          end
+          if @sep == Sep::Comma && @items.size == 1
             # A single-element comma list has no comma to reveal its
             # separator — dart-sass spells it `(1,)`, which is also the
             # only spelling that survives a storage round-trip without
@@ -530,7 +537,7 @@ module Hwaro
             item = @items[0]
             text = item.inspect_css(storage)
             text = "(#{text})" if element_needs_parens?(Sep::Comma, item)
-            return "(#{text},)"
+            return @bracketed ? "[#{text},]" : "(#{text},)"
           end
           joiner =
             case @sep
@@ -601,12 +608,13 @@ module Hwaro
         # nested list merge into the map's own separator and the text no
         # longer re-parses as a map.
         def inspect_css(storage : Bool = false) : String
+          return "(:)" if storage && @entries.empty?
           "(" + @entries.map do |e|
             value = e.value
             text = value.inspect_css(storage)
             # dart-sass wraps ANY unbracketed comma list in a map value —
             # a singleton included (`(a: ((5,)))`), unlike list nesting.
-            if value.is_a?(ListV) && !value.bracketed && value.sep == ListV::Sep::Comma
+            if value.is_a?(ListV) && !value.bracketed && value.sep == ListV::Sep::Comma && !value.items.empty?
               text = "(#{text})"
             end
             "#{e.key.inspect_css(storage)}: #{text}"
