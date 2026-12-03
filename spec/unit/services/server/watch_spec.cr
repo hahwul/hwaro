@@ -8,8 +8,8 @@ module Hwaro
         @builder
       end
 
-      def watch_spec_scan : Hash(String, FileStamp)
-        scan_mtimes
+      def watch_spec_scan(prev : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
+        scan_mtimes(prev)
       end
 
       def watch_spec_detect(old_mtimes : Hash(String, FileStamp), new_mtimes : Hash(String, FileStamp)) : ChangeSet
@@ -48,7 +48,7 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
   end
 
   def self.snapshot(path : String, size : Int64) : Snapshot
-    {path => {Time::UNIX_EPOCH, size, nil, nil}} of String => FileStamp
+    {path => FileStamp.new(Time::UNIX_EPOCH, size, nil, nil)}
   end
 
   def run_watch
@@ -122,13 +122,20 @@ end
 # A literal `load_data()` path outside every watch root was never stamped, so
 # editing it rebuilt nothing for the rest of the session.
 describe "serve: load_data sources outside the watch roots" do
-  [{"static/prices.json", false}, {"inputs/prices.json", true}].each do |path, cache|
+  [{"static/prices.json", false}, {"inputs/prices.json", true}, {"static/linked/prices.json", true}].each do |path, cache|
     it "rebuilds when a dynamically resolved #{path} changes or disappears" do
+      linked = path.starts_with?("static/linked/")
+      posix_only!("directory symlinks need privileges on Windows") if linked
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do
           File.write("config.toml", %(title = "t"\nbase_url = "https://example.com"\n))
           FileUtils.mkdir_p("content")
           FileUtils.mkdir_p("templates")
+          if linked
+            FileUtils.mkdir_p("static")
+            FileUtils.mkdir_p("inputs")
+            File.symlink("../inputs", "static/linked")
+          end
           FileUtils.mkdir_p(File.dirname(path))
           File.write("templates/page.html", %({% set data = load_data(path=page.extra.source) %}{{ data.v | default("missing") }}))
           File.write("content/p.md", %(+++\ntitle = "P"\n[extra]\nsource = "#{path}"\n+++\n))
@@ -158,13 +165,22 @@ describe "serve: load_data sources outside the watch roots" do
           File.read("public/p/index.html").should eq("two")
 
           File.delete(path)
-          missing = server.watch_spec_scan
+          missing = server.watch_spec_scan(after)
           server.watch_spec_apply(server.watch_spec_detect(after, missing), options)
           File.read("public/p/index.html").should eq("missing")
 
           File.write(path, %({"v":"back"}))
-          server.watch_spec_apply(server.watch_spec_detect(missing, server.watch_spec_scan), options)
+          restored = server.watch_spec_scan(missing)
+          server.watch_spec_apply(server.watch_spec_detect(missing, restored), options)
           File.read("public/p/index.html").should eq("back")
+
+          if linked
+            File.write("templates/page.html", "No data needed")
+            server.watch_spec_builder.run(options).should be_true
+            change = server.watch_spec_detect(restored, server.watch_spec_scan(restored))
+            change.removed_files.should be_empty
+            change.modified_data.should be_empty
+          end
         end
       end
     end
@@ -517,7 +533,7 @@ describe "serve: [highlight] lexers_dir grammars" do
         before = server.watch_spec_scan
         File.touch(path, Time.utc - 5.seconds)
         rewritten = server.watch_spec_scan
-        rewritten[path][0].should_not eq(before[path][0])
+        rewritten[path].mtime.should_not eq(before[path].mtime)
         server.watch_spec_detect(before, rewritten).empty?.should be_true
 
         File.write(path, grammar.call("mut"))

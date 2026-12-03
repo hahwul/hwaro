@@ -160,8 +160,9 @@ excerpts) still re-renders just the edited page.
 
 Serve also watches an `[assets] source_dir` that lives outside `static/`, so
 bundle sources kept in their own directory rebuild on save like any other
-asset. Serve also watches files read by `load_data()` inside the project,
-including paths computed when templates render. An edit, removal, or creation
+asset. Serve also watches project files read by `load_data()` or an include
+shortcode, including paths through project-local directory symlinks and paths
+computed when templates render. An edit, removal, or creation
 of a previously missing input triggers a full rebuild. The `[og.auto_image]`
 logo and background image also trigger full rebuilds when edited.
 

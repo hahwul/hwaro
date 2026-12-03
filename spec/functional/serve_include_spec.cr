@@ -90,6 +90,35 @@ describe "serve: include sources" do
     end
   end
 
+  it "watches a file included through a directory symlink below a watch root" do
+    posix_only!("directory symlinks need privileges on Windows")
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        include_serve_site
+        FileUtils.mkdir_p("static")
+        File.symlink("../examples", "static/linked")
+        path = "static/linked/a.cr"
+        File.write("content/p.md", %(+++\ntitle = "P"\n+++\n{{ include_code(path="#{path}") }}\n))
+        server = Hwaro::Services::Server.new
+        options = include_serve_options
+        before = server.include_spec_scan
+        server.include_spec_builder.run(options).should be_true
+        File.read("public/p/index.html").should contain("puts 1")
+
+        after = server.include_spec_scan
+        after.has_key?(path).should be_true
+        server.include_spec_detect(before, after).empty?.should be_true
+
+        File.write("examples/a.cr", "puts 22\n")
+        changes = server.include_spec_detect(after, server.include_spec_scan)
+        changes.modified_data.should eq([path])
+        server.include_spec_apply(changes, options)
+        File.read("public/p/index.html").should contain("puts 22")
+        File.exists?("public/linked/a.cr").should be_false
+      end
+    end
+  end
+
   it "never watches a refused path, which could loop on serve's own output" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
