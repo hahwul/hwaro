@@ -1,11 +1,9 @@
 # @use/@import resolution for the SCSS compiler.
 #
-# Probe order for `@use "u"` / `@import "u"` (relative to the importing
-# file's directory): `_u.scss`, `u.scss`, `u/_index.scss`, `u/index.scss`;
-# an explicit `.scss` extension probes only the exact name and its `_`
-# partial variant. Both a partial and a non-partial matching the same url
-# is an ambiguity error (dart-sass behavior). Resolved paths must stay
-# inside the project root.
+# Probe file candidates first, then a directory index, relative to the
+# importing file. Classic @import prefers `.import.scss` at each tier;
+# @use and @forward probe `.scss`. A partial and a non-partial at the
+# same tier are ambiguous. Resolved paths must stay inside the project.
 
 require "digest/md5"
 require "./errors"
@@ -26,22 +24,17 @@ module Hwaro
         # Resolves `url` from `from_file` and returns {canonical_path,
         # source}. Raises SyntaxError (located at the directive) when the
         # target is missing, ambiguous, or escapes the project root.
-        def load(url : String, from_file : String, path : String, line : Int32, column : Int32) : {String, String}
+        def load(url : String, from_file : String, path : String, line : Int32, column : Int32,
+                 legacy_import : Bool = false) : {String, String}
           base_dir = File.dirname(File.expand_path(from_file, @root))
-          dir = File.dirname(url)
-          base = File.basename(url)
-
-          candidates =
-            if base.ends_with?(".scss")
-              [join_url(dir, "_#{base}"), join_url(dir, base)]
-            else
-              [join_url(dir, "_#{base}.scss"), join_url(dir, "#{base}.scss")]
-            end
-
-          found = resolve_pair(candidates[0], candidates[1], base_dir, url, path, line, column)
-          if found.nil? && !base.ends_with?(".scss")
-            found = resolve_pair(join_url(url, "_index.scss"), join_url(url, "index.scss"),
-              base_dir, url, path, line, column)
+          directory = url.ends_with?('/')
+          file = File.basename(url)
+          explicit_extension = !directory && file.ends_with?(".scss")
+          unless directory
+            found = resolve_stem(File.dirname(url), file.chomp(".scss"), base_dir, url, path, line, column, legacy_import)
+          end
+          unless found || explicit_extension
+            found = resolve_stem(url, "index", base_dir, url, path, line, column, legacy_import)
           end
 
           unless found
@@ -59,6 +52,18 @@ module Hwaro
 
         private def join_url(dir : String, base : String) : String
           dir == "." ? base : File.join(dir, base)
+        end
+
+        private def resolve_stem(dir : String, stem : String, base_dir : String, url : String,
+                                 path : String, line : Int32, column : Int32, legacy_import : Bool) : {String, String}?
+          suffixes = legacy_import ? {".import.scss", ".scss"} : {".scss"}
+          suffixes.each do |suffix|
+            file = stem + suffix
+            if found = resolve_pair(join_url(dir, "_#{file}"), join_url(dir, file), base_dir, url, path, line, column)
+              return found
+            end
+          end
+          nil
         end
 
         private def resolve_pair(partial : String, plain : String, base_dir : String,

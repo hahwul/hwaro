@@ -228,6 +228,7 @@ Error [HWARO_E_CONTENT]: Sass: static/css/style.scss:14:3: @forward ... with (..
 - 커스텀 속성 값에서는 중괄호 블록 안에서도 `$var`를 원문으로 유지하고 `#{...}`를 보간합니다. 값의 앞뒤 공백은 제거합니다.
 - 앞부분에 선언된 `@layer` 순서문과 CSS `@import` 문의 상대적인 순서를 유지합니다. `@LAYER theme {}`처럼 내용이 없는 블록도 레이어 순서를 지정합니다. 뒤늦게 나타난 CSS `@import` 문은 브라우저가 이를 읽을 수 있도록 첫 번째 차단 규칙 앞으로 옮깁니다.
 - Sass `@import` 문 하나에 로컬 파셜과 CSS 가져오기를 함께 나열할 수 있습니다. 컴파일러는 파셜을 펼치고 CSS 가져오기를 각각 별도 문으로 출력하며, 쉼표로 구분된 미디어 쿼리는 그대로 유지합니다.
+- Sass의 `@import "theme"`는 일반 파일보다 `theme.import.scss` 또는 `_theme.import.scss`를 먼저 찾습니다. `@use "theme"`와 `@forward "theme"`는 일반 파일을 사용합니다. 파일이 디렉터리 인덱스보다 우선하며, 경로 끝에 `/`를 붙이면 디렉터리 인덱스를 바로 찾습니다.
 - 같은 파일을 여러 번 `@import`하면 그때마다 CSS를 다시 내보냅니다(클래식 Sass 동작). `@use`는 한 번만 로드합니다.
 - 자체적으로 `@forward`를 사용하는 모듈을 설정(`@use "lib" with (...)`)하는 것은 조용히 무시되는 대신 오류입니다.
 - `@at-root (without: media)` 안에서도 `@supports` 같은 다른 조건은 적용됩니다. `@at-root` 쿼리로 스타일 규칙의 중첩을 벗어나도 `&`와 `#{&}`는 원래 셀렉터를 참조합니다.

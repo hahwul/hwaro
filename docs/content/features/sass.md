@@ -228,6 +228,7 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - Custom property values keep `$var` literal and evaluate `#{...}`, including in brace-block values. Leading and trailing whitespace is trimmed.
 - Leading `@layer` order statements retain their position relative to CSS `@import` statements, and empty blocks such as `@LAYER theme {}` still establish layer order. Late CSS imports move before the first rule that would prevent browsers from loading them.
 - A single Sass `@import` may list both local partials and CSS imports. The compiler expands the partials and emits the CSS imports as separate statements, preserving any comma-separated media queries.
+- Sass `@import "theme"` prefers `theme.import.scss` or `_theme.import.scss` before the regular file. `@use "theme"` and `@forward "theme"` use the regular file. File matches take precedence over directory indexes. A trailing `/` requests the directory index directly.
 - `@import` of the same file re-emits its CSS each time (classic Sass behavior); `@use` loads once.
 - Configuring a module that itself uses `@forward` (`@use "lib" with (...)`) is an error rather than silently ignored.
 - In `@at-root (without: media)`, surrounding conditions such as `@supports` still apply. When an `@at-root` query escapes style-rule nesting, explicit `&` and `#{&}` still resolve to the original selector.
