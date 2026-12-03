@@ -42,6 +42,7 @@ module Hwaro::Core::Build::Phases::Initialize
         # retry should still recognize the previous build and keep its tree.
         prepare_static_directory_replacements(files_to_copy, output_dir)
         validate_sass_output_paths(output_dir)
+        validate_asset_bundle_output_paths(output_dir)
       end
 
       if cache_enabled
@@ -639,14 +640,29 @@ module Hwaro::Core::Build::Phases::Initialize
     end
   end
 
-  # A failed build withdraws its cache before writing. Reject an existing
-  # Sass output blocker first so a retry still recognizes the kept tree.
   private def validate_sass_output_paths(output_dir : String) : Nil
+    validate_early_output_paths(sass_entry_outputs(output_dir), output_dir, "Sass output",
+      "Move the file or directory that blocks the stylesheet, or rename the Sass entry.")
+  end
+
+  private def validate_asset_bundle_output_paths(output_dir : String) : Nil
+    return unless (config = @config) && config.assets.enabled
+    root = File.expand_path(output_dir)
+    pipeline = Assets::Pipeline.new(config.assets, config.sass.enabled)
+    paths = pipeline.outputs_needing_validation(output_dir) do |path|
+      !output_path_blocker(path, root).nil?
+    end
+    validate_early_output_paths(paths, output_dir, "asset bundle",
+      "Move the file or directory that blocks the bundle, or rename the bundle.")
+  end
+
+  # A failed build withdraws its cache before writing. Check blocking output
+  # paths first so a retry still recognizes the kept tree.
+  private def validate_early_output_paths(paths : Array(String), output_dir : String, label : String, hint : String) : Nil
     root = File.expand_path(output_dir)
     retired : Proc(String, Bool)? = nil
-    sass_entry_outputs(output_dir).each do |path|
-      blocker = Dir.exists?(path) ? path : blocking_sass_output_parent(path, root)
-      next unless blocker
+    paths.each do |path|
+      next unless blocker = output_path_blocker(path, root)
 
       retired ||= retired_output_check(output_dir, Set(String).new)
       if blocker == path
@@ -660,13 +676,14 @@ module Hwaro::Core::Build::Phases::Initialize
       relative_blocker = Utils::PathUtils.relative_path(blocker, output_cwd) || blocker
       raise Hwaro::HwaroError.new(
         code: Hwaro::Errors::HWARO_E_IO,
-        message: "Cannot publish Sass output #{relative_path.inspect}: #{relative_blocker.inspect} is already in use.",
-        hint: "Move the file or directory that blocks the stylesheet, or rename the Sass entry.",
+        message: "Cannot publish #{label} #{relative_path.inspect}: #{relative_blocker.inspect} is already in use.",
+        hint: hint,
       )
     end
   end
 
-  private def blocking_sass_output_parent(path : String, root : String) : String?
+  private def output_path_blocker(path : String, root : String) : String?
+    return path if Dir.exists?(path)
     parent = File.dirname(path)
     while parent != root && !Dir.exists?(parent)
       return parent if File.info?(parent, follow_symlinks: false)

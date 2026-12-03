@@ -748,6 +748,49 @@ describe "warm --cache builds" do
   # mkdir needed a directory failed this and every later warm build, and a
   # DIRECTORY where a file goes swallowed the copy (`public/x/x`).
   describe "an output that changed between file and directory" do
+    {
+      {"app.js", "app.js/notes.txt", false},
+      {"app.js/nested.js", "app.js", false},
+      {"app.js/nested.js", "app.js", true},
+    }.each do |name, blocker, fingerprint|
+      it "keeps the cache and unrelated file #{blocker} when a bundle is blocked (fingerprint=#{fingerprint})" do
+        with_cached_site do
+          cached_build
+          original_cache = File.read(".hwaro_cache.json")
+          unrelated_file = "public/assets/#{blocker}"
+          FileUtils.mkdir_p(File.dirname(unrelated_file))
+          File.write(unrelated_file, "Keep this file")
+          FileUtils.mkdir_p("inputs")
+          File.write("inputs/input.js", "newVersion();")
+          File.open("config.toml", "a") do |file|
+            file << <<-TOML
+
+              [assets]
+              enabled = true
+              source_dir = "inputs"
+              fingerprint = #{fingerprint}
+
+              [[assets.bundles]]
+              name = "#{name}"
+              files = ["input.js"]
+
+              TOML
+          end
+
+          {false, true}.each do |full|
+            error = expect_raises(Hwaro::HwaroError, /Cannot publish asset bundle/) { cached_build(full: full) }
+            error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+            File.read(unrelated_file).should eq("Keep this file")
+            File.read(".hwaro_cache.json").should eq(original_cache)
+          end
+
+          File.delete("inputs/input.js")
+          cached_build
+          File.read(unrelated_file).should eq("Keep this file")
+        end
+      end
+    end
+
     { {"app.js/old.js", "app.js"}, {"app.js", "app.js/new.js"} }.each do |old_name, new_name|
       it "publishes an asset bundle that moves from #{old_name} to #{new_name}" do
         with_cached_site do

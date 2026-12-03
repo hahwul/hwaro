@@ -65,6 +65,8 @@ A CSS bundle is published under `output_dir`, not beside its source files. When 
 
 When a cached build changes a bundle path between `app.js` and `app.js/main.js`, Hwaro can replace files or directories that contain only retired build outputs. During `serve`, a response already reading a bundle can finish with the previous bytes while a new version is published.
 
+For a bundle with a fixed filename, `build --cache` checks for a file or directory blocking that path before modifying the output tree. If the blocker contains files Hwaro did not write, repeated builds report the conflict while preserving the files and cache.
+
 ## Template Usage
 
 Use the `asset()` function in templates to reference bundled assets:
