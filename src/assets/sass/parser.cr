@@ -871,10 +871,12 @@ module Hwaro
         private def parse_raw_at_rule(name : String, line : Int32, column : Int32) : Ast::Node
           # Preludes get variable substitution too: `@media (min-width: $bp)`
           # is the standard breakpoint-mixin pattern (dart-sass parity).
-          scan = read_template(stops: "{;}", value_vars: true)
+          normalized_name = name.downcase
+          document_query = normalized_name.in?("document", "-moz-document")
+          scan = read_template(stops: "{;}", value_vars: true, document_query: document_query)
           prelude = trim_template(scan.template)
           if scan.terminator == '{'
-            children = parse_block(allow_properties: @allow_properties || DESCRIPTOR_AT_RULES.includes?(name.downcase))
+            children = parse_block(allow_properties: @allow_properties || DESCRIPTOR_AT_RULES.includes?(normalized_name))
             Ast::RawAtRuleNode.new(name, prelude, children, line, column)
           else
             @s.advance if scan.terminator == ';'
@@ -985,7 +987,8 @@ module Hwaro
         # `ns.$var` references. A `)` listed in `stops` terminates at depth 0
         # before the unmatched-paren check, so callers that already consumed
         # an opening paren (arg/param lists) need no special casing.
-        private def read_template(stops : String, value_vars : Bool, line_comments : Bool = true, brace_value : Bool = false) : TemplateScan
+        private def read_template(stops : String, value_vars : Bool, line_comments : Bool = true,
+                                  brace_value : Bool = false, document_query : Bool = false) : TemplateScan
           start_line = @s.line
           start_col = @s.column
           pieces = [] of Ast::Piece
@@ -1090,7 +1093,7 @@ module Hwaro
                   @s.error("expected identifier after \"#{ident}.$\"", var_line, var_col) if name.empty?
                   buf.flush_into(pieces)
                   pieces << Ast::VarRef.new(name, ident, var_line, var_col)
-                elsif ident.compare("url", case_insensitive: true) == 0 && @s.peek == '('
+                elsif @s.peek == '(' && url_function?(ident, document_query)
                   buf.append(ident)
                   read_url_span(buf, pieces)
                 else
@@ -1102,7 +1105,7 @@ module Hwaro
                 # (`@import url(//fonts…)`): its `//` is not a comment.
                 ident = @s.read_ident
                 buf.append(ident)
-                if ident.compare("url", case_insensitive: true) == 0 && @s.peek == '('
+                if @s.peek == '(' && url_function?(ident, document_query)
                   read_url_span(buf, pieces, vars: false)
                 end
               else
@@ -1115,6 +1118,11 @@ module Hwaro
           buf.flush_into(pieces)
           template = Ast::TextTemplate.new(pieces, start_line, start_col)
           TemplateScan.new(template, terminator, first_colon, first_decl_colon)
+        end
+
+        private def url_function?(ident : String, document_query : Bool) : Bool
+          ident.compare("url", case_insensitive: true) == 0 ||
+            (document_query && ident.compare("url-prefix", case_insensitive: true) == 0)
         end
 
         # Quoted string with `#{...}` support (cursor on the opening quote).

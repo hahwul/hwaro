@@ -789,7 +789,7 @@ module Hwaro
           @sink = at.children
           @current_at = at
           @env = Environment.new(saved_env)
-          if Extend.keyframes_name?(node.name)
+          if Css.keyframes_name?(node.name)
             @current_rule = nil
             @current_rule_sink = nil
             @parent_selectors = nil
@@ -1593,7 +1593,7 @@ module Hwaro
 
           escape_at_root_frames(query)
           @current_at = @at_frames.last?.try(&.at)
-          @in_keyframes = saved_keyframes && @at_frames.any? { |frame| Extend.keyframes_name?(frame.at.name) }
+          @in_keyframes = saved_keyframes && @at_frames.any? { |frame| Css.keyframes_name?(frame.at.name) }
           @current_rule = nil
           @current_rule_sink = nil
           @env = Environment.new(saved_env)
@@ -1682,7 +1682,7 @@ module Hwaro
             when Css::Rule
               extend_rule(node, matched)
             when Css::AtRule
-              extend_nodes(node.children, matched) unless Extend.keyframes_name?(node.name)
+              extend_nodes(node.children, matched) unless Css.keyframes_name?(node.name)
             end
           end
         end

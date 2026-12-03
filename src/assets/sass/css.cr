@@ -10,6 +10,11 @@ module Hwaro
   module Assets
     module Sass
       module Css
+        def self.keyframes_name?(name : String) : Bool
+          name = name.downcase
+          name == "keyframes" || name.ends_with?("-keyframes")
+        end
+
         abstract class Node
           # True on the last root node produced by a top-level style rule:
           # the serializer separates such groups with a blank line
@@ -108,8 +113,8 @@ module Hwaro
             node.is_a?(Raw) && node.name == "import"
           end
 
-          # Empty rules and empty at-rule blocks are omitted (dart-sass
-          # behavior); comment-only rules still render.
+          # Empty style rules and groups are omitted unless the at-rule
+          # definition itself affects how other rules are interpreted.
           private def emit?(node : Node) : Bool
             case node
             when Rule
@@ -119,7 +124,9 @@ module Hwaro
               # cascade order up front, which is the standard idiom.
               # Dropping it reorders layer precedence and silently changes
               # which rule wins.
-              return true if node.name.compare("layer", case_insensitive: true) == 0
+              # An empty keyframes definition can replace an earlier
+              # animation of the same name.
+              return true if node.name.compare("layer", case_insensitive: true) == 0 || Css.keyframes_name?(node.name)
               node.children.any? { |c| emit?(c) }
             else
               true

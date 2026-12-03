@@ -257,7 +257,7 @@ module Hwaro
               end
               node.selectors.empty?
             when Css::AtRule
-              scrub_placeholders(node.children) unless keyframes_name?(node.name)
+              scrub_placeholders(node.children) unless Css.keyframes_name?(node.name)
               false
             else
               false
@@ -292,11 +292,6 @@ module Hwaro
             Compound.new(simples.empty? ? ["*"] : simples).as(Item)
           end
           serialize_items(cleaned)
-        end
-
-        def keyframes_name?(name : String) : Bool
-          name = name.downcase
-          name == "keyframes" || name.ends_with?("-keyframes")
         end
 
         # Parses a complex selector into compounds and combinators; nil
