@@ -40,15 +40,15 @@ module Hwaro
       # NFS/SMB shares, exFAT) where two quick saves can share a timestamp —
       # an mtime-only comparison would permanently miss the second save.
       #
-      # The third slot is a content digest for inputs whose edits force a full
+      # A content digest is kept for inputs whose edits force a full
       # rebuild. Those rebuilds re-run `build.hooks.pre`, and a hook rewriting
       # a file byte-identically could trigger itself forever (#755). The digest
       # suppresses those rewrites. Racy timestamps can carry a digest too (see
       # watch_digest).
       #
-      # The final slot is the resolved target of a symlink in a watched root.
-      # Retargeting can preserve both mtime and size, so it needs its own field.
-      alias FileStamp = {Time, Int64, String?, String?}
+      # Retargeting a symlink can preserve both mtime and size. Explicit-only
+      # sources are absent from the recursive scan, even within a watch root.
+      record FileStamp, mtime : Time, size : Int64, digest : String?, target : String?, explicit_only : Bool = false
 
       @builder : Core::Build::Builder
       @live_reload_handler : LiveReloadHandler?

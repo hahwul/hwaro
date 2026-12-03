@@ -133,7 +133,7 @@ module Hwaro
           next if old_stamp == new_stamp # unchanged (cheapest test first)
           next if hidden.call(path)
           if old_stamp
-            render_dependency = linked_asset_watch_path?(path) || data_sources.includes?(path) ||
+            render_dependency = new_stamp.explicit_only || linked_asset_watch_path?(path) || data_sources.includes?(path) ||
                                 (!!og_sources.try(&.includes?(path)) && extra_watch_root?(path))
             if watched_config_file?(path)
               # A config stamp that moved only because OUR OWN last build
@@ -159,29 +159,29 @@ module Hwaro
             else
               classify_modified(path, modified_content, modified_content_files, modified_templates, modified_static, modified_data)
             end
-          elsif watched_root_path?(path) || watched_config_file?(path)
+          elsif !new_stamp.explicit_only && (watched_root_path?(path) || watched_config_file?(path))
             # New file (exists now, didn't before)
             added_files << path
-          elsif @builder.include_source_stale?(path, new_stamp[2]) ||
-                Content::Processors::TemplateEngine.load_data_source_stale?(path, new_stamp[2]) ||
-                @builder.sass_import_stale?(path, new_stamp[2])
+          elsif @builder.include_source_stale?(path, new_stamp.digest) ||
+                Content::Processors::TemplateEngine.load_data_source_stale?(path, new_stamp.digest) ||
+                @builder.sass_import_stale?(path, new_stamp.digest)
             # A newly learned source only counts as changed if it moved
             # after the build read it and before this first scan.
-            classify_modified(path, modified_content, modified_content_files, modified_templates, modified_static, modified_data)
+            modified_data << path
           end
         end
 
         # --- Files that existed before but are now gone ---
-        old_mtimes.each_key do |path|
-          next if new_mtimes.has_key?(path) || hidden.call(path)
+        old_mtimes.each do |path, old_stamp|
+          # Forget explicit sources that the build stopped reading. A missing
+          # source it still reads keeps a stamp and is handled above.
+          next if new_mtimes.has_key?(path) || old_stamp.explicit_only || hidden.call(path)
           if linked_asset_watch_path?(path)
             # The fixed-root walk never published these inputs verbatim.
             # Rebuild their bundles without pruning a guessed static URL.
             modified_data << path
             next
           end
-          # An include source outside the roots leaves the snapshot when no
-          # page includes it any more; a deleted one keeps a MISSING_STAMP.
           removed_files << path if watched_root_path?(path) || watched_config_file?(path)
         end
 
@@ -541,7 +541,7 @@ module Hwaro
       # forward without re-reading files whose stamps are unchanged (see
       # watch_digest). Passing nil — the baseline scan, or a caller without a
       # previous snapshot — computes them fresh.
-      MISSING_STAMP = {Time::UNIX_EPOCH, -1_i64, nil, nil}
+      MISSING_DEPENDENCY = FileStamp.new(Time::UNIX_EPOCH, -1_i64, nil, nil, explicit_only: true)
 
       private def scan_mtimes(prev : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
         mtimes = {} of String => FileStamp
@@ -595,32 +595,33 @@ module Hwaro
               render_dependency = linked_asset_watch_path?(file) || data_sources.includes?(file) ||
                                   (og_sources.includes?(file) && extra_watch_root?(file))
               digest = watch_digest(file, info, prev, now_ms, racy, target, render_dependency)
-              mtimes[file] = {info.modification_time, info.size.to_i64, digest, target}
+              mtimes[file] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target)
             rescue ex
               Logger.debug "Failed to read file info for #{file}: #{ex.message}"
             end
           end
         end
 
-        # Stamp explicit dependencies outside the roots one by one. A Sass
-        # import inside a root can also be absent from the glob when it goes
-        # through a directory symlink, which the root walk does not follow.
-        sass_imports = @builder.sass_import_sources.to_set
-        dependencies = data_sources.concat(og_sources).concat(@builder.include_sources).concat(sass_imports)
+        # A dependency can be absent from the glob even inside a watch
+        # root, since the recursive walk skips directory symlinks.
+        dependencies = data_sources.concat(og_sources).concat(@builder.include_sources).concat(@builder.sass_import_sources)
         project_root = File.realpath(Dir.current) unless dependencies.empty?
+        output_dir : String? = nil
         dependencies.each do |path|
           next if mtimes.has_key?(path) || Server.watcher_ignored?(path)
-          inside_watch_root = watched_root_path?(path)
-          next if inside_watch_root && !sass_imports.includes?(path)
           next if Utils::PathUtils.absolute?(path) || Utils::PathUtils.escapes_parent?(path)
           begin
             info = File.info?(path)
             target = File.realpath(path) if info && info.file?
-            if info && target && project_root && Utils::PathUtils.within?(target, project_root)
-              mtimes[path] = {info.modification_time, info.size.to_i64, watch_digest(path, info, prev, now_ms, racy, target), target}
-            elsif !inside_watch_root
-              # Keep normal addition and removal handling for watched roots.
-              mtimes[path] = MISSING_STAMP
+            output_dir ||= @builder.context.try { |ctx| Utils::PathUtils.resolved_real_path(File.expand_path(ctx.options.output_dir)) }
+            if info && target && project_root && Utils::PathUtils.publishable_project_source?(target, project_root) &&
+               !(output_dir && Utils::PathUtils.within?(target, output_dir))
+              digest = watch_digest(path, info, prev, now_ms, racy, target, render_dependency: true)
+              mtimes[path] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target, explicit_only: true)
+            elsif !watched_root_path?(path) || prev.try(&.[path]?).try(&.explicit_only)
+              # Keep a missing dependency available for recovery. A path
+              # previously found by the glob still reports a regular removal.
+              mtimes[path] = MISSING_DEPENDENCY
             end
           rescue ex
             Logger.debug "Failed to read file info for #{path}: #{ex.message}"
@@ -654,7 +655,7 @@ module Hwaro
         watched_config_files.each do |cfg|
           info = File.info?(cfg)
           next if info.nil? || !info.type.file?
-          stamps[cfg] = {info.modification_time, info.size.to_i64, file_digest(cfg), nil}
+          stamps[cfg] = FileStamp.new(info.modification_time, info.size.to_i64, file_digest(cfg), nil)
         rescue ex
           Logger.debug "Failed to stamp #{cfg}: #{ex.message}"
         end
@@ -671,9 +672,9 @@ module Hwaro
           # config — or one whose file could not be hashed (nil digest) — is
           # NOT recorded, so the next poll reports it and the site rebuilds
           # with the new values.
-          next unless old[1] == stamp[1]
-          old_digest = old[2]
-          next if old_digest.nil? || old_digest != stamp[2]
+          next unless old.size == stamp.size
+          old_digest = old.digest
+          next if old_digest.nil? || old_digest != stamp.digest
           rewritten[path] = stamp
         end
         @config_rewritten_by_build = rewritten
@@ -726,9 +727,9 @@ module Hwaro
         mtime_ms = info.modification_time.to_unix_ms
         racy_now = !Core::Build::Cache.stable_mtime?(mtime_ms, now_ms)
         racy << file if racy_now
-        same = prev && (old = prev[file]?) && old[0] == info.modification_time && old[1] == info.size.to_i64 && old[3] == target
+        same = prev && (old = prev[file]?) && old.mtime == info.modification_time && old.size == info.size.to_i64 && old.target == target
         if same && !racy_now && !@racy_watch_paths.includes?(file)
-          digest = old.try(&.[2])
+          digest = old.try(&.digest)
           return digest if digest || !render_dependency
         end
         return unless racy_now || same || render_dependency || digest_watched?(file)
@@ -754,16 +755,17 @@ module Hwaro
       # full rebuild runs, exactly as before the digests existed.
       private def identical_rewrite?(path : String, old_stamp : FileStamp, new_stamp : FileStamp, render_dependency : Bool) : Bool
         return false unless render_dependency || digest_watched?(path)
-        return false unless old_stamp[1] == new_stamp[1] && old_stamp[3] == new_stamp[3]
+        return false unless old_stamp.size == new_stamp.size && old_stamp.target == new_stamp.target &&
+                            old_stamp.explicit_only == new_stamp.explicit_only
 
-        old_digest = old_stamp[2]
+        old_digest = old_stamp.digest
         # A scan can start hashing an already watched file after the build
         # discovers that a template or OG image reads it. Learning its digest
         # alone leaves the file's modification time, size and target intact.
-        if render_dependency && old_digest.nil? && new_stamp[2]
-          return old_stamp[0] == new_stamp[0]
+        if render_dependency && old_digest.nil? && new_stamp.digest
+          return old_stamp.mtime == new_stamp.mtime
         end
-        !old_digest.nil? && old_digest == new_stamp[2]
+        !old_digest.nil? && old_digest == new_stamp.digest
       end
     end
   end

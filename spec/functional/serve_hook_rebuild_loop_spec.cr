@@ -267,10 +267,10 @@ describe "serve hook rebuild-loop regression (#760)" do
             updated = contents.sub("Config Loop", "Second Loop")
             updated.should_not eq(contents)
             File.write(path, updated)
-            File.touch(path, before[path][0])
+            File.touch(path, before[path].mtime)
             after = server.hook_loop_scan(before)
-            after[path][0].should eq(before[path][0])
-            after[path][1].should eq(before[path][1])
+            after[path].mtime.should eq(before[path].mtime)
+            after[path].size.should eq(before[path].size)
             changes = server.hook_loop_detect_changes(before, after)
             changes.config_files.should eq([path])
             changes.needs_full_rebuild?.should be_true

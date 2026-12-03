@@ -1705,8 +1705,8 @@ module Hwaro
     class Server
       def test_detect_changes(old_mtimes : Hash(String, Time), new_mtimes : Hash(String, Time)) : ChangeSet
         detect_changes(
-          old_mtimes.transform_values { |t| {t, 0_i64, nil.as(String?), nil.as(String?)} },
-          new_mtimes.transform_values { |t| {t, 0_i64, nil.as(String?), nil.as(String?)} },
+          old_mtimes.transform_values { |t| FileStamp.new(t, 0_i64, nil, nil) },
+          new_mtimes.transform_values { |t| FileStamp.new(t, 0_i64, nil, nil) },
         )
       end
 
@@ -1796,8 +1796,8 @@ describe "Server#detect_changes" do
     server = Hwaro::Services::Server.new
     t1 = Time.utc(2025, 1, 1, 0, 0, 0)
 
-    old = {"content/posts/hello.md" => {t1, 10_i64, nil.as(String?), nil.as(String?)}}
-    new_m = {"content/posts/hello.md" => {t1, 42_i64, nil.as(String?), nil.as(String?)}}
+    old = {"content/posts/hello.md" => Hwaro::Services::Server::FileStamp.new(t1, 10_i64, nil, nil)}
+    new_m = {"content/posts/hello.md" => Hwaro::Services::Server::FileStamp.new(t1, 42_i64, nil, nil)}
 
     cs = server.test_detect_changes(old, new_m)
     cs.modified_content.should eq(["content/posts/hello.md"])
@@ -3247,8 +3247,8 @@ describe "watcher symlink and non-regular entry handling" do
           File.symlink("../sources/after.txt", "#{root}/replacement.tmp")
           File.rename("#{root}/replacement.tmp", path)
           after = server.test_scan_mtimes(before)
-          after[path][0].should eq(before[path][0])
-          after[path][1].should eq(before[path][1])
+          after[path].mtime.should eq(before[path].mtime)
+          after[path].size.should eq(before[path].size)
           server.test_detect_changes(before, after).all_changed_files.should eq([path])
         end
       end
