@@ -162,6 +162,8 @@ $brand: #336699;
 .a { border-color: color.scale(#336699, $lightness: -20%); }
 ```
 
+`color.adjust`, `color.scale`, `color.change`에는 `$space: rgb` 또는 `$space: hsl`을 전달할 수 있습니다. 색조를 조정할 때는 `deg`, `grad`, `rad`, `turn`을 도 단위로 변환합니다. `color.channel`은 CSS 출력 전에 소수점이 있는 RGB 성분을 읽을 수 있습니다.
+
 계산된 색상은 불투명하면 `#rrggbb`로, 그렇지 않으면 `rgba(r, g, b, a)`로 직렬화됩니다. *수정하지 않은* 색상은 작성한 철자를 그대로 유지하므로 `#FFF`는 `#FFF`로 남습니다.
 
 색상은 표기가 달라도 채널 값으로 비교됩니다. `#ffffff == #FFF`, `red == #f00`, `rgb(255, 0, 0) == #ff0000`은 모두 true입니다(dart-sass 시맨틱).

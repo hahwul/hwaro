@@ -275,6 +275,40 @@ describe "Sass colors" do
       css.should contain("h: #cc9966;")
       css.should contain("i: 51;")
     end
+
+    it "evaluates explicit HSL and RGB spaces without emitting Sass calls" do
+      css = compile(<<-SCSS)
+        @use "sass:color";
+        .a {
+          lightness: color.channel(color.adjust(hsl(220, 20%, 50%), $lightness: -5%, $space: hsl), "lightness", $space: hsl);
+          red: color.channel(color.scale(#336699, $red: 20%, $space: rgb), "red", $space: rgb);
+          hue: color.channel(color.change(hsl(221, 14%, 100%), $alpha: 0.4, $space: hsl), "hue", $space: hsl);
+          color: color.change(#336699, $red: 40%, $space: rgb);
+        }
+        SCSS
+      css.should eq(".a {\n  lightness: 45%;\n  red: 91.8;\n  hue: 221deg;\n  color: #666699;\n}\n")
+    end
+
+    it "converts angle units for hue adjustments and HWB colors" do
+      css = compile(<<-SCSS)
+        @use "sass:color";
+        .a {
+          adjust: color.adjust(red, $hue: 0.5turn, $space: HSL);
+          legacy: adjust-hue(red, 200grad);
+          hwb: color.hwb(0.5turn, 0%, 0%);
+        }
+        SCSS
+      css.should eq(".a {\n  adjust: aqua;\n  legacy: aqua;\n  hwb: aqua;\n}\n")
+    end
+
+    it "rejects a channel from a different explicit color space in SassScript" do
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, /doesn't have/) do
+        compile(<<-SCSS)
+          @use "sass:color";
+          @if color.adjust(red, $red: 1, $space: hsl) { .a { color: red; } }
+          SCSS
+      end
+    end
   end
 
   # ===========================================================================
