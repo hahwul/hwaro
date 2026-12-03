@@ -118,19 +118,17 @@ module Hwaro
         end
 
         private def self.map!(name : String, value : Value) : MapV
+          map_value?(value) ||
+            raise SoftEvalError.new("#{name}() expects a map, got #{value.to_css.inspect}")
+        end
+
+        private def self.map_value?(value : Value?) : MapV?
+          value = Expr.coerce(value.text) if value.is_a?(Raw)
           case value
           when MapV
             value
           when ListV
-            return MapV.new([] of MapEntry) if value.items.empty?
-            raise SoftEvalError.new("#{name}() expects a map, got #{value.to_css.inspect}")
-          when Raw
-            coerced = Expr.coerce(value.text)
-            return coerced if coerced.is_a?(MapV)
-            return MapV.new([] of MapEntry) if coerced.is_a?(ListV) && coerced.items.empty?
-            raise SoftEvalError.new("#{name}() expects a map, got #{value.to_css.inspect}")
-          else
-            raise SoftEvalError.new("#{name}() expects a map, got #{value.to_css.inspect}")
+            MapV.new([] of MapEntry) if value.items.empty?
           end
         end
 
@@ -762,32 +760,12 @@ module Hwaro
           "get" => Fn.new do |args, kwargs|
             args = args_with_kwargs("map.get", args, kwargs, %w[map key])
             arity!("map-get", args, 2, Int32::MAX)
-            value = args[0].as(Value)
-            # Extra keys drill into nested maps (dart-sass semantics); a
-            # missing intermediate yields null, not an error.
-            args[1..].each do |key|
-              if value.is_a?(NullV)
-                break
-              end
-              value = map!("map-get", value)[key]? || NullV.new
-            end
-            value
+            map_lookup(map!("map-get", args[0]), args[1..]) || NullV.new
           end,
           "has-key" => Fn.new do |args, kwargs|
             args = args_with_kwargs("map.has-key", args, kwargs, %w[map key])
             arity!("map-has-key", args, 2, Int32::MAX)
-            value = args[0].as(Value)
-            found_all = true
-            args[1..].each do |key|
-              map = value.as?(MapV) ||
-                    (value.is_a?(Raw) ? Expr.coerce(value.text).as?(MapV) : nil)
-              unless map && (found = map[key]?)
-                found_all = false
-                break
-              end
-              value = found
-            end
-            BoolV.new(found_all)
+            BoolV.new(!map_lookup(args[0], args[1..]).nil?)
           end,
           "keys" => Fn.new do |args, kwargs|
             args = args_with_kwargs("map.keys", args, kwargs, %w[map])
@@ -801,18 +779,14 @@ module Hwaro
           end,
           "merge" => Fn.new do |args, kwargs|
             args = args_with_kwargs("map.merge", args, kwargs, %w[map1 map2])
-            arity!("map-merge", args, 2)
+            arity!("map-merge", args, 2, Int32::MAX)
             base = map!("map-merge", args[0])
-            overlay = map!("map-merge", args[1])
-            entries = base.entries.dup
-            overlay.entries.each do |entry|
-              if idx = entries.index(&.key.eq?(entry.key))
-                entries[idx] = entry
-              else
-                entries << entry
-              end
-            end
-            MapV.new(entries)
+            overlay = map!("map-merge", args[-1])
+            next map_merge(base, overlay) if args.size == 2
+
+            keys = args[1...-1]
+            existing = map_value?(map_lookup(base, keys)) || MapV.new([] of MapEntry)
+            map_set(base, keys, map_merge(existing, overlay))
           end,
           "remove" => Fn.new do |args, kwargs|
             args = args_with_kwargs("map.remove", args, kwargs, %w[map key])
@@ -822,7 +796,7 @@ module Hwaro
             MapV.new(base.entries.reject { |e| keys.any?(&.eq?(e.key)) })
           end,
           "set" => Fn.new do |args, kwargs|
-            no_kwargs!("map.set", kwargs)
+            args = args_with_kwargs("map.set", args, kwargs, %w[map key value])
             arity!("map.set", args, 3, Int32::MAX)
             # Intermediate keys drill into (or create) nested maps.
             map_set(map!("map.set", args[0]), args[1...-1], args[-1])
@@ -830,7 +804,7 @@ module Hwaro
           "deep-merge" => Fn.new do |args, kwargs|
             args = args_with_kwargs("map.deep-merge", args, kwargs, %w[map1 map2])
             arity!("map.deep-merge", args, 2)
-            map_deep_merge(map!("map.deep-merge", args[0]), map!("map.deep-merge", args[1]))
+            map_merge(map!("map.deep-merge", args[0]), map!("map.deep-merge", args[1]), deep: true)
           end,
           # `map.deep-remove($map, $key, $keys...)` — the deep sibling of
           # `map.remove`, drilling through intermediate keys. Missing while
@@ -845,6 +819,16 @@ module Hwaro
           end,
         }
 
+        # A missing or non-map intermediate value has no nested keys. A
+        # present null at the last key still counts for map.has-key().
+        private def self.map_lookup(value : Value, keys : Array(Value)) : Value?
+          keys.each do |key|
+            return unless found = map_value?(value).try(&.[key]?)
+            value = found
+          end
+          value
+        end
+
         # Remove `keys[-1]` from the nested map reached by `keys[0..-2]`.
         # A key path that does not resolve to a map leaves the map untouched
         # (dart-sass semantics).
@@ -853,12 +837,11 @@ module Hwaro
           return MapV.new(map.entries.reject(&.key.eq?(key))) if keys.size == 1
           idx = map.entries.index(&.key.eq?(key))
           return map unless idx
-          inner = map.entries[idx].value
-          inner_map = inner.as?(MapV) ||
-                      (inner.is_a?(Raw) ? Expr.coerce(inner.text).as?(MapV) : nil)
-          return map unless inner_map
+          entry = map.entries[idx]
+          inner_map = map_value?(entry.value)
+          return map if inner_map.nil? || inner_map.entries.empty?
           entries = map.entries.dup
-          entries[idx] = MapEntry.new(key, map_deep_remove(inner_map, keys[1..]))
+          entries[idx] = MapEntry.new(entry.key, map_deep_remove(inner_map, keys[1..]))
           MapV.new(entries)
         end
 
@@ -869,28 +852,27 @@ module Hwaro
             if keys.size == 1
               value
             else
-              inner = map[key]?
-              inner_map = inner.as?(MapV) ||
-                          (inner.is_a?(Raw) ? Expr.coerce(inner.text).as?(MapV) : nil) ||
-                          MapV.new([] of MapEntry)
+              inner_map = map_value?(map[key]?) || MapV.new([] of MapEntry)
               map_set(inner_map, keys[1..], value)
             end
           if idx = entries.index(&.key.eq?(key))
-            entries[idx] = MapEntry.new(key, replacement)
+            entries[idx] = MapEntry.new(entries[idx].key, replacement)
           else
             entries << MapEntry.new(key, replacement)
           end
           MapV.new(entries)
         end
 
-        private def self.map_deep_merge(base : MapV, overlay : MapV) : MapV
+        private def self.map_merge(base : MapV, overlay : MapV, deep : Bool = false) : MapV
           entries = base.entries.dup
           overlay.entries.each do |entry|
-            idx = entries.index(&.key.eq?(entry.key))
-            if idx && (existing = entries[idx].value.as?(MapV)) && (incoming = entry.value.as?(MapV))
-              entries[idx] = MapEntry.new(entry.key, map_deep_merge(existing, incoming))
-            elsif idx
-              entries[idx] = entry
+            if idx = entries.index(&.key.eq?(entry.key))
+              existing = entries[idx]
+              value = entry.value
+              if deep && (left = map_value?(existing.value)) && (right = map_value?(value))
+                value = map_merge(left, right, deep: true)
+              end
+              entries[idx] = MapEntry.new(existing.key, value)
             else
               entries << entry
             end

@@ -184,6 +184,48 @@ describe "Sass framework compatibility" do
     css.should contain("m: (a: (b: 1, c: 2));")
   end
 
+  it "treats scalar intermediate keys as missing without emitting a Sass call" do
+    css = compile(<<-SCSS)
+      @use "sass:map";
+      .a {
+        omitted: map.get((a: 1), a, b);
+        absent: inspect(map.get((a: 1), a, b));
+        present: map.has-key((a: null), a);
+      }
+      SCSS
+    css.should eq(".a {\n  absent: null;\n  present: true;\n}\n")
+  end
+
+  it "merges at a nested key, including missing or scalar branches" do
+    css = compile(<<-SCSS)
+      @use "sass:map";
+      $base: ("theme": (keep: 1, overwrite: 2), scalar: 3);
+      .a {
+        merged: inspect(map.merge($base, theme, (overwrite: 9, extra: 4)));
+        created: inspect(map.merge($base, scalar, missing, (extra: 4)));
+        defaulted: inspect(map-merge((theme: ()), theme, (extra: 4)));
+      }
+      SCSS
+    css.should contain(%(merged: ("theme": (keep: 1, overwrite: 9, extra: 4), scalar: 3);))
+    css.should contain(%(created: ("theme": (keep: 1, overwrite: 2), scalar: (missing: (extra: 4)));))
+    css.should contain("defaulted: (theme: (extra: 4));")
+  end
+
+  it "keeps key spelling during map updates and does not erase a nested map with an empty map" do
+    css = compile(<<-SCSS)
+      @use "sass:map";
+      $base: ("theme": (gap: 1, width: 2), scalar: 3);
+      .a {
+        merged: inspect(map.deep-merge($base, (theme: (), scalar: ())));
+        updated: inspect(map.set($map: $base, $key: theme, $value: false));
+        removed: inspect(map.deep-remove($base, theme, gap));
+      }
+      SCSS
+    css.should contain(%(merged: ("theme": (gap: 1, width: 2), scalar: ());))
+    css.should contain(%(updated: ("theme": false, scalar: 3);))
+    css.should contain(%(removed: ("theme": (width: 2), scalar: 3);))
+  end
+
   # ===========================================================================
   # Value-model fixes
   # ===========================================================================
