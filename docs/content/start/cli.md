@@ -136,6 +136,7 @@ Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`,
 Nested files under `templates/shortcodes/` keep their directory structure.
 
 Hwaro resolves the selected ref to a commit and downloads every scaffold file from that commit, even if the branch changes during the download.
+If GitHub truncates the recursive file listing, Hwaro walks the selected scaffold directories individually. If a directory listing is still incomplete, initialization stops before writing any files.
 
 If the remote supplies a `config.toml`, its language settings and translation
 files are kept. `--include-multilingual` takes effect when Hwaro generates
