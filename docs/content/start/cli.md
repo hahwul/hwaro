@@ -134,6 +134,7 @@ A malformed remote URL exits with `HWARO_E_USAGE` before creating any files.
 Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`, `archetypes/`, and content structure from the repository. Pages with TOML, YAML, or JSON front matter keep the metadata and drop the body. Pages without front matter keep their Markdown. A `/tree/<branch>/` URL fetches that branch. Otherwise, the repository's default branch is used. If any file fails to download, init exits with `HWARO_E_NETWORK` before writing files. Set the `GITHUB_TOKEN` environment variable to avoid API rate limits or to fetch from a private repository.
 
 Nested files under `templates/shortcodes/` keep their directory structure.
+Percent sequences in repository filenames are preserved, so `logo%20dark.svg` and `logo dark.svg` remain separate files.
 
 Hwaro resolves the selected ref to a commit and downloads every scaffold file from that commit, even if the branch changes during the download.
 

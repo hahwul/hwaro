@@ -50,7 +50,7 @@ module Hwaro
       # Sanitize path to prevent directory traversal and normalize separators
       #
       # This method performs the following operations:
-      # 1. URL-decodes the path (repeated until stable to catch double-encoding)
+      # 1. By default, URL-decodes the path (repeated until stable to catch double-encoding)
       # 2. Removes null bytes
       # 3. Splits into segments and rejects traversal components
       # 4. Rejoins with "/" separator
@@ -60,8 +60,14 @@ module Hwaro
       #   sanitize_path("%2Ffoo%2Fbar")      # => "foo/bar"
       #   sanitize_path("....//etc/passwd")  # => "etc/passwd"
       #   sanitize_path("notes/v1..v2")      # => "notes/v1..v2"
-      def sanitize_path(path : String) : String
-        split_safe_segments(normalize_separators(path))[0].join("/")
+      def sanitize_path(path : String, *, decode_percent : Bool = true) : String
+        if decode_percent
+          split_safe_segments(normalize_separators(path))[0].join("/")
+        else
+          # Paths from Git trees contain literal filename characters.
+          cleaned = path.delete('\u0000').scrub.tr("\\", "/")
+          collect_safe_segments(cleaned.split('/'))[0].join("/")
+        end
       end
 
       # Fold every separator spelling this input might carry — percent-encoded

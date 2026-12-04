@@ -496,6 +496,19 @@ describe "Remote scaffold fetching" do
     MovingBranchRemote.calls.should contain("file:#{FetchStubRemote::MAIN_REVISION}:templates/page.html")
   end
 
+  it "keeps literal percent sequences distinct from decoded-looking filenames" do
+    FetchStubRemote.file_bodies = {
+      "static/logo%20dark.svg" => "percent filename",
+      "static/logo dark.svg"   => "space filename",
+    }
+
+    remote = FetchStubRemote.new("github:o/r")
+
+    remote.static_files.should eq({"logo%20dark.svg" => "percent filename", "logo dark.svg" => "space filename"})
+  ensure
+    FetchStubRemote.file_bodies = {} of String => String
+  end
+
   it "fails the scaffold instead of writing empty files when a download fails" do
     FetchStubRemote.calls.clear
     FetchStubRemote.failing = Set{"templates/page.html"}
