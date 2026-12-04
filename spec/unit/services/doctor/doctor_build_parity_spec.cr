@@ -295,6 +295,48 @@ describe Hwaro::Services::Doctor do
   end
 
   describe "URL-valued config paths" do
+    it "finds images whose URL percent-encodes filename characters" do
+      Dir.mktmpdir do |dir|
+        parity_site(dir, <<-TOML)
+          [og]
+          default_image = "/social%20card.png?v=2"
+
+          [pwa]
+          enabled = true
+          icons = ["/icon%2520small.png"]
+          TOML
+        write_file(dir, "static/social card.png")
+        write_file(dir, "static/icon%20small.png")
+
+        Dir.cd(dir) { ids_for(dir).should_not contain("config-path-missing") }
+      end
+    end
+
+    it "reports an image excluded from the static copy" do
+      Dir.mktmpdir do |dir|
+        parity_site(dir, <<-TOML)
+          [og]
+          default_image = "/covers/og.png"
+
+          [pwa]
+          enabled = true
+          icons = ["static/private/icon.png"]
+
+          [static]
+          exclude = ["covers", "private/**"]
+          TOML
+        write_file(dir, "static/covers/og.png")
+        write_file(dir, "static/private/icon.png")
+
+        Dir.cd(dir) do
+          messages = issues_with(dir, "config-path-missing").map(&.message)
+          messages.size.should eq(2)
+          messages[0].should contain("[og] default_image: /covers/og.png")
+          messages[1].should contain("[pwa] icons[0]: static/private/icon.png")
+        end
+      end
+    end
+
     it "reports a static/-prefixed og default_image (it publishes without the prefix)" do
       Dir.mktmpdir do |dir|
         parity_site(dir, "[og]\ndefault_image = \"static/img/og.png\"\n")

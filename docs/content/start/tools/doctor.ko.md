@@ -70,7 +70,8 @@ hwaro doctor --json
     게시하는 파일, 즉 `static/`(사이트 루트로 복사됨) 아래의 파일,
     `[content.files]`가 게시하는 `content/` 파일, 또는 마지막 빌드 출력의 파일을
     가리켜야 합니다. `default_image`에 `static/` 접두사를 붙이면 파일이
-    접두사 없이 게시되므로 이를 보고합니다.
+    접두사 없이 게시되므로 이를 보고합니다. 파일명을 확인할 때 URL의 퍼센트
+    인코딩을 해석하고 `[static]`의 제외 규칙을 적용합니다.
   - `[auto_includes] dirs`는 빌드와 마찬가지로 `static/` 아래에서 찾습니다.
 - 빌드가 컴파일하지 않는 SCSS 소스 (루트 `sass/` 디렉터리, 또는 `[sass]`가
   꺼진 상태의 `static/` 아래 엔트리 파일)

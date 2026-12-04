@@ -72,6 +72,8 @@ hwaro doctor --json
     `content/` file that `[content.files]` publishes, or a file in the last
     build output. A `static/` prefix on `default_image` is reported, because the
     file publishes without it.
+    Doctor resolves percent-encoded filename characters and applies `[static]`
+    exclusions when looking for a published file.
   - `[auto_includes] dirs` are looked up under `static/`, as the build does.
 - SCSS sources the build never compiles (a root `sass/` directory, or entry
   files under `static/` while `[sass]` is off)

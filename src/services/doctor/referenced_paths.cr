@@ -55,22 +55,37 @@ module Hwaro
         stripped = stripped.lchop("static/") if strip_static
         url_path = stripped.lchop("/")
         return false if url_path.empty?
-        return false if File.file?(File.join(@static_dir, url_path)) ||
-                        published_content_file?(config, url_path) ||
-                        oracle.exists?(url_path)
 
-        # A `static/` prefix on a file that exists is a spelling mistake, not
-        # a missing build: say how to fix it, and keep the build-output
-        # advisory out of it (the return value).
-        if url_path.starts_with?("static/") && File.file?(File.join(@static_dir, url_path.lchop("static/")))
-          issues << Issue.new(id: "config-path-missing", level: :warning, category: "config", file: @config_path,
-            message: "#{label}: #{value} — the value is a URL path, so it points at /#{url_path}; the file publishes at /#{url_path.lchop("static/")} (drop the static/ prefix)")
-          return false
+        # The browser decodes a URL path once. Keep the original URL for
+        # diagnostics and decode only the path we pass to the filesystem.
+        relative = URI.decode(url_path)
+        if relative.valid_encoding? && !relative.includes?('\0') &&
+           !Utils::PathUtils.absolute?(relative) && !Utils::PathUtils.escapes_parent?(relative)
+          return false if published_static_file?(config, relative) ||
+                          published_content_file?(config, relative) ||
+                          oracle.exists?(relative)
+
+          # A published static file with a redundant prefix needs a URL
+          # correction. The old prefix check also accepted excluded files.
+          if url_path.starts_with?("static/") && published_static_file?(config, relative.lchop("static/"))
+            issues << Issue.new(id: "config-path-missing", level: :warning, category: "config", file: @config_path,
+              message: "#{label}: #{value} — the value is a URL path, so it points at /#{url_path}; the file publishes at /#{url_path.lchop("static/")} (drop the static/ prefix)")
+            return false
+          end
         end
 
         issues << Issue.new(id: "config-path-missing", level: :warning, category: "config", file: @config_path,
           message: "#{label}: #{value} — no file under #{@static_dir}/ or #{@content_dir}/ publishes at /#{url_path}")
         true
+      end
+
+      private def published_static_file?(config : Models::Config, relative : String) : Bool
+        return false if config.static.excluded?(relative) || config.sass_source?(relative)
+        return false if Utils::FileSafe.temp_name?(File.basename(relative))
+
+        path = File.join(@static_dir, relative)
+        return false unless Utils::PathUtils.file?(path)
+        !File.symlink?(path) || Utils::PathUtils.publishable_project_source?(path, File.dirname(@config_path))
       end
 
       # A non-markdown file under `content/` is copied to the same relative
