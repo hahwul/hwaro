@@ -62,7 +62,8 @@ module Hwaro
       # Returns the path where the scaffold was written.
       def run(options : Config::Options::InitOptions) : String
         scaffold = if remote = options.scaffold_remote
-                     Scaffolds::Remote.new(remote)
+                     preflight_remote_target!(options)
+                     fetch_remote_scaffold(remote)
                    else
                      Scaffolds::Registry.get(options.scaffold)
                    end
@@ -82,6 +83,35 @@ module Hwaro
           options.site_title,
           options.from_wizard
         )
+      end
+
+      private def fetch_remote_scaffold(source : String) : Scaffolds::Base
+        Scaffolds::Remote.new(source)
+      end
+
+      private def preflight_remote_target!(options : Config::Options::InitOptions) : Nil
+        path = options.path
+        if options.clean
+          clean_target(path, remove: false)
+        elsif !options.force
+          require_empty_target!(path)
+        end
+
+        # Check the same path components mkdir_p would create, without
+        # resolving away symlinks or writing anything before the download.
+        current = Path[path]
+        until Dir.exists?(current)
+          if File.info?(current, follow_symlinks: false)
+            raise Hwaro::HwaroError.new(
+              code: Hwaro::Errors::HWARO_E_IO,
+              message: "Cannot create project directory '#{path}': '#{current}' is not a directory.",
+              hint: "Choose a directory path without files or broken symlinks in its way.",
+            )
+          end
+          parent = current.parent
+          break if parent == current
+          current = parent
+        end
       end
 
       private def run_with_scaffold(
@@ -127,13 +157,7 @@ module Hwaro
         # --clean wipes the dir up front; --force allows non-empty target but
         # keeps any existing files in place (only adds missing scaffold files).
         # Neither blindly overwrites user content.
-        unless force || clean || occupied_entries(target_path).empty?
-          raise Hwaro::HwaroError.new(
-            code: Hwaro::Errors::HWARO_E_USAGE,
-            message: "Directory '#{target_path}' is not empty.",
-            hint: "Use --force to proceed (keeps existing files, adds missing scaffold files), or --clean to remove existing files first.",
-          )
-        end
+        require_empty_target!(target_path) unless force || clean
 
         # The wizard already rendered the heading and a scaffold/title receipt;
         # printing them again here would double the header beat. The TTY form
@@ -459,7 +483,17 @@ module Hwaro
         end
       end
 
-      private def clean_target(requested_path : String) : String
+      private def require_empty_target!(target_path : String) : Nil
+        return if occupied_entries(target_path).empty?
+
+        raise Hwaro::HwaroError.new(
+          code: Hwaro::Errors::HWARO_E_USAGE,
+          message: "Directory '#{target_path}' is not empty.",
+          hint: "Use --force to proceed (keeps existing files, adds missing scaffold files), or --clean to remove existing files first.",
+        )
+      end
+
+      private def clean_target(requested_path : String, *, remove : Bool = true) : String
         existing = Dir.exists?(requested_path)
         expanded_path = File.expand_path(requested_path)
         real_path = existing ? File.realpath(requested_path) : Hwaro::Utils::PathUtils.resolved_real_path(requested_path)
@@ -502,6 +536,8 @@ module Hwaro
             hint: "Choose a project directory that does not contain a repository, worktree or submodule.",
           )
         end
+
+        return target_path unless remove
 
         Logger.info "Cleaning #{entries.size} existing entr#{entries.size == 1 ? "y" : "ies"} from '#{target_path}'..."
         entries.each_with_index do |entry, removed|

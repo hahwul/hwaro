@@ -925,6 +925,80 @@ describe Hwaro::Services::Initializer do
   end
 end
 
+class UnavailableRemoteInitializer < Hwaro::Services::Initializer
+  REMOTE_SOURCE = "github:o/r"
+
+  getter fetched = false
+
+  private def fetch_remote_scaffold(source : String) : Hwaro::Services::Scaffolds::Base
+    @fetched = true
+    raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_NETWORK, message: "Stub remote is unavailable")
+  end
+end
+
+describe "Hwaro::Services::Initializer remote target preflight" do
+  it "rejects an occupied destination before fetching the remote scaffold" do
+    Dir.mktmpdir do |target|
+      existing = File.join(target, "notes.txt")
+      File.write(existing, "keep me")
+      initializer = UnavailableRemoteInitializer.new
+      options = Hwaro::Config::Options::InitOptions.new(path: target, scaffold_remote: UnavailableRemoteInitializer::REMOTE_SOURCE)
+
+      error = expect_raises(Hwaro::HwaroError, /is not empty/) { initializer.run(options) }
+      error.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+      initializer.fetched.should be_false
+      File.read(existing).should eq("keep me")
+    end
+  end
+
+  it "rejects an existing file in the destination path even with --force" do
+    Dir.mktmpdir do |dir|
+      existing = File.join(dir, "file")
+      File.write(existing, "keep me")
+      [existing, File.join(existing, "nested", "site")].each do |target|
+        initializer = UnavailableRemoteInitializer.new
+        options = Hwaro::Config::Options::InitOptions.new(path: target, force: true, scaffold_remote: UnavailableRemoteInitializer::REMOTE_SOURCE)
+
+        error = expect_raises(Hwaro::HwaroError, /Cannot create project directory/) { initializer.run(options) }
+        error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+        initializer.fetched.should be_false
+      end
+      File.read(existing).should eq("keep me")
+    end
+  end
+
+  it "refuses to clean a directory containing a Git worktree before fetching" do
+    Dir.mktmpdir do |target|
+      nested = File.join(target, "nested")
+      Dir.mkdir(nested)
+      git_file = File.join(nested, ".git")
+      File.write(git_file, "gitdir: somewhere")
+      initializer = UnavailableRemoteInitializer.new
+      options = Hwaro::Config::Options::InitOptions.new(path: target, clean: true, scaffold_remote: UnavailableRemoteInitializer::REMOTE_SOURCE)
+
+      error = expect_raises(Hwaro::HwaroError, /target contains a .git entry/) { initializer.run(options) }
+      error.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+      initializer.fetched.should be_false
+      File.read(git_file).should eq("gitdir: somewhere")
+    end
+  end
+
+  it "leaves an existing --clean destination intact when the download fails" do
+    Dir.mktmpdir do |target|
+      existing = File.join(target, "notes.txt")
+      File.write(existing, "keep me")
+      initializer = UnavailableRemoteInitializer.new
+      options = Hwaro::Config::Options::InitOptions.new(path: target, clean: true, scaffold_remote: UnavailableRemoteInitializer::REMOTE_SOURCE)
+
+      error = expect_raises(Hwaro::HwaroError, /Stub remote is unavailable/) { initializer.run(options) }
+      error.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
+      initializer.fetched.should be_true
+      Dir.children(target).should eq(["notes.txt"])
+      File.read(existing).should eq("keep me")
+    end
+  end
+end
+
 describe "Hwaro::Services::Initializer --init audit regressions" do
   it "--force --full-config leaves an existing config.toml untouched" do
     Dir.mktmpdir do |dir|

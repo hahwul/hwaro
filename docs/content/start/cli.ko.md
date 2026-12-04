@@ -129,6 +129,7 @@ hwaro init my-site --scaffold https://github.com/user/repo/tree/main/docs
 ```
 
 원격 URL 형식이 잘못되면 파일을 만들기 전에 `HWARO_E_USAGE` 오류로 종료합니다.
+Hwaro는 스캐폴드를 내려받기 전에 로컬 대상 경로를 확인합니다. `--clean`을 지정해도 다운로드가 성공한 뒤에만 기존 파일을 삭제합니다.
 
 원격 스캐폴드는 저장소에서 `config.toml`, `templates/`, `static/`,
 `data/`, `i18n/`, `archetypes/`, 콘텐츠 구조를 가져옵니다. TOML, YAML 또는 JSON
