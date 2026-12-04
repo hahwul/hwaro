@@ -90,9 +90,10 @@ Beyond per-file checksums, Hwaro tracks what each page actually depends on:
   pages it fetches with a literal `get_page(path="…")`, and the URLs its `@/`
   links resolve to. Retitling a post re-renders the pages whose "next" link
   names it; changing a page's `slug` re-renders every page linking to it with
-  `@/`.
+  `@/`. The cache distinguishes metadata types, such as the number `1`
+  and the string `"1"`, and date offsets that change a displayed date.
 - **Listings** — a page whose template closure loops over the page or section
-  set (`site.pages`, `paginate`, `get_section`, a `get_page` with a computed
+  set (`site.pages`, `site["pages"]`, `paginate`, `get_section`, a `get_page` with a computed
   path, …) re-renders when that set changes. The closure includes the
   shortcode templates the page's content calls and its output-format
   templates, so a `{{ recent() }}` shortcode listing posts counts too.

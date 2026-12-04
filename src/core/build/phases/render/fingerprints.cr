@@ -40,6 +40,11 @@ module Hwaro::Core::Build::Phases::Render
 
   LISTING_PAGE_MARKERS    = PAGE_SET_MARKERS - MENU_SET_MARKERS
   LISTING_SECTION_MARKERS = SECTION_SET_MARKERS - MENU_SET_MARKERS
+  # Section, taxonomy and author objects can expose a pages collection too.
+  PAGES_ACCESS_RE = /(?:\.\s+pages\b|[\w)\]]\s*\[\s*["']pages["']\s*\]|\|\s*attr\s*\(\s*["']pages["']\s*\))/
+  # Literal accesses capture the field. A computed subscript or attr()
+  # ends at the opening delimiter and may select any site collection.
+  SITE_ACCESS_RE = /\bsite\s*(?:\.\s*(\w+)|\[\s*["']([^"']*)["']\s*\]|\|\s*attr\s*\(\s*["']([^"']*)["']\s*\)|(\[|\|\s*attr\s*\())/
 
   # `get_page(path="about.md")` reads ONE other page. With a literal path
   # that page is known up front, so a reader depends on it alone (the
@@ -57,18 +62,35 @@ module Hwaro::Core::Build::Phases::Render
     menu : Bool,
     taxonomy_slug : Bool,
     lookup : Bool,
-    asset_url : Bool = false
+    asset_url : Bool = false do
+    def cache_dependencies : Tuple(Bool, Bool)
+      {page || menu || taxonomy_slug, section || menu}
+    end
+  end
 
   # Projection scan of one closure source blob for the serve fan-out. Same
   # closure (and same tracking-off fallback) as `listing_template_deps`,
   # split by projection — see the marker constants above.
   private def listing_set_deps_for(blob : String) : ListingSetDeps
+    page = LISTING_PAGE_MARKERS.any? do |marker|
+      marker == "get_taxonomy" ? GET_TAXONOMY_RE.matches?(blob) : blob.includes?(marker)
+    end || dynamic_get_page?(blob) || blob.matches?(PAGES_ACCESS_RE)
+    section = LISTING_SECTION_MARKERS.any? { |marker| blob.includes?(marker) }
+    menu = MENU_SET_MARKERS.any? { |marker| blob.includes?(marker) }
+    if blob.includes?("site")
+      blob.scan(SITE_ACCESS_RE) do |access|
+        case access[1]? || access[2]? || access[3]?
+        when "pages", "authors", "taxonomies" then page = true
+        when "sections"                       then section = true
+        when "menus"                          then menu = true
+        when nil                              then page = section = menu = true
+        end
+      end
+    end
     ListingSetDeps.new(
-      page: LISTING_PAGE_MARKERS.any? do |marker|
-        marker == "get_taxonomy" ? GET_TAXONOMY_RE.matches?(blob) : blob.includes?(marker)
-      end || dynamic_get_page?(blob),
-      section: LISTING_SECTION_MARKERS.any? { |marker| blob.includes?(marker) },
-      menu: MENU_SET_MARKERS.any? { |marker| blob.includes?(marker) },
+      page: page,
+      section: section,
+      menu: menu,
       taxonomy_slug: blob.includes?(TAXONOMY_URL_MARKER),
       lookup: !get_page_targets(blob).empty?,
       asset_url: ASSET_URL_MARKERS.any? { |marker| blob.includes?(marker) },
@@ -192,11 +214,12 @@ module Hwaro::Core::Build::Phases::Render
     end
 
     blob = closure_blob(roots, templates)
-    page_dep, section_dep = listing_set_flags(blob)
+    listing = listing_set_deps_for(blob)
+    page_dep, section_dep = listing.cache_dependencies
     scan = PageTemplateScan.new(
       page_set: page_dep,
       section_set: section_dep,
-      listing: listing_set_deps_for(blob),
+      listing: listing,
       relations: RelationDeps.new(
         neighbors: blob.matches?(RELATION_NEIGHBOR_RE),
         series: RELATION_SERIES_MARKERS.any? { |m| blob.includes?(m) },
@@ -371,12 +394,7 @@ module Hwaro::Core::Build::Phases::Render
   # Returns {depends_on_page_set, depends_on_section_set}. With dependency
   # tracking off, conservatively scans all templates.
   private def listing_template_deps(entry_template : String, templates : Hash(String, String)) : Tuple(Bool, Bool)
-    listing_set_flags(listing_closure_blob(entry_template, templates))
-  end
-
-  private def listing_set_flags(blob : String) : Tuple(Bool, Bool)
-    {PAGE_SET_MARKERS.any? { |m| blob.includes?(m) } || dynamic_get_page?(blob),
-     SECTION_SET_MARKERS.any? { |m| blob.includes?(m) }}
+    listing_set_deps_for(listing_closure_blob(entry_template, templates)).cache_dependencies
   end
 
   # Receivers that name the CURRENT page (or site-level config), never
@@ -446,7 +464,7 @@ module Hwaro::Core::Build::Phases::Render
       # Tracking off: listing_template_deps already scans every template, so
       # a page-set marker anywhere makes the whole set the listing surface.
       blob = templates.values.join("\n")
-      page_dep, section_dep = listing_set_flags(blob)
+      page_dep, section_dep = listing_set_deps_for(blob).cache_dependencies
       return (page_dep || section_dep) ? blob : ""
     end
 
@@ -519,8 +537,14 @@ module Hwaro::Core::Build::Phases::Render
     when Array
       Utils::DigestUtils.update_length_prefixed(digest, "a#{value.size}")
       value.each { |item| digest_extra_value(digest, item) }
-    else
-      Utils::DigestUtils.update_length_prefixed(digest, value.to_s)
+    when String
+      Utils::DigestUtils.update_length_prefixed(digest, "s#{value}")
+    when Bool
+      Utils::DigestUtils.update_length_prefixed(digest, "b#{value}")
+    when Int64
+      Utils::DigestUtils.update_length_prefixed(digest, "i#{value}")
+    when Float64
+      Utils::DigestUtils.update_length_prefixed(digest, "f#{value}")
     end
   end
 
@@ -564,8 +588,8 @@ module Hwaro::Core::Build::Phases::Render
     fp_value(digest, p.url)
     fp_value(digest, p.title)
     fp_value(digest, p.description || "")
-    fp_value(digest, (p.date.try(&.to_unix) || 0_i64).to_s)
-    fp_value(digest, (p.updated.try(&.to_unix) || 0_i64).to_s)
+    fp_date(digest, p.date)
+    fp_date(digest, p.updated)
     fp_value(digest, p.weight.to_s)
     fp_value(digest, p.draft ? "1" : "0")
     # `render` decides whether the page writes a file at all, and a page
@@ -635,6 +659,18 @@ module Hwaro::Core::Build::Phases::Render
     end
   end
 
+  # Keep the offset a template formats and distinguish an absent date
+  # from the Unix epoch. to_rfc3339 alone would normalize to UTC.
+  private def fp_date(digest : ::Digest, time : Time?) : Nil
+    if time
+      fp_value(digest, time.to_unix.to_s)
+      fp_value(digest, time.nanosecond.to_s)
+      fp_value(digest, time.offset.to_s)
+    else
+      fp_value(digest, "")
+    end
+  end
+
   # Fingerprint the section set — the metadata nav/menus and section-set
   # consumers render: identity fields plus `render`, `redirect_to`, `date`,
   # `sort_by`, `reverse`, `transparent`, `paginate`, `translation_key` and
@@ -655,7 +691,7 @@ module Hwaro::Core::Build::Phases::Render
       fp_value(digest, s.url)
       fp_value(digest, s.title)
       fp_value(digest, s.description || "")
-      fp_value(digest, (s.date.try(&.to_unix) || 0_i64).to_s)
+      fp_date(digest, s.date)
       fp_value(digest, s.draft ? "1" : "0")
       # A headless or redirecting section leaves its parent's listing and
       # the sitemap (`fp_page` folds the same gates for pages).

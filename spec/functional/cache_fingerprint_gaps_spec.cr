@@ -108,6 +108,88 @@ describe "cache: page-set fingerprint covers listing-rendered front matter (C1)"
   end
 end
 
+describe "cache: template dependency and value fingerprints" do
+  {
+    {"a literal subscript", "", %(site [ "pages" ])},
+    {"a computed subscript", %({% set key = "ges" %}), %(site["pa" ~ key])},
+    {"a spaced dot", "", "site . pages"},
+    {"the attr filter", "", %(site | attr("pages"))},
+  }.each do |label, binding, access|
+    it "refreshes a separate listing that reads site pages through #{label}" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          fp_listing_project("")
+          File.write("templates/index.html", %(#{binding}{% for p in #{access} %}[{{ p.title }}]{% endfor %}))
+          File.write("content/posts/item.md", "---\ntitle: Before\n---\nBody\n")
+          fp_cached_build
+          File.read("public/index.html").should contain("[Before]")
+
+          File.write("content/posts/item.md", "---\ntitle: After\n---\nBody\n")
+          fp_cached_build
+          warm = File.read("public/index.html")
+
+          fp_clean_build
+          warm.should eq(File.read("public/index.html"))
+          warm.should contain("[After]")
+        end
+      end
+    end
+  end
+
+  it "distinguishes scalars and collections visible through a lookup from their string spellings" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        fp_listing_project("")
+        File.write("templates/index.html", %({% set p = get_page(path="posts/item.md") %}{{ p.extra.value | tojson }}))
+        source = "content/posts/item.md"
+        {
+          {"1", %("1"), "1", %("1")},
+          {"true", %("true"), "true", %("true")},
+          {"[1, 2]", %(["1", "2"]), "[1,2]", %(["1","2"])},
+          {"[]", %("a0"), "[]", %("a0")},
+        }.each do |before, after, old_json, new_json|
+          File.write(source, "+++\ntitle = \"Item\"\n[extra]\nvalue = #{before}\n+++\nBody\n")
+          fp_cached_build
+          File.read("public/index.html").should eq(old_json)
+
+          File.write(source, "+++\ntitle = \"Item\"\n[extra]\nvalue = #{after}\n+++\nBody\n")
+          fp_cached_build
+          warm = File.read("public/index.html")
+
+          fp_clean_build
+          warm.should eq(File.read("public/index.html"))
+          warm.should eq(new_json)
+        end
+      end
+    end
+  end
+
+  it "distinguishes an unset date from the Unix epoch and tracks calendar dates across offsets" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        fp_listing_project("")
+        File.write("templates/index.html", %({% set p = get_page(path="posts/item.md") %}[{{ p.date }}|{{ p.updated }}]))
+        source = "content/posts/item.md"
+        File.write(source, "+++\ntitle = \"Item\"\nupdated = \"2026-01-02T00:30:00Z\"\n+++\nBody\n")
+        fp_cached_build
+        File.read("public/index.html").should eq("[|2026-01-02]")
+
+        File.write(source, "+++\ntitle = \"Item\"\nupdated = \"2026-01-01T19:30:00-05:00\"\n+++\nBody\n")
+        fp_cached_build
+        File.read("public/index.html").should eq("[|2026-01-01]")
+
+        File.write(source, "+++\ntitle = \"Item\"\ndate = \"1970-01-01T00:00:00Z\"\nupdated = \"2026-01-01T19:30:00-05:00\"\n+++\nBody\n")
+        fp_cached_build
+        warm = File.read("public/index.html")
+
+        fp_clean_build
+        warm.should eq(File.read("public/index.html"))
+        warm.should eq("[1970-01-01|2026-01-01]")
+      end
+    end
+  end
+end
+
 describe "cache: section-set fingerprint covers nav-rendered section fields (C1)" do
   it "re-renders section-set consumers when date/sort_by/reverse/transparent/paginate change" do
     Dir.mktmpdir do |dir|
