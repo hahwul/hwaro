@@ -201,7 +201,8 @@ module Hwaro
           return {:config, ""} if path == "config.toml"
 
           category, rel = if path.starts_with?("content/")
-                            return unless CONTENT_EXTENSIONS.includes?(Path[path].extension.downcase)
+                            lower_path = path.downcase
+                            return unless CONTENT_EXTENSIONS.any? { |ext| lower_path.ends_with?(ext) }
                             {:content, path.lchop("content/")}
                           elsif path.starts_with?("templates/shortcodes/")
                             {:shortcode, path.lchop("templates/")}
