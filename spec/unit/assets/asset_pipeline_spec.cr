@@ -1280,6 +1280,54 @@ describe Hwaro::Assets::Pipeline do
       end
     end
 
+    it "rebases a string-form @import without changing its modifiers or ordinary strings" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("static/css")
+          File.write("static/css/theme.css", "a{color:red}")
+          File.write("static/css/main.css", <<-CSS)
+            @IMPORT /* layer */ "./theme.css?v=2" layer(theme) screen;
+            @import './missing.css';
+            a::after{content:"./theme.css"}
+            CSS
+
+          config = make_config(output_dir: "out")
+          config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "vendor/main.css", files: ["css/main.css"])
+          Hwaro::Assets::Pipeline.new(config).process("public")
+
+          css = File.read("public/out/vendor/main.css")
+          css.should contain(%(@IMPORT /* layer */ "../../css/theme.css?v=2" layer(theme) screen;))
+          css.should contain(%(@import './missing.css';))
+          css.should contain(%(a::after{content:"./theme.css"}))
+        end
+      end
+    end
+
+    it "uses CSS escapes when finding files before rebasing their URLs" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("static/css/img")
+          File.write("static/css/img/a b).svg", "<svg/>")
+          File.write("static/css/main.css", <<-'CSS')
+            a{background:url(img/a\ b\).svg?v=1#sprite)}
+            b{background:url("img/a\20 b).svg")}
+            c{background:URL(img/a\000020b\29.svg)}
+            d{background:url(\2f img/a\ b.svg)}
+            CSS
+
+          config = make_config
+          config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "main.css", files: ["css/main.css"])
+          Hwaro::Assets::Pipeline.new(config).process("public")
+
+          css = File.read("public/assets/main.css")
+          css.should contain("a{background:url(\"../css/img/a b).svg?v=1#sprite\")}")
+          css.should contain("b{background:url(\"../css/img/a b).svg\")}")
+          css.should contain("c{background:url(\"../css/img/a b).svg\")}")
+          css.should contain(%q(d{background:url(\2f img/a\ b.svg)}))
+        end
+      end
+    end
+
     # PCRE2 validates the whole subject on every match: one Latin-1 byte
     # anywhere in a bundled file raised ArgumentError (url() rebasing, either
     # minifier) and failed the build.

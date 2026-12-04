@@ -227,44 +227,45 @@ module Hwaro
         File.expand_path(@config.source_dir) == File.expand_path("static")
       end
 
-      CSS_URL_RE = /url\(\s*(["']?)([^"')]+?)\1\s*\)/i
+      CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|\r\n|[\r\n\f]|(.))/
 
-      # A stylesheet's relative `url(...)` resolves against the stylesheet's
-      # own location, but the bundle is published elsewhere
-      # (`/assets/main.<hash>.css`): `url(img/x.png)` written in
-      # `static/css/a.css` pointed at `/assets/img/x.png`, a 404, and vendor
-      # CSS lost its fonts the same way. Rewrite such a URL to the same file
-      # seen from the bundle's directory — but only when that file exists
-      # beside the source, so a URL the author already wrote relative to the
-      # bundle output keeps working. Relative results keep subpath
-      # (`base_path`) deploys working.
-      #
-      # Only real `url(...)` tokens are rewritten: the text of a CSS string
-      # (`content:"url(sp.png)"`) or a comment is copied through untouched.
+      # Relative stylesheet references resolve from the bundle directory
+      # after publication. Rebase only references whose targets exist beside
+      # the source, leaving URLs already written for the output location alone.
       private def rebase_css_urls(css : String, file : String, bundle_dir : String) : String
         source_dir = File.dirname(file)
         return css if source_dir == bundle_dir
         bytes = css.to_slice
         n = bytes.size
-        # PCRE2 re-validates the UTF-8 of the WHOLE subject on every match
-        # unless told not to: once per word starting with `u`, quadratic.
-        url_opts = css.valid_encoding? ? Regex::MatchOptions::ANCHORED | Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::ANCHORED
         String.build(css.bytesize) do |io|
           i = 0
-          copied = 0 # bytes[copied...i] are pending verbatim output
+          copied = 0
           while i < n
             b = bytes[i]
-            if b == '"'.ord || b == '\''.ord
-              i = css_string_end(bytes, i, n)
-            elsif b == '/'.ord && i + 1 < n && bytes[i + 1] == '*'.ord
-              close = css.byte_index("*/", i + 2)
-              i = close ? close + 2 : n
-            elsif (b == 'u'.ord || b == 'U'.ord) && (i == 0 || !css_ident_byte?(bytes[i - 1])) &&
-                  (m = CSS_URL_RE.match_at_byte_index(css, i, url_opts))
-              stop = i + m[0].bytesize
-              io.write(bytes[copied, i - copied])
-              io << rebase_css_url(m[0], m[1], m[2], source_dir, bundle_dir)
-              copied = i = stop
+            if css_import_at?(bytes, i)
+              start = skip_css_trivia(css, i + 7)
+              i = start
+              if (quote = bytes[start]?) && css_quote?(quote)
+                i, closed = css_string_end(bytes, start, n)
+                if closed && (ref = rebase_css_reference(String.new(bytes[start + 1, i - start - 2]), quote, source_dir, bundle_dir))
+                  io.write(bytes[copied, start - copied])
+                  io << ref
+                  copied = i
+                end
+              end
+            elsif css_quote?(b)
+              i, _ = css_string_end(bytes, i, n)
+            elsif b == '/'.ord && bytes[i + 1]? == '*'.ord
+              i = css_comment_end(css, i)
+            elsif b == '\\'.ord
+              i += 2
+            elsif (b == 'u'.ord || b == 'U'.ord) && (url = Utils::CssMinifier.read_url(bytes, i, n))
+              if ref = rebase_css_reference(url.value, url.quote, source_dir, bundle_dir)
+                io.write(bytes[copied, i - copied])
+                io << "url(" << ref << ')'
+                copied = url.stop
+              end
+              i = url.stop
             else
               i += 1
             end
@@ -273,57 +274,105 @@ module Hwaro
         end
       end
 
-      # One matched `url(...)` token, rebased when it names a file beside the
-      # source stylesheet (see rebase_css_urls), else returned as written.
-      private def rebase_css_url(whole : String, quote : String, raw_url : String, source_dir : String, bundle_dir : String) : String
-        url = raw_url.strip
-        return whole if url.empty? || url.starts_with?('/') || url.starts_with?('#') ||
-                        url.includes?("://") || url.starts_with?("//") || url.matches?(/\A[a-z][a-z0-9+.-]*:/i)
+      # Preserve the spelling of ordinary URLs. A CSS escape is decoded before
+      # path resolution, and the result is serialized in a quoted CSS string
+      # so spaces, parentheses and quotes still belong to the URL.
+      private def rebase_css_reference(raw_url : String, quote : UInt8, source_dir : String, bundle_dir : String) : String?
+        unescaped = decode_css_escapes(raw_url)
+        url = unescaped.strip(" \t\r\n\f")
+        return if url.empty? || url.starts_with?('/') || url.starts_with?('#') ||
+                  url.includes?("://") || url.matches?(/\A[a-z][a-z0-9+.-]*:/i)
         path_part = url.split(/[?#]/, 2).first
         suffix = url[path_part.size..]
-        # A URL is percent-encoded (`fonts/A%20B.woff2`) while the file on
-        # disk is not, so the existence check decodes. An encoded `.` or `/`
-        # would change the segment structure between the two spellings; such
-        # a URL is left as written.
-        return whole if path_part.matches?(/%2[EeFf]/)
+        # Decode percent escapes only for the existence check. Encoded dots
+        # or slashes can change the segment structure, so keep those as-is.
+        return if path_part.matches?(/%2[EeFf]/)
         target = Path.posix(source_dir, path_part).normalize
-        return whole if Utils::PathUtils.escapes_parent?(target.to_s)
+        return if Utils::PathUtils.escapes_parent?(target.to_s)
         decoded = URI.decode(target.to_s)
-        return whole if decoded.includes?('\0') # File.file? raises on NUL
-        return whole unless File.file?(File.join(@config.source_dir, decoded))
-        rebased = target.relative_to(Path.posix(bundle_dir)).to_s
-        "url(#{quote}#{rebased}#{suffix}#{quote})"
+        return if decoded.includes?('\0') || !File.file?(File.join(@config.source_dir, decoded))
+        rebased = target.relative_to(Path.posix(bundle_dir)).to_s + suffix
+        if raw_url != unescaped
+          "\"" + rebased.gsub(/["\\\r\n\f]/) { |c| "\\#{c[0].ord.to_s(16)} " } + "\""
+        elsif quote == 0
+          rebased
+        else
+          "#{quote.unsafe_chr}#{rebased}#{quote.unsafe_chr}"
+        end
       end
 
-      # Index just past the CSS string starting at `start` (backslash
-      # escapes honoured). An unterminated string ends at the line break, as
-      # CSS tokenizes it, or at the end of the input.
-      private def css_string_end(bytes : Bytes, start : Int32, n : Int32) : Int32
+      private def decode_css_escapes(url : String) : String
+        return url unless url.includes?('\\')
+        url.gsub(CSS_ESCAPE) do |_, match|
+          if hex = match[1]?
+            codepoint = hex.to_i(16)
+            (codepoint == 0 || codepoint > 0x10ffff || codepoint.in?(0xd800..0xdfff) ? '\u{fffd}' : codepoint.chr).to_s
+          else
+            match[2]? || ""
+          end
+        end
+      end
+
+      private def css_quote?(b : UInt8) : Bool
+        b == '"'.ord || b == '\''.ord
+      end
+
+      private def css_comment_end(css : String, start : Int32) : Int32
+        close = css.byte_index("*/", start + 2)
+        close ? close + 2 : css.bytesize
+      end
+
+      private def skip_css_trivia(css : String, i : Int32) : Int32
+        bytes = css.to_slice
+        while b = bytes[i]?
+          if b.unsafe_chr.in?(' ', '\t', '\r', '\n', '\f')
+            i += 1
+          elsif b == '/'.ord && bytes[i + 1]? == '*'.ord
+            i = css_comment_end(css, i)
+          else
+            break
+          end
+        end
+        i
+      end
+
+      # A string ends at its closing quote, an unescaped newline, or EOF.
+      private def css_string_end(bytes : Bytes, start : Int32, n : Int32) : {Int32, Bool}
         quote = bytes[start]
         i = start + 1
         while i < n
           c = bytes[i]
-          return i + 1 if c == quote
-          return i if c == '\n'.ord
-          i += c == '\\'.ord ? 2 : 1
+          return {i + 1, true} if c == quote
+          return {i, false} if c.in?('\r'.ord, '\n'.ord, '\f'.ord)
+          if c == '\\'.ord
+            i += bytes[i + 1]? == '\r'.ord && bytes[i + 2]? == '\n'.ord ? 3 : 2
+          else
+            i += 1
+          end
         end
-        n
+        {n, false}
       end
 
-      # True when `css` holds an `@import` rule outside strings and comments.
+      private def css_import_at?(bytes : Bytes, i : Int32) : Bool
+        bytes[i] == '@'.ord && i + 7 <= bytes.size &&
+          String.new(bytes[i + 1, 6]).compare("import", case_insensitive: true) == 0 &&
+          (i + 7 == bytes.size || !css_ident_byte?(bytes[i + 7]))
+      end
+
+      # True when a stylesheet holds an @import rule outside strings and comments.
       private def css_import?(css : String) : Bool
         bytes = css.to_slice
         n = bytes.size
         i = 0
         while i < n
           b = bytes[i]
-          if b == '"'.ord || b == '\''.ord
-            i = css_string_end(bytes, i, n)
-          elsif b == '/'.ord && i + 1 < n && bytes[i + 1] == '*'.ord
-            close = css.byte_index("*/", i + 2)
-            i = close ? close + 2 : n
-          elsif b == '@'.ord && i + 7 <= n && String.new(bytes[i + 1, 6]).compare("import", case_insensitive: true) == 0 &&
-                (i + 7 == n || !css_ident_byte?(bytes[i + 7]))
+          if css_quote?(b)
+            i, _ = css_string_end(bytes, i, n)
+          elsif b == '/'.ord && bytes[i + 1]? == '*'.ord
+            i = css_comment_end(css, i)
+          elsif b == '\\'.ord
+            i += 2
+          elsif css_import_at?(bytes, i)
             return true
           else
             i += 1

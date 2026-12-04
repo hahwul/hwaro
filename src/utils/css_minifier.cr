@@ -353,11 +353,11 @@ module Hwaro
         -1
       end
 
-      # Recognise `url( ... )` at `start` (case-insensitive, and only when
-      # `url` is a standalone identifier). On success the normalised value —
-      # inner whitespace trimmed, quoting preserved — is returned with
-      # the index just past the closing `)`.
-      private def scan_url(bytes : Bytes, start : Int32, n : Int32) : {Int32, String}?
+      record UrlToken, stop : Int32, quote : UInt8, value : String
+
+      # Read a standalone url() for minification or bundle URL rebasing.
+      # Keep the raw escapes and the quoting context for the caller.
+      def read_url(bytes : Bytes, start : Int32, n : Int32) : UrlToken?
         return unless start + 4 <= n
         return unless lower(bytes[start]) == 'u'.ord &&
                       lower(bytes[start + 1]) == 'r'.ord &&
@@ -382,9 +382,10 @@ module Hwaro
           content_end = i
           while j < n && bytes[j] != ')'.ord
             if bytes[j] == '\\'.ord && j + 1 < n
-              # An escaped `)` or space belongs to the URL, even at its end.
-              j += 1
-              content_end = j + 1
+              # An escape may include the closing parenthesis or whitespace.
+              j = hex_escape_space_end(bytes, j, n) || j + 2
+              content_end = j
+              next
             elsif !space_byte?(bytes[j])
               content_end = j + 1
             end
@@ -400,10 +401,14 @@ module Hwaro
         end
         return unless i < n && bytes[i] == ')'.ord
         return if inner.empty?
+        UrlToken.new(i + 1, quote, inner)
+      end
 
-        q = quote == 0_u8 ? "" : quote.unsafe_chr.to_s
+      private def scan_url(bytes : Bytes, start : Int32, n : Int32) : {Int32, String}?
+        return unless token = read_url(bytes, start, n)
+        q = token.quote == 0_u8 ? "" : token.quote.unsafe_chr.to_s
         # Keep the author's casing of the function name (`URL(` stays `URL(`).
-        {i + 1, "#{String.new(bytes[start, 3])}(#{q}#{inner}#{q})"}
+        {token.stop, "#{String.new(bytes[start, 3])}(#{q}#{token.value}#{q})"}
       end
 
       private def lower(b : UInt8) : Int32
