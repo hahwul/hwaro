@@ -30,7 +30,7 @@ module Hwaro
           # The one filesystem read a command target does; classified here
           # rather than around the whole run, so a closed stdout later on is
           # not blamed on the source or destination.
-          classify_io_errors(target) { require_non_empty_source!(source_dir, effective) }
+          classify_io_errors(target) { require_non_empty_source!(source_dir, effective, command_target: true) }
         end
         expanded = expand_placeholders(command, source_dir, target)
         env = {

@@ -40,7 +40,9 @@ A deploy also refuses outright when the source directory is empty, or when
 `include`/`exclude` selected no files while the destination still holds
 some. That combination is almost always "the site was never built" and
 would otherwise wipe the destination. Pass `--force` to clear a destination
-on purpose. A `command` target that never interpolates `{source}` is exempt.
+on purpose. When a command target uses `{source}`, a directory tree with no
+deployable files is also treated as empty. A command that never interpolates
+`{source}` is exempt.
 
 A source directory containing a `.hwaro-dev` marker is refused as well.
 That marker means the directory is `hwaro serve` output, with the dev

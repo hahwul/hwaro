@@ -94,7 +94,7 @@ module Hwaro
           if command = target.command
             warn_unapplied_target_options(target)
             warn_unapplied_matchers(target, deployment)
-            classify_io_errors(target) { require_non_empty_source!(source_dir, effective) } if command_reads_source?(command)
+            classify_io_errors(target) { require_non_empty_source!(source_dir, effective, command_target: true) } if command_reads_source?(command)
             ops << PlannedOp.new(
               target: target.name,
               action: "command",
@@ -136,7 +136,7 @@ module Hwaro
             end
           elsif auto_command = auto_command_for_url(url, source_dir)
             warn_unapplied_target_options(target)
-            classify_io_errors(target) { require_non_empty_source!(source_dir, effective) } if command_reads_source?(auto_command)
+            classify_io_errors(target) { require_non_empty_source!(source_dir, effective, command_target: true) } if command_reads_source?(auto_command)
             ops << PlannedOp.new(
               target: target.name,
               action: "command",

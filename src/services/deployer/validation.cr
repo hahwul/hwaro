@@ -178,12 +178,19 @@ module Hwaro
       # doesn't read the source at all, and failing it here would block a
       # perfectly valid deploy. `--force` is the documented way to clear a
       # destination deliberately.
-      private def require_non_empty_source!(source_dir : String, effective : EffectiveOptions)
+      private def require_non_empty_source!(source_dir : String, effective : EffectiveOptions, *, command_target : Bool = false)
         return if effective.force
-        return unless Dir.empty?(source_dir)
+        empty = Dir.empty?(source_dir)
+        unless empty
+          # External sync tools can delete objects even when the source
+          # contains directories, if there are no site files under them.
+          # A local sync already checks its selected files before deleting.
+          return unless command_target
+          return if any_project_file?(source_dir) { |file| !ignored_file?(relative_to(file, source_dir)) }
+        end
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
-          message: "Source directory is empty: #{source_dir}",
+          message: "Source directory #{empty ? "is empty" : "contains no deployable files"}: #{source_dir}",
           hint: "Run 'hwaro build' first, or pass '--source DIR' pointing at the built site. " \
                 "Pass --force to deploy from it anyway.",
         )

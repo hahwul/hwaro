@@ -89,7 +89,15 @@ module Hwaro
       # deploy docs promise to ship them; the destination side (false) enters
       # only `.well-known`, so the delete pass never reaches into hidden state
       # it did not create there.
-      private def each_project_file(root : String, follow_symlinks : Bool = true, dot_dirs : Bool = true, &block : String ->)
+      private def each_project_file(root : String, follow_symlinks : Bool = true, dot_dirs : Bool = true, &block : String ->) : Nil
+        any_project_file?(root, follow_symlinks, dot_dirs) do |file|
+          block.call(file)
+          false
+        end
+      end
+
+      # Stop at the first match for checks that only need evidence of a file.
+      private def any_project_file?(root : String, follow_symlinks : Bool = true, dot_dirs : Bool = true, &block : String -> Bool) : Bool
         visited = Set(String).new
         root_real = Hwaro::Utils::PathUtils.resolved_real_path(root)
         project_root_real = Hwaro::Utils::PathUtils.resolved_real_path(Dir.current)
@@ -104,8 +112,8 @@ module Hwaro
         visited : Set(String),
         follow_symlinks : Bool,
         dot_dirs : Bool,
-        &block : String ->
-      )
+        &block : String -> Bool
+      ) : Bool
         Dir.each_child(dir) do |entry|
           next if entry == ".DS_Store"
           full = File.join(dir, entry)
@@ -127,7 +135,7 @@ module Hwaro
           if !follow_symlinks && info.symlink?
             # Report the link itself so the delete pass can unlink a stale
             # one, without ever reading through it.
-            block.call(full)
+            return true if block.call(full)
             next
           end
           if info.directory?
@@ -148,12 +156,14 @@ module Hwaro
             end
             next if visited.includes?(real)
             visited << real
-            walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, &block)
+            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, &block)
             visited.delete(real)
+            return true if matched
           elsif info.file?
-            block.call(full)
+            return true if block.call(full)
           end
         end
+        false
       end
 
       # True only for a symlink that resolves, and resolves outside both
