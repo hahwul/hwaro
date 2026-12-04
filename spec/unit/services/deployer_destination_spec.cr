@@ -42,6 +42,36 @@ end
 
 describe Hwaro::Services::Deployer do
   describe "destination handling" do
+    it "rejects malformed target globs before planning or writing files" do
+      Dir.mktmpdir do |dir|
+        src = dest_spec_site(dir)
+        dest = File.join(dir, "out")
+        FileUtils.mkdir_p(File.join(dest, "assets"))
+        retained = File.join(dest, "assets", "keep.css")
+        File.write(retained, "keep this file")
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["local"])
+        deployer = Hwaro::Services::Deployer.new
+
+        {"include", "exclude"}.each do |field|
+          config = dest_spec_config(dest)
+          target = config.deployment.targets.first
+          if field == "include"
+            target.include = "unused/[invalid"
+          else
+            target.exclude = "assets/[keep"
+          end
+
+          planned_error = expect_raises(Hwaro::HwaroError) { deployer.plan(options, config) }
+          actual_error = expect_raises(Hwaro::HwaroError) { deployer.run(options, config) }
+          planned_error.code.should eq(Hwaro::Errors::HWARO_E_CONFIG)
+          planned_error.message.should eq(actual_error.message)
+          planned_error.message.to_s.should contain(field)
+          File.read(retained).should eq("keep this file")
+          File.exists?(File.join(dest, "index.html")).should be_false
+        end
+      end
+    end
+
     it "does not create a missing destination on a dry run" do
       Dir.mktmpdir do |dir|
         src = dest_spec_site(dir)

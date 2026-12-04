@@ -278,6 +278,24 @@ module Hwaro
         )
       end
 
+      private def validate_target_globs!(target : Models::DeploymentTarget) : Nil
+        filters = { {"include", target.include}, {"exclude", target.exclude} }
+        filters.each do |key, pattern|
+          next unless pattern
+          if reason = Utils::PathUtils.glob_syntax_error(pattern)
+            raise_invalid_target_glob!(target, key, pattern, reason)
+          end
+        end
+      end
+
+      private def raise_invalid_target_glob!(target : Models::DeploymentTarget, key : String, pattern : String, reason : String) : NoReturn
+        raise Hwaro::HwaroError.new(
+          code: Hwaro::Errors::HWARO_E_CONFIG,
+          message: "Invalid #{key} glob for deploy target '#{target.name}': #{pattern.inspect} (#{reason}).",
+          hint: "Correct '#{key}' before deploying to this target.",
+        )
+      end
+
       private def validate_strip_index_html_for_filesystem(target : Models::DeploymentTarget, dest_paths : Array(String)) : Nil
         return unless target.strip_index_html
         # A conflict is a path that is BOTH a file and a directory prefix of

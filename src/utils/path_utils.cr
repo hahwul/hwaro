@@ -515,13 +515,47 @@ module Hwaro
         {% end %}
       end
 
-      # File.match? that treats a malformed glob as non-matching instead of
+      # File.match? that treats a malformed glob as non-matching by default instead of
       # raising File::BadPatternError, so a single config typo can't crash a
       # build or deploy.
-      def glob_match?(pattern : String, path : String) : Bool
+      def glob_match?(pattern : String, path : String, *, strict : Bool = false) : Bool
         File.match?(nfc(pattern), nfc(path))
-      rescue File::BadPatternError
+      rescue ex : File::BadPatternError
+        raise ex if strict
         false
+      end
+
+      # File.match? may stop matching before reaching a malformed part of a
+      # pattern. Check the syntax independently of any particular path.
+      def glob_syntax_error(glob : String) : String?
+        chars = glob.chars
+        i = 0
+        braces = 0
+        while i < chars.size
+          case chars[i]
+          when '\\'
+            i += 1
+            return "trailing escape" if i >= chars.size
+          when '{'
+            braces += 1
+            return "brace nesting deeper than 10 levels" if braces > 10
+          when '}'
+            braces -= 1 if braces > 0
+          when '['
+            i += 1
+            i += 1 if chars[i]? == '^'
+            # The first member is literal, even if it is a closing bracket.
+            first = true
+            while i < chars.size && (first || chars[i] != ']')
+              i += 1 if chars[i] == '\\'
+              i += 1
+              first = false
+            end
+            return "unterminated character set" if i >= chars.size
+          end
+          i += 1
+        end
+        "unterminated brace group" if braces > 0
       end
 
       # Collision key for an alias target: one spelling per published path.

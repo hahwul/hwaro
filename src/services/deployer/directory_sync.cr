@@ -37,6 +37,7 @@ module Hwaro
         matchers : Array(CompiledMatcher)? = nil,
       ) : DirectorySync
         require_non_empty_source!(source_dir, effective)
+        validate_target_globs!(target)
         matchers ||= compile_matchers(deployment)
         warn_local_header_matchers(target, deployment)
         dest_dir = expand_local_path(dest_dir)
@@ -491,17 +492,20 @@ module Hwaro
         target_include_match?(rel, target) && !target_exclude_match?(rel, target)
       end
 
-      # A malformed include/exclude glob raises File::BadPatternError. Treat a
-      # bad `include` as not-matching (file excluded) and a bad `exclude` as
-      # not-matching (file kept), so a config typo doesn't crash the deploy.
       private def target_include_match?(rel : String, target : Models::DeploymentTarget) : Bool
         return true unless inc = target.include
-        Utils::PathUtils.glob_match?(inc, rel.gsub('\\', '/'))
+        target_glob_match?(rel, target, "include", inc)
       end
 
       private def target_exclude_match?(rel : String, target : Models::DeploymentTarget) : Bool
         return false unless exc = target.exclude
-        Utils::PathUtils.glob_match?(exc, rel.gsub('\\', '/'))
+        target_glob_match?(rel, target, "exclude", exc)
+      end
+
+      private def target_glob_match?(rel : String, target : Models::DeploymentTarget, key : String, pattern : String) : Bool
+        Utils::PathUtils.glob_match?(pattern, rel.gsub('\\', '/'), strict: true)
+      rescue ex : File::BadPatternError
+        raise_invalid_target_glob!(target, key, pattern, ex.message || "invalid pattern")
       end
 
       # Entries the sync neither copies nor deletes. `.git` covers the
