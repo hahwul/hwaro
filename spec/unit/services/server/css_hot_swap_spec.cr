@@ -326,6 +326,38 @@ describe "CSS hot-swap" do
       script.should contain("swapCss(paths)")
     end
 
+    it "reloads when only some of the changed stylesheets have matching links" do
+      pending!("node not installed") unless node = Process.find_executable("node")
+      js = <<-JS
+        const assert = require("node:assert/strict");
+        const href = "http://localhost/docs/css/plain.css";
+        let socket, swapped = [], reloads = 0;
+        global.location = new URL(href);
+        location.reload = () => reloads++;
+        global.WebSocket = function() { socket = this; };
+        const link = {
+          href,
+          cloneNode: () => ({removeAttribute() {}}),
+          parentNode: {insertBefore: (next) => swapped.push(new URL(next.href).pathname)}
+        };
+        global.document = {
+          querySelectorAll: () => [link],
+          getElementById: () => null
+        };
+        #{script.lchop("<script>").rchop("</script>")}
+        const change = (paths) => socket.onmessage({data: "css:" + JSON.stringify({paths})});
+        change(["/css/plain.css", "/css/imported.css"]);
+        assert.equal(reloads, 1);
+        assert.deepEqual(swapped, []);
+        change(["/css/plain.css"]);
+        assert.equal(reloads, 1);
+        assert.deepEqual(swapped, ["/docs/css/plain.css"]);
+        JS
+      error = IO::Memory.new
+      result = Process.run(node, ["-e", js], error: error)
+      fail error.to_s unless result.success?
+    end
+
     it "retires in-flight swaps, drops SRI and reloads when a swap fails" do
       script.should contain("if (links[i].__hwaroPending) continue;")
       script.should contain("pending.remove();")
