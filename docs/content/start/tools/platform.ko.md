@@ -66,7 +66,7 @@ hwaro tool platform vercel --stdout
 
 `netlify`와 `vercel`에는 다음도 포함됩니다.
 
-- **리다이렉트**: 프론트 매터에 정의한 페이지 [`aliases`](/ko/writing/pages/)에서 만든 301 리다이렉트 (예: `aliases: ["/old-url/"]`). `cloudflare`는 같은 리다이렉트를 `static/_redirects`에 옮겨 적을 수 있도록 주석으로 나열합니다
+- **리다이렉트** — 빌드가 게시하는 [별칭](/ko/writing/pages/)에 대한 301 리다이렉트(예: `aliases: ["/old-url/"]`). 별칭이 기존 페이지와 충돌하면 기존 페이지가 URL을 유지합니다. `cloudflare`에서는 `static/_redirects`에 옮길 수 있도록 같은 규칙을 주석으로 나열합니다.
 - **캐시 헤더**: `[assets]` 출력 디렉터리에 1년짜리 `immutable` 규칙. 그 안의 모든 파일 이름이 내용 해시를 포함할 때만 생성됩니다. 즉 에셋 파이프라인이 `fingerprint = true`와 하나 이상의 `[[assets.bundles]]`로 활성화되어 있고, 같은 URL로 해시 없이 복사되는 `static/<output_dir>/` 디렉터리가 없어야 합니다
 
 ### Netlify 출력

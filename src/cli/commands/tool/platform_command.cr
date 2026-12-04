@@ -100,13 +100,14 @@ module Hwaro
               )
             end
 
-            config = if File.exists?("config.toml")
+            has_project_config = File.exists?("config.toml")
+            config = if has_project_config
                        Models::Config.load
                      else
                        Logger.warn "config.toml not found. Running outside a Hwaro project directory?"
                        Models::Config.new
                      end
-            generator = Services::PlatformConfig.new(config)
+            generator = Services::PlatformConfig.new(config, plan_aliases: has_project_config)
             content = generator.generate(platform_name)
             filename = if op = output_path
                          op
