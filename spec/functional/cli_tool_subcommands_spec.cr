@@ -708,7 +708,8 @@ describe "hwaro tool check-links (generated routes)" do
         +++
 
         [section feed](/blog/rss.xml)
-        [page one](/blog/page/1/)
+        [page one](/blog/)
+        [nonexistent page-one alias](/blog/page/1/)
         [nowhere feed](/nowhere/rss.xml)
         [too far](/blog/page/99/)
         MD
@@ -716,7 +717,7 @@ describe "hwaro tool check-links (generated routes)" do
       status, output, _ = run_hwaro(["tool", "check-links", "--internal-only", "--json"], chdir: project_dir)
       status.success?.should be_false
       dead = JSON.parse(output)["dead_internal"].as_a.map(&.["link"].["url"].as_s)
-      dead.sort!.should eq(["/blog/page/99/", "/nowhere/rss.xml"])
+      dead.sort!.should eq(["/blog/page/1/", "/blog/page/99/", "/nowhere/rss.xml"])
     end
   end
 
@@ -791,6 +792,50 @@ describe "hwaro tool check-links (generated routes)" do
       status.success?.should be_false
       dead = JSON.parse(output)["dead_internal"].as_a.map(&.["link"].["url"].as_s)
       dead.should contain("/posts/page/2/")
+    end
+  end
+
+  it "checks remapped feeds, translated listings and taxonomy pagers against the published routes" do
+    with_initialized_project do |dir|
+      content = File.join(dir, "content")
+      FileUtils.rm_rf(content)
+      blog = File.join(content, "blog")
+      Dir.mkdir_p(blog)
+      File.write(File.join(dir, "config.toml"), <<-TOML)
+        title = "Site"
+        base_url = "https://example.com/docs"
+        default_language = "en"
+        [languages.en]
+        [languages.ko]
+        generate_feed = false
+        [feeds]
+        enabled = true
+        [[taxonomies]]
+        name = "tags"
+        paginate_by = 1
+        TOML
+      File.write(File.join(blog, "_index.md"), <<-MD)
+        +++
+        title = "Blog"
+        path = "news"
+        paginate = 1
+        generate_feeds = true
+        +++
+        MD
+      %w[a b].each do |slug|
+        File.write(File.join(blog, "#{slug}.md"), "+++\ntitle = #{slug.inspect}\ntags = [\"present\"]\n+++\n")
+      end
+      File.write(File.join(blog, "c.ko.md"), "+++\ntitle = \"Korean post\"\n+++\n")
+      live = %w[/docs/news/rss.xml /news/page/2/ /tags/present/page/2/]
+      missing = %w[/blog/rss.xml /ko/rss.xml /ko/blog/rss.xml /news/page/3/ /tags/absent/ /tags/present/page/99/]
+      links = (live + missing).map { |url| "[Route](#{url})" }.join("\n")
+      File.write(File.join(content, "links.md"), "+++\ntitle = \"Links\"\n+++\n\n#{links}\n")
+
+      status, output, _ = run_hwaro(["tool", "check-links", "--internal-only", "--json"], chdir: dir)
+      status.success?.should be_false
+      dead = JSON.parse(output)["dead_internal"].as_a.map(&.["link"].["url"].as_s)
+      dead.sort.should eq(missing.sort)
+      Dir.exists?(File.join(dir, "public")).should be_false
     end
   end
 end

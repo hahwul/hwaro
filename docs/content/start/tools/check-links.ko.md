@@ -97,19 +97,20 @@ URL은 빌드와 같은 방식으로 원본에서 계산하므로 첫 빌드 전
 
 ### 생성 경로
 
-일부 URL은 원본 파일이 없고 빌드가 직접 씁니다. 이런 경로는 `config.toml`에서
-유도하므로, 첫 빌드 **이전**에도 `check-links`를 돌릴 수 있습니다(린트 후 빌드
-순서로 도는 CI가 이 경우입니다).
+일부 URL은 원본 파일이 없고 빌드가 직접 씁니다. 표준 `content/` 디렉터리를 쓰는
+프로젝트에서는 `check-links`가 피드, 분류, 페이지네이션 경로를
+[`tool urls`](/ko/start/tools/urls/)와 같은 방식으로 계산합니다. 첫 빌드 **이전**에도
+이 링크를 검사할 수 있습니다.
 
 - `/sitemap.xml`, `/robots.txt`, `/llms.txt`, 검색 인덱스, `404.html`. 각각
   설정된 `filename`을 따릅니다
 - 피드(`/rss.xml`, `/atom.xml`, `/feed.json`). 언어별 사본(`/ko/rss.xml`)과 섹션별
-  사본(`/posts/rss.xml`) 포함. 섹션 피드는 해당 섹션의 `_index.md`가
-  `generate_feeds = true`를 선언했을 때만 인정합니다. 빌드가 그때만 파일을
-  쓰기 때문입니다
-- 분류 목록·용어 페이지(`/tags/`, `/categories/rust/`)
-- 페이지네이션 경로(`/posts/page/2/`). `paginate_by`를 실제로 선언한 섹션에만
-  해당하므로, 페이지네이션이 없는 섹션의 `/page/N/` 링크는 여전히 보고됩니다
+  사본(`/posts/rss.xml`) 포함. 섹션 피드는 `generate_feeds = true`를 설정한
+  섹션의 게시 URL을 따릅니다. 언어별 피드는 각 언어의 `generate_feed` 설정과
+  콘텐츠에 따라 생성됩니다
+- 게시되는 분류 목록·용어 페이지(`/tags/`, `/categories/rust/`)
+- 게시되는 섹션·분류 목록의 페이지네이션 경로(`/posts/page/2/`). 첫 페이지는
+  목록 URL(`/posts/`)을 씁니다
 
 `@/posts/hello.md` 같은 콘텐츠 루트 링크는 빌드와 같은 방식으로 해석합니다.
 기본 빌드가 게시하는 페이지 중에서 `content/` 아래의 정확한 원본 경로를
