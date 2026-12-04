@@ -97,6 +97,8 @@ Beyond per-file checksums, Hwaro tracks what each page actually depends on:
   path, …) re-renders when that set changes. The closure includes the
   shortcode templates the page's content calls and its output-format
   templates, so a `{{ recent() }}` shortcode listing posts counts too.
+  Section lists that display page counts or serialize section objects also
+  refresh when section membership changes.
 - **Config checksum** — a hash of the effective merged config. A config
   change invalidates **all** entries.
 - **Render hooks** — a fingerprint of every configured `templates/hooks/render-*`
