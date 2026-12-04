@@ -151,23 +151,24 @@ module Hwaro
               end
             when '/'.ord
               if i + 1 < n && bytes[i + 1] == '*'.ord
-                # Comment — dropped. An unterminated comment runs to EOF,
-                # which is how browsers parse it too. A comment separates
-                # tokens, so dropping it between two identifier/number
-                # characters of a declaration value must leave a space:
-                # `1px/**/2px` is two dimensions, `1px2px` one dimension
-                # with the unit `px2px` (and `font:12px/**/Arial` would lose
-                # its family). Not in a selector or an at-rule prelude,
-                # where a comment is not whitespace: `div/**/p` is an
-                # invalid rule, and `div p` a descendant combinator.
+                # A comment separates tokens. A space can keep successive
+                # declaration values apart, as in `1px/**/2px`. Keep an
+                # empty comment where whitespace also changes the grammar
+                # or removing the comment would create a function token.
                 i = skip_comment(bytes, i, n)
-                if last != 0_u8 && ident_byte?(last) && i < n && ident_byte?(bytes[i]) && !at_rule
-                  if i > term_pos
-                    term_pos, term = statement_end(bytes, i, n)
-                  end
-                  if term != '{'.ord
-                    io.write_byte(' '.ord.to_u8)
-                    last = ' '.ord.to_u8
+                if ident_byte?(last) && i < n && (ident_byte?(bytes[i]) || bytes[i] == '('.ord)
+                  if at_rule || bytes[i] == '('.ord
+                    io << "/**/"
+                  else
+                    if i > term_pos
+                      term_pos, term = statement_end(bytes, i, n)
+                    end
+                    if term == '{'.ord
+                      io << "/**/"
+                    else
+                      io.write_byte(' '.ord.to_u8)
+                      last = ' '.ord.to_u8
+                    end
                   end
                 end
                 next

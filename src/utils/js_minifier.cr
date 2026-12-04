@@ -37,6 +37,7 @@ module Hwaro
                  else
                    scan_source(js.chars, protected_spans)
                  end
+        return js unless result
 
         # Collapse multiple blank lines (placeholders survive: they contain no
         # trailing whitespace and are never empty).
@@ -61,7 +62,7 @@ module Hwaro
       # concrete type gets its own instantiation (no union dispatch in the
       # hot loop). Emits minified source; template literals are stashed
       # verbatim into `protected_spans` behind NUL placeholders.
-      private def scan_source(chars, protected_spans : Array(String)) : String
+      private def scan_source(chars, protected_spans : Array(String)) : String?
         String.build do |io|
           i = 0
           len = chars.size
@@ -81,6 +82,7 @@ module Hwaro
           # (`if (x) /re/.test(y)`); after any other `)` it is a division.
           parens = [] of Bool
           after_head = false
+          possible_of_end = -1
 
           while i < len
             c = chars[i]
@@ -178,6 +180,11 @@ module Hwaro
                 next
               end
 
+              # A slash after a possible `for … of` separator needs the
+              # enclosing grammar to distinguish a regex from division.
+              # Keep the bundle byte-for-byte if this scanner can't decide.
+              return if last_sig == possible_of_end && possible_of_end >= 0
+
               # Check if this slash starts a regex literal.
               # A `/` is a regex when preceded by a token that expects an expression:
               # operators, punctuation, or keywords like return/typeof/in/etc.
@@ -193,6 +200,10 @@ module Hwaro
 
             io << c
             unless c.whitespace?
+              if c == 'o' && i + 1 < len && chars[i + 1] == 'f' &&
+                 possible_for_of?(chars, i, last_sig)
+                possible_of_end = i + 1
+              end
               after_head = false
               if c == '('
                 parens << statement_head?(chars, last_sig)
@@ -205,6 +216,16 @@ module Hwaro
             i += 1
           end
         end
+      end
+
+      # `of` may separate a binding or assignment target from its iterable.
+      # The identifier in `x = of / 2` and the member in `x.of / 2` have no
+      # binding or assignment target immediately before the word.
+      private def possible_for_of?(chars, start : Int32, previous : Int32) : Bool
+        return false if previous < 0
+        prev = chars[previous]
+        return true if prev == ']' || prev == '}' || prev == ')'
+        previous < start - 1 && (prev.alphanumeric? || prev == '_' || prev == '$' || prev.ord >= 0x80)
       end
 
       # Determine whether a `/` is likely a regex literal rather than a

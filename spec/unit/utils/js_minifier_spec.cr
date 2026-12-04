@@ -661,6 +661,15 @@ describe Hwaro::Utils::JsMinifier do
     it "still treats a keyword-named property or identifier before a slash as division" do
       Hwaro::Utils::JsMinifier.minify("v = o.return / 2 // note\nw = 1").should eq("v = o.return / 2\nw = 1")
       Hwaro::Utils::JsMinifier.minify("v = of / 2 // note\nw = 1").should eq("v = of / 2\nw = 1")
+      Hwaro::Utils::JsMinifier.minify("for (; of / 2 > 0;) break; // note\nw = 1").should eq("for (; of / 2 > 0;) break;\nw = 1")
+    end
+
+    it "keeps a regex at the start of a for-of iterable" do
+      src = %q(for (const item of /[/*]/.test("*") ? [1, 2] : []) consume(item);)
+      Hwaro::Utils::JsMinifier.minify(src + "\ndone();").should eq(src + "\ndone();")
+      src = %q(for (const [item]/* binding */of /* iterable */ /[/*]/.test("*") ? [[1]] : []) consume(item);)
+      Hwaro::Utils::JsMinifier.minify(src + "\ndone();").should contain(%q(/[/*]/.test("*")))
+      Hwaro::Utils::JsMinifier.minify(src + "\ndone();").should contain("done();")
     end
 
     # Regression: the regex-or-division call looked back from the slash over
