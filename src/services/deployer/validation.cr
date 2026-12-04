@@ -414,17 +414,24 @@ module Hwaro
         end
       end
 
-      # A local destination must be a directory (or not exist yet). A plain
-      # file there made the real deploy die on an unclassified `mkdir`
-      # error while `--dry-run` happily planned to "create" every page.
+      # A missing destination is valid only if mkdir_p can create its path.
+      # Check each missing component so the dry-run and write paths agree.
       private def require_directory_destination!(target : Models::DeploymentTarget, dest_dir : String) : Nil
-        return unless File.exists?(dest_dir)
-        return if Dir.exists?(dest_dir)
-        raise Hwaro::HwaroError.new(
-          code: Hwaro::Errors::HWARO_E_IO,
-          message: "Deploy destination for target '#{target.name}' is not a directory: #{dest_dir}",
-          hint: "Point the target's 'path'/'url' at a directory, or remove the file at #{dest_dir}.",
-        )
+        current = Path[dest_dir]
+        until Dir.exists?(current)
+          # lstat identifies dangling links as blockers too. A symlink to a
+          # working directory has already passed Dir.exists?.
+          if File.info?(current, follow_symlinks: false)
+            raise Hwaro::HwaroError.new(
+              code: Hwaro::Errors::HWARO_E_IO,
+              message: "Deploy destination component for target '#{target.name}' is not a directory: #{current}",
+              hint: "Choose a different destination or remove the entry at #{current}.",
+            )
+          end
+          parent = current.parent
+          break if parent == current
+          current = parent
+        end
       end
 
       # Filesystem failures during a local-directory sync (an unreadable

@@ -107,6 +107,8 @@ are all deployed. On a case-insensitive destination, a page that was only
 renamed by case (`Docs/Intro.html` to `docs/intro.html`) is updated in place,
 not deleted.
 
+Both `--dry-run` and deploy report an error if an existing file or a broken symlink blocks the destination directory or one of its parents.
+
 **What the sync leaves alone.** At the destination, hidden directories other
 than `.well-known/` are never scanned, so nothing in them is deleted, and a
 `.git` entry is always kept. A destination that is a `git worktree` or

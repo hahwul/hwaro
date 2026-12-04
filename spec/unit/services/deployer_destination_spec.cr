@@ -113,6 +113,25 @@ describe Hwaro::Services::Deployer do
       end
     end
 
+    it "rejects a file in the destination's ancestors during planning and deploy" do
+      Dir.mktmpdir do |dir|
+        src = dest_spec_site(dir)
+        blocking_file = File.join(dir, "blocked")
+        File.write(blocking_file, "keep this file")
+        dest = File.join(blocking_file, "nested", "site")
+        config = dest_spec_config(dest)
+        deployer = Hwaro::Services::Deployer.new
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["local"])
+
+        planned_error = expect_raises(Hwaro::HwaroError) { deployer.plan(options, config) }
+        actual_error = expect_raises(Hwaro::HwaroError) { deployer.run(options, config) }
+        planned_error.code.should eq(Hwaro::Errors::HWARO_E_IO)
+        planned_error.message.should eq(actual_error.message)
+        planned_error.message.to_s.should contain(blocking_file)
+        File.read(blocking_file).should eq("keep this file")
+      end
+    end
+
     it "classifies an unreadable destination directory as HWARO_E_IO" do
       Dir.mktmpdir do |dir|
         src = dest_spec_site(dir)
