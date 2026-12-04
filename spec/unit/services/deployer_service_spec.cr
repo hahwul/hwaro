@@ -398,6 +398,34 @@ describe Hwaro::Services::Deployer do
     # exact configs where a real deploy raises — CI read "nothing to deploy"
     # where the deploy itself would have failed.
     describe "#plan parity with #run" do
+      it "refuses a directory-only source for command targets that use it" do
+        Dir.mktmpdir do |dir|
+          src = File.join(dir, "public")
+          assets = File.join(src, "assets", "css")
+          FileUtils.mkdir_p(assets)
+
+          config = Hwaro::Models::Config.new
+          target = Hwaro::Models::DeploymentTarget.new
+          target.name = "cloud"
+          target.url = "s3://example-fixture"
+          config.deployment.targets << target
+          options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cloud"], dry_run: true)
+          deployer = Hwaro::Services::Deployer.new
+
+          planned_error = expect_raises(Hwaro::HwaroError) { deployer.plan(options, config) }
+          preview_error = expect_raises(Hwaro::HwaroError) { deployer.run(options, config) }
+          planned_error.code.should eq(Hwaro::Errors::HWARO_E_CONFIG)
+          preview_error.message.should eq(planned_error.message)
+          planned_error.message.to_s.should contain("deployable files")
+
+          forced = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cloud"], dry_run: true, force: true)
+          deployer.plan(forced, config).map(&.action).should eq(["command"])
+
+          File.write(File.join(assets, "site.css"), "a {}")
+          deployer.plan(options, config).map(&.action).should eq(["command"])
+        end
+      end
+
       it "raises HwaroError(HWARO_E_USAGE) for an unknown target" do
         Dir.mktmpdir do |dir|
           File.write(File.join(dir, "index.html"), "x")
