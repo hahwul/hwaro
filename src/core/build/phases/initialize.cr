@@ -1,3 +1,4 @@
+require "uri"
 require "../../../utils/dev_marker"
 require "../../../utils/hwaro_dir"
 require "../../../utils/output_ownership"
@@ -170,6 +171,12 @@ module Hwaro::Core::Build::Phases::Initialize
         # Rebuild once after the protected-source and SVG publishing defaults
         # change, even when the source and Hwaro::VERSION have not moved.
         config_hash = "#{config_hash}-security-policy:1"
+        # Refresh cached feed self links and sitemap indexes when the output
+        # filename needs URL encoding. Other sites keep their warm cache.
+        filenames = [config.feeds.filename, config.sitemap.filename]
+        if filenames.any? { |name| !name.empty? && (basename = File.basename(name)) != URI.encode_path_segment(basename) }
+          config_hash = "#{config_hash}-seo-filenames:1"
+        end
         build_cache.set_global_checksums(@global_templates_hash, config_hash,
           invalidate_on_template_change: !@per_page_template_hash,
           output_dir: output_dir)

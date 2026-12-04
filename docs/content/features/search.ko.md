@@ -24,7 +24,7 @@ exclude = ["/private", "/drafts"]
 | enabled | bool | false | 검색 인덱스 생성 여부 |
 | format | string | "fuse_json" | 검색 인덱스 포맷: `fuse_json`, `fuse_javascript`, `elasticlunr_json`, `elasticlunr_javascript` (`*_javascript` 형식은 배열을 `var searchData = ...` 스크립트로 감쌈) |
 | fields | array | ["title", "content"] | 인덱스에 포함할 필드 — 기본값은 `title`과 `content`뿐 (`url`과 `lang`은 항상 추가) |
-| filename | string | "search.json" | 출력 파일 이름 |
+| filename | string | "search.json" | 디스크에 저장할 파일 이름. 내장 UI가 인덱스를 가져올 때 이 이름을 URL 인코딩합니다 |
 | exclude | array | [] | 검색 인덱스에서 제외할 경로(접두사) |
 | tokenize_cjk | bool | false | CJK 바이그램 토큰화 활성화 |
 | shards | string | "none" | 인덱스를 지연 로드 가능한 샤드로 분할: `"section"`, `"language"`, `"section-language"` — [샤드 인덱스](#샤드-인덱스) 참고 |

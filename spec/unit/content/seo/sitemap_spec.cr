@@ -496,32 +496,33 @@ describe "Sitemap split" do
       config = Hwaro::Models::Config.new
       config.sitemap.enabled = true
       config.base_url = "https://example.com/docs"
+      config.sitemap.filename = "site%20#map.xml"
       site = Hwaro::Models::Site.new(config)
       pages = sitemap_pages(50_001)
 
       Hwaro::Content::Seo::Sitemap.generate(pages, site, dir)
-      index = File.read(File.join(dir, "sitemap.xml"))
+      index = File.read(File.join(dir, "site%20#map.xml"))
       index.should eq(%(<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n) +
-                      %(  <sitemap>\n    <loc>https://example.com/docs/sitemap-1.xml</loc>\n  </sitemap>\n) +
-                      %(  <sitemap>\n    <loc>https://example.com/docs/sitemap-2.xml</loc>\n  </sitemap>\n</sitemapindex>\n))
-      File.read(File.join(dir, "sitemap-1.xml")).scan("<url>").size.should eq(50_000)
-      part2 = File.read(File.join(dir, "sitemap-2.xml"))
+                      %(  <sitemap>\n    <loc>https://example.com/docs/site%2520%23map-1.xml</loc>\n  </sitemap>\n) +
+                      %(  <sitemap>\n    <loc>https://example.com/docs/site%2520%23map-2.xml</loc>\n  </sitemap>\n</sitemapindex>\n))
+      File.read(File.join(dir, "site%20#map-1.xml")).scan("<url>").size.should eq(50_000)
+      part2 = File.read(File.join(dir, "site%20#map-2.xml"))
       part2.should start_with(%(<?xml version="1.0" encoding="UTF-8"?>\n<urlset ))
       part2.should contain("<loc>https://example.com/docs/p/50000/</loc>")
       part2.should end_with("</urlset>\n")
-      Hwaro::Content::Seo::Sitemap.published_outputs(config, dir).map { |p| File.basename(p) }.should eq(["sitemap.xml", "sitemap-1.xml", "sitemap-2.xml"])
+      Hwaro::Content::Seo::Sitemap.published_outputs(config, dir).map { |p| File.basename(p) }.should eq(["site%20#map.xml", "site%20#map-1.xml", "site%20#map-2.xml"])
 
-      missing_part = File.join(dir, "sitemap-2.xml")
+      missing_part = File.join(dir, "site%20#map-2.xml")
       File.delete(missing_part)
       Hwaro::Content::Seo::Sitemap.generate(pages, site, dir, skip_if_unchanged: true)
       File.file?(missing_part).should be_true
       File.read(missing_part).should eq(part2)
 
       Hwaro::Content::Seo::Sitemap.generate(pages[0, 50_000], site, dir)
-      File.read(File.join(dir, "sitemap.xml")).scan("<url>").size.should eq(50_000)
-      File.exists?(File.join(dir, "sitemap-1.xml")).should be_false
-      File.exists?(File.join(dir, "sitemap-2.xml")).should be_false
-      Hwaro::Content::Seo::Sitemap.published_outputs(config, dir).map { |p| File.basename(p) }.should eq(["sitemap.xml"])
+      File.read(File.join(dir, "site%20#map.xml")).scan("<url>").size.should eq(50_000)
+      File.exists?(File.join(dir, "site%20#map-1.xml")).should be_false
+      File.exists?(File.join(dir, "site%20#map-2.xml")).should be_false
+      Hwaro::Content::Seo::Sitemap.published_outputs(config, dir).map { |p| File.basename(p) }.should eq(["site%20#map.xml"])
     end
   end
 end

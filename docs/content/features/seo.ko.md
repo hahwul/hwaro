@@ -24,7 +24,7 @@ exclude = ["/private", "/drafts"]
 | 키 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
 | enabled | bool | false | `sitemap.xml` 생성 여부 |
-| filename | string | "sitemap.xml" | 출력 파일 이름 |
+| filename | string | "sitemap.xml" | 디스크에 저장할 파일 이름. 사이트맵 인덱스와 `robots.txt`의 링크에서 URL 인코딩합니다 |
 | changefreq | string | "weekly" | 전체 페이지의 기본 변경 주기: `always`, `hourly`, `daily`, `weekly`, `monthly`, `yearly`, `never` 중 하나 (다른 값은 경고 후 `"weekly"` 유지, `""`는 태그 생략) |
 | priority | float | 0.5 | 전체 페이지의 기본 우선순위(0.0–1.0) |
 | exclude | array | [] | 제외할 경로 접두사 (예: `["/private"]`는 `/private`, `/private/page.html`을 제외) |
@@ -103,7 +103,7 @@ sections = []             # 특정 섹션으로 제한, 예: ["posts"]
 | `limit` | `10` | 피드의 최대 항목 수 |
 | `truncate` | `0` | 콘텐츠를 N자로 자르기 (0 = 전체 콘텐츠) |
 | `full_content` | `true` | `true` = 피드에 전체 HTML 포함, `false` = 프론트 매터 `description` 또는 자동 생성 요약 사용 |
-| `filename` | `""` | 메인 피드의 커스텀 파일 이름 (비어 있으면 `rss.xml`, `atom.xml` 또는 `feed.json`). 섹션·언어별·택소노미 용어 피드는 항상 기본 이름을 씁니다 |
+| `filename` | `""` | 디스크에 저장할 메인 피드의 파일 이름(비어 있으면 `rss.xml`, `atom.xml` 또는 `feed.json`). 피드 URL에서 이 이름을 인코딩합니다. 섹션·언어별·택소노미 용어 피드는 항상 기본 이름을 씁니다 |
 | `sections` | `[]` | 피드를 특정 섹션으로 제한 |
 | `default_language_only` | `true` | 다국어: 메인 피드에 기본 언어만 포함 |
 

@@ -24,7 +24,7 @@ exclude = ["/private", "/drafts"]
 | enabled | bool | false | Generate search index |
 | format | string | "fuse_json" | Search index format: `fuse_json`, `fuse_javascript`, `elasticlunr_json`, or `elasticlunr_javascript` (the `*_javascript` forms wrap the array in a `var searchData = ...` script) |
 | fields | array | ["title", "content"] | Fields to include in index — by default only `title` and `content` (`url` and `lang` are always added) |
-| filename | string | "search.json" | Output filename |
+| filename | string | "search.json" | Output filename. Write it as it should appear on disk. The built-in UI URL-encodes the name when it fetches the index |
 | exclude | array | [] | Paths (prefixes) to exclude from search index |
 | tokenize_cjk | bool | false | Enable CJK bigram tokenization |
 | shards | string | "none" | Split the index into lazy-loadable shards: `"section"`, `"language"`, or `"section-language"` — see [Sharded index](#sharded-index) |
