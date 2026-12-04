@@ -749,7 +749,14 @@ module Hwaro
           children = node.children
           unless children
             text = prelude.empty? ? "@#{node.name};" : "@#{node.name} #{prelude};"
-            emit(Css::Raw.new(name, text))
+            statement = Css::Raw.new(name, text)
+            # A statement like `@apply` belongs to the same selector as a
+            # declaration. Reopen the rule after nested output to keep order.
+            if rule = open_rule
+              rule.items << statement
+            else
+              emit(statement)
+            end
             return
           end
 

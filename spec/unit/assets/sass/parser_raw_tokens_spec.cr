@@ -9,6 +9,41 @@ private def compile_source(source : String) : String
 end
 
 describe "Sass raw token passthrough" do
+  it "keeps statement at-rules in their selector across nested rules and conditions" do
+    css = compile_source(<<-SCSS)
+      @layer reset, components;
+      .card, .panel {
+        color: red;
+        .label { color: blue; }
+        @apply p-4;
+        @media (min-width: 48rem) {
+          @apply p-6;
+        }
+        @custom-mode default;
+      }
+      SCSS
+    css.should eq(<<-CSS + "\n")
+      @layer reset, components;
+      .card, .panel {
+        color: red;
+      }
+      .card .label, .panel .label {
+        color: blue;
+      }
+      .card, .panel {
+        @apply p-4;
+      }
+      @media (min-width: 48rem) {
+        .card, .panel {
+          @apply p-6;
+        }
+      }
+      .card, .panel {
+        @custom-mode default;
+      }
+      CSS
+  end
+
   describe "CSS functions" do
     it "distinguishes typed CSS custom functions from Sass functions" do
       css = compile_source(<<-'SCSS')

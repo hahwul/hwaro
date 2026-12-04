@@ -229,7 +229,8 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - Selector escapes preserve literal escaped spaces and whitespace after hexadecimal escapes, including the separate space for a descendant combinator. This also applies to minified CSS.
 - In a quoted attribute selector such as `[data-label="] &"]`, the ampersand is literal. A nested selector with only literal ampersands still inherits its enclosing selector.
 - Custom property values keep `$var` literal and evaluate `#{...}`, including in brace-block values. Leading and trailing whitespace is trimmed.
-- Leading `@layer` order statements retain their position relative to CSS `@import` statements, and empty blocks such as `@LAYER theme {}` still establish layer order. Late CSS imports move before the first rule that would prevent browsers from loading them.
+- Leading `@layer` order statements retain their position relative to CSS `@import` statements, and empty blocks such as `@LAYER theme {}` still establish layer order. Late top-level CSS imports move before the first rule that would prevent browsers from loading them.
+- Statement at-rules such as Tailwind's `@apply` stay inside their selector and any enclosing conditions. Sass passes them through for the next CSS processor.
 - A single Sass `@import` may list both local partials and CSS imports. The compiler expands the partials and emits the CSS imports as separate statements, preserving any comma-separated media queries.
 - Sass `@import "theme"` prefers `theme.import.scss` or `_theme.import.scss` before the regular file. `@use "theme"` and `@forward "theme"` use the regular file. File matches take precedence over directory indexes. A trailing `/` requests the directory index directly.
 - `@import` of the same file re-emits its CSS each time (classic Sass behavior); `@use` loads once.
