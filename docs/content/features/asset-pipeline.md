@@ -187,7 +187,7 @@ Tailwind rewrites `static/css/tailwind.css`, the server copies it and reloads th
 The built-in minifiers are conservative and safe:
 
 **CSS:**
-- Removes comments (`/* ... */`)
+- Removes comment text, keeping an empty comment where a selector or at-rule needs the token boundary
 - Collapses whitespace
 - Tightens spacing around `{`, `}`, `:`, `;`, `,` while preserving descendant combinators, including after hexadecimal escapes and in `@supports selector()` tests
 - Preserves escaped characters in `url()` values, including closing parentheses and spaces in unquoted URLs
@@ -198,6 +198,7 @@ The built-in minifiers are conservative and safe:
 - Removes block comments (`/* ... */`), keeping a newline when the comment contains a JavaScript line terminator, including U+2028 and U+2029
 - Preserves string literals (single, double, and template)
 - Removes blank lines
+- Keeps the original bundle when a slash after a possible `for … of` separator could be a regex or division
 
 For more aggressive minification, use [build hooks](/features/build-hooks/) with external tools like `esbuild` or `terser`.
 
