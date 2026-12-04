@@ -245,6 +245,36 @@ describe "Deployer matchers" do
       end
     end
 
+    it "repairs a stale sibling with the same timestamp as its page and leaves a matching one alone" do
+      Dir.mktmpdir do |dir|
+        src = File.join(dir, "public")
+        dest = File.join(dir, "out")
+        Dir.mkdir_p(src)
+        source_page = File.join(src, "index.html")
+        page = File.join(dest, "index.html")
+        sibling = "#{page}.gz"
+        File.write(source_page, "old page")
+        config = matcher_config("file://#{dest}", [deploy_matcher("\\.html$", gzip: true)])
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["t"])
+        deployer = Hwaro::Services::Deployer.new
+        with_captured_log { deployer.run(options, config) }
+
+        # The plain copy landed, but gzip still holds the old bytes. On a
+        # coarse-timestamp destination the two updates can appear simultaneous.
+        File.write(source_page, "new page")
+        File.copy(source_page, page)
+        timestamp = Time.utc(2026, 1, 1)
+        File.touch(page, timestamp)
+        File.touch(sibling, timestamp)
+
+        deployer.plan(options, config).map { |op| {op.action, op.path} }.should eq([{"gzip", "index.html.gz"}])
+        with_captured_log { deployer.run(options, config) }
+        gunzip(sibling).should eq("new page")
+        File.touch(sibling, timestamp)
+        deployer.plan(options, config).should be_empty
+      end
+    end
+
     it "deletes a removed page's sibling without counting it against max_deletes" do
       Dir.mktmpdir do |dir|
         src = File.join(dir, "public")

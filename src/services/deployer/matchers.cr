@@ -231,13 +231,23 @@ module Hwaro
       end
 
       # A sibling needs (re)writing when it is missing, is not a regular file,
-      # or is older than the file it compresses.
+      # or is older than the file it compresses. Equal times are ambiguous
+      # on filesystems with coarse timestamps: the plain copy might have
+      # landed just before an interrupted compression pass.
       private def gzip_sibling_stale?(dest_path : String) : Bool
-        gz = File.info?("#{dest_path}.gz", follow_symlinks: false)
+        sibling_path = "#{dest_path}.gz"
+        gz = File.info?(sibling_path, follow_symlinks: false)
         return true unless gz && gz.file?
         stem = File.info?(dest_path)
-        stem.nil? || gz.modification_time < stem.modification_time
-      rescue File::Error | IO::Error
+        return true unless stem && gz.modification_time >= stem.modification_time
+        return false if gz.modification_time > stem.modification_time
+
+        File.open(dest_path, "rb") do |original|
+          File.open(sibling_path, "rb") do |compressed|
+            Compress::Gzip::Reader.open(compressed) { |reader| !reader.header || !same_contents?(original, reader) }
+          end
+        end
+      rescue File::Error | IO::Error | Compress::Gzip::Error | Compress::Deflate::Error
         true
       end
 
