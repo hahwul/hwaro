@@ -131,9 +131,9 @@ hwaro init my-site --scaffold https://github.com/user/repo/tree/main/docs
 원격 URL 형식이 잘못되면 파일을 만들기 전에 `HWARO_E_USAGE` 오류로 종료합니다.
 
 원격 스캐폴드는 저장소에서 `config.toml`, `templates/`, `static/`,
-`data/`, `i18n/`, `archetypes/`, 콘텐츠 구조를 가져옵니다. 콘텐츠 파일은
-프론트 매터(메타데이터)만 유지하므로 원본 본문 없이도 기대되는 페이지
-구조를 확인할 수 있습니다. `/tree/<branch>/` URL은 해당 브랜치를
+`data/`, `i18n/`, `archetypes/`, 콘텐츠 구조를 가져옵니다. TOML, YAML 또는 JSON
+프론트 매터가 있는 페이지는 메타데이터를 유지하고 본문을 생략합니다.
+프론트 매터가 없는 페이지는 마크다운을 그대로 유지합니다. `/tree/<branch>/` URL은 해당 브랜치를
 가져오고, 그 외에는 저장소의 기본 브랜치를 사용합니다. 파일 하나라도
 내려받지 못하면 아무것도 쓰지 않고 `HWARO_E_NETWORK`로 종료합니다.
 API 요청 제한을 피하거나 비공개 저장소에서 가져오려면 `GITHUB_TOKEN`

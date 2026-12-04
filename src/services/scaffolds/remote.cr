@@ -5,8 +5,8 @@
 #   - https://github.com/owner/repo[/tree/branch/path]  (Full GitHub URL)
 #
 # Fetches config.toml, content/, templates/, static/, data/, i18n/ and
-# archetypes/ from the repository (or subpath). Content files keep only
-# front matter (metadata) so users can see the structure.
+# archetypes/ from the repository (or subpath). Pages with front matter
+# keep their metadata and drop the sample body.
 
 require "http/client"
 require "json"
@@ -37,7 +37,7 @@ module Hwaro
         # failed request used to become an empty file.
         FETCH_CONCURRENCY = 8
 
-        # Content files the build reads as pages (`ReadContent::PAGE_EXTENSIONS`).
+        # Match the build's Markdown extension check, including its case fold.
         CONTENT_EXTENSIONS = {".md", ".markdown"}
 
         # Root-level directories copied verbatim alongside the four
@@ -201,7 +201,8 @@ module Hwaro
           return {:config, ""} if path == "config.toml"
 
           category, rel = if path.starts_with?("content/")
-                            return unless CONTENT_EXTENSIONS.any? { |ext| path.ends_with?(ext) }
+                            lower_path = path.downcase
+                            return unless CONTENT_EXTENSIONS.any? { |ext| lower_path.ends_with?(ext) }
                             {:content, path.lchop("content/")}
                           elsif path.starts_with?("templates/shortcodes/")
                             {:shortcode, path.lchop("templates/")}

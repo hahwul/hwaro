@@ -168,6 +168,21 @@ describe Hwaro::Services::Scaffolds::Remote do
       result = TestRemoteHelper.extract(input)
       result.should eq(expected)
     end
+
+    it "extracts JSON front matter with nested objects and multibyte values" do
+      header = %({"title":"소개 {1}","extra":{"label":"값"}})
+      TestRemoteHelper.extract("#{header}\n\nOriginal article").should eq("#{header}\n")
+    end
+
+    it "extracts fenced front matter from a BOM-prefixed CRLF file" do
+      input = "\uFEFF+++\r\ntitle = \"Introduction\"\r\n+++\r\n\r\nOriginal article"
+      TestRemoteHelper.extract(input).should eq("+++\ntitle = \"Introduction\"\n+++\n")
+    end
+
+    it "keeps a leading Markdown thematic break and the body" do
+      input = "---\nA paragraph between thematic breaks.\n---\n\nAnother paragraph."
+      TestRemoteHelper.extract(input).should eq(input)
+    end
   end
 end
 
@@ -356,6 +371,8 @@ describe Hwaro::Services::Scaffolds::Remote do
 
     it "accepts every content extension the build reads" do
       Hwaro::Services::Scaffolds::Remote.classify("content/post.markdown").should eq({:content, "post.markdown"})
+      Hwaro::Services::Scaffolds::Remote.classify("content/guide.MD").should eq({:content, "guide.MD"})
+      Hwaro::Services::Scaffolds::Remote.classify("content/index.Markdown").should eq({:content, "index.Markdown"})
       Hwaro::Services::Scaffolds::Remote.classify("content/image.png").should be_nil
     end
 
@@ -496,6 +513,24 @@ describe "Remote scaffold fetching" do
     pages.keys.sort!.should eq(["about.en.markdown", "about.ko.markdown", "index.ko.markdown", "index.md"])
     pages["index.ko.markdown"].should eq("+++\ntitle = \"홈\"\n+++\n")
     pages["about.ko.markdown"].should contain("Translate this page to 'ko'")
+  ensure
+    FetchStubRemote.file_bodies = {} of String => String
+  end
+
+  it "keeps JSON metadata on generated translations" do
+    header = %({"title":"안내 {1}","weight":2})
+    FetchStubRemote.file_bodies = {
+      "docs/config.toml"               => "",
+      "docs/content/guide.md"          => "#{header}\n\nOriginal body",
+      "docs/content/guide.fr.markdown" => "---\ntitle: Guide\n---\nFrench body",
+    }
+    remote = FetchStubRemote.new("https://github.com/o/r/tree/feature/x/docs")
+
+    pages = remote.multilingual_content_files(["en", "ko", "fr"])
+    pages.keys.sort!.should eq(["guide.fr.markdown", "guide.ko.md", "guide.md"])
+    pages["guide.md"].should eq("#{header}\n")
+    pages["guide.fr.markdown"].should eq("---\ntitle: Guide\n---\n")
+    pages["guide.ko.md"].should eq("#{header}\n\n<!-- TODO: Translate this page to 'ko'. -->\n\n")
   ensure
     FetchStubRemote.file_bodies = {} of String => String
   end

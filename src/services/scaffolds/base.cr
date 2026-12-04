@@ -13,7 +13,9 @@
 
 require "../../config/options/init_options"
 require "../../content/multilingual"
+require "../../utils/frontmatter_scanner"
 require "../../utils/path_utils"
+require "../../utils/text_utils"
 require "../config_snippets"
 require "./design_tokens"
 require "./embedded_fonts"
@@ -101,30 +103,19 @@ module Hwaro
           result
         end
 
-        # Extract front matter from markdown content, discarding the body.
-        # Keeps the +++ delimited TOML front matter block and adds a placeholder.
+        # Keep the front matter of a scaffold page, if it has any.
         protected def extract_front_matter(content : String) : String
-          lines = content.lines
-          return content if lines.empty?
+          return content unless parts = split_front_matter(content)
+          "#{parts[0]}\n"
+        end
 
-          # Detect front matter delimiter (+++ for TOML, --- for YAML)
-          delimiter = lines[0].strip
-          return content unless delimiter == "+++" || delimiter == "---"
+        private def split_front_matter(content : String) : {String, String}?
+          source = Utils::TextUtils.strip_bom(content)
+          body = Utils::FrontmatterScanner.strip_frontmatter(source)
+          return if body.bytesize == source.bytesize
 
-          # Find the closing delimiter
-          close_index = nil
-          lines.each_with_index do |line, i|
-            next if i == 0
-            if line.strip == delimiter
-              close_index = i
-              break
-            end
-          end
-
-          return content unless close_index
-
-          front_matter = lines[0..close_index].join("\n")
-          "#{front_matter}\n"
+          header = source.byte_slice(0, source.bytesize - body.bytesize)
+          {header.lines.join("\n").rstrip('\n'), Utils::FrontmatterScanner.json_body(body)}
         end
 
         # Rewrite Markdown links that point at the default-language URL
@@ -187,34 +178,11 @@ module Hwaro
           "#{stem}.#{lang}#{ext}"
         end
 
-        # Keep any TOML (`+++`) or YAML (`---`) front matter block at the
-        # top of the file and insert the notice after it, so users see
-        # the TODO above the body without breaking parseable metadata.
+        # Place the notice after the front matter so the build still reads it.
         protected def prepend_translation_notice(body : String, lang : String) : String
           notice = "<!-- TODO: Translate this page to '#{lang}'. -->\n\n"
-
-          delimiter = if body.starts_with?("+++\n")
-                        "+++"
-                      elsif body.starts_with?("---\n")
-                        "---"
-                      end
-
-          return notice + body unless delimiter
-
-          lines = body.split("\n")
-          close_index = nil
-          lines.each_with_index do |line, i|
-            next if i == 0
-            if line == delimiter
-              close_index = i
-              break
-            end
-          end
-
-          return notice + body unless close_index
-
-          front_matter = lines[0..close_index].join("\n")
-          rest = close_index + 1 < lines.size ? lines[(close_index + 1)..].join("\n") : ""
+          return notice + body unless parts = split_front_matter(body)
+          front_matter, rest = parts
           "#{front_matter}\n\n#{notice}#{rest.lstrip("\n")}"
         end
 
