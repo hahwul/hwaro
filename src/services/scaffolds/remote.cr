@@ -220,7 +220,7 @@ module Hwaro
                             return
                           end
 
-          key = Utils::PathUtils.sanitize_path(rel)
+          key = Utils::PathUtils.sanitize_path(rel, decode_percent: false)
           return if key.empty?
           category == :extra && !EXTRA_DIRS.any? { |dir| key.starts_with?(dir) } ? nil : {category, key}
         end
