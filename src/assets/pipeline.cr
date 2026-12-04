@@ -240,21 +240,25 @@ module Hwaro
         String.build(css.bytesize) do |io|
           i = 0
           copied = 0
+          # At the start of an import or image candidate, a CSS string is
+          # a URL. Strings in image-set type() descriptors and nested
+          # function arguments keep their ordinary meaning.
+          reference_start = -1
+          depth = 0
+          image_set_depths = [] of Int32
           while i < n
             b = bytes[i]
             if css_import_at?(bytes, i)
-              start = skip_css_trivia(css, i + 7)
-              i = start
-              if (quote = bytes[start]?) && css_quote?(quote)
-                i, closed = css_string_end(bytes, start, n)
-                if closed && (ref = rebase_css_reference(String.new(bytes[start + 1, i - start - 2]), quote, source_dir, bundle_dir))
-                  io.write(bytes[copied, start - copied])
-                  io << ref
-                  copied = i
-                end
-              end
+              i = reference_start = skip_css_trivia(css, i + 7)
             elsif css_quote?(b)
-              i, _ = css_string_end(bytes, i, n)
+              start = i
+              i, closed = css_string_end(bytes, start, n)
+              if start == reference_start && closed &&
+                 (ref = rebase_css_reference(String.new(bytes[start + 1, i - start - 2]), b, source_dir, bundle_dir))
+                io.write(bytes[copied, start - copied])
+                io << ref
+                copied = i
+              end
             elsif b == '/'.ord && bytes[i + 1]? == '*'.ord
               i = css_comment_end(css, i)
             elsif b == '\\'.ord
@@ -266,11 +270,33 @@ module Hwaro
                 copied = url.stop
               end
               i = url.stop
+            elsif b == '('.ord
+              depth += 1
+              if css_image_set_open?(bytes, i)
+                image_set_depths << depth
+                reference_start = skip_css_trivia(css, i + 1)
+              end
+              i += 1
+            elsif b == ')'.ord
+              image_set_depths.pop if image_set_depths.last? == depth
+              depth -= 1 if depth > 0
+              i += 1
+            elsif b == ','.ord && image_set_depths.last? == depth
+              reference_start = skip_css_trivia(css, i + 1)
+              i += 1
             else
               i += 1
             end
           end
           io.write(bytes[copied, n - copied])
+        end
+      end
+
+      private def css_image_set_open?(bytes : Bytes, i : Int32) : Bool
+        {"image-set", "-webkit-image-set"}.any? do |name|
+          start = i - name.bytesize
+          start >= 0 && (start == 0 || !css_ident_byte?(bytes[start - 1])) &&
+            String.new(bytes[start, name.bytesize]).compare(name, case_insensitive: true) == 0
         end
       end
 
