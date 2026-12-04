@@ -67,3 +67,53 @@ describe "Doctor#fix_config sitemap priority with digit separators" do
     end
   end
 end
+
+describe "Doctor#fix_config quoted table boundaries" do
+  it "preserves another table's priority after leaving sitemap" do
+    ["\"custom]table\"", "'custom[table'", "\"custom]#table\".settings"].each do |key|
+      config = "title = \"S\"\n[sitemap]\nenabled = true\n[#{key}] # custom table\npriority = 5.0\n"
+      summary, text, _ = fix_plugins(config)
+
+      summary.value_fixes.should be_empty
+      text.should eq(config)
+    end
+  end
+
+  it "leaves the next table's processors in place when removing the old plugins" do
+    plugins = "[plugins]\nprocessors = [\"markdown\"]\n"
+    custom = "[\"custom]table\"]\nprocessors = [\"markdown\"]\n"
+    summary, text, _ = fix_plugins(plugins + custom)
+
+    summary.value_fixes.map(&.field).should eq(["plugins"])
+    text.should eq(custom)
+  end
+
+  it "still clamps priority in a quoted sitemap table" do
+    summary, text, _ = fix_plugins("[\"sitemap\"]\npriority = 5.0 # sitemap\n")
+
+    summary.value_fixes.map(&.field).should eq(["sitemap.priority"])
+    text.should eq("[\"sitemap\"]\npriority = 1.0 # sitemap\n")
+  end
+
+  it "distinguishes table headers from bracketed array entries" do
+    config = <<-TOML
+      [sitemap]
+      nested = [
+        ["custom]table"]
+      ]
+      priority = 5.0
+
+      [custom]
+      nested = [
+        ["sitemap"]
+      ]
+      priority = 8.0
+      TOML
+    summary, text, _ = fix_plugins(config)
+
+    summary.value_fixes.map(&.field).should eq(["sitemap.priority"])
+    parsed = TOML.parse(text)
+    parsed["sitemap"].as_h["priority"].as_f.should eq(1.0)
+    parsed["custom"].as_h["priority"].as_f.should eq(8.0)
+  end
+end

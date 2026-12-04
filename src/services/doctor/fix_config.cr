@@ -224,13 +224,13 @@ module Hwaro
       # so the caller can skip emitting a spurious ValueFix.
       private def trim_base_url_trailing_slash(text : String) : NamedTuple(text: String, fix: ValueFix)?
         lines = text.split('\n', remove_empty: false)
-        in_string = multiline_string_line_states(lines)
+        in_value = multiline_value_line_states(lines)
         lines.each_with_index do |line, idx|
           # A base_url-looking line inside a TOML multi-line string is
           # string CONTENT — editing it corrupts user data, and a
           # `[section]`-looking line in one must not end the top-level
           # scan early either.
-          next if in_string[idx]
+          next if in_value[idx]
           break if line =~ /^\s*\[/ # entered a section table; base_url is top-level only
           # `[^"']*` refuses values containing either quote char, so a
           # string this regex can't round-trip safely is skipped rather
@@ -263,7 +263,7 @@ module Hwaro
       # down the file — silent corruption of user data.
       private def clamp_sitemap_priority(text : String) : NamedTuple(text: String, fix: ValueFix)?
         lines = text.split('\n', remove_empty: false)
-        in_string = multiline_string_line_states(lines)
+        in_value = multiline_value_line_states(lines)
         in_sitemap = false
         top_level = true
         # `inf`/`nan` are TOML floats too; doctor reports them (the loader
@@ -274,9 +274,9 @@ module Hwaro
           # Lines inside a TOML multi-line string are string CONTENT: a
           # priority-looking line there must never be clamped, and a
           # header-looking line there must not flip in_sitemap/top_level.
-          next if in_string[idx]
-          if header = line.match(/^\s*\[\[?\s*([^\[\]]+?)\s*\]\]?\s*(?:#.*)?$/)
-            in_sitemap = (header[1] == "sitemap")
+          next if in_value[idx]
+          if header = parsed_table_header(line)
+            in_sitemap = header["sitemap"]?.try(&.as_h?).try(&.empty?) == true
             top_level = false
             next
           end
@@ -325,13 +325,13 @@ module Hwaro
         return unless table.all? { |k, v| k == "processors" && v.as_a?.try(&.map(&.as_s?)) == ["markdown"] }
 
         lines = text.split('\n', remove_empty: false)
-        in_string = multiline_string_line_states(lines)
+        in_value = multiline_value_line_states(lines)
         drop = [] of Int32
         in_plugins = false
         lines.each_with_index do |line, idx|
-          next if in_string[idx]
-          if header = line.match(/^\s*(\[\[?)\s*([^\[\]]+?)\s*\]\]?\s*(?:#.*)?$/)
-            in_plugins = header[1] == "[" && header[2] == "plugins"
+          next if in_value[idx]
+          if header = parsed_table_header(line)
+            in_plugins = header["plugins"]?.try(&.as_h?).try(&.empty?) == true
             drop << idx if in_plugins
             next
           end

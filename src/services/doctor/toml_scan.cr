@@ -66,12 +66,12 @@ module Hwaro
       private def mentioned_sections(text : String) : Set(String)
         found = Set(String).new
         lines = text.split('\n')
-        in_string = multiline_string_line_states(lines)
+        in_value = multiline_value_line_states(lines)
         lines.each_with_index do |line, idx|
           # A `[menus]`-looking line inside a TOML multi-line string is
           # string CONTENT, not a header; counting it suppressed the real
           # missing-section detection.
-          next if in_string[idx]
+          next if in_value[idx]
           next unless m = line.match(/^\s*(?:#\s*)?\[\[?\s*([^\[\]]+?)\s*\]\]?/)
           parts = m[1].downcase.split('.').map(&.strip)
           parts.each_index { |i| found << parts[0..i].join('.') }
@@ -79,31 +79,23 @@ module Hwaro
         found
       end
 
-      # TOML multi-line strings (`"""…"""` / `'''…'''`) can span lines
-      # whose text looks exactly like a key assignment or a table header.
-      # Every line-oriented scanner in this service must skip those lines:
-      # matching them edits user DATA (violating the "--fix preserves
-      # content byte-exactly outside the fixed region" invariant), flips
-      # the header-tracking state, and fools `mentioned_sections`. Returns,
-      # for each line of `lines`, whether that line STARTS inside a
-      # multi-line string.
-      private def multiline_string_line_states(lines : Array(String)) : Array(Bool)
+      # A string or collection can contain lines that look like a table header
+      # or key assignment. Record which lines start inside such values so a
+      # line-oriented edit does not change their contents or lose its scope.
+      private def multiline_value_line_states(lines : Array(String)) : Array(Bool)
         states = Array(Bool).new(lines.size)
         delim = nil.as(Char?)
+        depth = 0
         lines.each do |line|
-          states << !delim.nil?
-          delim = advance_multiline_string_state(line, delim)
+          states << (!delim.nil? || depth > 0)
+          delim, depth = advance_multiline_value_state(line, delim, depth)
         end
         states
       end
 
-      # Advance the multi-line-string tracker across one line. `delim` is
-      # the quote character of the currently open multi-line string (nil
-      # when outside one). Handles delimiters that open and close on the
-      # same line, backslash escapes in basic strings, and single-line
-      # strings/comments whose quote characters could otherwise fake an
-      # opener.
-      private def advance_multiline_string_state(line : String, delim : Char?) : Char?
+      # Track collection delimiters outside strings and comments. `delim`
+      # carries the active multi-line string's quote character across lines.
+      private def advance_multiline_value_state(line : String, delim : Char?, depth : Int32) : {Char?, Int32}
         chars = line.chars
         i = 0
         while i < chars.size
@@ -131,6 +123,12 @@ module Hwaro
           case c
           when '#'
             break # comment — nothing after it can open a string
+          when '[', '{'
+            depth += 1
+            i += 1
+          when ']', '}'
+            depth -= 1
+            i += 1
           when '"', '\''
             if chars[i + 1]? == c && chars[i + 2]? == c
               delim = c
@@ -155,7 +153,14 @@ module Hwaro
             i += 1
           end
         end
-        delim
+        {delim, depth}
+      end
+
+      # Let the TOML parser handle quoted keys, dotted keys, and bracket
+      # characters inside names. Callers skip lines inside multi-line values.
+      private def parsed_table_header(line : String) : TOML::Table?
+        return unless line.lstrip.starts_with?('[')
+        parse_config_toml(line.rchop('\r'))
       end
 
       # Sections that are advanced/niche or low-value for most users.

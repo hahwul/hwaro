@@ -46,6 +46,9 @@ hwaro doctor --json
 | -q, --quiet | Suppress info output and banner; warnings and errors print one `[level] file: message` line each on stderr |
 | -h, --help | Show help |
 
+`--fix` recognizes quoted TOML table names, including names containing
+brackets, so corrections stay within their intended tables.
+
 ## What It Checks
 
 **Config diagnostics:**
