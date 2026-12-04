@@ -21,3 +21,39 @@ describe "Generated HTML validity" do
     end
   end
 end
+
+describe "Generated output filenames" do
+  it "links search, RSS, and robots URLs to their literal filenames under a base path" do
+    config = <<-TOML
+      title = "Site"
+      base_url = "https://example.com/docs"
+      [search]
+      enabled = true
+      ui = true
+      filename = "search%20#results.json"
+      [feeds]
+      enabled = true
+      filename = "news%20#posts.xml"
+      [sitemap]
+      enabled = true
+      filename = "map%20#pages.xml"
+      [robots]
+      enabled = true
+      TOML
+    build_site(
+      config,
+      content_files: {"index.md" => "+++\ntitle = \"Home\"\n+++\n\nWelcome\n"},
+      template_files: {"page.html" => "{{ search_tags }}{{ content }}"},
+    ) do
+      File.file?("public/search%20#results.json").should be_true
+      attr = File.read("public/index.html").match!(/data-hwaro-search-config="([^"]*)"/)[1]
+      JSON.parse(HTML.unescape(attr))["index"].as_s.should eq("/docs/search%2520%23results.json")
+
+      feed = File.read("public/news%20#posts.xml")
+      feed.should contain(%(href="https://example.com/docs/news%2520%23posts.xml" rel="self"))
+
+      File.file?("public/map%20#pages.xml").should be_true
+      File.read("public/robots.txt").should contain("Sitemap: https://example.com/docs/map%2520%23pages.xml\n")
+    end
+  end
+end

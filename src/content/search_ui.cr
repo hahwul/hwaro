@@ -1,6 +1,7 @@
 require "digest/md5"
 require "html"
 require "json"
+require "uri"
 require "../models/config"
 require "./search"
 require "./i18n"
@@ -96,7 +97,8 @@ module Hwaro
         JSON.build do |json|
           json.object do
             if !sharded || search.single_file
-              json.field "index", config.with_base_path("/#{File.basename(search.filename)}")
+              filename = URI.encode_path_segment(File.basename(search.filename))
+              json.field "index", config.with_base_path("/#{filename}")
             end
             json.field "manifest", config.with_base_path("/#{Search::SHARDS_DIR}/#{Search::MANIFEST_FILENAME}") if sharded
             json.field "base", config.base_path

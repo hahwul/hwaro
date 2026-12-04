@@ -1,3 +1,4 @@
+require "uri"
 require "../../models/config"
 require "../../utils/logger"
 
@@ -51,7 +52,7 @@ module Hwaro
               # here pointed robots.txt at `/reports/sitemap.xml` while the
               # file sat at `/sitemap.xml` — a 404 for every crawler that
               # followed it.
-              sitemap_filename = File.basename(config.sitemap.filename)
+              sitemap_filename = URI.encode_path_segment(File.basename(config.sitemap.filename))
               sitemap_url = "#{base_url}/#{sitemap_filename}"
               str << "Sitemap: #{sitemap_url}\n"
             end

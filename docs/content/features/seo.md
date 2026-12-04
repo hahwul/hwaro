@@ -24,7 +24,7 @@ exclude = ["/private", "/drafts"]
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | enabled | bool | false | Generate `sitemap.xml` |
-| filename | string | "sitemap.xml" | Output filename |
+| filename | string | "sitemap.xml" | Output filename. Use the literal filename. Links in the sitemap index and `robots.txt` URL-encode it |
 | changefreq | string | "weekly" | Default change frequency for all pages: `always`, `hourly`, `daily`, `weekly`, `monthly`, `yearly` or `never` (any other value warns and keeps `"weekly"`; `""` omits the tag) |
 | priority | float | 0.5 | Default priority for all pages (0.0 to 1.0) |
 | exclude | array | [] | Path prefixes to exclude (e.g., `["/private"]` excludes `/private`, `/private/page.html`) |
@@ -103,7 +103,7 @@ sections = []             # Limit to specific sections, e.g., ["posts"]
 | `limit` | `10` | Maximum number of items in feed |
 | `truncate` | `0` | Truncate content to N characters (0 = full content) |
 | `full_content` | `true` | `true` = full HTML in feed, `false` = use front matter `description` or auto-generated summary |
-| `filename` | `""` | Custom filename of the main feed (empty = `rss.xml`, `atom.xml` or `feed.json`). Section, language and taxonomy term feeds always use the default name |
+| `filename` | `""` | Literal filename of the main feed (empty = `rss.xml`, `atom.xml` or `feed.json`). The feed URL encodes this name. Section, language and taxonomy term feeds always use the default name |
 | `sections` | `[]` | Limit feed to specific sections |
 | `default_language_only` | `true` | Multilingual: main feed includes default language only |
 

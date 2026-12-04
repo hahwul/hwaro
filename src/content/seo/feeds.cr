@@ -1,6 +1,7 @@
 require "file_utils"
 require "html"
 require "json"
+require "uri"
 require "crinja"
 require "../../models/config"
 require "../../models/page"
@@ -538,7 +539,10 @@ module Hwaro
         # Build the self-referencing feed URL from config, base path, and filename.
         private def self.build_feed_url(config : Models::Config, base_path : String, filename : String) : {String, String}
           base_url = config.base_url.rstrip('/')
-          feed_url_path = base_path.empty? ? filename : File.join(base_path, filename)
+          # The writer uses a literal filename; encode it before appending
+          # it to base_path, which is already a URL and may contain escapes.
+          encoded_filename = URI.encode_path_segment(filename)
+          feed_url_path = base_path.empty? ? encoded_filename : File.join(base_path, encoded_filename)
           # RSS/Atom require RFC 3986 URIs — percent-encode non-ASCII paths
           # (e.g. a taxonomy term feed under `/tags/한국어/`).
           feed_url = Utils::TextUtils.encode_url_path("#{base_url}/#{feed_url_path.lchop("/")}")

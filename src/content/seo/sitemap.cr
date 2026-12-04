@@ -1,3 +1,4 @@
+require "uri"
 require "../../models/page"
 require "../discovery_pages"
 require "../../models/site"
@@ -233,7 +234,8 @@ module Hwaro
             content = String.build do |str|
               str << INDEX_HEADER
               files.size.times do |i|
-                loc = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path("#{base}/#{part_name(filename, i + 1)}"))
+                part = URI.encode_path_segment(part_name(filename, i + 1))
+                loc = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path("#{base}/#{part}"))
                 str << "  <sitemap>\n    <loc>" << loc << "</loc>\n  </sitemap>\n"
               end
               str << "</sitemapindex>\n"
