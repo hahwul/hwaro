@@ -717,6 +717,28 @@ describe Hwaro::Utils::JsMinifier do
       Hwaro::Utils::JsMinifier.minify(src).should eq(src)
     end
 
+    it "leaves division after an object, function or class expression intact" do
+      ["{ valueOf() { return 8 } }", "function () {}", "class {}"].each do |expression|
+        src = "const value = #{expression} / 2; const route = 'a/b'; const url = 'http://example.test';\nlog(value, url);"
+        Hwaro::Utils::JsMinifier.minify(src).should eq(src)
+      end
+    end
+
+    it "leaves division after sloppy-script identifiers await and yield intact" do
+      %w[await yield].each do |name|
+        src = "var #{name} = 8; const value = #{name} / 2; const route = 'a/b'; const url = 'http://example.test';\nlog(value, url);"
+        Hwaro::Utils::JsMinifier.minify(src).should eq(src)
+      end
+    end
+
+    it "recognizes a regex at the start of a for-await-of loop body" do
+      source = %q((async () => { for /* loop */ await (const x of [1]) /[/*]/.test('*') && consume(x); done(); })();)
+      result = Hwaro::Utils::JsMinifier.minify(source)
+      result.should contain(%q(/[/*]/.test('*')))
+      result.should contain("done();")
+      result.should_not contain("/* loop */")
+    end
+
     # Regression: an unescaped `/` inside a regex character class ended the
     # literal early, and its real closing `\//` then read as a `//` comment
     # that dropped the rest of the line (npm's own `/^[^\\/]*\//` broke).

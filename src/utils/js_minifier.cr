@@ -83,6 +83,7 @@ module Hwaro
           parens = [] of Bool
           after_head = false
           possible_of_end = -1
+          for_await_end = -1
 
           while i < len
             c = chars[i]
@@ -180,10 +181,12 @@ module Hwaro
                 next
               end
 
-              # A slash after a possible `for … of` separator needs the
-              # enclosing grammar to distinguish a regex from division.
+              # Closing braces and contextual keywords can each end an
+              # expression or precede a regex, depending on the grammar.
               # Keep the bundle byte-for-byte if this scanner can't decide.
-              return if last_sig == possible_of_end && possible_of_end >= 0
+              if last_sig >= 0 && !after_value
+                return if last_sig == possible_of_end || ambiguous_slash_context?(chars, last_sig)
+              end
 
               # Check if this slash starts a regex literal.
               # A `/` is a regex when preceded by a token that expects an expression:
@@ -204,9 +207,13 @@ module Hwaro
                  possible_for_of?(chars, i, last_sig)
                 possible_of_end = i + 1
               end
+              if c == 'a' && i + 5 <= len && word_at?(chars, i, 5, "await") &&
+                 last_sig >= 0 && keyword_before?(chars, last_sig, FOR_KEYWORD)
+                for_await_end = i + 4
+              end
               after_head = false
               if c == '('
-                parens << statement_head?(chars, last_sig)
+                parens << ((last_sig >= 0 && last_sig == for_await_end) || statement_head?(chars, last_sig))
               elsif c == ')'
                 after_head = parens.pop? || false
               end
@@ -226,6 +233,14 @@ module Hwaro
         prev = chars[previous]
         return true if prev == ']' || prev == '}' || prev == ')'
         previous < start - 1 && (prev.alphanumeric? || prev == '_' || prev == '$' || prev.ord >= 0x80)
+      end
+
+      FOR_KEYWORD               = Set{"for"}
+      CONTEXTUAL_SLASH_KEYWORDS = Set{"await", "yield"}
+
+      private def ambiguous_slash_context?(chars, last : Int32) : Bool
+        prev = chars[last]
+        prev == '}' || (prev.in?('t', 'd') && keyword_before?(chars, last, CONTEXTUAL_SLASH_KEYWORDS))
       end
 
       # Determine whether a `/` is likely a regex literal rather than a

@@ -198,7 +198,7 @@ The built-in minifiers are conservative and safe:
 - Removes block comments (`/* ... */`), keeping a newline when the comment contains a JavaScript line terminator, including U+2028 and U+2029
 - Preserves string literals (single, double, and template)
 - Removes blank lines
-- Keeps the original bundle when a slash after a possible `for … of` separator could be a regex or division
+- Keeps the original bundle when a slash after a closing brace or contextual keyword could start a regex or divide an expression
 
 For more aggressive minification, use [build hooks](/features/build-hooks/) with external tools like `esbuild` or `terser`.
 
