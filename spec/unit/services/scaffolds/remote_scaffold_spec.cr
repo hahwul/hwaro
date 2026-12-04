@@ -464,7 +464,7 @@ class FetchStubRemote < Hwaro::Services::Scaffolds::Remote
     end
   end
 
-  private def fetch_tree(owner : String, repo : String, revision : String) : Array(JSON::Any)
+  private def fetch_tree(owner : String, repo : String, revision : String, subpath : String = "") : Array(JSON::Any)
     @@calls << "tree:#{revision}"
     paths = ["config.toml", "templates/page.html", "data/menu.yml", "docs/config.toml"]
     paths = (paths + @@file_bodies.keys).uniq
@@ -486,7 +486,62 @@ class MovingBranchRemote < FetchStubRemote
   end
 end
 
+class TruncatedTreeRemote < Hwaro::Services::Scaffolds::Remote
+  REVISION = "a" * 40
+  PREFIX   = "/repos/o/r/git/trees/"
+
+  getter requested_paths = [] of String
+
+  def initialize(@incomplete_level : Bool = false)
+    super("https://github.com/o/r/tree/main/docs/site")
+  end
+
+  private def github_api_get(path : String) : HTTP::Client::Response
+    @requested_paths << path
+    body = case path
+           when "/repos/o/r/commits/main"
+             {sha: REVISION}.to_json
+           when "#{PREFIX}#{REVISION}?recursive=1"
+             {truncated: true, tree: [{path: "docs/site/config.toml", type: "blob"}]}.to_json
+           when "#{PREFIX}#{REVISION}"
+             {truncated: @incomplete_level, tree: [{path: "docs", type: "tree", sha: "docs-tree"}]}.to_json
+           when "#{PREFIX}docs-tree"
+             {truncated: false, tree: [{path: "site", type: "tree", sha: "site-tree"}]}.to_json
+           when "#{PREFIX}site-tree"
+             {truncated: false, tree: [
+               {path: "config.toml", type: "blob", sha: "config-blob"},
+               {path: "templates", type: "tree", sha: "templates-tree"},
+               {path: "other", type: "tree", sha: "unrelated-tree"},
+             ]}.to_json
+           when "#{PREFIX}templates-tree"
+             {truncated: false, tree: [{path: "partials", type: "tree", sha: "partials-tree"}]}.to_json
+           when "#{PREFIX}partials-tree"
+             {truncated: false, tree: [{path: "nav.html", type: "blob", sha: "navigation-blob"}]}.to_json
+           else
+             raise "Unexpected GitHub request: #{path}"
+           end
+    HTTP::Client::Response.new(200, body)
+  end
+
+  private def fetch_file(owner : String, repo : String, revision : String, path : String) : String
+    "#{revision}:#{path}"
+  end
+end
+
 describe "Remote scaffold fetching" do
+  it "recovers omitted files without walking unrelated directories when the recursive tree is truncated" do
+    remote = TruncatedTreeRemote.new
+
+    remote.config_content.should eq("#{TruncatedTreeRemote::REVISION}:docs/site/config.toml")
+    remote.template_files.should eq({"partials/nav.html" => "#{TruncatedTreeRemote::REVISION}:docs/site/templates/partials/nav.html"})
+    remote.requested_paths.should_not contain("#{TruncatedTreeRemote::PREFIX}unrelated-tree")
+  end
+
+  it "fails instead of using a partial scaffold if a fallback listing is incomplete" do
+    error = expect_raises(Hwaro::HwaroError, /truncated/) { TruncatedTreeRemote.new(incomplete_level: true) }
+    error.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
+  end
+
   it "downloads files from the commit used to list the tree even when the branch moves" do
     MovingBranchRemote.calls.clear
     remote = MovingBranchRemote.new("github:o/r")

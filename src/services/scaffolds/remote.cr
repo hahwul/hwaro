@@ -44,7 +44,8 @@ module Hwaro
         # built-in categories. `data/` feeds sidebars/menus and `i18n/`
         # the translations, so a scaffold that relies on them built
         # without errors but rendered empty navigation.
-        EXTRA_DIRS = {"data/", "i18n/"}
+        EXTRA_DIRS    = {"data/", "i18n/"}
+        SCAFFOLD_DIRS = {"content", "templates", "static", "archetypes", "data", "i18n"}
 
         # A parsed remote source. `branch` is nil unless the URL named one
         # (`/tree/<branch>/…`); the repository's default branch is used then.
@@ -231,7 +232,7 @@ module Hwaro
 
           branch, revision, subpath = resolve_revision(source)
           Logger.info "Using branch: #{branch}"
-          tree = fetch_tree(owner, repo, revision)
+          tree = fetch_tree(owner, repo, revision, subpath)
 
           prefix = subpath.empty? ? "" : "#{subpath}/"
 
@@ -451,27 +452,80 @@ module Hwaro
           )
         end
 
-        private def fetch_tree(owner : String, repo : String, revision : String) : Array(JSON::Any)
-          response = github_api_get("/repos/#{owner}/#{repo}/git/trees/#{URI.encode_path_segment(revision)}?recursive=1")
+        private def fetch_tree(owner : String, repo : String, revision : String, subpath : String = "") : Array(JSON::Any)
+          entries, truncated = request_tree(owner, repo, revision, recursive: true)
+          return entries unless truncated
+
+          # A recursive listing may omit any file. Walk the selected path
+          # and then only the scaffold directories, at the same commit.
+          ref = revision
+          subpath.split('/').reject(&.empty?).each do |part|
+            directory = fetch_tree_level(owner, repo, ref).find do |entry|
+              attrs = entry.as_h?
+              attrs && attrs["type"]?.try(&.as_s?) == "tree" && attrs["path"]?.try(&.as_s?) == part
+            end
+            return [] of JSON::Any unless directory
+            ref = tree_entry_sha(directory.as_h)
+          end
+
+          entries = [] of JSON::Any
+          pending = [{ref, subpath}]
+          while node = pending.pop?
+            tree_ref, prefix = node
+            fetch_tree_level(owner, repo, tree_ref).each do |entry|
+              next unless attrs = entry.as_h?
+              next unless name = attrs["path"]?.try(&.as_s?)
+              path = prefix.empty? ? name : "#{prefix}/#{name}"
+              case attrs["type"]?.try(&.as_s?)
+              when "tree"
+                next if prefix == subpath && !SCAFFOLD_DIRS.includes?(name)
+                pending << {tree_entry_sha(attrs), path}
+              when "blob"
+                attrs["path"] = JSON::Any.new(path)
+                entries << entry
+              end
+            end
+          end
+          entries
+        end
+
+        private def tree_entry_sha(entry : Hash(String, JSON::Any)) : String
+          entry["sha"]?.try(&.as_s?).try(&.presence) || raise Hwaro::HwaroError.new(
+            code: Hwaro::Errors::HWARO_E_NETWORK,
+            message: "GitHub tree entry for #{entry["path"]?} is missing 'sha'",
+          )
+        end
+
+        private def fetch_tree_level(owner : String, repo : String, ref : String) : Array(JSON::Any)
+          entries, truncated = request_tree(owner, repo, ref, recursive: false)
+          if truncated
+            raise Hwaro::HwaroError.new(
+              code: Hwaro::Errors::HWARO_E_NETWORK,
+              message: "GitHub truncated a directory listing for #{owner}/#{repo}@#{ref}",
+              hint: "Choose a smaller scaffold or a subdirectory with a complete listing.",
+            )
+          end
+          entries
+        end
+
+        private def request_tree(owner : String, repo : String, ref : String, *, recursive : Bool) : {Array(JSON::Any), Bool}
+          path = "/repos/#{owner}/#{repo}/git/trees/#{URI.encode_path_segment(ref)}"
+          path += "?recursive=1" if recursive
+          response = github_api_get(path)
 
           unless response.status_code == 200
             raise Hwaro::HwaroError.new(
               code: Hwaro::Errors::HWARO_E_NETWORK,
-              message: "Failed to fetch repository tree for #{owner}/#{repo}@#{revision}: HTTP #{response.status_code}",
+              message: "Failed to fetch repository tree for #{owner}/#{repo}@#{ref}: HTTP #{response.status_code}",
             )
           end
 
-          data = github_json(response, "tree for #{owner}/#{repo}@#{revision}")
-          # GitHub sets `truncated` when the recursive tree exceeds its size
-          # limit and returns a PARTIAL listing — warn so silently-dropped
-          # scaffold files don't read as a clean checkout.
-          if data["truncated"]?.try(&.as_bool?)
-            Logger.warn "GitHub truncated the recursive tree for #{owner}/#{repo}@#{revision}; the scaffold may be incomplete (large repository)."
-          end
-          data["tree"]?.try(&.as_a?) || raise Hwaro::HwaroError.new(
+          data = github_json(response, "tree for #{owner}/#{repo}@#{ref}")
+          entries = data["tree"]?.try(&.as_a?) || raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_NETWORK,
-            message: "GitHub tree response for #{owner}/#{repo}@#{revision} is missing 'tree'",
+            message: "GitHub tree response for #{owner}/#{repo}@#{ref} is missing 'tree'",
           )
+          {entries, data["truncated"]?.try(&.as_bool?) == true}
         end
 
         # Raises on anything but a 200 so the caller can retry and, failing
