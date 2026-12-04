@@ -222,7 +222,8 @@ instead of leaving you to guess:
   marker.
 - **Older than your newest source file** — reported as `build-output-stale`
   when a route was accepted from it, because a page you deleted still has its
-  `index.html` standing in that tree.
+  `index.html` standing in that tree. The selected environment's override
+  file also counts if doctor loaded it.
 
 Both are `info` level and appear only when the tree actually mattered: a site
 that references no build-generated path never hears about `public/`.

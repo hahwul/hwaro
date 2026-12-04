@@ -101,6 +101,8 @@ module Hwaro
       property content_schema : Array(ContentSchemaConfig)
       property permalinks : Hash(String, String)
       property raw : Hash(String, TOML::Any)
+      # Files read to build this merged config, including its selected override.
+      getter loaded_paths = [] of String
       # The variable a `base_url = "${SITE_URL}"` still names because it is
       # unset. base_url stays empty and the build refuses to run without a
       # `--base-url` (see `require_resolved_base_url!`); serve, which always
@@ -367,6 +369,7 @@ module Hwaro
         raw_content = read_config_file(config_path)
         substituted_content = Utils::EnvSubstitutor.substitute_with_warnings(raw_content, config_path)
         config.raw = parse_toml(substituted_content, config_path)
+        config.loaded_paths << config_path
         # Checked per file, before the merge, so a typo in the environment
         # override is reported against that file rather than config.toml.
         reject_null_bytes!(config.raw, config_path)
@@ -389,6 +392,7 @@ module Hwaro
             warn_unknown_top_level_keys(env_raw, env_path)
             warn_mistyped_sections(env_raw, env_path)
             config.raw = deep_merge(config.raw, env_raw)
+            config.loaded_paths << env_path
             Logger.info "Loaded environment config: #{env_path}"
           else
             Logger.warn "--env #{env_name}: override file '#{env_path}' not found; continuing with base #{config_path} only. If you intended to ship environment-specific settings (e.g. a production base_url), create #{env_path} or check for a typo in --env."
