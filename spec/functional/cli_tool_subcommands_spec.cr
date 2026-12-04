@@ -303,6 +303,36 @@ describe "hwaro tool check-links" do
 end
 
 describe "hwaro tool platform" do
+  it "only emits host redirects for aliases the build publishes" do
+    with_initialized_project do |dir|
+      File.write(File.join(dir, "content", "moved.md"), <<-MD)
+        +++
+        title = "Moved"
+        aliases = ["/about/", "/old-moved/"]
+        +++
+
+        New location
+        MD
+
+      status, output, _ = run_hwaro(["tool", "platform", "netlify", "--stdout"], chdir: dir)
+      status.success?.should be_true
+      redirects = TOML.parse(output)["redirects"].as_a
+      redirects.map(&.["from"].as_s).should eq(["/old-moved/"])
+      redirects.first["to"].as_s.should eq("/moved/")
+
+      status, output, _ = run_hwaro(["tool", "platform", "vercel", "--stdout"], chdir: dir)
+      status.success?.should be_true
+      redirects = JSON.parse(output)["redirects"].as_a
+      redirects.map(&.["source"].as_s).should eq(["/old-moved/"])
+      redirects.first["destination"].as_s.should eq("/moved/")
+
+      status, output, _ = run_hwaro(["tool", "platform", "cloudflare", "--stdout"], chdir: dir)
+      status.success?.should be_true
+      output.should contain("# /old-moved/ /moved/ 301")
+      output.should_not contain("# /about/ /moved/ 301")
+    end
+  end
+
   it "generates vercel.json for the vercel platform" do
     with_initialized_project do |project_dir|
       status, _, _ = run_hwaro(["tool", "platform", "vercel", "--force"], chdir: project_dir)

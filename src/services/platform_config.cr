@@ -3,6 +3,7 @@ require "../hwaro"
 require "../models/config"
 require "../models/page"
 require "../content/processors/markdown"
+require "../core/build/builder"
 require "../utils/frontmatter_writer"
 require "../utils/logger"
 require "../utils/path_utils"
@@ -21,7 +22,7 @@ module Hwaro
       # `[content] ignore`: an ignored page publishes no alias.
       @ignore = ContentWalk::Ignore.none
 
-      def initialize(@config : Models::Config)
+      def initialize(@config : Models::Config, @plan_aliases : Bool = false)
       end
 
       def generate(platform : String) : String
@@ -360,13 +361,15 @@ module Hwaro
         lines.join("\n")
       end
 
-      # Collect alias -> target URL pairs by parsing content files using
-      # the existing Markdown frontmatter parser and URL calculation logic.
+      # On a configured project, only use aliases the build would publish.
+      # A forced host redirect for a refused alias can replace a live page.
       private def collect_aliases : Array(Tuple(String, String))
-        redirects = [] of Tuple(String, String)
-
         content_dir = "content"
+        redirects = [] of Tuple(String, String)
         return redirects unless Dir.exists?(content_dir)
+        if @plan_aliases && (planned = planned_aliases)
+          return planned
+        end
 
         # Own flag or one cascaded from a section (ContentLister is the
         # publish-state source of truth).
@@ -374,6 +377,24 @@ module Hwaro
         @draft_paths = ContentLister.new(content_dir, ignore: @ignore).draft_paths
         scan_content_for_aliases(content_dir, redirects)
         redirects
+      end
+
+      private def planned_aliases : Array(Tuple(String, String))?
+        was_quiet = Logger.quiet?
+        Logger.quiet = true
+        begin
+          options = Hwaro::Config::Options::BuildOptions.new
+          Core::Build::Builder.new.plan_urls(options).compact_map do |route|
+            if target = route.redirect_target
+              {with_base_path(route.url), with_base_path(target)}
+            end
+          end
+        rescue ex : Hwaro::HwaroError
+          Logger.warn "Could not plan the build's redirects: #{ex.message}"
+          nil
+        ensure
+          Logger.quiet = was_quiet
+        end
       end
 
       # Page extensions mirror Core::Build::Phases::ReadContent::PAGE_EXTENSIONS

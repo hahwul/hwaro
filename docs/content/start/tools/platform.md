@@ -67,7 +67,7 @@ Each config includes:
 
 `netlify` and `vercel` also include:
 
-- **Redirects**: 301 redirects from page [`aliases`](/writing/pages/) defined in frontmatter (e.g., `aliases: ["/old-url/"]`).
+- **Redirects** — 301 redirects for [aliases](/writing/pages/) the build publishes, such as `aliases: ["/old-url/"]`. If an alias would overwrite an existing page, that page keeps its URL.
   `cloudflare` lists the same redirects as comments to copy into
   `static/_redirects`
 - **Cache headers**: a year-long `immutable` rule for the `[assets]` output directory, emitted only when every file there is content-hashed: the asset pipeline is enabled with `fingerprint = true` and at least one `[[assets.bundles]]`, and no `static/<output_dir>/` directory is copied into the same URLs unhashed

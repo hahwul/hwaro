@@ -11,7 +11,7 @@ module Hwaro
         # "pagination", "taxonomy", "term" or "feed"; `source` is the content
         # file behind it, nil for a URL no authored file owns (taxonomy
         # pages, feeds, `[[content.generate]]` pages).
-        record PlannedUrl, url : String, kind : String, source : String?
+        record PlannedUrl, url : String, kind : String, source : String?, redirect_target : String? = nil
 
         # The URLs `run(options)` would publish, in write order, with no
         # template rendered, nothing written and no network request.
@@ -89,7 +89,9 @@ module Hwaro
           output_writers(all_pages).each do |page|
             source = page.synthesized? ? nil : File.join("content", page.path)
             plan_page(page, site, templates, output_dir, source, planned)
-            each_alias_output(page, output_dir) { |url, dest| planned << PlannedUrl.new(alias_stub_url(url, dest, output_dir), "alias", source) }
+            each_alias_output(page, output_dir) do |url, dest|
+              planned << PlannedUrl.new(alias_stub_url(url, dest, output_dir), "alias", source, page.url)
+            end
           end
 
           taxonomy = Content::Taxonomies.planned_urls(site, output_dir)
@@ -138,7 +140,7 @@ module Hwaro
           term_meta.each do |url, meta|
             next unless term_urls.includes?(url)
             each_alias_output(meta, output_dir, term_alias_refusals(meta, taxonomy_urls)) do |alias_url, dest|
-              planned << PlannedUrl.new(alias_stub_url(alias_url, dest, output_dir), "alias", File.join("content", meta.path))
+              planned << PlannedUrl.new(alias_stub_url(alias_url, dest, output_dir), "alias", File.join("content", meta.path), meta.url)
             end
           end
         end
