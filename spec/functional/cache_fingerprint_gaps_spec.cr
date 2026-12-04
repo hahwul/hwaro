@@ -190,6 +190,57 @@ describe "cache: template dependency and value fingerprints" do
   end
 end
 
+describe "cache: section projections that read page membership" do
+  {
+    {"bracket page count", %({% for s in site.sections %}[{{ s["pages_count"] }}]{% endfor %}), "[2]"},
+    {"section lookup", %({% set s = get_section(path="posts") %}[{{ s["pages_count"] }}]), "[2]"},
+    {"mapped page count", %({{ site.sections | map(attribute="pages_count") | join("+") }}), "2"},
+    {"serialized section collection", %({{ site.sections | tojson }}), %("pages_count":2)},
+    {"serialized section lookup", %({{ get_section(path="posts") | tojson }}), %("pages_count":2)},
+  }.each do |label, template, expected|
+    it "refreshes a #{label} after its section gains a page" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          fp_listing_project("")
+          File.write("templates/index.html", template)
+          File.write("content/posts/_index.md", "---\ntitle: Posts\n---\n")
+          File.write("content/posts/a.md", "---\ntitle: A\n---\nBody\n")
+          fp_cached_build
+          File.read("public/index.html").should_not contain(expected)
+
+          File.write("content/posts/b.md", "---\ntitle: B\n---\nBody\n")
+          fp_cached_build
+          warm = File.read("public/index.html")
+
+          fp_clean_build
+          warm.should eq(File.read("public/index.html"))
+          warm.should contain(expected)
+        end
+      end
+    end
+  end
+
+  it "keeps a section title listing cached when only the page membership moves" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        fp_listing_project("")
+        File.write("templates/index.html", %({% for s in site.sections %}[{{ s.title }}]{% endfor %}))
+        File.write("content/posts/_index.md", "---\ntitle: Posts\n---\n")
+        File.write("content/posts/a.md", "---\ntitle: A\n---\nBody\n")
+        fp_cached_build
+        File.touch("public/index.html", Time.utc(2020, 1, 1))
+        stamp = File.info("public/index.html").modification_time
+
+        File.write("content/posts/b.md", "---\ntitle: B\n---\nBody\n")
+        fp_cached_build
+
+        File.read("public/index.html").should eq("[Posts]")
+        File.info("public/index.html").modification_time.should eq(stamp)
+      end
+    end
+  end
+end
+
 describe "cache: section-set fingerprint covers nav-rendered section fields (C1)" do
   it "re-renders section-set consumers when date/sort_by/reverse/transparent/paginate change" do
     Dir.mktmpdir do |dir|

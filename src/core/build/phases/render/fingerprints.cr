@@ -40,8 +40,10 @@ module Hwaro::Core::Build::Phases::Render
 
   LISTING_PAGE_MARKERS    = PAGE_SET_MARKERS - MENU_SET_MARKERS
   LISTING_SECTION_MARKERS = SECTION_SET_MARKERS - MENU_SET_MARKERS
-  # Section, taxonomy and author objects can expose a pages collection too.
-  PAGES_ACCESS_RE = /(?:\.\s+pages\b|[\w)\]]\s*\[\s*["']pages["']\s*\]|\|\s*attr\s*\(\s*["']pages["']\s*\))/
+  # Section objects include live page lists and counts, including counts
+  # on their subsections. Taxonomy and author objects also expose pages.
+  PAGE_COLLECTION_FIELDS = /pages(?:_count)?/
+  PAGES_ACCESS_RE        = /(?:\.\s*#{PAGE_COLLECTION_FIELDS}\b|[\w)\]]\s*\[\s*["']#{PAGE_COLLECTION_FIELDS}["']\s*\]|\|\s*attr\s*\(\s*["']#{PAGE_COLLECTION_FIELDS}["']\s*\))/
   # Literal accesses capture the field. A computed subscript or attr()
   # ends at the opening delimiter and may select any site collection.
   SITE_ACCESS_RE = /\bsite\s*(?:\.\s*(\w+)|\[\s*["']([^"']*)["']\s*\]|\|\s*attr\s*\(\s*["']([^"']*)["']\s*\)|(\[|\|\s*attr\s*\())/
@@ -86,6 +88,11 @@ module Hwaro::Core::Build::Phases::Render
         when nil                              then page = section = menu = true
         end
       end
+    end
+    if section
+      # A section lookup or listing can expose page-derived fields
+      # indirectly via a filter argument or whole-object serialization.
+      page ||= blob.matches?(PAGE_COLLECTION_ARG_RE) || serializes_other_page?(blob, blob.matches?(REBINDS_SELF_RE))
     end
     ListingSetDeps.new(
       page: page,
@@ -262,7 +269,7 @@ module Hwaro::Core::Build::Phases::Render
   # `p.title | tojson`, the common JSON-template idiom, prints one field the
   # patterns above already see.
   SERIALIZE_RE        = /(?:(?<![\w.])(\w+)|[)\]])((?:\.\w+)*)\s*\|\s*(?:tojson|jsonify)\b/
-  PAGE_VALUED_ATTR_RE = /\.(?:pages|lower|higher|series_pages|related_posts|backlinks|subsections)\z/
+  PAGE_VALUED_ATTR_RE = /\.(?:pages|sections|lower|higher|series_pages|related_posts|backlinks|subsections)\z/
 
   private def serializes_other_page?(blob : String, rebound : Bool) : Bool
     return false unless blob.includes?("json")
@@ -418,6 +425,7 @@ module Hwaro::Core::Build::Phases::Render
   # `join(", ", "word_count")`, and any key of a comma list
   # (`sort(attribute="section,extra.order")`).
   ATTR_NAME_ARG_PREFIX   = /(?:attribute\s*=\s*|\b(?:selectattr|rejectattr|groupby|group_by|sort_by|where|sum|attr)\s*\(\s*|\bjoin\s*\([^()]*,\s*)["'](?:[\w.]+\s*,\s*)*/
+  PAGE_COLLECTION_ARG_RE = /#{ATTR_NAME_ARG_PREFIX}#{PAGE_COLLECTION_FIELDS}\b/
   CONTENT_DERIVED_ARG_RE = /#{ATTR_NAME_ARG_PREFIX}(?:summary(?:_truncated)?|word_count|reading_time)\b/
   EXTRA_ATTR_RE          = /(?<![\w.])(\w+)\.extra\b/
   EXTRA_INDEX_RE         = /(?<![\w.])(\w+)\[\s*["']extra["']\s*\]/
