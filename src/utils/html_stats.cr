@@ -15,28 +15,72 @@ require "html"
 require "json"
 require "./byte_scan"
 require "./file_safe"
+require "./path_utils"
 
 module Hwaro
   module Utils
     class HtmlStats
       FILE = "hwaro_stats.json"
 
+      record OutputSelectors, tags : Array(String), classes : Array(String), ids : Array(String) do
+        include JSON::Serializable
+      end
+
       getter tags = Set(String).new
       getter classes = Set(String).new
       getter ids = Set(String).new
       @mutex = Mutex.new
+      @outputs = {} of String => OutputSelectors
+      @output_root : String?
+
+      def initialize(output_dir : String? = nil)
+        @output_root = output_dir.try { |dir| File.expand_path(dir) }
+      end
 
       # Scan one rendered HTML document and merge what it uses.
-      def add(html : String) : Nil
+      def add(html : String, output_path : String? = nil) : Nil
         tags = Set(String).new
         classes = Set(String).new
         ids = Set(String).new
         HtmlStats.scan(html, tags, classes, ids)
+        output = output_path.try { |path| output_key(path) }
         @mutex.synchronize do
-          @tags.concat(tags)
-          @classes.concat(classes)
-          @ids.concat(ids)
+          if output
+            @outputs[output] = OutputSelectors.new(tags.to_a.sort!, classes.to_a.sort!, ids.to_a.sort!)
+          else
+            @tags.concat(tags)
+            @classes.concat(classes)
+            @ids.concat(ids)
+          end
         end
+      end
+
+      # Retain the selectors of HTML outputs the live cache still owns.
+      # Rendered paths take precedence, including pages whose last selector
+      # was removed. Return the same index for the next build to reuse.
+      def finish_outputs(previous : Hash(String, OutputSelectors)?, live_paths : Enumerable(String)) : Hash(String, OutputSelectors)
+        @mutex.synchronize do
+          if previous
+            live_paths.each do |path|
+              next unless (key = output_key(path)) && (selectors = previous[key]?)
+              @outputs[key] ||= selectors
+            end
+          end
+          @outputs.each_value do |selectors|
+            @tags.concat(selectors.tags)
+            @classes.concat(selectors.classes)
+            @ids.concat(selectors.ids)
+          end
+          @outputs.dup
+        end
+      end
+
+      private def output_key(path : String) : String?
+        return unless root = @output_root
+        relative = Path[File.expand_path(path)].relative_to(root).to_posix.to_s
+        relative unless PathUtils.escapes_parent?(relative)
+      rescue ArgumentError
+        nil
       end
 
       # Fold a previously written stats file in (a partial build keeps the

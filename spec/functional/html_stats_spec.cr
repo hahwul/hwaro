@@ -57,7 +57,7 @@ describe "[build] write_stats" do
     end
   end
 
-  it "keeps the classes of cached pages on a warm --cache build" do
+  it "updates changed and deleted pages while keeping unchanged pages' selectors" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
         File.write("config.toml", STATS_CONFIG)
@@ -73,17 +73,25 @@ describe "[build] write_stats" do
         stats_build(cache: true)
 
         classes = stats_classes
+        classes.should_not contain("page-a")
         classes.should contain("page-a2")
         # b.md was served from the cache, not rendered, and still counts.
         classes.should contain("page-b")
+
+        File.delete("content/a.md")
+        stats_build(cache: true)
+        File.exists?("public/a/index.html").should be_false
+        stats_classes.should_not contain("page-a2")
+        stats_classes.should contain("page-b")
+        warm = File.read("hwaro_stats.json")
+
+        stats_build
+        warm.should eq(File.read("hwaro_stats.json"))
       end
     end
   end
 
-  # A partial build extends the previous file; with that file gone (a CI
-  # that restores the cache but not the project root) or corrupt, a warm
-  # build listed only the pages it rendered, and Tailwind purged the rest.
-  it "renders every page on a warm --cache build when the stats file is missing or malformed" do
+  it "restores a missing or malformed stats file from cache without rewriting unchanged pages" do
     ["", %({"htmlElements": 5}), "{not json"].each do |replacement|
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do
@@ -95,12 +103,39 @@ describe "[build] write_stats" do
           File.write("content/b.md", "+++\ntitle = \"B\"\n[extra]\nkind = \"b\"\n+++\nb")
           stats_build(cache: true)
 
+          path = "public/b/index.html"
+          File.touch(path, Time.utc(2020, 1, 1))
+          previous_stamp = File.info(path).modification_time
           replacement.empty? ? File.delete("hwaro_stats.json") : File.write("hwaro_stats.json", replacement)
           stats_build(cache: true)
 
           stats_classes.should contain("page-a")
           stats_classes.should contain("page-b")
+          File.info(path).modification_time.should eq(previous_stamp)
         end
+      end
+    end
+  end
+
+  it "rebuilds the selector index when a cache from an older version is restored" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", STATS_CONFIG)
+        FileUtils.mkdir_p("content")
+        FileUtils.mkdir_p("templates")
+        STATS_TEMPLATES.each { |name, body| File.write(File.join("templates", name), body) }
+        File.write("content/a.md", "+++\ntitle = \"A\"\n[extra]\nkind = \"a\"\n+++\na")
+        File.write("content/b.md", "+++\ntitle = \"B\"\n[extra]\nkind = \"b\"\n+++\nb")
+        stats_build(cache: true)
+
+        cache = JSON.parse(File.read(".hwaro_cache.json"))
+        cache["metadata"].as_h.delete("html_stats_outputs")
+        File.write(".hwaro_cache.json", cache.to_json)
+        File.delete("content/a.md")
+        stats_build(cache: true)
+
+        stats_classes.should_not contain("page-a")
+        stats_classes.should contain("page-b")
       end
     end
   end

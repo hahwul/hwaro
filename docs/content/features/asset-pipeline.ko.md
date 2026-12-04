@@ -165,6 +165,8 @@ hooks.pre = ["npx @tailwindcss/cli -i assets/tailwind.css -o static/css/tailwind
 
 빌드 전 훅은 이전 빌드의 매니페스트를 읽으므로, 새로 체크아웃한 저장소에서는 `hwaro build`를 두 번 실행하거나 `hwaro_stats.json`을 소스와 함께 커밋해 두세요.
 
+`hwaro build --cache`는 변경되지 않은 페이지의 선택자를 캐시에서 가져옵니다. 특정 선택자를 쓰는 마지막 페이지가 수정되거나 삭제되어 더 이상 해당 선택자를 쓰지 않으면 매니페스트에서도 제거됩니다.
+
 `hwaro serve`에서는 `hooks.pre`가 전체 재빌드 때만 실행되고, 콘텐츠 편집은 `hwaro_stats.json`을 증분으로 갱신합니다. 글을 쓰는 동안 새 클래스를 바로 반영하려면 Tailwind를 훅 대신 감시 모드로 서버 옆에서 실행하세요.
 
 ```bash

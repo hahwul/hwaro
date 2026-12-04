@@ -165,6 +165,8 @@ hooks.pre = ["npx @tailwindcss/cli -i assets/tailwind.css -o static/css/tailwind
 
 The pre-build hook reads the manifest from the previous build, so on a fresh checkout run `hwaro build` twice, or commit `hwaro_stats.json` along with the source.
 
+With `hwaro build --cache`, unchanged pages contribute their cached selectors. A selector drops out after the last page using it is edited or removed.
+
 Under `hwaro serve`, `hooks.pre` runs only on full rebuilds, while content edits update `hwaro_stats.json` incrementally. To pick up new classes as you write, run Tailwind in watch mode next to the server instead of as a hook:
 
 ```bash

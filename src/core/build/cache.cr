@@ -8,6 +8,7 @@ require "digest/md5"
 require "json"
 require "../../utils/digest_utils"
 require "../../utils/file_safe"
+require "../../utils/html_stats"
 require "../../utils/logger"
 require "../../models/config"
 require "../../config/options/build_options"
@@ -223,6 +224,11 @@ module Hwaro
         # build after an upgrade records the set and prunes from the next one.
         @[JSON::Field(key: "generated_outputs", emit_null: false)]
         property generated_outputs : Array(String) = [] of String
+
+        # Relative HTML output paths and their selector contributions for
+        # [build] write_stats. Nil means the cache predates the index.
+        @[JSON::Field(emit_null: false)]
+        property html_stats_outputs : Hash(String, Utils::HtmlStats::OutputSelectors)? = nil
 
         # Digest of what templates read OUTSIDE the tracked files: the
         # build-derived globals (asset-bundle manifest, auto-include tags and
@@ -456,6 +462,7 @@ module Hwaro
               @entries.clear
               @orphaned_outputs.clear
               @metadata.generated_outputs = [] of String
+              @metadata.html_stats_outputs = nil
             end
           elsif invalidated
             @mutex.synchronize { discard_entries_recording_outputs }
@@ -728,6 +735,19 @@ module Hwaro
           @mutex.synchronize do
             next if @metadata.generated_outputs == paths
             @metadata.generated_outputs = paths
+            @dirty = true
+          end
+        end
+
+        def html_stats_outputs : Hash(String, Utils::HtmlStats::OutputSelectors)?
+          @mutex.synchronize { @metadata.html_stats_outputs }
+        end
+
+        def record_html_stats_outputs(outputs : Hash(String, Utils::HtmlStats::OutputSelectors)?) : Nil
+          return unless @enabled
+          @mutex.synchronize do
+            next if @metadata.html_stats_outputs == outputs
+            @metadata.html_stats_outputs = outputs
             @dirty = true
           end
         end
