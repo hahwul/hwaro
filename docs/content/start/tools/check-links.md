@@ -105,20 +105,20 @@ so this also holds before the first build:
 
 ### Generated routes
 
-Some URLs have no source file at all, because the build writes them. Those are
-resolved from `config.toml`, so `check-links` can run **before** the first
-build (the order a lint-then-build CI pipeline uses):
+Some URLs have no source file because the build writes them. In a project
+with the standard `content/` directory, `check-links` uses the same route
+plan as [`tool urls`](/start/tools/urls/) for feeds, taxonomies and pagination.
+It can check these links **before** the first build.
 
 - `/sitemap.xml`, `/robots.txt`, `/llms.txt`, the search index, and `404.html`,
   each honouring its configured `filename`
 - Feeds (`/rss.xml`, `/atom.xml`, `/feed.json`), including the per-language copies
   (`/ko/rss.xml`) and the per-section ones (`/posts/rss.xml`). A section feed
-  only counts when the section's `_index.md` sets `generate_feeds = true`,
-  since that is what makes the build write it
-- Taxonomy listing and term pages (`/tags/`, `/categories/rust/`)
-- Paginated listings (`/posts/page/2/`), only for a section that actually
-  declares `paginate_by`, so a `/page/N/` link under a non-paginated section
-  is still reported
+  follows the published URL of the section that sets `generate_feeds = true`.
+  Language feeds follow each language's `generate_feed` setting and content
+- Published taxonomy listing and term pages (`/tags/`, `/categories/rust/`)
+- Published pages of section and taxonomy listings (`/posts/page/2/`).
+  The first page uses the listing URL (`/posts/`)
 
 Content-root links such as `@/posts/hello.md` are looked up the way the build
 resolves them: by the exact source path under `content/` (case-sensitive,

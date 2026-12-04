@@ -18,12 +18,13 @@ module Hwaro
             !!(url =~ /\A[a-z][a-z0-9+.\-]*:/i)
           end
 
-          private def check_internal_links(links : Array(Link), content_dir : String, taxonomy_names : Array(String) = [] of String, base_path : String = "", language_codes : Array(String) = [] of String, generated_routes : GeneratedRoutes = GeneratedRoutes.new, oracle : Utils::BuildOutput::Oracle = Utils::BuildOutput.oracle("public", tool: "check-links"), config : Models::Config? = nil) : Array(Result)
+          private def check_internal_links(links : Array(Link), content_dir : String, taxonomy_names : Array(String) = [] of String, base_path : String = "", language_codes : Array(String) = [] of String, generated_routes : GeneratedRoutes = GeneratedRoutes.new, oracle : Utils::BuildOutput::Oracle = Utils::BuildOutput.oracle("public", tool: "check-links"), config : Models::Config? = nil, published_routes : PublishedRoutes? = nil) : Array(Result)
             results = [] of Result
             project_root = Utils::PathUtils.find_project_root(content_dir)
             @content_ignore = Services::ContentWalk.ignore_rules(content_dir)
             link_index : Services::InternalLinkIndex? = nil
             page_routes : Services::PageRouteIndex? = nil
+            taxonomy_names = [] of String if published_routes
 
             links.each do |link|
               # `@/` page links resolve exactly as the build resolves them:
@@ -74,9 +75,16 @@ module Hwaro
               exists = own_page_link?(resolved_url, link, routes) ||
                        resolves?(resolved_url, link, content_dir, base_dir, project_root, taxonomy_names, oracle, routes) ||
                        generated_routes.matches?(resolved_url) ||
-                       feed_route?(resolved_url, generated_routes, content_dir, base_dir, language_codes) ||
-                       paginated_route?(resolved_url, link, taxonomy_names, routes) ||
                        published_route?(resolved_url, routes)
+
+              unless exists
+                exists = if published_routes
+                           link.kind != :image && published_routes.includes?(resolved_url)
+                         else
+                           feed_route?(resolved_url, generated_routes, content_dir, base_dir, language_codes) ||
+                             paginated_route?(resolved_url, link, taxonomy_names, routes)
+                         end
+              end
 
               # Only when the literal path fails do we read the URL as a
               # translation route (`/ko/about/` ← `content/about.ko.md`), and
@@ -108,6 +116,42 @@ module Hwaro
               results << Result.new(link: link, status: -1, error: "Invalid link target: #{ex.message}")
             end
             results
+          end
+
+          private record PublishedRoutes, files : Set(String), directories : Set(String) do
+            def includes?(url : String) : Bool
+              return false unless url.starts_with?('/')
+              files.includes?(url) || directories.includes?(Services::PageRouteIndex.normalize(url))
+            end
+          end
+
+          # The normal project layout can use the same source-only plan as
+          # `tool urls`. Keep the filesystem checks when scanning a different
+          # content tree or when a build error prevents making a plan.
+          private def plan_internal_routes(project_root : String, content_dir : String) : PublishedRoutes?
+            return unless File.expand_path(content_dir) == File.expand_path("content", project_root)
+
+            previous_level = Logger.level
+            Logger.level = Logger::Level::Error
+            begin
+              options = Hwaro::Config::Options::BuildOptions.new(env: ENV["HWARO_ENV"]?.presence)
+              entries = Dir.cd(project_root) { Core::Build::Builder.new.plan_urls(options) }
+              files = Set(String).new
+              directories = Set(String).new
+              entries.each do |entry|
+                case entry.kind
+                when "feed"
+                  files << URI.decode(entry.url)
+                when "pagination", "taxonomy", "term"
+                  directories << Services::PageRouteIndex.normalize(URI.decode(entry.url))
+                end
+              end
+              PublishedRoutes.new(files, directories)
+            rescue Hwaro::HwaroError
+              nil
+            ensure
+              Logger.level = previous_level
+            end
           end
 
           # Fragment links whose `#id` names no `id`/`name` attribute in the
@@ -222,7 +266,6 @@ module Hwaro
             if config.feeds.enabled
               name = config.feeds.filename.empty? ? default_feed_filename(config.feeds.type) : File.basename(config.feeds.filename)
               unless name.empty?
-                paths << "/#{name}"
                 feed_filename = name
               end
             end
@@ -639,7 +682,7 @@ module Hwaro
             return unless File.exists?(config_path)
 
             Dir.cd(project_root) do
-              Models::Config.load
+              Models::Config.load(env: ENV["HWARO_ENV"]?.presence)
             end
           end
         end

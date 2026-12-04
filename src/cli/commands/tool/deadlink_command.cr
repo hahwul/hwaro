@@ -20,6 +20,7 @@ require "../../../utils/build_output"
 require "../../../utils/markdown_code"
 require "../../../content/processors/internal_link_resolver"
 require "../../../content/seo/pwa"
+require "../../../core/build/builder"
 
 require "./deadlink_command/scanner"
 require "./deadlink_command/internal_resolver"
@@ -272,7 +273,8 @@ module Hwaro
               sources: [target_dir] + %w[config.toml templates static data themes].map { |d| File.join(project_root, d) },
               tool: "check-links",
             )
-            dead_internal = check_internal_links(internal_links, target_dir, taxonomy_names, base_path, language_codes, generated_routes, oracle, config)
+            published_routes = plan_internal_routes(project_root, target_dir) if config && internal_links.any? { |link| link.kind != :image }
+            dead_internal = check_internal_links(internal_links, target_dir, taxonomy_names, base_path, language_codes, generated_routes, oracle, config, published_routes)
             dead_anchors = check_anchor_links(anchor_links, target_dir, base_path, language_codes, oracle, config)
             # Say it only where it changes how the result should be read: an
             # unusable tree explains dead internal links, a stale one explains
