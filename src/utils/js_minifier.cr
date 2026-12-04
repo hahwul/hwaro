@@ -120,7 +120,8 @@ module Hwaro
             # or nested templates and stripped the rest as comments.
             if c == '`'
               lit = String.build do |lb|
-                i = scan_template_literal(chars, i, len, lb)
+                return unless stop = scan_template_literal(chars, i, len, lb)
+                i = stop
               end
               protected_spans << lit
               io << "\x00JSPL#{protected_spans.size - 1}\x00"
@@ -203,10 +204,7 @@ module Hwaro
 
             io << c
             unless c.whitespace?
-              if c == 'o' && i + 1 < len && chars[i + 1] == 'f' &&
-                 possible_for_of?(chars, i, last_sig)
-                possible_of_end = i + 1
-              end
+              possible_of_end = i + 1 if c == 'o' && possible_for_of?(chars, i, last_sig)
               if c == 'a' && i + 5 <= len && word_at?(chars, i, 5, "await") &&
                  last_sig >= 0 && keyword_before?(chars, last_sig, FOR_KEYWORD)
                 for_await_end = i + 4
@@ -229,7 +227,7 @@ module Hwaro
       # The identifier in `x = of / 2` and the member in `x.of / 2` have no
       # binding or assignment target immediately before the word.
       private def possible_for_of?(chars, start : Int32, previous : Int32) : Bool
-        return false if previous < 0
+        return false if previous < 0 || chars[start + 1]? != 'f'
         prev = chars[previous]
         return true if prev == ']' || prev == '}' || prev == ')'
         previous < start - 1 && (prev.alphanumeric? || prev == '_' || prev == '$' || prev.ord >= 0x80)
@@ -276,19 +274,6 @@ module Hwaro
         end
         # Everything else (operators, punctuation) → regex
         true
-      end
-
-      # `regex_context?` for a `/` at `pos` inside a template interpolation,
-      # where the scan copies strings and nested templates verbatim instead
-      # of tracking them: the last significant character is found by
-      # looking back over whitespace, and a quote or backtick there can only
-      # be the end of a literal.
-      private def interpolation_regex_context?(chars, pos : Int32) : Bool
-        j = pos - 1
-        while j >= 0 && chars[j].whitespace?
-          j -= 1
-        end
-        regex_context?(chars, j, j >= 0 && (chars[j] == '"' || chars[j] == '\'' || chars[j] == '`'))
       end
 
       # `of` is a valid identifier outside `for … of`, so `of / 2` must stay
@@ -353,11 +338,9 @@ module Hwaro
 
       # Scan a template literal beginning at chars[i] == '`'. Appends the whole
       # literal — including every nested `${...}` interpolation — to `lb` and
-      # returns the index just past the closing backtick. Correctly handles
-      # strings, balanced braces, and nested template literals inside an
-      # interpolation, so a `}`/backtick that belongs to the interpolation can
-      # never be mistaken for the outer literal's terminator.
-      private def scan_template_literal(chars, i : Int32, len : Int32, lb : String::Builder) : Int32
+      # returns the index just past the closing backtick, or nil if an
+      # ambiguous slash makes an interpolation boundary unsafe to guess.
+      private def scan_template_literal(chars, i : Int32, len : Int32, lb : String::Builder) : Int32?
         lb << chars[i] # opening backtick
         i += 1
         while i < len
@@ -370,7 +353,8 @@ module Hwaro
             return i + 1 # closing backtick
           elsif c == '$' && i + 1 < len && chars[i + 1] == '{'
             lb << '$' << '{'
-            i = scan_interpolation(chars, i + 2, len, lb)
+            return unless stop = scan_interpolation(chars, i + 2, len, lb)
+            i = stop
           else
             lb << c
             i += 1
@@ -387,17 +371,24 @@ module Hwaro
       # or quote inside them is content, not structure — interpreting it (e.g.
       # treating a comment's backtick as a nested template) misaligns the scan
       # and corrupts the literal's boundary.
-      private def scan_interpolation(chars, i : Int32, len : Int32, lb : String::Builder) : Int32
+      private def scan_interpolation(chars, i : Int32, len : Int32, lb : String::Builder) : Int32?
         depth = 1
+        last_sig = i - 1
+        after_value = false
+        possible_of_end = -1
         while i < len
           c = chars[i]
+          value = false
           if c == '\\' && i + 1 < len
             lb << c << chars[i + 1]
             i += 2
           elsif c == '"' || c == '\''
             i = scan_quoted(chars, i, len, lb)
+            value = true
           elsif c == '`'
-            i = scan_template_literal(chars, i, len, lb)
+            return unless stop = scan_template_literal(chars, i, len, lb)
+            i = stop
+            value = true
           elsif c == '/' && i + 1 < len && chars[i + 1] == '/'
             # Line comment (only reachable in a multiline template, where the
             # closing `}` sits on a later line) — copy verbatim to end of line.
@@ -405,6 +396,7 @@ module Hwaro
               lb << chars[i]
               i += 1
             end
+            next
           elsif c == '/' && i + 1 < len && chars[i + 1] == '*'
             # Block comment — copy verbatim through the closing `*/`.
             lb << '/' << '*'
@@ -418,8 +410,20 @@ module Hwaro
               lb << chars[i]
               i += 1
             end
-          elsif c == '/' && interpolation_regex_context?(chars, i)
-            i = scan_regex(chars, i, len, lb)
+            next
+          elsif c == '/'
+            # Interpolation doesn't track statement heads. A slash after
+            # a closing parenthesis can therefore also start a regex.
+            if !after_value && (chars[last_sig] == ')' || last_sig == possible_of_end || ambiguous_slash_context?(chars, last_sig))
+              return
+            end
+            if regex_context?(chars, last_sig, after_value)
+              i = scan_regex(chars, i, len, lb)
+              value = true
+            else
+              lb << c
+              i += 1
+            end
           elsif c == '{'
             depth += 1
             lb << c
@@ -430,8 +434,13 @@ module Hwaro
             i += 1
             return i if depth == 0
           else
+            possible_of_end = i + 1 if c == 'o' && possible_for_of?(chars, i, last_sig)
             lb << c
             i += 1
+          end
+          unless c.whitespace?
+            last_sig = i - 1
+            after_value = value
           end
         end
         i
