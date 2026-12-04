@@ -1328,6 +1328,31 @@ describe Hwaro::Assets::Pipeline do
       end
     end
 
+    it "rebases quoted image-set candidates and keeps descriptor strings intact" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("static/css/img")
+          %w[a.svg b.svg format].each { |file| File.write("static/css/img/#{file}", "image") }
+          File.write("static/css/main.css", <<-CSS)
+            a{background:image-set("img/a.svg" 1x type("img/format"), url(img/b.svg) 2x)}
+            b{background:-webkit-image-set(/* candidate */ 'img/a.svg' 1x)}
+            c{background:image-set(linear-gradient(red, blue) 1x, "img/b.svg" 2x)}
+            d::after{content:"img/a.svg"}
+            CSS
+
+          config = make_config
+          config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "main.css", files: ["css/main.css"])
+          Hwaro::Assets::Pipeline.new(config).process("public")
+
+          css = File.read("public/assets/main.css")
+          css.should contain(%(image-set("../css/img/a.svg" 1x type("img/format"), url(../css/img/b.svg) 2x)))
+          css.should contain(%(-webkit-image-set(/* candidate */ '../css/img/a.svg' 1x)))
+          css.should contain(%(image-set(linear-gradient(red, blue) 1x, "../css/img/b.svg" 2x)))
+          css.should contain(%(content:"img/a.svg"))
+        end
+      end
+    end
+
     # PCRE2 validates the whole subject on every match: one Latin-1 byte
     # anywhere in a bundled file raised ArgumentError (url() rebasing, either
     # minifier) and failed the build.

@@ -61,7 +61,7 @@ files = ["js/util.js", "js/app.js"]
 
 `content/`나 `templates/` 아래에 있는 번들 소스가 바뀌면 `hwaro serve`가 전체 재빌드를 실행합니다. `[content] ignore`로 콘텐츠 탐색에서 제외한 파일도 `files`에 지정하면 번들에 포함됩니다.
 
-CSS 번들은 `output_dir` 아래에 게시됩니다. `source_dir`가 `static`이면 상대 `url(...)`과 따옴표로 쓴 `@import`가 번들 위치에서도 같은 파일을 가리키도록 경로를 고쳐 씁니다. 예를 들어 `static/css/a.css`의 `url(img/x.png)`는 `assets/main.css`에서 `url(../css/img/x.png)`가 됩니다. 원본 파일을 찾을 때는 이스케이프한 공백과 괄호 등 CSS 이스케이프를 해석합니다. 절대 URL, 해당 파일이 없는 상대 URL, 일반 CSS 문자열이나 주석 안의 `url(...)` 텍스트는 그대로 둡니다.
+CSS 번들은 `output_dir` 아래에 게시됩니다. `source_dir`가 `static`이면 상대 `url(...)`, 따옴표로 쓴 `@import`와 `image-set()` 이미지 후보가 번들 위치에서도 같은 파일을 가리키도록 경로를 고쳐 씁니다. 예를 들어 `static/css/a.css`의 `url(img/x.png)`는 `assets/main.css`에서 `url(../css/img/x.png)`가 됩니다. 원본 파일을 찾을 때는 이스케이프한 공백과 괄호 등 CSS 이스케이프를 해석합니다. 절대 URL, 해당 파일이 없는 상대 URL, 일반 CSS 문자열이나 주석 안의 `url(...)` 텍스트는 그대로 둡니다.
 
 캐시 빌드에서 번들 경로가 `app.js`에서 `app.js/main.js`로 바뀌거나 그 반대로 바뀌면, Hwaro는 더 이상 필요하지 않은 빌드 출력만 있는 파일이나 디렉터리를 교체할 수 있습니다. `serve`에서 새 번들을 게시하는 동안 이미 번들을 읽고 있던 응답은 이전 파일의 바이트를 끝까지 전송할 수 있습니다.
 
