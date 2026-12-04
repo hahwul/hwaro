@@ -58,12 +58,10 @@ module Hwaro
 
         # The browser decodes a URL path once. Keep the original URL for
         # diagnostics and decode only the path we pass to the filesystem.
-        relative = URI.decode(url_path)
-        if relative.valid_encoding? && !relative.includes?('\0') &&
-           !Utils::PathUtils.absolute?(relative) && !Utils::PathUtils.escapes_parent?(relative)
+        if relative = published_relative_path(stripped)
           return false if published_static_file?(config, relative) ||
                           published_content_file?(config, relative) ||
-                          oracle.exists?(relative)
+                          oracle.exists?(relative, file_only: true)
 
           # A published static file with a redundant prefix needs a URL
           # correction. The old prefix check also accepted excluded files.
@@ -77,6 +75,14 @@ module Hwaro
         issues << Issue.new(id: "config-path-missing", level: :warning, category: "config", file: @config_path,
           message: "#{label}: #{value} — no file under #{@static_dir}/ or #{@content_dir}/ publishes at /#{url_path}")
         true
+      end
+
+      private def published_relative_path(path : String) : String?
+        relative = URI.decode(path.lchop("/"))
+        return unless relative.valid_encoding?
+        return if relative.includes?('\0')
+        return if Utils::PathUtils.absolute?(relative) || Utils::PathUtils.escapes_parent?(relative)
+        relative
       end
 
       private def published_static_file?(config : Models::Config, relative : String) : Bool
@@ -94,7 +100,7 @@ module Hwaro
       # never reaches the site at that path.
       private def published_content_file?(config : Models::Config, url_path : String) : Bool
         source = File.join(@content_dir, url_path)
-        return false unless File.file?(source)
+        return false unless Utils::PathUtils.file?(source)
         # `[content] ignore` hides it from the build, raw `.json`/`.xml` too.
         return false if @content_ignore.ignored?(source)
         ext = File.extname(url_path).downcase
@@ -132,11 +138,14 @@ module Hwaro
         # content source or a built output page.
         emit_route = ->(label : String, value : String) do
           before = issues.size
-          # Decoded like the build's precache check (Pwa.precache_file_path):
-          # `/a%20b.css` names `a b.css`.
           resolver = ->(s : String) do
-            decoded = URI.decode(s.split(/[?#]/, 2).first)
-            path_resolves?(decoded) || route_resolves?(decoded, oracle)
+            if relative = published_relative_path(s)
+              published_static_file?(config, relative) ||
+              published_content_file?(config, relative) ||
+              route_resolves?(relative, oracle)
+            else
+              false
+            end
           end
           emit_missing(issues, label, value, resolver: resolver, id: "config-path-missing", kind: "file")
           unresolved_routes += 1 if issues.size > before
@@ -354,10 +363,9 @@ module Hwaro
       # This keeps doctor from flagging valid routes as "file not found" while
       # still catching genuinely-missing pages.
       private def route_resolves?(path : String, oracle : Utils::BuildOutput::Oracle) : Bool
-        # Normalize to a slug: drop a leading slash, strip a trailing slash,
-        # and remove a trailing `index.html` so `/about/` and
-        # `/about/index.html` resolve the same way.
-        slug = path.lchop("/")
+        # Remove a trailing index.html so `/about/` and `/about/index.html`
+        # resolve to the same slug.
+        slug = path
         # Only a whole `index.html` segment: `/myindex.html` is its own file,
         # and chopping the suffix resolved it against `content/my.md`.
         slug = slug.rchop("index.html") if slug == "index.html" || slug.ends_with?("/index.html")
@@ -378,7 +386,7 @@ module Hwaro
                              end
         return true if content_candidates.any? do |candidate|
                          source = File.join(@content_dir, candidate)
-                         File.exists?(source) && !@content_ignore.ignored?(source)
+                         Utils::PathUtils.file?(source) && !@content_ignore.ignored?(source)
                        end
 
         # A prior build's output (`[build] output_dir`, "public" by default):
@@ -387,8 +395,8 @@ module Hwaro
         # pipeline-built asset such as `/css/app.css`) lands at the path itself.
         # The oracle answers false for a tree doctor may not trust — absent,
         # empty, or written by `hwaro serve` (#761).
-        return true if oracle.exists?(File.join(slug, "index.html"))
-        return true if oracle.exists?(path.lchop("/"))
+        return true if oracle.exists?(File.join(slug, "index.html"), file_only: true)
+        return true if oracle.exists?(path, file_only: true)
 
         # Otherwise it's a pretty route or listing (taxonomy/section page)
         # produced at build time — doctor runs BEFORE the build (often on a clean

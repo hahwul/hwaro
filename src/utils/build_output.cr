@@ -95,12 +95,12 @@ module Hwaro
 
         # Does the build tree contain `relative`? Always false for a tree that
         # may not be used as evidence, so a caller never has to remember to
-        # check `usable?` first.
+        # check `usable?` first. `file_only` ignores directories.
         #
         # Path errors (an embedded NUL from a percent-decoded link target)
         # propagate exactly as the bare `File.exists?` calls this replaces did
         # — callers already degrade per link on `ArgumentError`.
-        def exists?(relative : String) : Bool
+        def exists?(relative : String, *, file_only : Bool = false) : Bool
           return false unless usable?
           return false if relative.empty?
 
@@ -115,6 +115,7 @@ module Hwaro
             nil
           end
           return false unless info
+          return false if file_only && !info.file?
 
           @consulted = true
           mtime = info.modification_time

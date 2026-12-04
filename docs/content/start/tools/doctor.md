@@ -206,10 +206,10 @@ line. A clean run ends with `checked: no issues found — your site looks great`
 
 ## Build Output as Evidence
 
-`[pwa] offline_page` and `[pwa] precache_urls` are routes, not files. Doctor
-resolves them against `content/` first and, for values that carry an
-extension such as a compiled stylesheet or a resized image variant, against
-the last build in `[build] output_dir` (`public/` by default).
+`[pwa] offline_page` and `[pwa] precache_urls` name published routes or files.
+Doctor looks for a file the build publishes from `static/` or `content/`, a
+content page that matches the route, or a matching file in the last build's
+`[build] output_dir` (`public/` by default).
 
 That tree has to come from `hwaro build`. Since Hwaro 0.19, `hwaro serve`
 builds into `.hwaro/serve/` and leaves `output_dir` alone, so in a serve-only

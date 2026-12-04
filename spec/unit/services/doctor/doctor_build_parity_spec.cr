@@ -295,6 +295,32 @@ describe Hwaro::Services::Doctor do
   end
 
   describe "URL-valued config paths" do
+    it "accepts only published files for PWA asset URLs" do
+      Dir.mktmpdir do |dir|
+        parity_site(dir, <<-TOML)
+          [pwa]
+          enabled = true
+          offline_page = "/excluded.html"
+          precache_urls = ["local-only.css", "/app%20style.css", "/generated.css"]
+
+          [static]
+          exclude = ["excluded.html"]
+          TOML
+        write_file(dir, "static/excluded.html")
+        write_file(dir, "local-only.css")
+        write_file(dir, "static/app style.css")
+        FileUtils.mkdir_p(File.join(dir, "public", "generated.css"))
+
+        Dir.cd(dir) do
+          messages = issues_with(dir, "config-path-missing").map(&.message)
+          messages.size.should eq(3)
+          messages[0].should contain("[pwa] offline_page: /excluded.html")
+          messages[1].should contain("[pwa] precache_urls[0]: local-only.css")
+          messages[2].should contain("[pwa] precache_urls[2]: /generated.css")
+        end
+      end
+    end
+
     it "finds images whose URL percent-encodes filename characters" do
       Dir.mktmpdir do |dir|
         parity_site(dir, <<-TOML)
