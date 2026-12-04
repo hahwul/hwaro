@@ -229,8 +229,9 @@ module Hwaro
           label = source.label
           Logger.info "Fetching remote scaffold from #{label}..."
 
-          branch, subpath, tree = resolve_tree(source)
+          branch, revision, subpath = resolve_revision(source)
           Logger.info "Using branch: #{branch}"
+          tree = fetch_tree(owner, repo, revision)
 
           prefix = subpath.empty? ? "" : "#{subpath}/"
 
@@ -279,7 +280,7 @@ module Hwaro
                 error = nil
                 # One retry: a transient reset should not sink the scaffold.
                 2.times do
-                  body = fetch_file(owner, repo, branch, target[:full_path])
+                  body = fetch_file(owner, repo, revision, target[:full_path])
                   error = nil
                   break
                 rescue ex
@@ -332,16 +333,14 @@ module Hwaro
           warn_dangerous_config(@config_data, label) unless @config_data.empty?
         end
 
-        # The branch, subpath and recursive tree to scaffold from. A branch
-        # named in the URL is honoured (it used to be dropped in favour of the
-        # default branch); since branch names may contain `/`, each split of
-        # the URL path is tried until GitHub knows the ref.
-        private def resolve_tree(source : Source) : {String, String, Array(JSON::Any)}
+        # Use one commit for the tree and every file, even if the branch moves
+        # during the download. Probe possible splits for refs containing `/`.
+        private def resolve_revision(source : Source) : {String, String, String}
           owner, repo = source.owner, source.repo
           if named = source.branch
             self.class.ref_candidates(named, source.subpath).each do |candidate, subpath|
-              if tree = fetch_tree(owner, repo, candidate, missing_ok: true)
-                return {candidate, subpath, tree}
+              if revision = fetch_revision(owner, repo, candidate)
+                return {candidate, revision, subpath}
               end
             end
             # GitHub answers 404 for a missing or private repository too;
@@ -356,11 +355,11 @@ module Hwaro
           end
 
           branch = fetch_default_branch(owner, repo)
-          tree = fetch_tree(owner, repo, branch) || raise Hwaro::HwaroError.new(
+          revision = fetch_revision(owner, repo, branch) || raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_NETWORK,
-            message: "Failed to fetch repository tree for #{owner}/#{repo}@#{branch}",
+            message: "Failed to resolve default branch '#{branch}' in #{owner}/#{repo}",
           )
-          {branch, source.subpath, tree}
+          {branch, revision, source.subpath}
         end
 
         # Settings in a remote config.toml that run shell commands:
@@ -435,36 +434,49 @@ module Hwaro
           )
         end
 
-        # The recursive tree at `branch`, or nil when `missing_ok` and GitHub
-        # does not know the ref (404/422) — `resolve_tree` probes several
-        # splits of a `/tree/<branch>/…` URL that way.
-        private def fetch_tree(owner : String, repo : String, branch : String, missing_ok : Bool = false) : Array(JSON::Any)?
-          response = github_api_get("/repos/#{owner}/#{repo}/git/trees/#{encode_path(branch)}?recursive=1")
-
-          return if missing_ok && (response.status_code == 404 || response.status_code == 422)
+        private def fetch_revision(owner : String, repo : String, ref : String) : String?
+          response = github_api_get("/repos/#{owner}/#{repo}/commits/#{URI.encode_path_segment(ref)}")
+          return if response.status_code.in?(404, 422)
           unless response.status_code == 200
             raise Hwaro::HwaroError.new(
               code: Hwaro::Errors::HWARO_E_NETWORK,
-              message: "Failed to fetch repository tree for #{owner}/#{repo}@#{branch}: HTTP #{response.status_code}",
+              message: "Failed to resolve #{owner}/#{repo}@#{ref}: HTTP #{response.status_code}",
             )
           end
 
-          data = github_json(response, "tree for #{owner}/#{repo}@#{branch}")
+          data = github_json(response, "commit for #{owner}/#{repo}@#{ref}")
+          data["sha"]?.try(&.as_s?).try(&.presence) || raise Hwaro::HwaroError.new(
+            code: Hwaro::Errors::HWARO_E_NETWORK,
+            message: "GitHub commit response for #{owner}/#{repo}@#{ref} is missing 'sha'",
+          )
+        end
+
+        private def fetch_tree(owner : String, repo : String, revision : String) : Array(JSON::Any)
+          response = github_api_get("/repos/#{owner}/#{repo}/git/trees/#{URI.encode_path_segment(revision)}?recursive=1")
+
+          unless response.status_code == 200
+            raise Hwaro::HwaroError.new(
+              code: Hwaro::Errors::HWARO_E_NETWORK,
+              message: "Failed to fetch repository tree for #{owner}/#{repo}@#{revision}: HTTP #{response.status_code}",
+            )
+          end
+
+          data = github_json(response, "tree for #{owner}/#{repo}@#{revision}")
           # GitHub sets `truncated` when the recursive tree exceeds its size
           # limit and returns a PARTIAL listing — warn so silently-dropped
           # scaffold files don't read as a clean checkout.
           if data["truncated"]?.try(&.as_bool?)
-            Logger.warn "GitHub truncated the recursive tree for #{owner}/#{repo}@#{branch}; the scaffold may be incomplete (large repository)."
+            Logger.warn "GitHub truncated the recursive tree for #{owner}/#{repo}@#{revision}; the scaffold may be incomplete (large repository)."
           end
           data["tree"]?.try(&.as_a?) || raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_NETWORK,
-            message: "GitHub tree response for #{owner}/#{repo}@#{branch} is missing 'tree'",
+            message: "GitHub tree response for #{owner}/#{repo}@#{revision} is missing 'tree'",
           )
         end
 
         # Raises on anything but a 200 so the caller can retry and, failing
         # that, abort the scaffold instead of writing an empty file.
-        private def fetch_file(owner : String, repo : String, branch : String, path : String) : String
+        private def fetch_file(owner : String, repo : String, revision : String, path : String) : String
           tls = OpenSSL::SSL::Context::Client.new
           client = HTTP::Client.new("raw.githubusercontent.com", 443, tls: tls)
           client.connect_timeout = 10.seconds
@@ -472,7 +484,7 @@ module Hwaro
 
           # Percent-encode per segment: a raw `#`, `?` or space in a file
           # name truncated the request to a different (or no) file.
-          target = "/#{encode_path(owner)}/#{encode_path(repo)}/#{encode_path(branch)}/#{encode_path(path)}"
+          target = "/#{encode_path(owner)}/#{encode_path(repo)}/#{URI.encode_path_segment(revision)}/#{encode_path(path)}"
           headers = HTTP::Headers{"User-Agent" => "Hwaro"}
           # The token that let the API list a private repository's tree has
           # to reach the raw host too, or every file comes back 404.
