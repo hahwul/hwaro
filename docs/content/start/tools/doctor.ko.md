@@ -200,10 +200,10 @@ Tip: Use 'hwaro tool validate' for content checks
 
 ## 빌드 출력을 근거로 사용하기
 
-`[pwa] offline_page`와 `[pwa] precache_urls`는 파일이 아니라 라우트입니다.
-doctor는 먼저 `content/`에서 찾고, 확장자가 있는 값(컴파일된 스타일시트,
-리사이즈된 이미지 변형 등)은 마지막 빌드 결과인 `[build] output_dir`
-(기본값 `public/`)에서 찾습니다.
+`[pwa] offline_page`와 `[pwa] precache_urls`는 게시된 라우트 또는 파일을 가리킵니다.
+doctor는 빌드가 `static/`이나 `content/`에서 게시하는 파일, 라우트와 일치하는
+콘텐츠 페이지, 마지막 빌드의 `[build] output_dir`(기본값 `public/`)에 있는
+파일을 확인합니다.
 
 이 디렉터리는 `hwaro build`가 만든 것이어야 합니다. Hwaro 0.19부터
 `hwaro serve`는 `.hwaro/serve/`에 빌드하고 `output_dir`은 건드리지 않으므로,
