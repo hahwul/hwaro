@@ -75,7 +75,7 @@ module Hwaro::Core::Build::Phases::Write
     reclaim_generated_output_directories([output_path], output_dir)
     Hwaro::Utils::FileSafe.mkdir_p(File.dirname(output_path))
     Hwaro::Utils::FileSafe.atomic_write(output_path, final_html)
-    record_html_stats(final_html)
+    record_html_stats(final_html, output_path)
     # 404 is rewritten on every build, so its live claim should not depend on
     # the filesystem's mtime precision when a static 404.html was removed.
     claim_generated_output(output_path)
@@ -472,18 +472,24 @@ module Hwaro::Core::Build::Phases::Write
   end
 
   # `[build] write_stats`: fold one written HTML page into the collector.
-  def record_html_stats(html : String) : Nil
-    @html_stats.try(&.add(html))
+  def record_html_stats(html : String, output_path : String? = nil) : Nil
+    @html_stats.try(&.add(html, output_path))
   end
 
-  # Flush the collector to `hwaro_stats.json`. `complete` means every page
-  # rendered into this collector, so it replaces the file; a partial pass
-  # (`--cache` hits, fast-start, serve's incremental passes) folds the
-  # previous file in instead — a superset, so a selector only a removed or
-  # edited page used lingers until the next build that renders every page.
-  def write_html_stats(complete : Bool) : Nil
-    return unless stats = @html_stats
-    stats.merge_file(Utils::HtmlStats::FILE) unless complete
+  # Finish after pruning, using only current HTML and live cache entries.
+  # The serve watch loop still folds in the aggregate from its prior pass.
+  def write_html_stats(complete : Bool, cache : Cache? = nil) : Nil
+    unless stats = @html_stats
+      cache.try(&.record_html_stats_outputs(nil))
+      return
+    end
+    if cache
+      previous = cache.html_stats_outputs unless complete
+      live = previous ? cache.current_output_files : Set(String).new
+      cache.record_html_stats_outputs(stats.finish_outputs(previous, live))
+    elsif !complete
+      stats.merge_file(Utils::HtmlStats::FILE)
+    end
     stats.write(Utils::HtmlStats::FILE)
   end
 
@@ -509,7 +515,7 @@ module Hwaro::Core::Build::Phases::Write
     content = privacy_rewrite(content, page.path)
     ensure_dir(Path[output_path].dirname.to_s)
     publish_output(output_path, content)
-    record_html_stats(content)
+    record_html_stats(content, output_path)
     note_published_page
     Logger.action :create, output_path if verbose
   end

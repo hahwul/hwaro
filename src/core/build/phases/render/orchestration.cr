@@ -65,10 +65,15 @@ module Hwaro::Core::Build::Phases::Render
                        # render in a later pass, so persisting the new fingerprint
                        # now would let the next build skip them while stale.
                        build_cache.record_set_fingerprints(page_set_fp, section_set_fp) unless ctx.options.fast_start
-                       # `[build] write_stats` extends the previous stats file
-                       # with what a partial build renders; with that file gone
-                       # or corrupt, only a full render can list every page.
-                       if @html_stats && !Utils::HtmlStats.valid_file?(Utils::HtmlStats::FILE)
+                       # A CLI build can reconstruct the manifest from its
+                       # per-output selector cache. A legacy cache needs one
+                       # render to seed it. Serve extends the prior manifest.
+                       hydrate_stats = if ctx.options.serve_mode
+                                         !Utils::HtmlStats.valid_file?(Utils::HtmlStats::FILE)
+                                       else
+                                         build_cache.html_stats_outputs.nil?
+                                       end if @html_stats
+                       if hydrate_stats
                          all_pages
                        else
                          filtered

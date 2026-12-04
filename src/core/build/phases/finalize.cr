@@ -33,7 +33,8 @@ module Hwaro::Core::Build::Phases::Finalize
       # so the hashes cover the final bytes.
       apply_csp(ctx)
       # Cache hits and fast-start's deferred pages were not rendered here.
-      write_html_stats(complete: ctx.stats.cache_hits == 0 && @deferred_pages.try(&.empty?) != false)
+      stats_cache = build_cache if ctx.options.cache && !ctx.options.serve_mode
+      write_html_stats(complete: ctx.stats.cache_hits == 0 && @deferred_pages.try(&.empty?) != false, cache: stats_cache)
     end
     # AfterFinalize also writes output (for example, the service worker).
     # Publish the cache only after those hooks succeed.

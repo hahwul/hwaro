@@ -866,7 +866,7 @@ module Hwaro
         begin
           Hwaro::Utils::FileSafe.mkdir_p(Path[output_path].dirname)
           publish(output_path, content, builder)
-          builder.try(&.record_html_stats(content))
+          builder.try(&.record_html_stats(content, output_path))
         rescue ex : File::Error
           # Term slugs are unbounded (a pasted phrase in `tags` becomes a
           # 300-character directory name), so this writer is where a term the
