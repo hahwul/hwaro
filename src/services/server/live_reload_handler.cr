@@ -351,7 +351,8 @@ module Hwaro
           }
           function swapCss(paths) {
             var links = document.querySelectorAll('link[rel~="stylesheet"][href]');
-            var swapped = 0;
+            var unmatched = new Set(paths);
+            var swaps = [];
             for (var i = 0; i < links.length; i++) {
               if (links[i].__hwaroPending) continue;
               var url = new URL(links[i].href, location.href);
@@ -359,15 +360,24 @@ module Hwaro
               var path = url.pathname;
               try { path = decodeURIComponent(path); } catch (e) {}
               var match = paths.length === 0;
-              for (var j = 0; j < paths.length && !match; j++) {
-                match = path.slice(-paths[j].length) === paths[j];
+              for (var j = 0; j < paths.length; j++) {
+                if (path.slice(-paths[j].length) === paths[j]) {
+                  match = true;
+                  unmatched.delete(paths[j]);
+                }
               }
-              if (!match) continue;
-              url.searchParams.set('__hwaro', Date.now());
-              swapLink(links[i], url.href);
-              swapped++;
+              if (match) swaps.push({ link: links[i], url: url });
             }
-            if (swapped === 0) location.reload();
+            // A changed stylesheet without its own link can be loaded
+            // through @import. Reload before swapping any partial matches.
+            if (unmatched.size || swaps.length === 0) {
+              location.reload();
+              return;
+            }
+            swaps.forEach(function(swap) {
+              swap.url.searchParams.set('__hwaro', Date.now());
+              swapLink(swap.link, swap.url.href);
+            });
           }
           function connect() {
             var protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
