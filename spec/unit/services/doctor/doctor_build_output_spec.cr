@@ -5,12 +5,13 @@ require "../../../spec_helper"
 # it (since #758 serve builds into `.hwaro/serve/`), so doctor used to report
 # every pipeline-emitted asset missing with no clue why — or validate against
 # a tree frozen at a long-past build.
-private def doctor_for(dir : String) : Hwaro::Services::Doctor
+private def doctor_for(dir : String, env : String? = nil) : Hwaro::Services::Doctor
   Hwaro::Services::Doctor.new(
     content_dir: File.join(dir, "content"),
     config_path: File.join(dir, "config.toml"),
     templates_dir: File.join(dir, "templates"),
     static_dir: File.join(dir, "static"),
+    env: env,
   )
 end
 
@@ -99,6 +100,28 @@ describe "doctor build-output oracle" do
         issues.any? { |i| i.id == "config-path-missing" && i.message.includes?("precache") }.should be_false
         stale = issues.find { |i| i.id == "build-output-stale" }
         stale.try(&.message.includes?("older than the newest source")).should be_true
+      end
+    end
+  end
+
+  it "compares output age with the loaded environment config only" do
+    Dir.mktmpdir do |dir|
+      pwa_asset_config(dir)
+      config_path = File.join(dir, "config.toml")
+      overlay = File.join(dir, "config.production.toml")
+      css_dir = File.join(dir, "public", "css")
+      asset = File.join(css_dir, "app.css")
+      FileUtils.mkdir_p(css_dir)
+      File.write(asset, "body{}")
+      File.write(overlay, %(title = "Production"\n))
+      File.touch(config_path, Time.utc(2026, 1, 1))
+      File.touch(asset, Time.utc(2026, 2, 1))
+      File.touch(css_dir, Time.utc(2026, 2, 1))
+      File.touch(overlay, Time.utc(2026, 3, 1))
+
+      Dir.cd(dir) do
+        doctor_for(dir).run.map(&.id).should_not contain("build-output-stale")
+        doctor_for(dir, env: "production").run.map(&.id).should contain("build-output-stale")
       end
     end
   end

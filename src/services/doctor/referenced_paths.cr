@@ -112,7 +112,7 @@ module Hwaro
         # missing with no clue why (#761).
         oracle = Utils::BuildOutput.oracle(
           config.build.output_dir || "public",
-          sources: [@config_path, @content_dir, @templates_dir, @static_dir, "data", "themes"],
+          sources: config.loaded_paths + [@content_dir, @templates_dir, @static_dir, "data", "themes"],
           tool: "doctor",
         )
         unresolved_routes = 0
