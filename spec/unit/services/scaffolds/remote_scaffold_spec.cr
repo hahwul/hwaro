@@ -176,6 +176,7 @@ class TestRemoteHelper < Hwaro::Services::Scaffolds::Remote
   # Canned HTTP response that subclasses can swap in instead of calling GitHub.
   @@stub_status : Int32 = 200
   @@stub_body : String = ""
+  getter requested_path : String? = nil
 
   def self.stub_response(status : Int32, body : String = "")
     @@stub_status = status
@@ -206,18 +207,42 @@ class TestRemoteHelper < Hwaro::Services::Scaffolds::Remote
     fetch_default_branch(owner, repo)
   end
 
-  def do_fetch_tree(owner : String, repo : String, branch : String) : Array(JSON::Any)?
-    fetch_tree(owner, repo, branch)
+  def do_fetch_revision(owner : String, repo : String, ref : String) : String?
+    fetch_revision(owner, repo, ref)
+  end
+
+  def do_fetch_tree(owner : String, repo : String, revision : String) : Array(JSON::Any)
+    fetch_tree(owner, repo, revision)
   end
 
   # Override the private HTTP hop so the classifier path can be exercised
   # deterministically.
   private def github_api_get(path : String) : HTTP::Client::Response
+    @requested_path = path
     HTTP::Client::Response.new(@@stub_status, @@stub_body)
   end
 end
 
 describe Hwaro::Services::Scaffolds::Remote do
+  describe "#fetch_revision" do
+    it "resolves a slash-containing ref as one URL segment" do
+      revision = "b" * 40
+      TestRemoteHelper.stub_response(200, {sha: revision}.to_json)
+      helper = TestRemoteHelper.new
+
+      helper.do_fetch_revision("o", "r", "feature/x").should eq(revision)
+      helper.requested_path.should eq("/repos/o/r/commits/feature%2Fx")
+    end
+
+    it "classifies a missing commit SHA as a network error" do
+      TestRemoteHelper.stub_response(200, "{}")
+      error = expect_raises(Hwaro::HwaroError, /missing 'sha'/) do
+        TestRemoteHelper.new.do_fetch_revision("o", "r", "main")
+      end
+      error.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
+    end
+  end
+
   describe "#fetch_default_branch error classification" do
     it "raises HwaroError(HWARO_E_NETWORK) with exit 7 on HTTP 404" do
       TestRemoteHelper.stub_response(404, %({"message":"Not Found"}))
@@ -384,6 +409,9 @@ end
 
 # Drives `fetch!` with canned tree/file responses instead of GitHub.
 class FetchStubRemote < Hwaro::Services::Scaffolds::Remote
+  MAIN_REVISION    = "a" * 40
+  FEATURE_REVISION = "b" * 40
+
   @@failing = Set(String).new
   @@calls = [] of String
   class_property stray_entries = [] of JSON::Any
@@ -411,23 +439,46 @@ class FetchStubRemote < Hwaro::Services::Scaffolds::Remote
     "main"
   end
 
-  private def fetch_tree(owner : String, repo : String, branch : String, missing_ok : Bool = false) : Array(JSON::Any)?
-    @@calls << "tree:#{branch}"
-    return if missing_ok && branch != "feature/x"
+  private def fetch_revision(owner : String, repo : String, ref : String) : String?
+    @@calls << "ref:#{ref}"
+    case ref
+    when "main"      then MAIN_REVISION
+    when "feature/x" then FEATURE_REVISION
+    end
+  end
+
+  private def fetch_tree(owner : String, repo : String, revision : String) : Array(JSON::Any)
+    @@calls << "tree:#{revision}"
     paths = ["config.toml", "templates/page.html", "data/menu.yml", "docs/config.toml"]
     paths = (paths + @@file_bodies.keys).uniq
     entries = JSON.parse(paths.map { |p| {path: p, type: "blob"} }.to_json).as_a
     entries + @@stray_entries
   end
 
-  private def fetch_file(owner : String, repo : String, branch : String, path : String) : String
-    @@calls << "file:#{branch}:#{path}"
+  private def fetch_file(owner : String, repo : String, revision : String, path : String) : String
+    @@calls << "file:#{revision}:#{path}"
     raise "HTTP 503" if @@failing.includes?(path)
     @@file_bodies[path]? || "body of #{path}"
   end
 end
 
+class MovingBranchRemote < FetchStubRemote
+  private def fetch_file(owner : String, repo : String, revision : String, path : String) : String
+    return "title = \"Later commit\"" if revision == "main" && path == "config.toml"
+    super
+  end
+end
+
 describe "Remote scaffold fetching" do
+  it "downloads files from the commit used to list the tree even when the branch moves" do
+    MovingBranchRemote.calls.clear
+    remote = MovingBranchRemote.new("github:o/r")
+
+    remote.config_content.should eq("body of config.toml")
+    MovingBranchRemote.calls.should contain("tree:#{FetchStubRemote::MAIN_REVISION}")
+    MovingBranchRemote.calls.should contain("file:#{FetchStubRemote::MAIN_REVISION}:templates/page.html")
+  end
+
   it "fails the scaffold instead of writing empty files when a download fails" do
     FetchStubRemote.calls.clear
     FetchStubRemote.failing = Set{"templates/page.html"}
@@ -436,7 +487,7 @@ describe "Remote scaffold fetching" do
     end
     err.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
     (err.message || "").should contain("templates/page.html")
-    FetchStubRemote.calls.count("file:main:templates/page.html").should eq(2)
+    FetchStubRemote.calls.count("file:#{FetchStubRemote::MAIN_REVISION}:templates/page.html").should eq(2)
   ensure
     FetchStubRemote.failing = Set(String).new
   end
@@ -462,8 +513,9 @@ describe "Remote scaffold fetching" do
   it "resolves a slash-containing branch from a /tree/ URL and fetches from it" do
     FetchStubRemote.calls.clear
     with_captured_log { FetchStubRemote.new("https://github.com/o/r/tree/feature/x/docs") }
-    FetchStubRemote.calls.should contain("tree:feature")
-    FetchStubRemote.calls.should contain("file:feature/x:docs/config.toml")
+    FetchStubRemote.calls.should contain("ref:feature")
+    FetchStubRemote.calls.should contain("ref:feature/x")
+    FetchStubRemote.calls.should contain("file:#{FetchStubRemote::FEATURE_REVISION}:docs/config.toml")
   end
 
   it "preserves the upstream locale files when the remote supplies its config" do
@@ -501,13 +553,13 @@ describe "Remote scaffold fetching" do
   end
 end
 
-# Every tree probe 404s, as GitHub answers for a private/missing repository.
+# Every ref probe 404s, as GitHub answers for a private/missing repository.
 class MissingRepoRemote < FetchStubRemote
   # Typed as possibly-present (never at runtime): a body that can only be
   # nil makes the rest of `fetch!` unreachable, and Crystal 1.21's codegen
   # then crashes on the download-pool closure ("GEP into unsized type").
-  private def fetch_tree(owner : String, repo : String, branch : String, missing_ok : Bool = false) : Array(JSON::Any)?
-    branch.empty? ? [] of JSON::Any : nil
+  private def fetch_revision(owner : String, repo : String, ref : String) : String?
+    ref.empty? ? MAIN_REVISION : nil
   end
 
   private def fetch_default_branch(owner : String, repo : String) : String
