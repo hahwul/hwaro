@@ -101,7 +101,7 @@ module Hwaro
         # resolving away symlinks or writing anything before the download.
         current = Path[path]
         until Dir.exists?(current)
-          if File.exists?(current, follow_symlinks: false)
+          if File.info?(current, follow_symlinks: false)
             raise Hwaro::HwaroError.new(
               code: Hwaro::Errors::HWARO_E_IO,
               message: "Cannot create project directory '#{path}': '#{current}' is not a directory.",
