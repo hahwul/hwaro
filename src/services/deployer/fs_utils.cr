@@ -15,20 +15,7 @@ module Hwaro
         return false unless File.info(a).size == File.info(b).size
 
         File.open(a, "rb") do |fa|
-          File.open(b, "rb") do |fb|
-            buf_a = Bytes.new(8192)
-            buf_b = Bytes.new(8192)
-            loop do
-              # IO#read may return fewer bytes than requested without being at
-              # EOF; fill each buffer fully so a short read on one side isn't
-              # mistaken for a content difference.
-              read_a = read_fully(fa, buf_a)
-              read_b = read_fully(fb, buf_b)
-              return false unless read_a == read_b
-              return true if read_a == 0
-              return false unless buf_a[0, read_a] == buf_b[0, read_b]
-            end
-          end
+          File.open(b, "rb") { |fb| same_contents?(fa, fb) }
         end
       rescue ex : IO::Error | File::Error
         Logger.debug "File comparison failed for #{a} vs #{b}: #{ex.message}"
@@ -36,6 +23,19 @@ module Hwaro
       rescue ex
         Logger.debug "File comparison failed: #{ex.message}"
         false
+      end
+
+      private def same_contents?(a : IO, b : IO) : Bool
+        buf_a = Bytes.new(8192)
+        buf_b = Bytes.new(8192)
+        loop do
+          # A short IO#read alone does not indicate EOF or different bytes.
+          read_a = read_fully(a, buf_a)
+          read_b = read_fully(b, buf_b)
+          return false unless read_a == read_b
+          return true if read_a == 0
+          return false unless buf_a[0, read_a] == buf_b[0, read_b]
+        end
       end
 
       # Read until `slice` is full or EOF; returns the byte count (< slice

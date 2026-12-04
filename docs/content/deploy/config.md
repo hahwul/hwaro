@@ -254,8 +254,10 @@ warning.
 ### Local directory targets (`file://`, `path`)
 
 `gzip = true` writes a precompressed `<file>.gz` next to each matched file,
-for nginx `gzip_static` or Caddy `precompressed`. A sibling is rewritten
-only when it is missing or older than its file. If the source already ships
+for nginx `gzip_static` or Caddy `precompressed`. The sync rewrites a missing
+or older sibling and regenerates it when the file changes. If the timestamps
+match, the sync compares the decompressed bytes and repairs a stale sibling.
+If the source already ships
 a `<file>.gz`, that file is deployed unchanged. Siblings are never deleted
 as stale while their file is deployed. When a page is removed, its sibling
 is deleted with it (even when `include` does not match `*.gz`) and does not
