@@ -739,6 +739,17 @@ describe Hwaro::Utils::JsMinifier do
       result.should_not contain("/* loop */")
     end
 
+    it "preserves nested template text after an ambiguous regex inside interpolation" do
+      head = %q(log(`${(() => { if (true) /[}}]/.test("}"); return `keep /* raw */`; })()}`);)
+      iterable = %q(log(`${(() => { for (const x of /[}}]/.test("}") ? [1] : []) return `keep /* raw */ ${x}`; })()}`);)
+      [head, iterable].each { |src| Hwaro::Utils::JsMinifier.minify(src).should eq(src) }
+    end
+
+    it "keeps division after a comment inside an interpolated expression" do
+      src = %q(const value = `${amount /* half */ / 2}`;)
+      Hwaro::Utils::JsMinifier.minify(src + " // external comment").should eq(src)
+    end
+
     # Regression: an unescaped `/` inside a regex character class ended the
     # literal early, and its real closing `\//` then read as a `//` comment
     # that dropped the rest of the line (npm's own `/^[^\\/]*\//` broke).
