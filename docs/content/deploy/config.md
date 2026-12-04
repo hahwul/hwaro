@@ -176,7 +176,9 @@ Any other `{name}` token is rejected as a typo before the command runs. A
 `{` preceded by `$` is left to the shell.
 
 `include` and `exclude` are globs matched against the path relative to the
-source directory, e.g. `blog/post/index.html`. `*` does not cross `/`, so
+source directory, e.g. `blog/post/index.html`. A malformed glob causes a
+configuration error before the built-in sync writes or deletes files.
+`*` does not cross `/`, so
 match any depth with `**/`: `exclude = "**/*.map"` drops source maps
 everywhere, while `*.map` only matches at the top level. With
 `strip_index_html`, a stripped page `blog/post` is also judged by its source

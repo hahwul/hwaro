@@ -22,6 +22,7 @@
 # Remove when: upstream supports registering lexers at runtime.
 
 require "tartrazine"
+require "../utils/path_utils"
 
 module Tartrazine
   HWARO_CUSTOM_KEY_PREFIX = "hwaro-custom/"
@@ -165,41 +166,8 @@ module Tartrazine
     !plus.empty? && hwaro_lexer_known?(language, custom) && hwaro_lexer_known?(root, custom)
   end
 
-  # Why File.match? would raise for `glob`, or nil. It only raises once a
-  # path reaches the bad spot, so mirror its parser up front: a trailing
-  # backslash, a `[` class without its `]` (the first member, even `]`, is
-  # always taken literally, and a backslash escapes inside a class too),
-  # and `{` braces nested more than 10 deep. It may reject a glob no path
-  # ever trips over; `hwaro_custom_language_for` is the backstop for one
-  # it misses.
   private def self.hwaro_glob_error(glob : String) : String?
-    chars = glob.chars
-    i = 0
-    braces = 0
-    while i < chars.size
-      case chars[i]
-      when '\\'
-        i += 1
-        return "trailing escape" if i >= chars.size
-      when '{'
-        braces += 1
-        return "brace nesting deeper than 10 levels" if braces > 10
-      when '}'
-        braces -= 1 if braces > 0
-      when '['
-        i += 1
-        i += 1 if i < chars.size && chars[i] == '^'
-        first = true
-        while i < chars.size && (first || chars[i] != ']')
-          i += 1 if chars[i] == '\\'
-          i += 1
-          first = false
-        end
-        return "unterminated character set" if i >= chars.size
-      end
-      i += 1
-    end
-    nil
+    Hwaro::Utils::PathUtils.glob_syntax_error(glob)
   end
 
   # Replace every previously registered custom lexer with `entries`

@@ -171,7 +171,8 @@ Windows에서는 명령이 `sh` 대신 `cmd.exe`로 실행됩니다. `cmd.exe`�
 `$`가 붙은 `{`는 셸에 맡깁니다.
 
 `include`와 `exclude`는 소스 디렉터리 기준 상대 경로(예:
-`blog/post/index.html`)에 맞추는 글롭입니다. `*`는 `/`를 넘지 않으므로 깊이와
+`blog/post/index.html`)에 맞추는 글롭입니다. 글롭 문법이 잘못되면 내장 동기화가
+파일을 쓰거나 삭제하기 전에 설정 오류를 반환합니다. `*`는 `/`를 넘지 않으므로 깊이와
 상관없이 맞추려면 `**/`를 쓰세요. `exclude = "**/*.map"`은 모든 위치의 소스맵을
 빼지만 `*.map`은 최상위만 맞춥니다. `strip_index_html`을 쓰면 잘린 페이지
 `blog/post`는 소스 이름 `blog/post/index.html`로도 판단하며, 어느 쪽 이름이든
