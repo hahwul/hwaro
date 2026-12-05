@@ -326,21 +326,22 @@ describe "CSS hot-swap" do
       script.should contain("swapCss(paths)")
     end
 
-    it "reloads when only some of the changed stylesheets have matching links" do
+    it "matches mounted and unprefixed stylesheets by their full output paths" do
       pending!("node not installed") unless node = Process.find_executable("node")
       js = <<-JS
         const assert = require("node:assert/strict");
-        const href = "http://localhost/docs/css/plain.css";
+        const href = "http://localhost/docs%2Bteam/css/plain.css";
         let socket, swapped = [], reloads = 0;
         global.location = new URL(href);
         location.reload = () => reloads++;
         global.WebSocket = function() { socket = this; };
         const link = {
           href,
-          cloneNode: () => ({removeAttribute() {}}),
+          cloneNode: () => ({removeAttribute() {}, remove() {}}),
           parentNode: {insertBefore: (next) => swapped.push(new URL(next.href).pathname)}
         };
         global.document = {
+          currentScript: {getAttribute: (name) => name === "data-hwaro-base-path" ? "/docs%2Bteam" : null},
           querySelectorAll: () => [link],
           getElementById: () => null
         };
@@ -351,7 +352,15 @@ describe "CSS hot-swap" do
         assert.deepEqual(swapped, []);
         change(["/css/plain.css"]);
         assert.equal(reloads, 1);
-        assert.deepEqual(swapped, ["/docs/css/plain.css"]);
+        assert.deepEqual(swapped, ["/docs%2Bteam/css/plain.css"]);
+        link.href = "http://localhost/theme/css/plain.css";
+        change(["/css/plain.css"]);
+        assert.equal(reloads, 2);
+        assert.equal(swapped.length, 1);
+        link.href = "http://localhost/css/plain.css";
+        change(["/css/plain.css"]);
+        assert.equal(reloads, 2);
+        assert.equal(swapped[1], "/css/plain.css");
         JS
       error = IO::Memory.new
       result = Process.run(node, ["-e", js], error: error)

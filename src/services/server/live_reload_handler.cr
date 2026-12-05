@@ -1,5 +1,6 @@
 require "http/server"
 require "http/web_socket"
+require "html"
 require "uuid"
 require "./dev_path"
 
@@ -231,8 +232,8 @@ module Hwaro
       end
 
       # A rebuild changed only stylesheets: clients that opted in (see
-      # CSS_SWAP_HELLO) swap the `<link rel="stylesheet">`s whose path ends
-      # with one of `paths` (every same-origin one when `paths` is empty)
+      # CSS_SWAP_HELLO) swap the `<link rel="stylesheet">`s whose site-relative
+      # path matches one of `paths` (every same-origin one when `paths` is empty)
       # without reloading; any other client reloads as before.
       def notify_css(paths : Array(String))
         revision = advance_revision
@@ -305,7 +306,9 @@ module Hwaro
         (function() {
           var reconnectDelay = 1000;
           var maxDelay = 30000;
-          var revision = document.currentScript && document.currentScript.getAttribute("data-hwaro-revision");
+          var script = document.currentScript;
+          var revision = script && script.getAttribute("data-hwaro-revision");
+          var basePath = (script && script.getAttribute("data-hwaro-base-path")) || '';
           var OVERLAY_ID = '__hwaro_build_error__';
           function showError(message) {
             var existing = document.getElementById(OVERLAY_ID);
@@ -358,15 +361,12 @@ module Hwaro
               var url = new URL(links[i].href, location.href);
               if (url.origin !== location.origin) continue;
               var path = url.pathname;
+              if (basePath && path.startsWith(basePath + '/')) path = path.slice(basePath.length);
               try { path = decodeURIComponent(path); } catch (e) {}
-              var match = paths.length === 0;
-              for (var j = 0; j < paths.length; j++) {
-                if (path.slice(-paths[j].length) === paths[j]) {
-                  match = true;
-                  unmatched.delete(paths[j]);
-                }
+              if (paths.length === 0 || paths.indexOf(path) !== -1) {
+                unmatched.delete(path);
+                swaps.push({ link: links[i], url: url });
               }
-              if (match) swaps.push({ link: links[i], url: url });
             }
             // A changed stylesheet without its own link can be loaded
             // through @import. Reload before swapping any partial matches.
@@ -429,7 +429,8 @@ module Hwaro
         </script>
         JS
 
-      def initialize(@public_dir : String, @live_reload : LiveReloadHandler? = nil)
+      def initialize(@public_dir : String, @live_reload : LiveReloadHandler? = nil, base_path : String = "")
+        @base_path = base_path.rstrip("/")
       end
 
       def current_revision : String?
@@ -535,11 +536,13 @@ module Hwaro
       end
 
       def inject_script(html : String, revision : String? = nil) : String
-        script = if revision
-                   LIVE_RELOAD_SCRIPT.sub("<script>", %(<script data-hwaro-revision="#{revision}">))
-                 else
-                   LIVE_RELOAD_SCRIPT
-                 end
+        tag = String.build do |io|
+          io << "<script"
+          io << %( data-hwaro-revision="#{revision}") if revision
+          io << %( data-hwaro-base-path="#{HTML.escape(@base_path)}") unless @base_path.empty?
+          io << '>'
+        end
+        script = LIVE_RELOAD_SCRIPT.sub("<script>", tag)
         # Use rindex to find the LAST </body> tag (the real one, not one in content)
         if idx = html.rindex("</body>")
           String.build(html.bytesize + script.bytesize) do |io|

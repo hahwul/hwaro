@@ -411,6 +411,7 @@ describe "hwaro serve with a base_url subpath" do
   it "keeps the live-reload script and its unprefixed endpoint" do
     with_dev_server(base_path: "/myblog") do |port, _|
       body = dev_client(port, &.get("/myblog/")).body
+      body.should contain(%(data-hwaro-base-path="/myblog"))
       body.should contain("/__hwaro_livereload")
       # The endpoint answers (403 without an Origin, never 404).
       dev_client(port, &.get("/__hwaro_livereload")).status_code.should eq(403)

@@ -690,7 +690,7 @@ module Hwaro
         # the real 404 body; it is still appended last as the fallthrough.
         lr_handler = live_reload ? LiveReloadHandler.new : nil
         @live_reload_handler = lr_handler
-        inject_handler = lr_handler ? LiveReloadInjectHandler.new(output_dir, lr_handler) : nil
+        inject_handler = lr_handler ? LiveReloadInjectHandler.new(output_dir, lr_handler, base_path) : nil
         not_found = NotFoundHandler.new(output_dir, inject_handler)
 
         # FIRST among the routing handlers, above BasePathHandler: the hard
