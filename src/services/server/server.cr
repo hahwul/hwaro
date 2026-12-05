@@ -613,20 +613,19 @@ module Hwaro
         return "" unless path.starts_with?("/")
         path = path.rstrip("/")
         return "" if path.empty?
-        # Percent-encoded the way browsers put it on the request line, which
-        # is what BasePathHandler compares against and what the Location /
-        # ready URLs must carry. `URI.parse` keeps the path exactly as
-        # written, so a `--base-url http://host/문서/` mount matched no
-        # request at all and redirected `/` to raw UTF-8 bytes. RFC 3986
-        # path characters stay as they are — browsers send `/c++/` raw, and
-        # encoding the `+` would 404 that mount. Decoding first keeps an
-        # already-encoded `/my%20blog` unchanged.
+        # Match the spelling used by generated links and browsers. Encode
+        # raw spaces and Unicode, but keep escapes already in the base URL:
+        # a link under `/docs%2Bteam` requests that prefix, even though `+`
+        # is also a valid literal path character.
         String.build do |io|
-          URI.decode(path).each_byte do |byte|
-            if byte < 0x80 && (byte.unsafe_chr.ascii_alphanumeric? || MOUNT_PATH_CHARS.includes?(byte.unsafe_chr))
-              io << byte.unsafe_chr
+          path.scan(/(%[0-9A-Fa-f]{2})|[^%]+|%/) do |match|
+            if escaped = match[1]?
+              io << escaped
             else
-              io << '%' << byte.to_s(16, upcase: true).rjust(2, '0')
+              URI.encode(match[0], io) do |byte|
+                char = byte.unsafe_chr
+                char.ascii_alphanumeric? || MOUNT_PATH_CHARS.includes?(char)
+              end
             end
           end
         end
