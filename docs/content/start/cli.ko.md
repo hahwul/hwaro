@@ -95,6 +95,9 @@ hwaro init my-site --scaffold docs
 hwaro init my-site --scaffold book
 ```
 
+`hwaro init my-site`로 사이트를 만든 뒤에는 `cd my-site`로 이동하여
+`hwaro build`나 `hwaro serve`를 실행합니다.
+
 `init`이 `.gitignore`를 만들 때는 `config.toml`에 지정된 프로젝트 내부의 빌드 출력
 디렉터리도 추가합니다. `--force`로 기존 설정을 보존할 때도 해당 설정을 읽습니다.
 절대 경로가 프로젝트 안을 가리키면 프로젝트 기준 상대 경로로 기록합니다.

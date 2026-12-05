@@ -96,6 +96,8 @@ hwaro init my-site --scaffold docs
 hwaro init my-site --scaffold book
 ```
 
+After `hwaro init my-site`, run `cd my-site` before running `hwaro build` or `hwaro serve`.
+
 When `init` creates `.gitignore`, it includes the project-local build output directory
 from `config.toml`, including when `--force` keeps an existing config. An absolute
 output path inside the project is written as a project-relative ignore pattern.
