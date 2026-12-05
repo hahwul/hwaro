@@ -16,6 +16,10 @@ require "socket"
 module Hwaro
   module Services
     class Server
+      def serve_http_base_path(base_url : String) : String
+        base_path_for(base_url)
+      end
+
       def serve_http_build_handlers(
         output_dir : String,
         base_path : String = "",
@@ -377,6 +381,17 @@ end
 
 # Finding 5: behaviour that only exists when a mount point is configured.
 describe "hwaro serve with a base_url subpath" do
+  it "keeps the percent escapes used by generated asset links and redirects" do
+    prefix = "/docs%2Bteam"
+    base_path = Hwaro::Services::Server.new.serve_http_base_path("http://localhost:3000#{prefix}/")
+    with_dev_server(base_path: base_path) do |port, _|
+      redirect = dev_client(port, &.get("/"))
+      redirect.headers["Location"].should eq("#{prefix}/")
+      dev_client(port, &.get("#{prefix}/small.txt")).status_code.should eq(200)
+      dev_client(port, &.get("#{prefix}/guide")).headers["Location"].should eq("#{prefix}/guide/")
+    end
+  end
+
   it "serves the site under the mount point" do
     with_dev_server(base_path: "/myblog") do |port, _|
       dev_client(port, &.get("/myblog/")).body.should contain("HOME")

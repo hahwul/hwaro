@@ -484,6 +484,7 @@ hwaro serve --base-url http://localhost:3000/myblog/
 The site is built with `/myblog/`-prefixed links and served under that same prefix, so a project-page deployment (GitHub Pages, GitLab Pages) can be previewed exactly as it will be published, instead of a homepage whose every link 404s locally.
 
 - `/` redirects to `/myblog/`.
+- A percent-encoded prefix such as `/docs%2Bteam/` keeps its spelling in generated links, redirects, and the ready URL.
 - Unprefixed requests still resolve, so hand-typed asset paths keep working.
 - Live reload, the file watcher, and the WebSocket endpoint all work under the prefix.
 

@@ -21,7 +21,13 @@ module Hwaro::Core::Build::Phases::Finalize
       # Serve rebuilds keep their output directory; see
       # `sweep_stale_derived_outputs` (a no-op on the first build).
       sweep_stale_derived_outputs(ctx.options.output_dir)
-      prune_orphaned_cached_outputs(ctx, build_cache) if ctx.options.cache
+      if ctx.options.cache
+        prune_orphaned_cached_outputs(ctx, build_cache)
+        overlaps = @generated_claims_mutex.synchronize do
+          @static_content_overlaps.map { |path| Path[path].relative_to(ctx.options.output_dir).to_s }.sort!
+        end
+        build_cache.record_static_content_overlaps(overlaps)
+      end
       # With `--cache` too: the cache file knows nothing of what a serve
       # rebuild wrote before it failed (it saved none), the builder does.
       # A no-op on a process's first build.

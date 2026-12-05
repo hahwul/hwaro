@@ -225,6 +225,11 @@ module Hwaro
         @[JSON::Field(key: "generated_outputs", emit_null: false)]
         property generated_outputs : Array(String) = [] of String
 
+        # Relative paths where content copies took precedence over static
+        # files. Nil marks a cache written before overlaps were tracked.
+        @[JSON::Field(emit_null: false)]
+        property static_content_overlaps : Array(String)? = nil
+
         # Relative HTML output paths and their selector contributions for
         # [build] write_stats. Nil means the cache predates the index.
         @[JSON::Field(emit_null: false)]
@@ -735,6 +740,18 @@ module Hwaro
           @mutex.synchronize do
             next if @metadata.generated_outputs == paths
             @metadata.generated_outputs = paths
+            @dirty = true
+          end
+        end
+
+        def static_content_overlaps : Array(String)?
+          @mutex.synchronize { @metadata.static_content_overlaps }
+        end
+
+        def record_static_content_overlaps(paths : Array(String)) : Nil
+          @mutex.synchronize do
+            next if @metadata.static_content_overlaps == paths
+            @metadata.static_content_overlaps = paths
             @dirty = true
           end
         end

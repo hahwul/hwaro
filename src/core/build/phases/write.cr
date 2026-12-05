@@ -447,7 +447,10 @@ module Hwaro::Core::Build::Phases::Write
                   !changed.try(&.includes?(source_path))
         if src_info && (dest_info = File.info?(dest_path))
           if src_info.size == dest_info.size && src_info.modification_time == dest_info.modification_time
-            next if trusted || same_contents?(source_path, dest_path)
+            # A static copy with the same size and mtime can still contain
+            # different bytes. Verify shared destinations before skipping.
+            overlaps_static = @generated_claims_mutex.synchronize { @static_content_overlaps.includes?(dest_path) }
+            next if (trusted && !overlaps_static) || same_contents?(source_path, dest_path)
           end
         end
 
