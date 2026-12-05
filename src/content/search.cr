@@ -190,7 +190,7 @@ module Hwaro
 
       private def self.retire_classic_index(path : String, output_dir : String, builder : Core::Build::Builder?) : Nil
         if builder
-          builder.prune_unclaimed_outputs([path], output_dir, keep_raw_copies: false)
+          builder.prune_unclaimed_outputs([path], output_dir)
         else
           File.delete?(path)
         end
@@ -354,7 +354,7 @@ module Hwaro
             remove_stale_shard(shards_dir, name)
           end
         end
-        builder.try &.prune_unclaimed_outputs(stale, output_dir, keep_raw_copies: false)
+        builder.try &.prune_unclaimed_outputs(stale, output_dir)
       end
 
       private def self.shard_file_names(ids : Array(String)) : Hash(String, String)

@@ -125,6 +125,73 @@ describe "serve prune keep-set" do
     end
   end
 
+  it "restores a content file ahead of a static copy when a page moves" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_keep_site
+        File.open("config.toml", "a") { |file| file << "\n[content.files]\nallow_extensions = [\"html\"]\n" }
+        FileUtils.mkdir_p("content/posts/keep")
+        FileUtils.mkdir_p("static/posts/keep")
+        File.write("content/posts/keep/index.html", "<p>CONTENT</p>")
+        File.write("static/posts/keep/index.html", "<p>STATIC</p>")
+        builder = keep_builder
+        options = keep_options
+        builder.run(options).should be_true
+        File.read("public/posts/keep/index.html").should contain("<body>Keep</body>")
+
+        File.write("content/posts/keep.md", "---\ntitle: Keep\nslug: moved\ntags: [shared]\n---\nkeep")
+        builder.run_incremental(["content/posts/keep.md"], options).should be_true
+
+        File.read("public/posts/moved/index.html").should contain("<body>Keep</body>")
+        File.read("public/posts/keep/index.html").should eq("<p>CONTENT</p>")
+      end
+    end
+  end
+
+  it "restores minified raw JSON when a page drops its JSON output" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_keep_site
+        FileUtils.mkdir_p("content/posts/keep")
+        File.write("content/posts/keep/index.json", %({\n  "source": "raw"\n}\n))
+        File.write("content/posts/keep.md", "+++\ntitle = \"Keep\"\noutputs = [\"json\"]\n+++\nkeep")
+        File.write("templates/page.json.jinja", %({"source":"page"}))
+        builder = keep_builder
+        options = keep_options
+        options.minify = true
+        builder.run(options).should be_true
+        File.read("public/posts/keep/index.json").should eq(%({"source":"page"}))
+
+        File.write("content/posts/keep.md", "+++\ntitle = \"Keep\"\n+++\nkeep")
+        builder.run_incremental(["content/posts/keep.md"], options).should be_true
+
+        File.read("public/posts/keep/index.json").should eq(%({"source":"raw"}))
+      end
+    end
+  end
+
+  it "restores a raw search file when the generated index becomes empty" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", %(title = "Search"\nbase_url = "https://example.com"\n[search]\nenabled = true\n))
+        FileUtils.mkdir_p("content")
+        FileUtils.mkdir_p("templates")
+        File.write("templates/page.html", "{{ content }}")
+        File.write("content/demo.md", "+++\ntitle = \"Demo\"\n+++\nBody")
+        File.write("content/search.json", %({"source":"raw"}))
+        builder = keep_builder
+        options = keep_options
+        builder.run(options).should be_true
+        File.read("public/search.json").should contain("Demo")
+
+        File.write("content/demo.md", "+++\ntitle = \"Demo\"\nin_search_index = false\n+++\nBody")
+        builder.run_incremental(["content/demo.md"], options).should be_true
+
+        File.read("public/search.json").should eq(%({"source":"raw"}))
+      end
+    end
+  end
+
   it "keeps an alias whose case changed (case-insensitive filesystems)" do
     pending!("case-sensitive filesystem") unless case_insensitive_fs?
     Dir.mktmpdir do |dir|
