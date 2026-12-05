@@ -19,6 +19,24 @@ describe Hwaro::Services::Initializer do
       end
     end
 
+    it "points to the project directory when scaffolding elsewhere" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          initializer = Hwaro::Services::Initializer.new
+          current = with_captured_log do
+            initializer.run(Hwaro::Config::Options::InitOptions.new)
+          end
+          current.should contain("Run `hwaro build` to generate the site, then `hwaro serve` to preview.")
+
+          elsewhere = with_captured_log do
+            initializer.run(Hwaro::Config::Options::InitOptions.new(path: "Example Site"))
+          end
+          elsewhere.should contain("In the project directory, run `hwaro build`")
+          File.exists?("Example Site/config.toml").should be_true
+        end
+      end
+    end
+
     it "states [templates] autoescape = true in every generated config" do
       Hwaro::Config::Options::ScaffoldType.values.each do |scaffold|
         [{false, false}, {true, false}, {false, true}].each do |minimal, full|

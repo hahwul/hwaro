@@ -300,17 +300,20 @@ module Hwaro
 
         display_target = target_path == "." ? "." : "#{target_path}/"
         emit_scaffold_log(target_path)
+        in_project_directory = File.expand_path(target_path) == Dir.current
         if Logger.color_enabled?
           # Close the block like a Receipt: a blank line, the ember spark
           # outcome, then hint rows aligned with each other on the 2-space grid.
           Logger.info ""
           Logger.outcome("created", "#{@created_count} files · #{display_target}")
           hint_col = "deploy".size
-          Logger.info "  #{Logger.paint("next".ljust(hint_col), Logger::Role::Dim)}  hwaro build · hwaro serve to preview"
+          next_step = in_project_directory ? "hwaro build · hwaro serve to preview" : "enter the project directory · hwaro build · hwaro serve to preview"
+          Logger.info "  #{Logger.paint("next".ljust(hint_col), Logger::Role::Dim)}  #{next_step}"
           Logger.info "  #{Logger.paint("deploy".ljust(hint_col), Logger::Role::Dim)}  set base_url in config.toml first (defaults to http://localhost:3000)"
         else
           Logger.outcome("created", "#{@created_count} files · #{display_target}")
-          Logger.info "Run `hwaro build` to generate the site, then `hwaro serve` to preview."
+          run_hint = in_project_directory ? "Run" : "In the project directory, run"
+          Logger.info "#{run_hint} `hwaro build` to generate the site, then `hwaro serve` to preview."
           Logger.info "Set `base_url` in config.toml before deploying (defaults to http://localhost:3000)."
         end
         target_path
