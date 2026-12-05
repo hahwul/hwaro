@@ -361,6 +361,21 @@ describe Hwaro::Utils::FileSafe do
       end
     end
 
+    it "requires a file destination when directory copying is disabled" do
+      Dir.mktmpdir do |root|
+        src = File.join(root, "logo.png")
+        dest = File.join(root, "images")
+        Dir.mkdir(dest)
+        File.write(src, "bytes")
+
+        expect_raises(File::Error) do
+          Hwaro::Utils::FileSafe.atomic_copy(src, dest, into_directory: false)
+        end
+        Dir.children(dest).should be_empty
+        Dir.glob(File.join(root, "*.tmp")).should be_empty
+      end
+    end
+
     it "leaves the destination and no temp file behind when the source is missing" do
       Dir.mktmpdir do |root|
         dest = File.join(root, "dest.txt")

@@ -30,6 +30,27 @@ private def write_sidebar_site
 end
 
 describe "serve rebuild parity" do
+  it "keeps the old version readable during a full static file rebuild" do
+    posix_only!("Windows does not rename over an open file")
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_sidebar_site
+        Dir.mkdir("static")
+        File.write("static/download.txt", "old revision")
+        builder = Hwaro::Services::Server.new.@builder
+        options = parity_options
+        builder.run(options).should be_true
+
+        File.open("public/download.txt") do |reader|
+          File.write("static/download.txt", "new revision")
+          builder.run(options).should be_true
+          reader.gets_to_end.should eq("old revision")
+          File.read("public/download.txt").should eq("new revision")
+        end
+      end
+    end
+  end
+
   # The 404 page renders site-wide listings but was never in any incremental
   # render set, so it kept printing pre-edit titles until a full rebuild.
   it "regenerates 404.html on an incremental content rebuild" do

@@ -240,14 +240,14 @@ module Hwaro
       #
       # The temp name is unique per process AND fiber so parallel copies of
       # sibling files can't collide on it.
-      def self.atomic_copy(src : String | Path, dest : String | Path) : Nil
+      def self.atomic_copy(src : String | Path, dest : String | Path, *, into_directory : Bool = true) : Nil
         source = src.to_s
         target = dest.to_s
 
         # `FileUtils.cp` copies INTO a directory of that name; there is no
         # single file to replace atomically then, so keep the old behaviour
         # instead of failing the rename on it.
-        if Dir.exists?(target)
+        if into_directory && Dir.exists?(target)
           FileUtils.cp(source, target)
           return
         end
