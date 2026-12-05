@@ -173,6 +173,30 @@ describe Hwaro::Services::Initializer do
         end
       end
 
+      it "ignores the resolved output directory from an environment variable or its default" do
+        name = "HWARO_INIT_SPEC_OUTPUT"
+        previous = ENV[name]?
+        config = %([build]\noutput_dir = "${HWARO_INIT_SPEC_OUTPUT:-dist}"\n)
+
+        begin
+          {nil => "/dist/", "build/Release [2026]" => "/build/Release \\[2026\\]/"}.each do |value, rule|
+            value ? (ENV[name] = value) : ENV.delete(name)
+            Dir.mktmpdir do |target|
+              config_path = File.join(target, "config.toml")
+              File.write(config_path, config)
+              Hwaro::Services::Initializer.new.run(Hwaro::Config::Options::InitOptions.new(path: target, force: true))
+
+              gitignore = File.read(File.join(target, ".gitignore"))
+              gitignore.lines.should contain(rule)
+              gitignore.should_not contain(name)
+              File.read(config_path).should eq(config)
+            end
+          end
+        ensure
+          previous ? (ENV[name] = previous) : ENV.delete(name)
+        end
+      end
+
       it "ignores an absolute build output path inside the project" do
         Dir.mktmpdir do |target|
           output_dir = File.join(target, "build", "release")

@@ -6,6 +6,7 @@
 require "file_utils"
 require "toml"
 require "../config/options/init_options"
+require "../utils/env_substitutor"
 require "../utils/errors"
 require "../utils/file_safe"
 require "../utils/frontmatter_writer"
@@ -719,7 +720,8 @@ module Hwaro
       # segments. Omit paths outside the project or unrepresentable on one
       # line, and follow the build's public/ fallback for invalid relative paths.
       private def scaffold_output_dir(config_content : String, project_dir : String) : String?
-        dir = TOML.parse(config_content)["build"]?
+        substituted, _ = Hwaro::Utils::EnvSubstitutor.substitute_toml(config_content)
+        dir = TOML.parse(substituted)["build"]?
           .try(&.as_h?)
           .try(&.["output_dir"]?)
           .try(&.as_s?) || "public"
