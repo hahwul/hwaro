@@ -49,6 +49,9 @@ Error [HWARO_E_USAGE]: missing <path> argument
 stderr에 사람이 읽는 `Error [CODE]: …` 형태로 남으므로, 기계가 읽을
 수 있는 실패 출력이 필요하면 `--json`과 함께 사용합니다.)
 
+`init`, `build`, `serve`는 `-qj`처럼 짧은 플래그를 묶어서 사용할 수
+있습니다. 이 플래그를 지정하면 인자와 옵션의 검증 오류도 JSON으로 출력됩니다.
+
 ```json
 {
   "status": "error",

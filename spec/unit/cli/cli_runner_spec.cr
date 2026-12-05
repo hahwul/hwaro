@@ -171,6 +171,53 @@ describe Hwaro::CLI::Runner do
       stdout_sink.to_s.should be_empty
       stderr_sink.to_s.should contain("Error [HWARO_E_USAGE]")
     end
+
+    it "reports option validation errors as JSON when -j is bundled" do
+      bin = hwaro_binary
+      [
+        ["init", "--scaffold", "unknown", "-qj"],
+        ["build", "--jobs", "invalid", "-qj"],
+        ["serve", "--port", "invalid", "-qj"],
+      ].each do |argv|
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(bin, argv, output: stdout, error: stderr)
+
+        status.exit_code.should eq(Hwaro::Errors::EXIT_USAGE)
+        JSON.parse(stdout.to_s)["error"]["code"].as_s.should eq(Hwaro::Errors::HWARO_E_USAGE)
+      end
+    end
+
+    it "preserves option values that look like global output flags" do
+      bin = hwaro_binary
+      Dir.mktmpdir do |dir|
+        init = Process.run(bin, ["init", "-q", "--", "-q"], chdir: dir,
+          output: IO::Memory.new, error: IO::Memory.new)
+        init.success?.should be_true
+
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(bin, ["-q", "build", "-i", "-q", "-j"], chdir: dir,
+          output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        JSON.parse(stdout.to_s)["status"].as_s.should eq("ok")
+        File.file?(File.join(dir, "-q", "public", "index.html")).should be_true
+
+        [
+          ["init", "--scaffold", "--json"],
+          ["build", "--input", "--json"],
+          ["serve", "--input", "--json"],
+        ].each do |argv|
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(bin, argv, chdir: dir, output: stdout, error: stderr)
+          status.success?.should be_false
+          stdout.to_s.should be_empty
+          stderr.to_s.should contain("Error [HWARO_E_")
+          stderr.to_s.should contain("--json")
+        end
+      end
+    end
   end
 
   describe ".print_help" do

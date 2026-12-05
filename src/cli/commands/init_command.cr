@@ -72,14 +72,10 @@ module Hwaro
         @scaffold_given = false
 
         def run(args : Array(String))
-          if json_requested?(args)
-            @json_output = true
-            Runner.enable_json_mode!
-          end
-
           # Parse first: introspection and wizard eligibility are decided from
           # parsed state, so an unknown flag is rejected in every mode.
           options = parse_options(args)
+          Runner.enable_json_mode! if @json_output
 
           if @list_scaffolds
             print_scaffolds(@json_output)
@@ -108,21 +104,6 @@ module Hwaro
           end
 
           run_initializer(options)
-        end
-
-        # Discover JSON mode before option validation can fail. Using the same
-        # flag definitions lets OptionParser handle short bundles, flag values,
-        # and the `--` separator just as it does during the actual parse.
-        private def json_requested?(args : Array(String)) : Bool
-          requested = false
-          OptionParser.parse(args.dup) do |parser|
-            FLAGS.each do |flag|
-              CLI.register_flag(parser, flag) { |_| requested = true if flag == JSON_FLAG }
-            end
-            parser.invalid_option { |_| }
-            parser.missing_option { |_| }
-          end
-          requested
         end
 
         # Run the initializer and, under `--json`, emit the single result

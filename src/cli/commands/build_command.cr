@@ -222,8 +222,6 @@ module Hwaro
 
             # Debug & output
             CLI.register_flag(parser, VERBOSE_FLAG) { |_| verbose = true }
-            # --quiet is stripped upstream in Runner.apply_global_quiet!; this
-            # registration only ensures it appears in per-command --help.
             CLI.register_flag(parser, QUIET_FLAG) { |_| Logger.quiet = true }
             CLI.register_flag(parser, PROFILE_FLAG) { |_| profile = true }
             CLI.register_flag(parser, DEBUG_FLAG) { |_| debug = true }

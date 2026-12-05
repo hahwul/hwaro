@@ -57,11 +57,25 @@ module Hwaro
       end
 
       def run
-        # Global `--quiet` / `-q` is pre-parsed here so every command
-        # (including subcommands and help output) honors it without needing
-        # per-command OptionParser wiring. Removed entries no longer reach
-        # the command-level parser, so they never trigger InvalidOption.
-        Runner.apply_global_quiet!(ARGV)
+        @@json_mode = nil
+        while ARGV.first?.in?("-q", "--quiet")
+          ARGV.shift
+          Logger.quiet = true
+        end
+
+        # These commands declare all of their options in metadata, so their
+        # output flags can be recognized even if validation later fails.
+        # Leave their arguments intact for the command's parser.
+        flags = case ARGV.first?
+                when Commands::InitCommand::NAME  then Commands::InitCommand::FLAGS
+                when Commands::BuildCommand::NAME then Commands::BuildCommand::FLAGS
+                when Commands::ServeCommand::NAME then Commands::ServeCommand::FLAGS
+                end
+        if flags
+          apply_command_output_flags(ARGV[1..], flags)
+        else
+          Runner.apply_global_quiet!(ARGV)
+        end
 
         if ARGV.empty?
           Runner.print_help
@@ -119,14 +133,12 @@ module Hwaro
         exit(1)
       end
 
-      # Track --json globally so the Runner's top-level rescue can emit the
-      # structured payload even after the subcommand consumed the flag.
-      # Command handlers set this via `Runner.json_mode = true` as soon as
-      # they parse the flag.
-      @@json_mode : Bool = false
+      # nil lets commands without an output-flag prepass use the raw-argv
+      # fallback. false means the prepass found no JSON flag.
+      @@json_mode : Bool? = nil
 
       def self.json_mode? : Bool
-        @@json_mode
+        @@json_mode == true
       end
 
       def self.json_mode=(value : Bool)
@@ -139,6 +151,22 @@ module Hwaro
       def self.enable_json_mode!
         Logger.quiet = true
         @@json_mode = true
+      end
+
+      private def apply_command_output_flags(args : Array(String), flags : Array(FlagInfo))
+        @@json_mode = false
+        OptionParser.parse(args) do |parser|
+          flags.each do |flag|
+            CLI.register_flag(parser, flag) do |_|
+              case flag
+              when JSON_FLAG  then Runner.enable_json_mode!
+              when QUIET_FLAG then Logger.quiet = true
+              end
+            end
+          end
+          parser.invalid_option { |_| }
+          parser.missing_option { |_| }
+        end
       end
 
       # `--json` failure exit: print the classified error payload on stdout
@@ -159,10 +187,9 @@ module Hwaro
 
       # Emit a classified error in either the quiet/JSON machine shape or the
       # human-friendly `Error [CODE]: message` form. JSON mode is detected
-      # from `Runner.json_mode?` (set by commands that saw `--json`) or from
-      # the raw ARGV (unknown-command path, before any parser runs).
+      # from the command parser or from raw ARGV when it has not been parsed.
       def self.emit_hwaro_error(err : Hwaro::HwaroError, io : IO = STDERR)
-        json = @@json_mode || json_flag?(ARGV)
+        json = @@json_mode.nil? ? json_flag?(ARGV) : @@json_mode
         if json
           puts_stdout_quietly err.to_error_payload.to_json
         else

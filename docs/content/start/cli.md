@@ -50,6 +50,9 @@ on stdout instead. (`--quiet` only silences info output. Errors keep
 the human `Error [CODE]: …` form on stderr, so pair it with `--json`
 when you want machine-readable failures.)
 
+`init`, `build`, and `serve` accept combined short flags such as `-qj`.
+Argument and option validation errors also use JSON when this flag is present.
+
 ```json
 {
   "status": "error",
