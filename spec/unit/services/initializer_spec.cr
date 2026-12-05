@@ -1053,6 +1053,25 @@ describe "Hwaro::Services::Initializer --init audit regressions" do
       TOML.parse(File.read(File.join(target, "config.toml")))["title"].as_s.should eq(title)
     end
   end
+
+  it "keeps dollar signs in wizard titles when loading the generated config" do
+    name = "HWARO_INIT_SPEC_TITLE"
+    previous = ENV[name]?
+    ENV[name] = "expanded title"
+    begin
+      Dir.mktmpdir do |target|
+        title = "Guide to $HWARO_INIT_SPEC_TITLE and ${HWARO_INIT_SPEC_TITLE:-tips}"
+        options = Hwaro::Config::Options::InitOptions.new(path: target, site_title: title)
+        Hwaro::Services::Initializer.new.run(options)
+
+        config_path = File.join(target, "config.toml")
+        TOML.parse(File.read(config_path))["title"].as_s.should eq(title)
+        Hwaro::Models::Config.load(config_path).title.should eq(title)
+      end
+    ensure
+      previous ? (ENV[name] = previous) : ENV.delete(name)
+    end
+  end
 end
 
 # A scaffold carrying nested files like a remote scaffold.
