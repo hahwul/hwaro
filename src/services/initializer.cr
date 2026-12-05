@@ -249,7 +249,9 @@ module Hwaro
           # Block form: a String replacement is itself parsed for back-references
           # (`\0`, `\\`), which collapsed the escaped `C:\\Users` back into the
           # invalid TOML escape `C:\Users`.
-          escaped = Hwaro::Utils::FrontmatterWriter.escape_toml_string(title)
+          # TOML decodes these dollar signs after the config's environment
+          # substitution pass, so the title stays as entered in the wizard.
+          escaped = Hwaro::Utils::FrontmatterWriter.escape_toml_string(title).gsub('$', "\\u0024")
           config_content = config_content.sub(/^title\s*=\s*"[^"\n]*"/m) { "title = \"#{escaped}\"" }
         end
 

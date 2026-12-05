@@ -110,9 +110,10 @@ the directory, a scaffold, and the site title, then shows a
 summary and asks to confirm before writing anything. When a path argument is
 given (`hwaro init my-site --wizard`), the wizard skips the directory prompt
 and uses that path directly. If the title contains invalid UTF-8, the wizard
-asks for it again before showing the summary. For a remote scaffold or an
-existing `config.toml` kept by `--force`, the summary shows where the settings
-come from and the wizard skips the title prompt.
+asks for it again before showing the summary. The wizard preserves dollar
+signs in the title, including text such as `$SITE_NAME`. For a remote scaffold
+or an existing `config.toml` kept by `--force`, the summary shows where the
+settings come from and the wizard skips the title prompt.
 
 Without `--wizard`, `hwaro init` initializes immediately with defaults, the
 same behaviour scripts and CI already relied on.
