@@ -288,7 +288,7 @@ module Hwaro::Core::Build::Phases::Write
     return unless @kept_output_dir && File.info?(path, follow_symlinks: false).try(&.file?)
 
     retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir))
-    remove_stale_file_in_the_way(path) if retired.call(path)
+    remove_stale_file_in_the_way(path, &retired)
   end
 
   # Prepare planned files and their parent directories before a generator
@@ -332,7 +332,12 @@ module Hwaro::Core::Build::Phases::Write
   # A cache-hit page did not write this pass, so the mtime check in the
   # removal helpers cannot determine ownership by itself.
   private def retired_output_check(output_dir : String, live : Set(String)) : Proc(String, Bool)
-    previous = @previous_page_outputs | @previous_generated_claims
+    previous = @previous_page_outputs | @previous_generated_claims | @unsettled_page_outputs
+    # Uncached serve records aliases and pagination separately from the
+    # page files. A retired derived file can also block a new directory.
+    @page_derived_mutex.synchronize do
+      @rendered_derived_outputs.each_value { |paths| previous.concat(paths) }
+    end
     if cache = @cache
       previous.concat(cache.current_output_files(include_replaced: true))
       cache.previous_generated_outputs.each { |relative| previous << File.join(output_dir, relative) }
@@ -604,7 +609,9 @@ module Hwaro::Core::Build::Phases::Write
   private def mkdir_output(dir : String) : Nil
     Hwaro::Utils::FileSafe.mkdir_p(dir)
   rescue ex : File::AlreadyExistsError
-    remove_stale_file_in_the_way(dir)
+    if kept = @kept_output_dir
+      remove_stale_file_in_the_way(dir, &retired_output_check(kept, Set(String).new))
+    end
     begin
       Hwaro::Utils::FileSafe.mkdir_p(dir)
     rescue File::AlreadyExistsError
@@ -652,7 +659,7 @@ module Hwaro::Core::Build::Phases::Write
   # it is a previous build's output: neither written nor claimed by this
   # build (an unchanged static copy is skipped, not rewritten, but still
   # published). True when one was removed.
-  private def remove_stale_file_in_the_way(dir : String) : Bool
+  private def remove_stale_file_in_the_way(dir : String, &retired : String -> Bool) : Bool
     return false unless kept = @kept_output_dir
     path = dir
     while Utils::OutputGuard.within_output_dir?(path, kept)
@@ -660,6 +667,7 @@ module Hwaro::Core::Build::Phases::Write
         target = File.expand_path(path)
         return false if written_this_build?(path) || generated_output_claims.any? { |claim| File.expand_path(claim) == target }
         return false unless Utils::OutputGuard.safe_to_delete_file?(path, kept)
+        return false unless retired.call(path)
         begin
           File.delete(path)
         rescue ex : File::Error

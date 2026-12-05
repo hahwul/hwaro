@@ -47,9 +47,9 @@ module Hwaro::Core::Build::Phases::Initialize
       if cache_enabled && keep_output && !ctx.options.serve_mode && Dir.exists?(output_dir)
         guard_output_dir!(output_dir)
         files_to_copy = static_files_to_copy(output_dir, incremental: true)
-        # Report static directory conflicts before withdrawing the cache. A
+        # Report static path conflicts before withdrawing the cache. A
         # retry should still recognize the previous build and keep its tree.
-        prepare_static_directory_replacements(files_to_copy, output_dir)
+        prepare_static_replacements(files_to_copy, output_dir)
         validate_sass_output_paths(output_dir)
         validate_asset_bundle_output_paths(output_dir)
       end
@@ -434,7 +434,7 @@ module Hwaro::Core::Build::Phases::Initialize
     return if files_to_copy.empty?
 
     if kept = @kept_output_dir
-      prepare_static_directory_replacements(files_to_copy, kept, remove: true)
+      prepare_static_replacements(files_to_copy, kept, remove: true)
     end
     copy_static_pairs(files_to_copy)
 
@@ -637,23 +637,29 @@ module Hwaro::Core::Build::Phases::Initialize
     false
   end
 
-  # Static copies run before page rendering. Reclaim directories made up of
-  # tracked output files and leave directories containing unrelated files intact.
-  private def prepare_static_directory_replacements(files_to_copy : Array({String, String, Time}), output_dir : String, *, remove : Bool = false) : Nil
-    directories = files_to_copy.select { |_, dest, _| Dir.exists?(dest) }
-    return if directories.empty?
+  # Static copies run before page rendering. Validate both kinds of path
+  # conflict before touching the cache. During the copy, mkdir_output
+  # reclaims a retired parent file as it creates the directory.
+  private def prepare_static_replacements(files_to_copy : Array({String, String, Time}), output_dir : String, *, remove : Bool = false) : Nil
+    cwd = output_cwd
+    root = File.expand_path(output_dir, cwd)
+    retired : Proc(String, Bool)? = nil
+    files_to_copy.each do |src, dest, _|
+      path = File.expand_path(dest, cwd)
+      next unless blocker = output_path_blocker(path, root)
 
-    retired = retired_output_check(output_dir, Set(String).new)
-    directories.each do |src, dest, _|
-      if retired_output_directory?(dest, output_dir, &retired)
-        FileUtils.rm_rf(dest) if remove
-      else
-        raise Hwaro::HwaroError.new(
-          code: Hwaro::Errors::HWARO_E_IO,
-          message: "Cannot publish static file #{src.inspect} to #{dest.inspect}: a directory already exists.",
-          hint: "Move the files in that directory or choose another path for the static file.",
-        )
+      retired ||= retired_output_check(output_dir, Set(String).new)
+      if replaceable_output_blocker?(blocker, path, output_dir, &retired)
+        FileUtils.rm_rf(dest) if remove && blocker == path
+        next
       end
+
+      reason = blocker == path ? "a directory already exists" : "#{blocker.inspect} is already in use"
+      raise Hwaro::HwaroError.new(
+        code: Hwaro::Errors::HWARO_E_IO,
+        message: "Cannot publish static file #{src.inspect} to #{dest.inspect}: #{reason}.",
+        hint: "Move the blocking file or directory, or choose another path for the static file.",
+      )
     end
   end
 
@@ -682,12 +688,7 @@ module Hwaro::Core::Build::Phases::Initialize
       next unless blocker = output_path_blocker(path, root)
 
       retired ||= retired_output_check(output_dir, Set(String).new)
-      if blocker == path
-        next if retired_output_directory?(path, output_dir, &retired)
-      elsif File.info?(blocker, follow_symlinks: false).try(&.file?) &&
-            Utils::OutputGuard.safe_to_delete_file?(blocker, output_dir) && retired.call(blocker)
-        next
-      end
+      next if replaceable_output_blocker?(blocker, path, output_dir, &retired)
 
       relative_path = Utils::PathUtils.relative_path(path, output_cwd) || path
       relative_blocker = Utils::PathUtils.relative_path(blocker, output_cwd) || blocker
@@ -697,6 +698,13 @@ module Hwaro::Core::Build::Phases::Initialize
         hint: hint,
       )
     end
+  end
+
+  private def replaceable_output_blocker?(blocker : String, path : String, output_dir : String, &retired : String -> Bool) : Bool
+    return retired_output_directory?(path, output_dir, &retired) if blocker == path
+
+    File.info?(blocker, follow_symlinks: false).try(&.file?) == true &&
+      Utils::OutputGuard.safe_to_delete_file?(blocker, output_dir) && retired.call(blocker)
   end
 
   private def output_path_blocker(path : String, root : String) : String?
