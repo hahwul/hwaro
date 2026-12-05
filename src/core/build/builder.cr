@@ -483,6 +483,11 @@ module Hwaro
         # one (see `content_copy_shadowed_outputs`). Reset with the claims;
         # guarded by @generated_claims_mutex.
         @content_copy_claims : Set(String) = Set(String).new
+        # Static paths subsequently claimed by the Write phase. The next
+        # build cannot use a matching stamp as proof of a static copy there.
+        @static_content_overlaps : Set(String) = Set(String).new
+        @previous_static_content_overlaps : Set(String) = Set(String).new
+        @verify_legacy_static_copies : Bool = false
         # True while @generated_output_claims is the running full build's own
         # set (reset by the Initialize phase); false once an incremental serve
         # pass starts, which re-claims nothing — so the set then still names
@@ -617,6 +622,10 @@ module Hwaro
         # own set, and `content_copy` identifies the Write phase's content copies.
         def claim_generated_output(path : String, static_copy : Bool = false, content_copy : Bool = false, *, sass_copy : Bool = false) : Nil
           @generated_claims_mutex.synchronize do
+            if content_copy && @generated_output_claims.includes?(path) &&
+               !@generator_output_claims.includes?(path) && !@sass_output_claims.includes?(path)
+              @static_content_overlaps << path
+            end
             @generated_output_claims << path
             @generator_output_claims << path unless static_copy || sass_copy
             @sass_output_claims << path if sass_copy
@@ -644,6 +653,8 @@ module Hwaro
             @generator_output_claims = Set(String).new
             @sass_output_claims = Set(String).new
             @content_copy_claims = Set(String).new
+            @previous_static_content_overlaps = @carry_prune_baselines ? @previous_static_content_overlaps | @static_content_overlaps : @static_content_overlaps
+            @static_content_overlaps = Set(String).new
           end
           @generated_claims_current = true
         end

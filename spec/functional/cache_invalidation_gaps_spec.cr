@@ -474,6 +474,38 @@ describe "cache: data files read through load_data()" do
 end
 
 describe "cache: static files edited inside the mtime tolerance" do
+  it "keeps bundle assets ahead of identically stamped static copies and restores static fallbacks" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", CACHE_CONFIG)
+        FileUtils.mkdir_p("content/post")
+        FileUtils.mkdir_p("static/post")
+        FileUtils.mkdir_p("templates")
+        File.write("content/post/index.md", "---\ntitle: Post\n---\nBody")
+        File.write("templates/page.html", "{{ content }}")
+        static = "static/post/example.txt"
+        asset = "content/post/example.txt"
+        output = "public/post/example.txt"
+        stamp = Time.utc(2024, 1, 1)
+        File.write(static, "static")
+        File.write(asset, "bundle")
+        File.touch(static, stamp)
+        File.touch(asset, stamp)
+
+        clean_build.should be_true
+        File.read(output).should eq("bundle")
+        cached_build.should be_true
+        File.read(output).should eq("bundle")
+        cached_build.should be_true
+        File.read(output).should eq("bundle")
+
+        File.delete(asset)
+        cached_build.should be_true
+        File.read(output).should eq("static")
+      end
+    end
+  end
+
   it "re-copies a same-size static edit made right after the previous build" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

@@ -27,6 +27,14 @@ module Hwaro::Core::Build::Phases::Initialize
       # Source-less generated outputs are re-claimed from scratch every build;
       # the Finalize phase diffs this build's claims against the last one's.
       reset_generated_output_claims
+      @verify_legacy_static_copies = false
+      if cache_tracks_output
+        if overlaps = build_cache.static_content_overlaps
+          overlaps.each { |path| @previous_static_content_overlaps << File.join(output_dir, path) }
+        else
+          @verify_legacy_static_copies = true
+        end
+      end
       reset_static_copied_outputs
       # Before ANY write into the output directory (the static copy below is
       # the first), so the Finalize prune can tell what this build produced.
@@ -592,7 +600,9 @@ module Hwaro::Core::Build::Phases::Initialize
       if incremental && (dest_info = File.info?(dest_path)) && dest_info.file? &&
          info.size == dest_info.size
         delta = (info.modification_time - dest_info.modification_time).abs
-        next if delta.zero? && trusted
+        if delta.zero? && trusted && !@verify_legacy_static_copies && !@previous_static_content_overlaps.includes?(dest_path)
+          next
+        end
         next if delta <= MTIME_SKIP_TOLERANCE && same_contents?(src_path, dest_path)
       end
 

@@ -500,6 +500,8 @@ content/
 
 Hwaro will copy all non-markdown files from the page bundle directory to the output directory, maintaining the relative path. When [`[content.files]`](/features/content-files/) is configured (the `hwaro init` scaffolds set an image allowlist), only the files its rules allow are copied.
 
+When a bundle asset and a file in `static/` publish to the same path, the bundle asset takes precedence. If you remove it, the next build publishes the static file at that path.
+
 If a bundle asset takes the place of an output directory, a cached build can replace the directory when it contains only files from the previous build that are no longer needed. If it contains a current output or a file Hwaro did not create, the build keeps the directory and warns that it skipped the asset.
 
 In your markdown, you can link to these assets using relative paths:
