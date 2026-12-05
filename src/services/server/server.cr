@@ -269,7 +269,8 @@ module Hwaro
         # back without a restart.
         base_path = base_path_for(build_options.base_url)
 
-        handlers = build_handlers(output_dir, host, access_log, live_reload, headers, base_path, allow_hosts + [base_host_for(build_options.base_url)])
+        handlers = build_handlers(output_dir, host, access_log, live_reload, headers, base_path,
+          allow_hosts + [base_host_for(build_options.base_url)], access_log_io: json_output ? STDERR : STDOUT)
 
         # DevHTTPServer, not HTTP::Server: see the class comment — a malformed
         # Content-Length must answer 400 instead of killing the connection
@@ -654,6 +655,8 @@ module Hwaro
         headers : Hash(String, String),
         base_path : String,
         allow_hosts : Array(String) = [] of String,
+        *,
+        access_log_io : IO = STDOUT,
       ) : Array(HTTP::Handler)
         # Loopback literals plus the concrete bound host (a 0.0.0.0/:: wildcard
         # bind has no single host, so it contributes nothing here). The
@@ -664,11 +667,9 @@ module Hwaro
 
         handlers = [] of HTTP::Handler
         if access_log
-          # Same stdout and format as stdlib's default backend, but through
-          # Logger's guarded stream: written straight to STDOUT, every request
-          # after the reader went away printed an "Unhandled exception in
-          # spawn … Broken pipe" backtrace.
-          backend = ::Log::IOBackend.new(Logger::GuardedIO.new(STDOUT))
+          # Keep stdlib's format and guard against broken pipes when the
+          # consumer of the log stream goes away.
+          backend = ::Log::IOBackend.new(Logger::GuardedIO.new(access_log_io))
           handlers << HTTP::LogHandler.new(::Log.new("http.server", backend, :info))
         end
         # Outermost after the log: a refused request must not reach any
