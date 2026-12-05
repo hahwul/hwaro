@@ -104,3 +104,49 @@ describe "hwaro serve access log fidelity" do
     end
   end
 end
+
+describe "hwaro serve --access-log output" do
+  [true, false].each do |json|
+    stream = json ? "stderr with --json" : "stdout with --quiet"
+    it "writes access logs to #{stream}" do
+      Dir.mktmpdir do |dir|
+        binary = hwaro_binary
+        init = Process.run(binary, ["init", "--scaffold", "bare", "--quiet"],
+          chdir: dir, output: IO::Memory.new, error: IO::Memory.new)
+        init.success?.should be_true
+
+        port = TCPServer.open("127.0.0.1", 0, &.local_address.port)
+        stdout, stdout_writer = IO.pipe
+        stderr, stderr_writer = IO.pipe
+        stdout.read_timeout = 20.seconds
+        stderr.read_timeout = 5.seconds
+        begin
+          process = Process.new(binary,
+            ["serve", "--access-log", "--port", port.to_s, json ? "--json" : "--quiet"],
+            chdir: dir, output: stdout_writer, error: stderr_writer)
+          stdout_writer.close
+          stderr_writer.close
+
+          begin
+            ready = stdout.gets.not_nil!
+            if json
+              JSON.parse(ready)["event"].as_s.should eq("ready")
+            else
+              ready.should contain("hwaro serve: ready")
+            end
+
+            path = "/?mode=preview"
+            access_log_get(port, path).status_code.should eq(200)
+            (json ? stderr : stdout).gets.to_s.should contain("GET #{path} ")
+          ensure
+            process.terminate(graceful: false) unless process.terminated?
+            process.wait
+          end
+          stdout.gets_to_end.should be_empty if json
+        ensure
+          {stdout, stdout_writer, stderr, stderr_writer}.each(&.close)
+        end
+      end
+    end
+  end
+end
