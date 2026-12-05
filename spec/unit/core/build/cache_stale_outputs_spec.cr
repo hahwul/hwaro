@@ -952,6 +952,43 @@ describe "warm --cache builds" do
       end
     end
 
+    it "preserves an unrelated file that blocks a static directory, including on retries" do
+      with_cached_site do
+        cached_build
+        File.write("public/archive", "locally managed file")
+        cache = File.read(".hwaro_cache.json")
+        FileUtils.mkdir_p("static/archive/nested")
+        File.write("static/archive/nested/new.txt", "static file")
+
+        {false, true, false}.each do |full|
+          error = expect_raises(Hwaro::HwaroError, /already in use/) { cached_build(full: full) }
+          error.code.should eq("HWARO_E_IO")
+          File.read("public/archive").should eq("locally managed file")
+          File.read(".hwaro_cache.json").should eq(cache)
+        end
+
+        File.rename("public/archive", "saved-archive")
+        cached_build
+        File.read("public/archive/nested/new.txt").should eq("static file")
+        File.read("saved-archive").should eq("locally managed file")
+      end
+    end
+
+    {"page.md", "raw.json"}.each do |name|
+      it "preserves an unrelated file that blocks an output directory for #{name}" do
+        with_cached_site do
+          cached_build
+          File.write("public/archive", "locally managed file")
+          FileUtils.mkdir_p("content/archive/nested")
+          File.write("content/archive/nested/#{name}", name.ends_with?(".json") ? "{}" : "+++\ntitle = \"Page\"\n+++\nNew page")
+
+          error = expect_raises(Hwaro::HwaroError) { cached_build }
+          error.code.should eq("HWARO_E_IO")
+          File.read("public/archive").should eq("locally managed file")
+        end
+      end
+    end
+
     it "publishes a static file that replaced a static directory" do
       with_cached_site do
         FileUtils.mkdir_p("static/dir")
