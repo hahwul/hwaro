@@ -736,16 +736,17 @@ private class RivalWorkerBuilder < Hwaro::Core::Build::Builder
   def initialize(kept_output_dir : String)
     super()
     @kept_output_dir = kept_output_dir
+    @previous_generated_claims << File.join(kept_output_dir, "blog")
   end
 
   def test_mkdir_output(dir : String)
     mkdir_output(dir)
   end
 
-  private def remove_stale_file_in_the_way(dir : String) : Bool
+  private def remove_stale_file_in_the_way(dir : String, &retired : String -> Bool) : Bool
     File.delete("public/blog")
     Hwaro::Utils::FileSafe.mkdir_p("public/blog/b")
-    super
+    super(dir, &retired)
   end
 end
 
@@ -755,6 +756,7 @@ private class LateRivalWorkerBuilder < Hwaro::Core::Build::Builder
   def initialize(kept_output_dir : String)
     super()
     @kept_output_dir = kept_output_dir
+    @previous_generated_claims << File.join(kept_output_dir, "blog")
   end
 
   def test_mkdir_output(dir : String)
@@ -775,6 +777,7 @@ private class KeptOutputBuilder < Hwaro::Core::Build::Builder
   def initialize(kept_output_dir : String)
     super()
     @kept_output_dir = kept_output_dir
+    @previous_generated_claims << File.join(kept_output_dir, "blog")
   end
 
   def test_mkdir_output(dir : String)
