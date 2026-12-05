@@ -471,6 +471,8 @@ Live reload is **enabled by default**. The server injects a small WebSocket clie
 
 When a save changes **only stylesheets** (a `.css` file under `static/`, a Sass source, or a CSS asset-bundle source), the browser can swap the affected `<link rel="stylesheet">` tags in place to preserve scroll position and page state. It matches plain static CSS by path and refreshes every same-origin stylesheet for Sass and bundle output. If a changed path has no matching link, the browser reloads the page so dependencies loaded through `@import` also refresh. Other changes in the same save, such as HTML, JS, images, or a new bundle filename, trigger a full reload. Build errors show an overlay.
 
+Under a subpath preview, `/myblog/css/main.css` and `/css/main.css` point to the same stylesheet. A link such as `/theme/css/main.css` points to a separate stylesheet.
+
 Pass `--no-live-reload` to disable this behaviour (useful for testing production-like delivery locally).
 
 When `-i` is specified, the server operates as if you had `cd`-ed into the given directory, watching and serving from that project root.
