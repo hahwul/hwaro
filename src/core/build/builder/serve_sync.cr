@@ -552,17 +552,14 @@ module Hwaro
         #     being pruned;
         #   * a file this pass wrote (`written_this_build?` — every serve pass
         #     re-stamps the epoch, see `begin_serve_pass`);
-        #   * a live `static/` or `content/` file that publishes at that path,
-        #     which is what an incremental pass cannot learn from its claims.
-        #     A static source's bytes are copied back over the stale file —
-        #     it was shadowing them, and a cold build publishes them there.
+        #   * a live `content/` or `static/` file that publishes at that path.
+        #     An incremental pass restores the bytes a cold build would
+        #     publish, with the content copy taking precedence over static.
         #
         # Paths are compared through `kept_output?`, which also treats a spelling
         # that differs only by case as kept when it is the same file on disk
         # (a case-folding filesystem: APFS, NTFS).
-        # `keep_raw_copies: false` requires a current claim or write for raw
-        # output. A source file alone cannot vouch for old generator bytes.
-        def prune_unclaimed_outputs(candidates : Enumerable(String), output_dir : String, *, keep_raw_copies : Bool = true) : Nil
+        def prune_unclaimed_outputs(candidates : Enumerable(String), output_dir : String) : Nil
           return if candidates.empty?
           cwd = Dir.current
           exact = Set(String).new
@@ -582,18 +579,36 @@ module Hwaro
 
           stale = [] of String
           respell = Set(String).new
+          # Full builds publish raw files in Write and record their claims.
+          # Serve's incremental passes use the last full build's discovery
+          # snapshot to find the original source, including Unicode names.
+          raw_context = @context unless @generated_claims_current
+          raw_sources = nil.as(Hash(String, Lifecycle::RawFile)?)
+          withheld = nil.as(Set(String)?)
+          bundle_dirs = nil.as({Set(String), Bool}?)
           candidates.to_a.uniq.each do |path|
             next if kept_output?(path, cwd, exact, folded, respell) || written_this_build?(path)
             relative = output_relative(path, output_dir, cwd)
+            if relative && (ctx = raw_context) && !ctx.raw_files.empty?
+              raw_sources ||= ctx.raw_files.to_h { |raw| {Utils::PathUtils.nfc(raw.relative_path), raw} }
+              withheld ||= withheld_bundle_dirs
+              if (raw = raw_sources[relative]?) && File.file?(raw.source_path) &&
+                 !withheld_content_file?(raw.relative_path, withheld)
+                bundle_dirs ||= bundle_output_directories(output_dir)
+                # Use the live output set above. The general raw-copy plan
+                # also knows last build's generators, including the one
+                # whose output is being retired here.
+                if restored = publish_raw_file(raw.source_path, raw.relative_path, output_dir, ctx.options.minify, exact, bundle_dirs: bundle_dirs)
+                  claim_generated_output(restored, content_copy: true)
+                  next
+                end
+              end
+            end
             if relative && (source = static_source_for(relative))
               # The stale file was sitting on top of a static copy — a cold
               # build publishes the static bytes there, so put them back.
               Hwaro::Utils::FileSafe.mkdir_p(File.dirname(path))
               Hwaro::Utils::FileSafe.atomic_copy(source, path)
-            elsif keep_raw_copies && relative && content_source_publishes?(relative)
-              # Same for a `[content.files]` copy; left as is rather than
-              # re-copied, since raw files may be processed (minified) on the
-              # way out.
             else
               stale << path
             end
@@ -716,16 +731,6 @@ module Hwaro
           return if static_publish_config.excluded?(relative)
           return if @config.try(&.sass_source?(relative))
           source
-        end
-
-        # True when `[content.files]` publishes a `content/` file verbatim at
-        # `relative` — the raw copy a cold build makes. A page-bundle asset is
-        # NOT this: it publishes under its page's URL (`bundle_asset_outputs`).
-        private def content_source_publishes?(relative : String) : Bool
-          config = @config
-          return false unless config && config.content_files.enabled?
-          File.file?(File.join("content", relative)) && config.content_files.publish?(relative) &&
-            !withheld_content_file?(relative)
         end
 
         # Rewrite the `[amp]` mirrors of pages an incremental strategy just

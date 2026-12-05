@@ -246,7 +246,7 @@ module Hwaro
           stale = (files.size + 1..previous).map { |i| Path[output_dir, part_name(filename, i)].to_s }
           if builder
             stale.select! { |path| !Dir.exists?(path) && Utils::OutputGuard.safe_to_delete_file?(path, output_dir) }
-            builder.prune_unclaimed_outputs(stale, output_dir, keep_raw_copies: false)
+            builder.prune_unclaimed_outputs(stale, output_dir)
           else
             stale.each { |path| File.delete(path) if File.file?(path) }
           end
