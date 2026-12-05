@@ -332,7 +332,12 @@ module Hwaro::Core::Build::Phases::Write
   # A cache-hit page did not write this pass, so the mtime check in the
   # removal helpers cannot determine ownership by itself.
   private def retired_output_check(output_dir : String, live : Set(String)) : Proc(String, Bool)
-    previous = @previous_page_outputs | @previous_generated_claims
+    previous = @previous_page_outputs | @previous_generated_claims | @unsettled_page_outputs
+    # Uncached serve records aliases and pagination separately from the
+    # page files. A retired derived file can also block a new directory.
+    @page_derived_mutex.synchronize do
+      @rendered_derived_outputs.each_value { |paths| previous.concat(paths) }
+    end
     if cache = @cache
       previous.concat(cache.current_output_files(include_replaced: true))
       cache.previous_generated_outputs.each { |relative| previous << File.join(output_dir, relative) }

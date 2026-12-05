@@ -952,6 +952,26 @@ describe "warm --cache builds" do
       end
     end
 
+    it "reclaims a retired alias file when uncached serve needs a static directory" do
+      with_cached_site do
+        File.write("content/posts/gone.md", "+++\ntitle = \"Gone\"\naliases = [\"/legacy.html\"]\n+++\ngone body")
+        builder = Hwaro::Core::Build::Builder.new
+        Hwaro::Content::Hooks.all.each { |hookable| builder.register(hookable) }
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false, highlight: false)
+        options.serve_mode = true
+        options.preserve_output = true
+        builder.run(options).should be_true
+        File.read("public/legacy.html").should contain("/posts/gone/")
+
+        File.write("content/posts/gone.md", "+++\ntitle = \"Gone\"\n+++\ngone body")
+        FileUtils.mkdir_p("static/legacy.html/deep")
+        File.write("static/legacy.html/deep/readme.txt", "replacement")
+
+        builder.run(options).should be_true
+        File.read("public/legacy.html/deep/readme.txt").should eq("replacement")
+      end
+    end
+
     it "preserves an unrelated file that blocks a static directory, including on retries" do
       with_cached_site do
         cached_build

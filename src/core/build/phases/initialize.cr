@@ -641,10 +641,11 @@ module Hwaro::Core::Build::Phases::Initialize
   # conflict before touching the cache. During the copy, mkdir_output
   # reclaims a retired parent file as it creates the directory.
   private def prepare_static_replacements(files_to_copy : Array({String, String, Time}), output_dir : String, *, remove : Bool = false) : Nil
-    root = File.expand_path(output_dir)
+    cwd = output_cwd
+    root = File.expand_path(output_dir, cwd)
     retired : Proc(String, Bool)? = nil
     files_to_copy.each do |src, dest, _|
-      path = File.expand_path(dest)
+      path = File.expand_path(dest, cwd)
       next unless blocker = output_path_blocker(path, root)
 
       retired ||= retired_output_check(output_dir, Set(String).new)
