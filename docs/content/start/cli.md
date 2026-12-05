@@ -465,6 +465,8 @@ Changes to `[build] drafts`, `cache`, and `parallel` take effect on the next reb
 
 When a published `static/` symlink changes to a target the build skips, the server rebuilds to remove its previous output.
 
+On rebuild, the server replaces a served static file after copying the new contents. A download already reading the previous file continues with those bytes.
+
 **About live reload:**
 
 Live reload is **enabled by default**. The server injects a small WebSocket client script into every HTML response, and after each successful rebuild, connected browsers automatically refresh the page, so no manual reload is needed. The injector recognizes `.html` and `.htm` extensions in any case, including when the request URL percent-encodes the extension. The client uses exponential backoff (1s to 30s) for reconnection. It checks the revision of the displayed page on every connection. A tab refreshes if a successful build finished after the page was sent and before the first connection, or if the tab missed a build or server restart while disconnected.

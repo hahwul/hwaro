@@ -718,6 +718,7 @@ module Hwaro::Core::Build::Phases::Initialize
     # form recorded below is only needed so filter_changed_pages can compare
     # against `get_output_path` without expanding per page.
     cwd = Dir.current
+    atomic = !@kept_output_dir.nil?
 
     config = ParallelConfig.new(enabled: true)
     worker_count = config.calculate_workers(files_to_copy.size)
@@ -730,9 +731,13 @@ module Hwaro::Core::Build::Phases::Initialize
     failure_mutex = Mutex.new
 
     ParallelHelper.each_concurrently(files_to_copy, worker_count) do |(src, dest, src_mtime), _worker_id|
-      # Copy to the claimed path itself. FileUtils.cp would copy into a
-      # directory at that path and leave the requested file unpublished.
-      File.copy(src, dest)
+      # A kept tree may be serving this file while we copy. Replace it only
+      # after the new bytes are ready, at the claimed path itself.
+      if atomic
+        Hwaro::Utils::FileSafe.atomic_copy(src, dest, into_directory: false)
+      else
+        File.copy(src, dest)
+      end
       # A page can render to this very path; the render runs after this
       # copy and must win, which it only does if it is not skipped as a
       # cache hit (see Builder#note_static_copy). Canonical form, so the
