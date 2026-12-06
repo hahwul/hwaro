@@ -463,6 +463,8 @@ The watcher groups rapid saves into a single batch and rebuilds from the final f
 
 Changes to `[build] drafts`, `cache`, and `parallel` take effect on the next rebuild, with explicit CLI flags still taking precedence. Changes to `[serve]` settings such as `allowed_hosts`, `headers`, and `fast` require a server restart.
 
+If the startup build fails, the server can keep showing output from a previous session while you fix the error. The first successful rebuild uses the normal startup cleanup rules, so deleted pages from that session are removed.
+
 When a published `static/` symlink changes to a target the build skips, the server rebuilds to remove its previous output.
 
 On rebuild, the server replaces a served static file after copying the new contents. A download already reading the previous file continues with those bytes.

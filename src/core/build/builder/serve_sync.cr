@@ -344,12 +344,13 @@ module Hwaro
         def stale_outputs_for_removed(removed_paths : Array(String), output_dir : String) : Array(String)
           outputs = [] of String
           site = @site
+          config = site.try(&.config) || @config
           removed_paths.each do |path|
             if path.starts_with?("static/")
               relative = path.lchop("static/")
               # SCSS sources publish as compiled `.css`, never verbatim — the
               # stale artifact of a removed entry is the compiled sibling.
-              if @config.try(&.sass_source?(relative))
+              if config.try(&.sass_source?(relative))
                 relative = relative.sub(/\.scss\z/, ".css")
               end
               dest = File.join(output_dir, relative)
@@ -376,11 +377,11 @@ module Hwaro
                   cached_fmt_paths = @cache.try(&.output_paths_for(path)) || [] of String
                   if !cached_fmt_paths.empty?
                     outputs.concat(cached_fmt_paths)
-                  elsif cfg = @config
+                  elsif cfg = config
                     outputs.concat(format_output_paths(page, output_dir, effective_output_formats(page, cfg)))
                   end
                   # Its `[amp]` mirror goes with it.
-                  if (cfg = @config) && (mirror = Content::Seo::Amp.mirror_output_for(page, cfg, output_dir))
+                  if (cfg = config) && (mirror = Content::Seo::Amp.mirror_output_for(page, cfg, output_dir))
                     outputs << mirror
                   end
                 end
@@ -401,11 +402,11 @@ module Hwaro
         # rebuild: a source deleted and re-created under a different path in
         # one changeset (foo.md → foo/index.md) maps to the same output file,
         # which the rebuild just rewrote and must not be deleted.
-        def owned_output_paths(output_dir : String, config : Models::Config? = @config) : Set(String)
+        def owned_output_paths(output_dir : String) : Set(String)
           owned = Set(String).new
           if site = @site
             (site.pages + site.sections).each do |page|
-              collect_page_output_paths(page, output_dir, config).each { |path| owned << path }
+              collect_page_output_paths(page, output_dir, site.config).each { |path| owned << path }
             end
           end
           owned
