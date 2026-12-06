@@ -50,11 +50,22 @@ module Hwaro
         end
       end
 
+      # A forwarded variable keeps the identity of its original definition.
+      record VariableBinding, values : Hash(String, String), name : String do
+        def value : String
+          values[name]
+        end
+
+        def ==(other : self) : Bool
+          values.same?(other.values) && name == other.name
+        end
+      end
+
       # A loaded `@use` module: its root-scope members (plus anything it
       # `@forward`s). Module-private state stays in the closed-over
       # environments.
       class SassModule
-        getter variables : Hash(String, String)
+        getter variable_bindings : Hash(String, VariableBinding)
         getter mixins : Hash(String, MixinClosure)
         getter functions : Hash(String, SassFn)
 
@@ -63,17 +74,20 @@ module Hwaro
         # snapshot was taken (nil for the built-in modules).
         @live : Environment?
 
-        def initialize(@variables, @mixins, @functions = {} of String => SassFn, @live = nil)
+        def initialize(own_variables : Hash(String, String), @mixins,
+                       @functions = {} of String => SassFn, @live = nil,
+                       forwarded = {} of String => VariableBinding)
+          @variable_bindings = forwarded.dup
+          values = @live.try(&.variables) || own_variables
+          own_variables.each_key { |name| @variable_bindings[name] = VariableBinding.new(values, name) }
         end
 
         # `ns.$name` — dart-sass module variables are live bindings, so a
         # counter bumped by `$n: $n + 1 !global` inside a module's
         # function reads back updated. Private (`-`) names stay hidden.
         def variable?(name : String) : String?
-          if (env = @live) && !name.starts_with?("-") && (value = env.variables[name]?)
-            return value
-          end
-          @variables[name]?
+          return if name.starts_with?("-")
+          @live.try(&.variables[name]?) || @variable_bindings[name]?.try(&.value)
         end
       end
 
