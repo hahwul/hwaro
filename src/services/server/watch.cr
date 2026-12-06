@@ -372,12 +372,15 @@ module Hwaro
         /(?:\A|\/)\.(?:git|obsidian|idea|vscode)\//,
       ]
 
-      protected def self.watcher_ignored?(path : String) : Bool
+      protected def self.watcher_ignored?(path : String, *, explicit : Bool = false) : Bool
         # `[build] write_stats` rewrites the project-root stats file on every
         # build; a Tailwind hook reads it. Watching it would make each
         # rebuild schedule the next one. Matched by full path only: a
         # same-named file under data/ or static/ is a real source.
         return true if path == Utils::HtmlStats::FILE || path == "./#{Utils::HtmlStats::FILE}"
+        # The build already read this dependency by name. Its suffix does
+        # not make it disposable, even when the recursive scan skips it.
+        return false if explicit
         # PCRE2 UTF mode raises on invalid UTF-8 (a legacy EUC-KR/Latin-1 file
         # name); match on the scrubbed text so the scan survives it. Callers
         # keep the raw path for stat calls.
@@ -608,7 +611,7 @@ module Hwaro
         project_root = File.realpath(Dir.current) unless dependencies.empty?
         output_dir : String? = nil
         dependencies.each do |path|
-          next if mtimes.has_key?(path) || Server.watcher_ignored?(path)
+          next if mtimes.has_key?(path) || Server.watcher_ignored?(path, explicit: true)
           next if Utils::PathUtils.absolute?(path) || Utils::PathUtils.escapes_parent?(path)
           begin
             info = File.info?(path)

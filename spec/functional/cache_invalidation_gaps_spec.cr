@@ -412,6 +412,34 @@ describe "cache: alternating output directories" do
 end
 
 describe "cache: data files read through load_data()" do
+  it "re-reads a symlinked input when both targets have the same size and mtime" do
+    posix_only!("symlinks need privileges on Windows")
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        listing_project("")
+        File.write("templates/index.html", %({{ load_data("inputs/prices.json").value }}))
+        FileUtils.mkdir_p("inputs")
+        File.write("inputs/first.json", %({"value":"one"}))
+        File.write("inputs/second.json", %({"value":"two"}))
+        stamp = Time.utc(2020, 1, 1)
+        File.touch("inputs/first.json", stamp)
+        File.touch("inputs/second.json", stamp)
+        File.symlink("first.json", "inputs/prices.json")
+
+        cached_build.should be_true
+        File.read("public/index.html").should eq("one")
+
+        File.delete("inputs/prices.json")
+        File.symlink("second.json", "inputs/prices.json")
+        cached_build.should be_true
+        warm = File.read("public/index.html")
+        warm.should eq("two")
+        clean_build.should be_true
+        File.read("public/index.html").should eq(warm)
+      end
+    end
+  end
+
   it "re-renders when a data/*.csv changes" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

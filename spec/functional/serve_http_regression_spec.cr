@@ -304,6 +304,41 @@ end
 end
 
 describe "hwaro serve HTTP behaviour" do
+  it "serves fresh static bytes when a client still has a timestamp-based validator" do
+    with_dev_server do |port, dir|
+      stamp = Time.utc(2020, 1, 1)
+      path = File.join(dir, "small.txt")
+      File.write(path, "new")
+      File.touch(path, stamp)
+
+      dev_client(port) do |client|
+        {
+          "If-None-Match"     => %(W/"#{stamp.to_unix}"),
+          "If-Modified-Since" => HTTP.format_time(stamp),
+        }.each do |name, value|
+          response = client.get("/small.txt", HTTP::Headers{name => value})
+          response.status_code.should eq(200)
+          response.body.should eq("new")
+          response.headers["Cache-Control"].should eq("no-store")
+          response.headers["ETag"]?.should be_nil
+          response.headers["Last-Modified"]?.should be_nil
+        end
+        client.get("/small.txt", HTTP::Headers{"If-None-Match" => "*"}).status_code.should eq(304)
+      end
+    end
+  end
+
+  it "retains conditional static responses when Cache-Control is configured" do
+    with_dev_server(headers: {"cache-control" => "public, max-age=60"}) do |port, _|
+      dev_client(port) do |client|
+        first = client.get("/small.txt")
+        response = client.get("/small.txt", HTTP::Headers{"If-None-Match" => first.headers["ETag"]})
+        response.status_code.should eq(304)
+        response.headers["Cache-Control"].should eq("public, max-age=60")
+      end
+    end
+  end
+
   it "includes the build revision in the HTML before the first socket connection" do
     with_dev_server do |port, _, handlers|
       handler = handlers.find(&.is_a?(Hwaro::Services::LiveReloadHandler)).as(Hwaro::Services::LiveReloadHandler)

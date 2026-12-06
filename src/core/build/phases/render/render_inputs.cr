@@ -62,10 +62,10 @@ module Hwaro::Core::Build::Phases::Render
     digest.hexfinal
   end
 
-  # Stored next to the read keys: `stamp:<mtime_ms>:<size>:<md5>:<path>`,
-  # one per recorded file. A file whose mtime and size still match its stamp
-  # reuses the stamped digest instead of being read — the same mtime fast
-  # path `Cache#changed?` takes for content files. Without it every warm
+  # Stored next to the read keys as a stamp per recorded file. A file whose
+  # mtime, size and resolved path still match reuses its stamped digest
+  # instead of reading the file — like `Cache#changed?` for content files.
+  # Without it every warm
   # build re-hashed every `resize_image()` source: a site with 1.4 GB of
   # photos went from 0.03s to 2.5s for a build that rendered nothing. A
   # touched-but-identical file (a fresh CI checkout) is re-hashed once and
@@ -73,7 +73,8 @@ module Hwaro::Core::Build::Phases::Render
   # render-inputs hash. A file whose mtime was not yet `Cache.stable_mtime?`
   # gets no stamp (racy-git), so a same-size rewrite inside that timestamp
   # tick is re-hashed rather than masked.
-  private RENDER_INPUT_STAMP_PREFIX = "stamp:"
+  private RENDER_INPUT_STAMP_PREFIX    = "stamp:"
+  private RENDER_INPUT_STAMP_V2_PREFIX = "stamp:v2:"
   # In-memory memo key for the CURRENT stamp of a file (NUL keeps it apart
   # from every real read key).
   private RENDER_INPUT_STAMP_MEMO = "\0stamp:"
@@ -90,6 +91,11 @@ module Hwaro::Core::Build::Phases::Render
     stamps = previous_render_input_stamps(keys)
     digest = Digest::SHA256.new
     Utils::DigestUtils.update_length_prefixed(digest, globals)
+    # Refresh cached HTML from the old load_data() memo, which shared parsed
+    # results across formats when different aliases resolved to one file.
+    if keys.any?(&.starts_with?(Content::Processors::TemplateEngine::FILE_READ_PREFIX))
+      Utils::DigestUtils.update_length_prefixed(digest, "file-read-v2")
+    end
     keys.each do |key|
       next if key.starts_with?(RENDER_INPUT_STAMP_PREFIX)
       Utils::DigestUtils.update_length_prefixed(digest, key)
@@ -132,25 +138,26 @@ module Hwaro::Core::Build::Phases::Render
     (real + stamps).sort!
   end
 
-  # path => {mtime_ms, size, md5} from the stamp entries among `keys`.
-  private def previous_render_input_stamps(keys : Array(String)) : Hash(String, {Int64, Int64, String})
-    stamps = {} of String => {Int64, Int64, String}
+  # Legacy stamps omitted the resolved path. Rehash those files once.
+  private def previous_render_input_stamps(keys : Array(String)) : Hash(String, {Int64, Int64, String, String})
+    stamps = {} of String => {Int64, Int64, String, String}
     keys.each do |key|
-      next unless key.starts_with?(RENDER_INPUT_STAMP_PREFIX)
-      parts = key[RENDER_INPUT_STAMP_PREFIX.size..].split(':', 4)
-      next unless parts.size == 4
-      mtime = parts[0].to_i64?
-      size = parts[1].to_i64?
+      next unless key.starts_with?(RENDER_INPUT_STAMP_V2_PREFIX)
+      parts = key[RENDER_INPUT_STAMP_V2_PREFIX.size..].split(':', 5)
+      next unless parts.size == 5
+      mtime_text, size_text, target_hash, digest, path = parts
+      mtime = mtime_text.to_i64?
+      size = size_text.to_i64?
       next unless mtime && size
-      stamps[parts[3]] = {mtime, size, parts[2]}
+      stamps[path] = {mtime, size, target_hash, digest}
     end
     stamps
   end
 
   # The current value behind one recorded read: the env value (set vs unset
   # kept distinct — `env("X")` renders differently for each), or a content
-  # digest of the file (from its stamp when mtime and size are unchanged).
-  private def render_read_value(key : String, stamps : Hash(String, {Int64, Int64, String}), values : Hash(String, String)) : String
+  # digest of the file (from its stamp when the file and target are unchanged).
+  private def render_read_value(key : String, stamps : Hash(String, {Int64, Int64, String, String}), values : Hash(String, String)) : String
     if key.starts_with?(Content::Processors::TemplateEngine::ENV_READ_PREFIX)
       name = key[Content::Processors::TemplateEngine::ENV_READ_PREFIX.size..]
       (value = ENV[name]?) ? "=#{value}" : "<unset>"
@@ -158,20 +165,24 @@ module Hwaro::Core::Build::Phases::Render
       path = key[Content::Processors::TemplateEngine::FILE_READ_PREFIX.size..]
       begin
         now = Time.utc.to_unix_ms
-        info = File.info?(path)
+        resolved = File.realpath(path)
+        info = File.info?(resolved)
         return "<absent>" unless info && info.file?
+        target_hash = Digest::MD5.hexdigest(resolved)
         mtime = info.modification_time.to_unix_ms
         size = info.size.to_i64
         stamp = stamps[path]?
-        md5 = if stamp && stamp[0] == mtime && stamp[1] == size
-                stamp[2]
+        md5 = if stamp && stamp[0] == mtime && stamp[1] == size && stamp[2] == target_hash
+                stamp[3]
               else
-                Digest::MD5.new.file(path).hexfinal
+                Digest::MD5.new.file(resolved).hexfinal
               end
         if Cache.stable_mtime?(mtime, now)
-          values[RENDER_INPUT_STAMP_MEMO + path] = "#{RENDER_INPUT_STAMP_PREFIX}#{mtime}:#{size}:#{md5}:#{path}"
+          values[RENDER_INPUT_STAMP_MEMO + path] = "#{RENDER_INPUT_STAMP_V2_PREFIX}#{mtime}:#{size}:#{target_hash}:#{md5}:#{path}"
         end
         md5
+      rescue File::NotFoundError
+        "<absent>"
       rescue File::Error | IO::Error
         "<unreadable>"
       end

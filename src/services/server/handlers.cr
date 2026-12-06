@@ -227,14 +227,8 @@ module Hwaro
       end
     end
 
-    # Dev responses must never be cached by the browser: watch rebuilds
-    # rewrite files whose Etag/Last-Modified derive from second-granularity
-    # mtimes, so two quick saves inside one second produce a "new" version
-    # whose validators match the cached one — the browser then 304s onto the
-    # stale copy until a hard refresh. `no-store` matches what other SSG dev
-    # servers ship. The header is set BEFORE call_next so it also reaches
-    # responses that flush their headers mid-body (static files larger than
-    # the response's output buffer — `IO::DEFAULT_BUFFER_SIZE`, 32 KiB).
+    # Dev responses default to `no-store`. Set the header before call_next
+    # so it reaches large responses that flush their headers mid-body.
     # Skipped entirely when the user supplies their own Cache-Control via
     # [serve.headers]/--header.
     class NoCacheHandler
@@ -243,6 +237,26 @@ module Hwaro
       def call(context)
         context.response.headers["Cache-Control"] = "no-store"
         call_next(context)
+      end
+    end
+
+    # StaticFileHandler's validators use second-resolution timestamps.
+    # Sending no-store alone still lets a validator from a previous response
+    # match a different version of the file after a quick save.
+    class DevStaticFileHandler < HTTP::StaticFileHandler
+      def initialize(public_dir : String, @revalidate : Bool)
+        super(public_dir, directory_listing: false, fallthrough: true)
+      end
+
+      private def add_cache_headers(headers : HTTP::Headers, last_modified : Time) : Nil
+        super if @revalidate
+      end
+
+      private def cache_request?(context : HTTP::Server::Context, last_modified : Time) : Bool
+        return super if @revalidate
+
+        # The wildcard tests for existence, independently of any validator.
+        context.request.if_none_match.try(&.includes?("*")) || false
       end
     end
 

@@ -246,6 +246,8 @@ Load external data files (JSON, TOML, YAML, CSV):
 
 **Supported Formats:**
 
+The extension in `path` selects the format, including when a symlink points to a file with a different extension.
+
 | Extension | Format |
 |-----------|--------|
 | .json | JSON |
