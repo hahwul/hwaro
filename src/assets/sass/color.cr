@@ -246,9 +246,8 @@ module Hwaro
         # ---------------------------------------------------------------
 
         # Parses a color literal — `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`
-        # or a CSS named color. Returns nil for anything else (including
-        # `rgb(...)`/`hsl(...)` call syntax, which stays verbatim CSS: see
-        # the note in `functions.cr` on why those aren't evaluated).
+        # a CSS named color, or a legacy comma-separated `rgb()`/`hsl()`
+        # literal. Other CSS function forms stay verbatim.
         #
         # The parsed color carries the original text as its lexeme, so an
         # untouched color still serializes exactly as written.
@@ -256,7 +255,8 @@ module Hwaro
           stripped = text.strip
           return if stripped.empty?
           return parse_hex?(stripped) if stripped[0] == '#'
-          named?(stripped) || parse_rgb_call?(stripped) || parse_hsl_call?(stripped)
+          return named?(stripped) unless stripped.ends_with?(')')
+          parse_rgb_call?(stripped) || parse_hsl_call?(stripped)
         end
 
         # Parses the `rgb(…)` / `rgba(…)` spelling.

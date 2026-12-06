@@ -113,21 +113,15 @@ module Hwaro
             node.is_a?(Raw) && node.name == "import"
           end
 
-          # Empty style rules and groups are omitted unless the at-rule
-          # definition itself affects how other rules are interpreted.
+          # Empty style rules and conditional @media/@supports blocks are
+          # omitted. Other at-rules can define or replace CSS even when
+          # their blocks are empty, such as @layer and @keyframes.
           private def emit?(node : Node) : Bool
             case node
             when Rule
               !node.items.empty?
             when AtRule
-              # An empty `@layer` block is not dead code: it declares
-              # cascade order up front, which is the standard idiom.
-              # Dropping it reorders layer precedence and silently changes
-              # which rule wins.
-              # An empty keyframes definition can replace an earlier
-              # animation of the same name.
-              return true if node.name.compare("layer", case_insensitive: true) == 0 || Css.keyframes_name?(node.name)
-              node.children.any? { |c| emit?(c) }
+              !node.name.downcase.in?("media", "supports") || node.children.any? { |c| emit?(c) }
             else
               true
             end

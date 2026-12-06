@@ -71,6 +71,8 @@ Custom property values can include a balanced brace block alongside other tokens
 
 CSS custom functions with a literal `--` prefix, such as `@function --accent(--color <color>) returns <color>`, pass through to the browser. Their `result` descriptors preserve CSS tokens and accept Sass interpolation (`#{...}`).
 
+Empty CSS definitions such as `@function --accent() {}` and `@keyframes fade {}` stay in the output. Empty `@media` and `@supports` blocks are omitted.
+
 Hwaro implements a practical SCSS subset, the features hand-written site stylesheets actually use:
 
 | Feature | Support |
@@ -206,6 +208,8 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - `/` follows the classic Sass division rule (dart-sass 1.x): it divides when an operand is a variable, a known function call, or parenthesized, or when the slash sits in a computing context (adjacent arithmetic, a Sass function argument, a variable declaration, interpolation, control flow). Literal-only slashes (`font: 12px/1.5`, `grid-area: 1 / 2`) stay verbatim **with the author's spacing**, whereas dart-sass reprints them compacted (`1/2`).
 - Values are stored as CSS text between evaluations; types are re-derived on use. An unquoted string that *looks* like a list (`"a, b"` unquoted) is treated as one.
 - Empty maps retain their type when stored in variables. Lists keep their brackets and separator when empty, and a bracketed comma list keeps its separator when it has one item. `string.split()` splits decoded characters and preserves whether the input was quoted.
+- Empty maps compare equal to empty lists. Calling `list.zip()` with no arguments returns an empty comma list. `list.join()` respects comma and slash separators on empty and singleton lists.
+- Map keys and `list.index()` match equivalent color literals such as `white` and `#fff`. A quoted color name is a string key.
 - Unit arithmetic converts within the standard groups (length, angle, time, frequency, resolution), the left operand's unit winning. Compound units (`1px * 1em`, `math.div(1px, 1s)`) are not modeled and fall back to verbatim text.
 - `and`/`or` in *value* positions only operate on real booleans, so `font-family: Franklin and Marshall` stays text. Conditions have full Sass truthiness.
 - Global `min()`/`max()`/`round()`/`abs()` evaluate only when all arguments are statically comparable numbers; CSS forms (`min(5vw, 100px)`, `round(up, 101px, 10px)`) pass through. `min()`/`max()`/`clamp()` whose arguments mix incompatible units (`clamp(2rem, 1rem + 3vw, 4rem)`) stay an opaque CSS calculation, so they can sit in maps and lists, be returned from a `@function` and be passed to one.
@@ -233,6 +237,7 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - Statement at-rules such as Tailwind's `@apply` stay inside their selector and any enclosing conditions. Sass passes them through for the next CSS processor.
 - A single Sass `@import` may list both local partials and CSS imports. The compiler expands the partials and emits the CSS imports as separate statements, preserving any comma-separated media queries.
 - Sass `@import "theme"` prefers `theme.import.scss` or `_theme.import.scss` before the regular file. `@use "theme"` and `@forward "theme"` use the regular file. File matches take precedence over directory indexes. A trailing `/` requests the directory index directly.
+- Quoted Sass import and module URLs resolve CSS escapes. Local stylesheet URLs must be non-empty. Plain CSS imports keep the original URL spelling.
 - `@import` of the same file re-emits its CSS each time (classic Sass behavior); `@use` loads once.
 - Configuring a module that itself uses `@forward` (`@use "lib" with (...)`) is an error rather than silently ignored.
 - In `@at-root (without: media)`, surrounding conditions such as `@supports` still apply. When an `@at-root` query escapes style-rule nesting, explicit `&` and `#{&}` still resolve to the original selector.
@@ -253,6 +258,6 @@ During `hwaro serve`, errors show in the browser overlay. Hwaro compiles all sta
 ## Interplay with Other Features
 
 - **Asset pipeline** — compiled standalone entries keep stable (non-fingerprinted) URLs and resolve through `asset()`'s passthrough. For fingerprinting, reference the `.scss` file from a bundle instead.
-- **Auto-includes** — `[auto_includes]` can link the compiled `.css` for publishable SCSS entries in its configured directories.
+- **Auto-includes** — `[auto_includes]` links compiled `.css` for publishable SCSS entries in its configured directories, including entries in hidden paths.
 - **Build hooks** — Tailwind/PostCSS and full dart-sass projects can still run through `[build] hooks.pre` and point Hwaro at the compiled output.
 - **Cache** — Sass recompiles on every full build (it does not participate in the incremental page cache). Deleting or renaming an entry `.scss` removes its previously compiled `.css` on the next `--cache` build, like any other output.

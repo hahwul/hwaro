@@ -2,6 +2,31 @@ require "../../../spec_helper"
 require "../../../../src/assets/sass"
 
 describe "Hwaro::Assets::Sass imports" do
+  it "decodes escaped local URLs and preserves escaped CSS import URLs" do
+    css = compile_with({
+      "_module.scss" => "$gap: 8px;",
+      "_legacy.scss" => "$pad: 4px;",
+      "_facade.scss" => %q(@forward "mo\64 ule";),
+      "main.scss"    => <<-'SCSS',
+        @use "fa\63 ade";
+        @import "lega\63 y";
+        @import "theme.\63 ss";
+        .a { gap: facade.$gap; padding: $pad; }
+        SCSS
+    }, "main.scss")
+    css.should contain("gap: 8px;")
+    css.should contain("padding: 4px;")
+    css.should contain(%q(@import "theme.\63 ss";))
+  end
+
+  it "rejects empty local URLs even when the importing directory has an index" do
+    { %q(@use "" as theme;), %q(@forward "";), %q(@import "";) }.each do |directive|
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, /can't find stylesheet to import/) do
+        compile_with({"main.scss" => directive, "_index.scss" => ".index { color: red; }"}, "main.scss")
+      end
+    end
+  end
+
   describe "@import" do
     it "merges partials into the current scope" do
       css = compile_with({

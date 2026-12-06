@@ -14,6 +14,7 @@
 
 require "./scanner"
 require "./ast"
+require "./value"
 
 module Hwaro
   module Assets
@@ -264,7 +265,7 @@ module Hwaro
           unless @s.peek == '"' || @s.peek == '\''
             @s.error("expected quoted url after @use", line, column)
           end
-          url = unquote(@s.read_quoted)
+          url = decode_url(@s.read_quoted)
           namespace = nil
           config = [] of Ast::UseConfig
           loop do
@@ -525,7 +526,7 @@ module Hwaro
           unless @s.peek == '"' || @s.peek == '\''
             @s.error("expected quoted url after @forward", line, column)
           end
-          url = unquote(@s.read_quoted)
+          url = decode_url(@s.read_quoted)
           shown = nil
           hidden = nil
           prefix = nil
@@ -687,7 +688,7 @@ module Hwaro
 
         private def append_import(nodes : Array(Ast::Node), prelude : Ast::TextTemplate, line : Int32, column : Int32) : Nil
           if prelude.pieces.size == 1 && (text = prelude.pieces[0].as?(String)) && quoted_string?(text)
-            url = unquote(text)
+            url = decode_url(text)
             unless plain_css_import?(url)
               nodes << Ast::ImportNode.new(url, line, column)
               return
@@ -993,14 +994,13 @@ module Hwaro
           start_col = @s.column
           pieces = [] of Ast::Piece
           buf = Buf.new
-          depth = 0
-          braces = 0
+          closers = [] of Char
           terminator = nil
           first_colon = nil
           first_decl_colon = nil
 
           while c = @s.peek
-            if depth == 0 && braces == 0 && stops.includes?(c)
+            if closers.empty? && stops.includes?(c)
               terminator = c
               break
             end
@@ -1050,25 +1050,22 @@ module Hwaro
               else
                 buf << @s.advance
               end
-            when '(', '['
-              depth += 1
+            when '('
+              closers << ')'
               buf << @s.advance
-            when ')'
-              @s.error("unmatched \")\"") if depth == 0
-              depth -= 1
-              buf << @s.advance
-            when ']'
-              @s.error("unmatched \"]\"") if depth == 0
-              depth -= 1
+            when '['
+              closers << ']'
               buf << @s.advance
             when '{'
-              braces += 1 if brace_value
+              closers << '}' if brace_value || !closers.empty?
               buf << @s.advance
-            when '}'
-              braces -= 1 if brace_value && braces > 0
+            when ')', ']', '}'
+              expected = closers.pop?
+              @s.error("unmatched \"#{c}\"") unless expected
+              @s.error("expected \"#{expected}\"") unless c == expected
               buf << @s.advance
             when ':'
-              if depth == 0
+              if closers.empty?
                 first_colon ||= {pieces.size, buf.size}
                 nxt = @s.peek(1)
                 # `:#{...}` with no space counts as pseudo-like too: a
@@ -1114,7 +1111,9 @@ module Hwaro
             end
           end
 
-          @s.error("unterminated block", start_line, start_col) if braces > 0
+          if expected = closers.last?
+            @s.error("expected \"#{expected}\"")
+          end
           buf.flush_into(pieces)
           template = Ast::TextTemplate.new(pieces, start_line, start_col)
           TemplateScan.new(template, terminator, first_colon, first_decl_colon)
@@ -1311,8 +1310,8 @@ module Hwaro
         # Template helpers
         # ---------------------------------------------------------------
 
-        private def unquote(text : String) : String
-          text[1...-1]
+        private def decode_url(text : String) : String
+          Str.decode(text[1...-1])
         end
 
         private def split_at(template : Ast::TextTemplate, colon : {Int32, Int32}) : {Ast::TextTemplate, Ast::TextTemplate}

@@ -176,7 +176,10 @@ describe "Sass raw token passthrough" do
     end
 
     it "does not treat a longer identifier as url(" do
-      compile_source("@import myurl(//x) ;\n.a { x: y }").should contain("@import myurl(")
+      css = compile_source("@import myurl(// ignored\nx);\n.a { x: y }")
+      css.should contain("@import myurl(")
+      css.should contain(".a {")
+      css.should_not contain("ignored")
     end
   end
 

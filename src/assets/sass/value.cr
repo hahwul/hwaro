@@ -432,8 +432,12 @@ module Hwaro
 
         def eq?(other : Value) : Bool
           # Quoted and unquoted strings with the same text are equal
-          # (dart-sass semantics); `"\e900"` equals `"\E900"`.
-          other.is_a?(Str) && (text == other.text || decoded == other.decoded)
+          # unless the unquoted value names a color.
+          if other.is_a?(Str) && (text == other.text || decoded == other.decoded)
+            return true if quoted == other.quoted
+            return ColorV.coerce?(quoted ? other : self).nil?
+          end
+          ColorV.coerce?(self).try(&.eq?(other)) || false
         end
       end
 
@@ -582,6 +586,7 @@ module Hwaro
         end
 
         def eq?(other : Value) : Bool
+          return other.eq?(self) if other.is_a?(MapV)
           return false unless other.is_a?(ListV)
           return false unless sep == other.sep && bracketed == other.bracketed
           return false unless items.size == other.items.size
@@ -629,6 +634,7 @@ module Hwaro
         end
 
         def eq?(other : Value) : Bool
+          return entries.empty? && other.items.empty? if other.is_a?(ListV)
           return false unless other.is_a?(MapV)
           return false unless entries.size == other.entries.size
           entries.all? do |entry|
@@ -648,6 +654,10 @@ module Hwaro
 
         def to_css : String
           @text
+        end
+
+        def eq?(other : Value) : Bool
+          super || (ColorV.coerce?(self).try(&.eq?(other)) || false)
         end
       end
     end

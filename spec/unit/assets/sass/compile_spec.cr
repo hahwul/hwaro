@@ -364,6 +364,18 @@ describe Hwaro::Assets::Sass do
       css.should_not contain("@media")
     end
 
+    it "keeps empty CSS at-rule definitions" do
+      css = compile(<<-SCSS)
+        @function --theme() returns <color> { result: red; }
+        @function --theme() returns <color> {}
+        @scope (.widget) {}
+        @supports (display: grid) { .unused {} }
+        SCSS
+      css.scan(/@function --theme\(\)/).size.should eq(2)
+      css.should contain("@scope (.widget) {")
+      css.should_not contain("@supports")
+    end
+
     # =========================================================================
     # Plain-CSS passthrough
     # =========================================================================
@@ -494,6 +506,25 @@ describe Hwaro::Assets::Sass do
     it "reports unterminated strings" do
       expect_raises(Hwaro::Assets::Sass::SyntaxError, /unterminated string/) do
         compile(%q(.a { content: "oops; }))
+      end
+    end
+
+    it "ends silent comments and advances source locations on all CSS newlines" do
+      {"\n", "\r\n", "\r", "\f"}.each do |newline|
+        compile("// heading#{newline}.a { color: // value#{newline}red; }").should contain("color: red;")
+        error = expect_raises(Hwaro::Assets::Sass::SyntaxError, /broken/) do
+          compile("// heading#{newline}@error 'broken';")
+        end
+        error.location.should eq("test.scss:2:1")
+      end
+    end
+
+    it "reports mismatched and unterminated delimiters in a declaration" do
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, /expected .*\]/) do
+        compile(".a { color: ([red)]; }")
+      end
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, /expected .*\)/) do
+        compile(".a { color: (red; }")
       end
     end
 
