@@ -895,7 +895,6 @@ module Hwaro
           stats_output_dir = options.cache && !options.serve_mode ? options.output_dir : nil
           @html_stats = config.build.write_stats ? Utils::HtmlStats.new(stats_output_dir) : nil
           pre_hooks = config.build.hooks.pre
-          post_hooks = config.build.hooks.post
 
           # Run pre-build hooks
           unless pre_hooks.empty?
@@ -1025,17 +1024,9 @@ module Hwaro
           # Print cache stats
           report_cache_stats(options.verbose)
 
-          # Run post-build hooks
-          unless post_hooks.empty?
-            # Files already off their printed value were changed by the build
-            # itself (Write's minify, Finalize's prune), not by the hooks.
-            stale_before = Utils::SriCache.stale.to_set
-            unless Utils::CommandRunner.run_post_hooks(post_hooks)
-              Logger.warn "Post-build hooks failed, but build was successful."
-            end
-            warn_integrity_changed_by_post_hooks(stale_before)
-            warn_csp_changed_by_post_hooks(config)
-          end
+          # With fast-start, the background pass completes the output before
+          # running post-build hooks.
+          run_post_build_hooks(config) unless options.fast_start && has_deferred_pages?
 
           if options.debug
             if debug_site = @site
@@ -1045,6 +1036,20 @@ module Hwaro
 
           @previous_site = nil
           true
+        end
+
+        private def run_post_build_hooks(config : Models::Config) : Nil
+          commands = config.build.hooks.post
+          return if commands.empty?
+
+          # The build itself may have changed files since integrity values
+          # were printed into pages. Keep those changes out of the warning.
+          stale_before = Utils::SriCache.stale.to_set
+          unless Utils::CommandRunner.run_post_hooks(commands)
+            Logger.warn "Post-build hooks failed, but build was successful."
+          end
+          warn_integrity_changed_by_post_hooks(stale_before)
+          warn_csp_changed_by_post_hooks(config)
         end
 
         # The pages carry `integrity` values hashed during Render; a post hook

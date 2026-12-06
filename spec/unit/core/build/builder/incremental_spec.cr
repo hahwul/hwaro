@@ -822,6 +822,38 @@ private class DeferredOnlyIoFailure
 end
 
 describe "Builder#render_deferred" do
+  it "runs the post-build hooks once after writing the deferred pages" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        hook = {% if flag?(:windows) %}
+                 "if exist public\\old\\index.html (echo complete>>post-hook.log) else (echo partial>>post-hook.log)"
+               {% else %}
+                 "if test -f public/old/index.html; then echo complete >> post-hook.log; else echo partial >> post-hook.log; fi"
+               {% end %}
+        File.write("config.toml", %(title = "T"\nbase_url = "http://localhost"\n[build]\nhooks.post = [#{hook.to_json}]\n))
+        FileUtils.mkdir_p("content")
+        FileUtils.mkdir_p("templates")
+        File.write("content/new.md", "+++\ntitle = \"New\"\ndate = 2026-06-01\n+++\n")
+        File.write("content/old.md", "+++\ntitle = \"Old\"\ndate = 2020-01-01\n+++\n")
+        File.write("templates/page.html", "{{ page.title }}")
+
+        builder = Hwaro::Core::Build::Builder.new
+        Hwaro::Content::Hooks.all.each { |hookable| builder.register(hookable) }
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public",
+          parallel: false, fast_start: true, fast_start_count: 1, serve_mode: true)
+        builder.run(options).should be_true
+        builder.has_deferred_pages?.should be_true
+        File.exists?("post-hook.log").should be_false
+
+        options.fast_start = false
+        options.preserve_output = true
+        builder.render_deferred(options)
+        builder.render_deferred(options).should eq(0)
+        File.read("post-hook.log").lines.map(&.strip).should eq(["complete"])
+      end
+    end
+  end
+
   # `--fast-start`: the cold pass runs the BeforeRender hooks (auto OG
   # images, image resize) for the priority pages only, so every listing it
   # renders sees the deferred pages without the fields those hooks fill.
