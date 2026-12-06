@@ -1595,7 +1595,7 @@ module Hwaro
         # and image resizing for static/content_file globs + non-priority
         # page assets. Without this step those images never get produced
         # in a fast-start serve session until the user saves a file.
-        def render_deferred(options : Config::Options::BuildOptions) : Int32
+        def render_deferred(options : Config::Options::BuildOptions, *, run_post_hooks : Bool = true) : Int32
           @render_workers = options.workers
           pages = @deferred_pages
           return 0 if pages.nil? || pages.empty?
@@ -1730,6 +1730,7 @@ module Hwaro
 
           elapsed = Time.instant - start_time
           Logger.outcome("rendered", "#{count} #{count == 1 ? "page" : "pages"} (#{pages.size} deferred)", :result, elapsed.total_milliseconds)
+          run_post_build_hooks(site.config) if run_post_hooks
           count
         ensure
           # Also when the pass raises: nothing renders them again.

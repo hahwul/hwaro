@@ -421,7 +421,7 @@ module Hwaro
               Fiber.yield
             end
             begin
-              @builder.render_deferred(deferred_options)
+              @builder.render_deferred(deferred_options, run_post_hooks: initial_error.nil?)
               @live_reload_handler.try(&.notify_reload)
             rescue ex
               # Deferred pages have no HTML on disk yet and incremental

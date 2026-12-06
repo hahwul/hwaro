@@ -94,6 +94,7 @@ Each command's output, stdout and stderr alike, is printed indented under its li
 Build hooks also run during `hwaro serve`, but only on **full** rebuilds:
 
 - Hooks execute on the **initial build** when the server starts
+- With `--fast-start`, post-build hooks run after the deferred pages and regenerated site files are ready
 - Hooks **re-execute on full rebuilds**: a `config.toml` change, a file added or removed, or a change to any file under `data/`
 - Hooks are **skipped on partial rebuilds**: editing an existing content or template file re-renders only the affected pages and does not re-run your commands
 - Config changes are picked up automatically. If you modify `hooks.pre` or `hooks.post` in `config.toml`, the new commands take effect on the next rebuild
