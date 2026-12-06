@@ -2,6 +2,28 @@ require "../../../spec_helper"
 require "../../../support/build_helper"
 
 describe Hwaro::Models::AutoIncludesConfig do
+  it "skips auto-includes directories reached through a directory symlink" do
+    posix_only!("symlinks")
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        Dir.mkdir_p("static/css")
+        Dir.mkdir_p("theme/nested")
+        File.write("theme/style.scss", "body { color: red; }")
+        File.write("theme/nested/other.scss", "p { color: blue; }")
+        File.write("static/css/site.scss", "a { color: green; }")
+        File.symlink("../../theme", "static/css/link")
+
+        config = Hwaro::Models::AutoIncludesConfig.new
+        config.enabled = true
+        config.sass_enabled = true
+        config.dirs = ["css/link", "css/link/nested", "css"]
+        tags = config.css_tags
+        tags.should contain("/css/site.css")
+        tags.should_not contain("/css/link/")
+      end
+    end
+  end
+
   it "only links Sass entries whose source can be published" do
     posix_only!("symlinks")
     Dir.mktmpdir do |dir|

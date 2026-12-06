@@ -36,6 +36,22 @@ module Hwaro
         end
       end
 
+      # The static and Sass walks start at static/ and skip linked
+      # subdirectories. An explicit scan root would otherwise follow them.
+      def static_directories : Array(String)
+        root = Path["static"]
+        @dirs.compact_map do |dir|
+          path = root.join(dir).normalize
+          next unless path.parts.first? == "static" && Dir.exists?(path)
+
+          ancestor = path
+          until ancestor == root || File.symlink?(ancestor)
+            ancestor = ancestor.parent
+          end
+          path.to_posix.to_s if ancestor == root
+        end.uniq!
+      end
+
       # `static_config` drops files `[static] exclude` keeps out of the build
       # (for compiled SCSS, the excluded `.scss` source), so no tag points at
       # a file that is never published.
@@ -45,10 +61,8 @@ module Hwaro
 
         suffix = Models.cache_bust_suffix(cache_bust)
         tags = [] of String
-        @dirs.each do |dir|
-          static_dir = File.join("static", dir)
-          next unless Dir.exists?(static_dir)
-
+        included = Set(String).new
+        static_directories.each do |static_dir|
           files = Dir.glob(File.join(Utils::PathUtils.glob_escape(static_dir), "**", "*.#{extension}"))
           files.select! do |file|
             Utils::PathUtils.file?(file) && !static_config.try(&.excluded?(Path[file].relative_to("static").to_s))
@@ -56,8 +70,8 @@ module Hwaro
           if extension == "css" && @sass_enabled
             # Compiled SCSS is written to the output tree, not `static/`,
             # so project each entry onto the `.css` it will produce.
-            # Partials never produce output; a hand-written sibling of the
-            # same name is already in `files`.
+            # Partials never produce output. A hand-written sibling shares
+            # the same compiled URL.
             project_root = Dir.current
             glob_match = File::MatchOptions.glob_default | File::MatchOptions::DotFiles
             Dir.glob(File.join(Utils::PathUtils.glob_escape(static_dir), "**", "*.scss"), match: glob_match).each do |scss|
@@ -65,13 +79,13 @@ module Hwaro
               next unless Utils::PathUtils.file?(scss)
               next if static_config && static_config.excluded?(Path[scss].relative_to("static").to_s)
               next unless Utils::PathUtils.publishable_project_source?(scss, project_root)
-              compiled = scss.sub(/\.scss\z/, ".css")
-              files << compiled unless files.includes?(compiled)
+              files << scss.sub(/\.scss\z/, ".css")
             end
           end
 
           files.sort.each do |file|
             relative_path = file.sub(/^static\/?/, "/")
+            next unless included.add?(relative_path)
             # Only the characters that end or corrupt a URL path are escaped
             # (a file really named `a#b.css` is requested as `a%23b.css`);
             # the SRI lookup keeps the on-disk name.

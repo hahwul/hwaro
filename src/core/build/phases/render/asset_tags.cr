@@ -128,13 +128,13 @@ module Hwaro::Core::Build::Phases::Render
 
   # Absolute output paths of the `.css` the Sass hook compiles — the same
   # eligibility as `SassCompiler#compile_all` (non-partial, not excluded).
-  private def sass_entry_outputs(output_dir : String, dirs : Array(String)? = nil) : Array(String)
+  private def sass_entry_outputs(output_dir : String, static_dirs : Array(String)? = nil) : Array(String)
     config = @config
     source_dir = Assets::SassCompiler::SOURCE_DIR
     return [] of String unless config && config.sass.enabled && Dir.exists?(source_dir)
     glob_match = File::MatchOptions.glob_default | File::MatchOptions::DotFiles
     cwd = Dir.current
-    roots = dirs.try &.map { |dir| File.expand_path(File.join(source_dir, dir), cwd) }
+    roots = static_dirs.try &.map { |dir| File.expand_path(dir, cwd) }
     Dir.glob(File.join(source_dir, "**", "*.scss"), match: glob_match).compact_map do |src_path|
       next if roots && roots.none? { |root| Utils::PathUtils.within?(File.expand_path(src_path, cwd), root) }
       next unless Assets::SassCompiler.entry_source?(src_path, config.static)
@@ -157,7 +157,7 @@ module Hwaro::Core::Build::Phases::Render
     if has_auto_includes && (ctx = @context)
       # Sass can read partials elsewhere in the project. Fingerprint the
       # emitted stylesheet too so their edits update the URL.
-      sass_entry_outputs(ctx.output_dir, config.auto_includes.dirs).sort!.each do |file|
+      sass_entry_outputs(ctx.output_dir, config.auto_includes.static_directories).sort!.each do |file|
         digest.file(file) if Utils::PathUtils.file?(file)
       end
     end
@@ -198,23 +198,16 @@ module Hwaro::Core::Build::Phases::Render
       # edit would leave `?v=` unchanged and serve stale CSS from caches.
       # Partials count — they change the output of the entry importing them.
       pattern = config.sass.enabled ? "*.{css,js,scss}" : "*.{css,js}"
-      config.auto_includes.dirs.each do |dir|
-        static_dir = File.join("static", dir)
-        next unless Dir.exists?(static_dir)
-        files.concat(Dir.glob(File.join(Utils::PathUtils.glob_escape(static_dir), "**", pattern)).sort)
+      sources = config.auto_includes.static_directories.flat_map do |static_dir|
+        Dir.glob(File.join(Utils::PathUtils.glob_escape(static_dir), "**", pattern)).sort
       end
       # Also digest SCSS outside auto_includes dirs (e.g. static/lib/_theme.scss
       # pulled in via @use from static/css/style.scss). Without this, a
       # partial-only edit recompiles CSS bytes but keeps the old ?v=.
       if config.sass.enabled
-        Dir.glob(File.join("static", "**", "*.scss")).sort.each do |file|
-          relative = Path[file].relative_to("static").to_s
-          next if config.auto_includes.dirs.any? { |dir|
-                    relative == dir || relative.starts_with?("#{dir}/")
-                  }
-          files << file
-        end
+        sources.concat(Dir.glob(File.join("static", "**", "*.scss")).sort)
       end
+      files.concat(sources.uniq)
     end
 
     # Globs can match directories (e.g. a vendor checkout named mermaid.js).

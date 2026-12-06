@@ -22,6 +22,8 @@ dirs = ["assets/css", "assets/js"]
 | enabled | bool | false | Enable auto includes |
 | dirs | array | [] | Directories under `static/` to scan |
 
+Each matching file is included once, even when configured directories overlap. Auto Includes scans the directories that the static build publishes and skips directory symlinks.
+
 ## Directory Structure
 
 Place CSS and JS files in subdirectories of `static/`:
