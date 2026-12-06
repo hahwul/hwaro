@@ -590,6 +590,36 @@ private def cache_bust_of(html : String) : String
 end
 
 describe "serve watch parity: cache-busted assets" do
+  it "keeps one updated Sass link when auto-includes directories overlap" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_auto_includes_site
+        config = File.read("config.toml").sub(%(dirs = ["inc/css"]), %(dirs = ["inc", "inc/css"]))
+        File.write("config.toml", config + "\n[sass]\nenabled = true\nminify = false\n")
+        File.delete("static/inc/css/01.css")
+        source = "static/inc/css/01.scss"
+        File.write(source, "body { color: red; }")
+
+        server = Hwaro::Services::Server.new
+        options = watch_parity_options
+        server.watch_parity_builder.run(options).should be_true
+        page = "public/about/index.html"
+        before = cache_bust_of(File.read(page))
+
+        updated = "body { color: green; }"
+        File.write(source, updated)
+        server.watch_parity_apply_changeset(watch_parity_changeset(static: [source]), options)
+        css = File.read("public/inc/css/01.css")
+        css.should contain("color: green;")
+        html = File.read(page)
+        html.scan(%r{/inc/css/01\.css\?v=}).size.should eq(1)
+        after = cache_bust_of(html)
+        after.should_not eq(before)
+        after.should eq(Digest::MD5.hexdigest(updated + css)[0, 8])
+      end
+    end
+  end
+
   # The `?v=` digest of an auto-included (or self-hosted highlight) asset is
   # printed into every page that references it; the static lane only copied
   # the edited file, so every page kept the pre-edit hash.
