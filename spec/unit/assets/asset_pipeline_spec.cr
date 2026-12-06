@@ -76,6 +76,49 @@ describe Hwaro::Assets::Pipeline do
       end
     end
 
+    {false, true}.each do |minify|
+      it "puts a single UTF-8 charset before mixed CSS and Sass (minify: #{minify})" do
+        Dir.mktmpdir do |dir|
+          Dir.cd(dir) do
+            Dir.mkdir("styles")
+            File.write("styles/base.css", %(@charset "utf-8";\n.base { color: red; }))
+            File.write("styles/a.scss", %(.a { content: "한글"; }))
+            File.write("styles/b.scss", %(.b { content: "日本語"; }))
+            config = make_config(source_dir: "styles", minify: minify, fingerprint: true)
+            config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "site.css", files: ["base.css", "a.scss", "b.scss"])
+
+            pipeline = Hwaro::Assets::Pipeline.new(config, sass_enabled: true)
+            pipeline.process("public")
+            css = File.read(pipeline.written_paths.first)
+            css.starts_with?(%(@charset "UTF-8";)).should be_true
+            css.scan(/@charset/i).size.should eq(1)
+            css.should contain("한글")
+            css.should contain("日本語")
+          end
+        end
+      end
+    end
+
+    it "skips Sass sources that emit no CSS when joining a bundle" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          Dir.mkdir("styles")
+          File.write("styles/vars.scss", "$gap: 2px;")
+          File.write("styles/mixins.scss", "@mixin button { padding: 4px; }")
+          File.write("styles/import.scss", %(@import url("theme.css");))
+          config = make_config(source_dir: "styles")
+          config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "empty.css", files: ["vars.scss", "mixins.scss"])
+          config.bundles << Hwaro::Models::AssetBundleConfig.new(name: "site.css", files: ["vars.scss", "import.scss"])
+
+          pipeline = Hwaro::Assets::Pipeline.new(config, sass_enabled: true)
+          log = with_captured_log { pipeline.process("public") }
+          pipeline.manifest.has_key?("empty.css").should be_false
+          File.read("public/assets/site.css").should eq(%(@import url("theme.css");\n))
+          log.should_not contain("browsers ignore after the earlier files")
+        end
+      end
+    end
+
     it "allows a bundle to read the output of an earlier Sass bundle" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do

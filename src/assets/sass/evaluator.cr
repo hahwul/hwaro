@@ -142,7 +142,7 @@ module Hwaro
           # Bumped when a null variable is elided from verbatim text (see
           # `resolve_template`).
           @null_elisions = 0
-          @forward_variables = {} of String => String
+          @forward_variables = {} of String => VariableBinding
           @forward_mixins = {} of String => MixinClosure
           @forward_functions = {} of String => SassFn
           # The importing file's globals while a classic `@import` is being
@@ -151,7 +151,6 @@ module Hwaro
           # variables from it (see `forward_config`); nil outside an import
           # and inside any `@use` (which never inherits it).
           @import_config = nil.as(Hash(String, String)?)
-          @last_load_cached = false
           @reimported_forward_vars = Set(String).new
           # @extend requests, applied document-wide as a post-pass —
           # deliberately NOT saved/restored around module loads.
@@ -1874,12 +1873,13 @@ module Hwaro
             # Evaluated in the caller's scope, before the module loads.
             config[name] = value_storage(eval_expr!(entry.value))
           end
-          mod = load_module(node.url, node.line, node.column, config)
+          mod, _ = load_module(node.url, node.line, node.column, config)
           register_module(node, mod)
         end
 
         # Loads (or returns the cached) module for a @use/@forward url.
-        # `sass:` urls resolve to the built-in modules.
+        # `sass:` urls resolve to the built-in modules. The second result
+        # tells legacy imports whether the module was already loaded.
         #
         # `implicit` marks a configuration that came from an importing
         # file's globals rather than a `with (...)` clause (see
@@ -1888,14 +1888,13 @@ module Hwaro
         # names it does not declare, and silently ignores it when the
         # module was already loaded — an explicit `with` does all three.
         private def load_module(url : String, line : Int32, column : Int32,
-                                config : Hash(String, String), implicit : Bool = false) : SassModule
+                                config : Hash(String, String), implicit : Bool = false) : {SassModule, Bool}
           if url.starts_with?("sass:")
             name = url.lchop("sass:")
             mod = BUILTIN_MODULES[name]?
             error_at(line, column, "unknown built-in module \"sass:#{name}\"") unless mod
             error_at(line, column, "built-in modules can't be configured") unless config.empty? || implicit
-            @last_load_cached = true
-            return mod
+            return {mod, true}
           end
 
           canonical, source = @importer.load(url, @path, @path, line, column)
@@ -1904,10 +1903,8 @@ module Hwaro
               error_at(line, column,
                 "#{@importer.display_path(canonical)} was already loaded and can't be configured a second time")
             end
-            @last_load_cached = true
-            return mod
+            return {mod, true}
           end
-          @last_load_cached = false
 
           check_cycle(canonical, line, column)
           display = @importer.display_path(canonical)
@@ -1938,6 +1935,7 @@ module Hwaro
           saved_fwd_vars = @forward_variables
           saved_fwd_mixins = @forward_mixins
           saved_fwd_fns = @forward_functions
+          saved_reimported = @reimported_forward_vars
           saved_import_config = @import_config
           # A `@forward` inside this module passes the implicit configuration
           # on (dart-sass `Configuration#throughForward`); a `@use` starts
@@ -1956,18 +1954,20 @@ module Hwaro
           @content = nil
           @in_keyframes = false
           @path = display
-          @forward_variables = {} of String => String
+          @forward_variables = {} of String => VariableBinding
           @forward_mixins = {} of String => MixinClosure
           @forward_functions = {} of String => SassFn
+          @reimported_forward_vars = Set(String).new
           @load_stack << canonical
           begin
             eval_nodes(sheet.children)
             # Own root members win over forwarded ones on name collisions.
             mod = SassModule.new(
-              export_members(@forward_variables.merge(module_env.variables)),
+              export_members(module_env.variables),
               export_members(@forward_mixins.merge(module_env.mixins)),
               export_members(@forward_functions.merge(module_env.functions)),
-              module_env)
+              module_env,
+              export_members(@forward_variables))
           ensure
             @load_stack.pop
             @env = saved_env
@@ -1982,6 +1982,7 @@ module Hwaro
             @forward_variables = saved_fwd_vars
             @forward_mixins = saved_fwd_mixins
             @forward_functions = saved_fwd_fns
+            @reimported_forward_vars = saved_reimported
             @import_config = saved_import_config
           end
 
@@ -1993,7 +1994,7 @@ module Hwaro
           # *earlier* (e.g. when the `@use` is reached through an `@import`),
           # flipping the cascade winner between equal-specificity selectors.
           @sink.concat(module_sink)
-          mod
+          {mod, false}
         end
 
         # `@use ... with (...)` can only configure variables the module
@@ -2039,24 +2040,32 @@ module Hwaro
         private def eval_forward(node : Ast::ForwardNode) : Nil
           prefix = node.prefix
           config = forward_config(node, prefix)
-          mod = load_module(node.url, node.line, node.column, config, implicit: !config.empty?)
-          cached = @last_load_cached
-          mod.variables.each do |name, value|
+          mod, cached = load_module(node.url, node.line, node.column, config, implicit: !config.empty?)
+          mod.variable_bindings.each do |name, binding|
             exported = prefix ? prefix + name : name
             next unless forward_visible?(node, "$" + exported)
-            @forward_variables[exported] = value
+            add_forwarded_member(@forward_variables, exported, binding, "variable", node)
             @reimported_forward_vars << exported if cached
           end
           mod.mixins.each do |name, closure|
             exported = prefix ? prefix + name : name
             next unless forward_visible?(node, exported)
-            @forward_mixins[exported] = closure
+            add_forwarded_member(@forward_mixins, exported, closure, "mixin", node)
           end
           mod.functions.each do |name, fn|
             exported = prefix ? prefix + name : name
             next unless forward_visible?(node, exported)
-            @forward_functions[exported] = fn
+            add_forwarded_member(@forward_functions, exported, fn, "function", node)
           end
+        end
+
+        private def add_forwarded_member(members : Hash(String, T), name : String, member : T,
+                                         kind : String, node : Ast::ForwardNode) : Nil forall T
+          if (previous = members[name]?) && previous != member
+            label = kind == "variable" ? "$#{name}" : name
+            error_at(node.line, node.column, "Two forwarded modules both define a #{kind} named #{label}")
+          end
+          members[name] = member
         end
 
         # The importing file's globals that reach the module behind this
@@ -2109,7 +2118,8 @@ module Hwaro
             # Re-registering the *same* module (the classic-@import merge
             # can reach one file from several places) rebinds identical
             # values and is not a collision.
-            mod.variables.each do |name, value|
+            mod.variable_bindings.each do |name, binding|
+              value = binding.value
               existing = scope.variables[name]?
               if existing && existing != value
                 error_at(node.line, node.column,
@@ -2200,7 +2210,7 @@ module Hwaro
           saved_fwd_vars = @forward_variables
           saved_fwd_mixins = @forward_mixins
           saved_fwd_fns = @forward_functions
-          staged_vars = @forward_variables = {} of String => String
+          staged_vars = @forward_variables = {} of String => VariableBinding
           staged_mixins = @forward_mixins = {} of String => MixinClosure
           staged_fns = @forward_functions = {} of String => SassFn
           saved_reimported = @reimported_forward_vars
@@ -2265,21 +2275,16 @@ module Hwaro
         # `reimported` names the variables that came from a module this
         # compilation had ALREADY loaded. In dart-sass a root assignment to a
         # forwarded variable writes through to the module, so re-importing
-        # the module hands back the importer's own latest value; modules
-        # here are immutable snapshots, so emulate that by keeping the value
-        # the importer can already see. A name that is not in scope (another
-        # block, a fresh mixin call, the root after a nested import) still
-        # binds — that is the "second import binds nothing" bug.
-        private def bind_imported_forwards(vars : Hash(String, String),
+        # the module hands back the importer's own latest value. Keep a
+        # value already visible to the importer. A name that is absent in
+        # the current scope still binds on repeat imports.
+        private def bind_imported_forwards(vars : Hash(String, VariableBinding),
                                            mixins : Hash(String, MixinClosure),
                                            fns : Hash(String, SassFn),
                                            reimported : Set(String)) : Nil
-          vars.each do |name, value|
-            if reimported.includes?(name) && (current = @env.lookup_var(name))
-              vars[name] = current
-              next
-            end
-            @env.assign_var(name) { value }
+          vars.each do |name, binding|
+            next if reimported.includes?(name) && @env.lookup_var(name)
+            @env.assign_var(name) { binding.value }
           end
           mixins.each { |name, closure| @env.declare_mixin(name, closure) }
           fns.each { |name, fn| @env.declare_function(name, fn) }
@@ -2838,7 +2843,7 @@ module Hwaro
             raise SoftEvalError.new("#{norm}(): no module named #{mod_arg.to_css.inspect}") unless mod
             exists =
               case norm
-              when "global-variable-exists" then mod.variables.has_key?(member)
+              when "global-variable-exists" then mod.variable_bindings.has_key?(member)
               when "function-exists"        then mod.functions.has_key?(member)
               else # mixin-exists
                 mod.mixins.has_key?(member)

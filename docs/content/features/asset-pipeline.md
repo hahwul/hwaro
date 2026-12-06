@@ -35,6 +35,8 @@ files = ["js/util.js", "js/app.js"]
 
 Bundle `files` may also name `.scss` sources. While `[sass]` is enabled they compile through the [built-in Sass compiler](/features/sass/) before concatenation, then minify and fingerprint like any other CSS. Name such bundles with a `.css` extension so the output serves with the right type.
 
+CSS bundles containing Sass skip inputs that emit no CSS. If an input declares a charset or the bundle contains non-ASCII text, the bundle starts with a single `@charset "UTF-8";` declaration.
+
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | bool | `false` | Enable the asset pipeline |

@@ -238,6 +238,7 @@ The compiler's first duty is the plain-CSS guarantee, so expressions follow a tw
 - A single Sass `@import` may list both local partials and CSS imports. The compiler expands the partials and emits the CSS imports as separate statements, preserving any comma-separated media queries.
 - Sass `@import "theme"` prefers `theme.import.scss` or `_theme.import.scss` before the regular file. `@use "theme"` and `@forward "theme"` use the regular file. File matches take precedence over directory indexes. A trailing `/` requests the directory index directly.
 - Quoted Sass import and module URLs resolve CSS escapes. Local stylesheet URLs must be non-empty. Plain CSS imports keep the original URL spelling.
+- `@forward` reports a name conflict when two different modules define the same exported variable, mixin, or function. The same original member can be forwarded through multiple paths. A namespaced read of a forwarded variable sees its current value in the defining module.
 - `@import` of the same file re-emits its CSS each time (classic Sass behavior); `@use` loads once.
 - Configuring a module that itself uses `@forward` (`@use "lib" with (...)`) is an error rather than silently ignored.
 - In `@at-root (without: media)`, surrounding conditions such as `@supports` still apply. When an `@at-root` query escapes style-rule nesting, explicit `&` and `#{&}` still resolve to the original selector.

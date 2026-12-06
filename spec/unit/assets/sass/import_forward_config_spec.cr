@@ -40,6 +40,15 @@ private FORWARDING_INDEX = {
 }
 
 describe "Sass @import of a forwarding partial: importer globals configure !default" do
+  it "does not mistake a newly loaded module for one of its cached dependencies" do
+    css = compile_with({
+      "_module.scss" => %(@use "sass:math"; $size: 3px;),
+      "_facade.scss" => %(@forward "module";),
+      "main.scss"    => %($size: 7px; @import "facade"; .a { width: $size; }),
+    }, "main.scss")
+    css.should contain("width: 3px;")
+  end
+
   it "keeps a global the importer set before the import (the override pattern)" do
     css = compile_entry(FORWARDING_INDEX.merge({
       "entry.scss" => %($btn-pad: 99px;\n@import "components";\n.z { padding: $btn-pad; @include btn; }\n),

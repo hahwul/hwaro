@@ -114,6 +114,7 @@ module Hwaro
       private def build_bundle(bundle : Models::AssetBundleConfig, assets_output : String) : BundleOutput?
         separator = bundle_separator(bundle.name)
         css_bundle = File.extname(bundle.name).downcase == ".css"
+        sass_css_bundle = css_bundle && @sass_enabled && bundle.files.any?(&.ends_with?(".scss"))
         # Output-root-relative directory the bundle is published in
         # ("assets", or "assets/vendor" for a "vendor/x.css" bundle name).
         bundle_dir = Path.posix(@config.output_dir, File.dirname(bundle.name)).normalize.to_s
@@ -122,6 +123,7 @@ module Hwaro
         # an in-project directory symlink must not turn into an outside read.
         source_dir_in_project = Utils::PathUtils.within?(source_dir_real, File.expand_path(Dir.current))
         # Read and concatenate source files
+        explicit_charset = false
         contents = String.build do |io|
           wrote_any = false
           bundle.files.each do |file|
@@ -148,10 +150,6 @@ module Hwaro
               Logger.warn "Asset pipeline: source leaves the project or has a protected target: #{file}"
               next
             end
-            # Keyed off what was actually written, not the loop index: a
-            # skipped first entry (missing file, escaping symlink) used to
-            # leave the bundle starting with a stray separator.
-            io << separator if wrote_any
             content = Utils::TextUtils.strip_bom(File.read(source))
             # Sass, url() rebasing and both minifiers are regex-based, and
             # PCRE2 rejects the whole subject over one legacy (Latin-1) byte,
@@ -165,12 +163,22 @@ module Hwaro
             if @sass_enabled && file.ends_with?(".scss")
               content = SassCompiler.compile_source(content, source, @on_sass_import)
             end
+            if sass_css_bundle
+              # A charset applies only at the beginning of the combined
+              # stylesheet. Keep a single declaration for the UTF-8 bytes.
+              if charset = content.match(/\A@charset "[^"\r\n\f]*";(?:\r\n?|\n)?/)
+                explicit_charset = true
+                content = content.lchop(charset[0])
+              end
+              next if content.empty?
+            end
             content = rebase_css_urls(content, file, bundle_dir) if css_bundle && publishes_source_dir?
             # `@import` is only honoured before every other rule, so one in a
             # later entry is dropped by the browser once concatenated.
             if css_bundle && wrote_any && css_import?(content)
               Logger.warn "Asset pipeline: '#{file}' has an @import that browsers ignore after the earlier files of bundle '#{bundle.name}'; move it to the first file."
             end
+            io << separator if wrote_any
             io << content
             wrote_any = true
           end
@@ -179,6 +187,10 @@ module Hwaro
         if contents.empty?
           Logger.warn "Asset pipeline: bundle '#{bundle.name}' produced empty output"
           return
+        end
+
+        if sass_css_bundle && (explicit_charset || !contents.ascii_only?)
+          contents = "#{Sass::Css::Serializer::UTF8_CHARSET}\n" + contents
         end
 
         # A `.scss`-named bundle would publish with a non-CSS extension and

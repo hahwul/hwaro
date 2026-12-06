@@ -74,6 +74,8 @@ module Hwaro
         module Serializer
           extend self
 
+          UTF8_CHARSET = %(@charset "UTF-8";)
+
           def serialize(nodes : Array(Node)) : String
             # Source `@charset` declarations are dropped (a merged sheet
             # can carry one per imported file); the single output charset
@@ -87,7 +89,7 @@ module Hwaro
             # Non-ASCII output needs an encoding declaration or browsers
             # fall back to the response/platform charset and garble it
             # (dart-sass emits this too).
-            text = "@charset \"UTF-8\";\n" + text unless text.ascii_only?
+            text = "#{UTF8_CHARSET}\n" + text unless text.ascii_only?
             text
           end
 

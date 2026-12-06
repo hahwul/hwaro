@@ -125,6 +125,35 @@ describe "Sass module system extensions" do
       css.scan(/\.base \{/).size.should eq(1)
     end
 
+    it "reads the same live variable through multiple forwarding paths" do
+      css = compile_with({
+        "_counter.scss" => "$count: 0; @mixin increment { $count: $count + 1 !global; }",
+        "_bridge.scss"  => %(@forward "counter" as stats-*;),
+        "_lib.scss"     => %(@forward "counter" as stats-*; @forward "bridge";),
+        "main.scss"     => <<-SCSS,
+          @use "lib";
+          @use "counter";
+          .a { before: lib.$stats-count; @include counter.increment; after: lib.$stats-count; }
+          SCSS
+      }, "main.scss")
+      css.should contain("before: 0;")
+      css.should contain("after: 1;")
+    end
+
+    it "reports conflicts between distinct forwarded definitions" do
+      {"$value" => /variable named \$value/, "paint" => /mixin named paint/, "width" => /function named width/}.each do |name, message|
+        error = expect_raises(Hwaro::Assets::Sass::SyntaxError, message) do
+          compile_with({
+            "_first.scss"  => "$value: 1; @mixin paint { color: red; } @function width() { @return 1px; }",
+            "_second.scss" => "$value: 1; @mixin paint { color: blue; } @function width() { @return 2px; }",
+            "_lib.scss"    => %(@forward "first" show #{name};\n@forward "second" show #{name};),
+            "main.scss"    => %(@use "lib";),
+          }, "main.scss")
+        end
+        error.location.should eq("_lib.scss:2:1")
+      end
+    end
+
     it "applies show filters" do
       expect_raises(Hwaro::Assets::Sass::SyntaxError, /undefined variable/) do
         compile_with({
