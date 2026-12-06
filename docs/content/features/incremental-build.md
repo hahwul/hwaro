@@ -114,6 +114,8 @@ Beyond per-file checksums, Hwaro tracks what each page actually depends on:
   them re-renders **all** pages (a `{{ current_year }}` footer re-renders once
   a year; `now()` with a seconds format, on every build). Only the variable names, file paths and a digest are stored in
   `.hwaro_cache.json` — never an environment variable's value.
+  A file input is checked again when its symlink points to a different
+  target, even if both targets have the same modification time and size.
 
 Template dependency tracking requires every template reference to be a string
 literal. If any template uses a dynamic reference (`{% include some_var %}`),
@@ -164,8 +166,9 @@ excerpts) still re-renders just the edited page.
 Serve also watches an `[assets] source_dir` that lives outside `static/`, so
 bundle sources kept in their own directory rebuild on save like any other
 asset. Serve also watches project files read by `load_data()` or an include
-shortcode, including paths through project-local directory symlinks and paths
-computed when templates render. An edit, removal, or creation
+shortcode, including paths through project-local directory symlinks, paths
+computed when templates render, and explicitly included files with names
+usually ignored by the watcher (for example, `example.tmp`). An edit, removal, or creation
 of a previously missing input triggers a full rebuild. The `[og.auto_image]`
 logo and background image also trigger full rebuilds when edited.
 

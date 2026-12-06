@@ -676,7 +676,8 @@ module Hwaro
         handlers << HostCheckHandler.new(allow_hosts + [host])
         # Dev cache-busting (see NoCacheHandler). A user-supplied
         # Cache-Control from [serve.headers]/--header wins outright.
-        handlers << NoCacheHandler.new unless headers.keys.any? { |k| k.downcase == "cache-control" }
+        custom_cache_control = headers.keys.any? { |key| key.compare("Cache-Control", case_insensitive: true) == 0 }
+        handlers << NoCacheHandler.new unless custom_cache_control
         # Runs before StaticFileHandler so it can append `; charset=utf-8` to
         # text-shaped Content-Type headers the static handler sets. See the
         # class comment for why MIME registration, not this, is the primary
@@ -713,7 +714,7 @@ module Hwaro
         # A no-op unless [og.auto_image] lazy_generate is enabled.
         handlers << OgLazyImageHandler.new(@builder, output_dir)
         handlers << HeadBodyHandler.new
-        handlers << HTTP::StaticFileHandler.new(output_dir, directory_listing: false, fallthrough: true)
+        handlers << DevStaticFileHandler.new(output_dir, revalidate: custom_cache_control)
         handlers << not_found
         handlers
       end

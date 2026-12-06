@@ -90,6 +90,31 @@ describe "serve: include sources" do
     end
   end
 
+  it "watches a file included by name even when its suffix matches editor byproducts" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        include_serve_site
+        FileUtils.mkdir_p("static/snippets")
+        path = "static/snippets/example.tmp"
+        File.write(path, "before")
+        File.write("static/unreferenced.tmp", "ignored")
+        File.write("content/p.md", %(+++\ntitle = "P"\n+++\n{{ include_code(path="#{path}") }}\n))
+        server = Hwaro::Services::Server.new
+        options = include_serve_options
+        server.include_spec_builder.run(options).should be_true
+        File.read("public/p/index.html").should contain("before")
+
+        before = server.include_spec_scan
+        before.has_key?("static/unreferenced.tmp").should be_false
+        File.write(path, "after")
+        changes = server.include_spec_detect(before, server.include_spec_scan)
+        changes.modified_data.should eq([path])
+        server.include_spec_apply(changes, options)
+        File.read("public/p/index.html").should contain("after")
+      end
+    end
+  end
+
   it "watches a file included through a directory symlink below a watch root" do
     posix_only!("directory symlinks need privileges on Windows")
     Dir.mktmpdir do |dir|

@@ -397,6 +397,20 @@ describe Hwaro::Content::Processors::TemplateEngine do
       end
     end
 
+    it "load_data parses each alias according to its own extension" do
+      posix_only!("symlinks need privileges on Windows")
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          File.write("value.json", "123")
+          File.symlink("value.json", "value.csv")
+          Hwaro::Content::Processors::TemplateEngine.clear_load_data_cache
+
+          render_crinja(%({{ load_data("value.json") | tojson }}|{{ load_data("value.csv") | tojson }}))
+            .should eq(%(123|[["123"]]))
+        end
+      end
+    end
+
     it "load_data reads a data file that starts with a UTF-8 BOM, like site.data" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do

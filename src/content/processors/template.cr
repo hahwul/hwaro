@@ -701,7 +701,7 @@ module Hwaro
         # sessions pick up edits. Mutex-guarded — workers call load_data
         # concurrently under -Dpreview_mt. Without this, a load_data() call
         # in a base layout re-read and re-parsed the file once per page.
-        @@load_data_cache = {} of String => {Int64, Crinja::Value, String}
+        @@load_data_cache = {} of {String, String} => {Int64, Crinja::Value, String}
         # Project-relative paths and the bytes seen by templates. Keep missing
         # inputs so the serve watcher notices when a file becomes available.
         @@load_data_sources = {} of String => String?
@@ -778,19 +778,21 @@ module Hwaro
               elsif resolved && format && is_file && info
                 # to_unix_ms (Int64) like the build cache — to_unix_ns is Int128
                 mtime = info.modification_time.to_unix_ms
+                # Aliases of the same file can select different formats.
+                key = {resolved, format}
 
                 # One lock across lookup + parse: data files are tiny, and it
                 # also means N parallel workers cold-starting on the same
                 # file parse it once instead of racing to parse in duplicate.
                 result, digest = @@load_data_mutex.synchronize do
-                  cached = @@load_data_cache[resolved]?
+                  cached = @@load_data_cache[key]?
                   if cached && cached[0] == mtime
                     {cached[1], cached[2]}
                   else
                     bytes = File.read(resolved)
                     digest = Digest::MD5.hexdigest(bytes)
                     parsed = Utils::CrinjaUtils.parse_data_string(Utils::TextUtils.strip_bom(bytes), format)
-                    @@load_data_cache[resolved] = {mtime, parsed, digest} if parsed
+                    @@load_data_cache[key] = {mtime, parsed, digest} if parsed
                     {parsed || Crinja::Value.new(nil), digest}
                   end
                 end

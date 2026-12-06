@@ -503,6 +503,7 @@ hwaro serve --base-url http://localhost:3000/myblog/
 - 서버는 `GET`, `HEAD`, `OPTIONS`에 응답합니다. 그 외 메서드는 디렉터리나 서브패스 리디렉션을 처리하기 전에 `Allow: GET, HEAD, OPTIONS` 헤더와 함께 `405 Method Not Allowed`를 반환합니다.
 - 잘못된 형식의 요청 경로(예: 퍼센트 인코딩된 NUL 바이트)는 `400 Bad Request`를 반환합니다.
 - `HEAD`는 대응하는 `GET`과 정확히 같은 헤더(라이브 리로드가 주입된 HTML의 `Content-Length`까지 포함)를 반환하며, 본문은 없습니다.
+- 기본 응답은 `Cache-Control: no-store`를 사용합니다. 연속해서 저장해도 최신 내용을 받아볼 수 있도록 정적 파일 응답에는 수정 시각 기반 캐시 검증 헤더를 보내지 않습니다. `Cache-Control`을 직접 설정하면 정적 파일의 수정 시각 기반 재검증을 사용할 수 있습니다.
 - 텍스트 응답(`.txt`, `.json`, `.xml`, `.js`, `.css`, `.svg`, …)은 파일 크기와 관계없이 항상 `; charset=utf-8`을 포함합니다.
 - 디렉터리 리디렉션은 퍼센트 인코딩된 `Location`을 보냅니다(`/my%20page/`, `/%ED%95%9C%EA%B8%80/`). 백슬래시나 인코딩된 구분자(`%2F`, `%5C`)가 포함된 경로는 정적 호스트와 동일하게 서빙하지 않습니다.
 - macOS와 Windows에서도 경로는 대소문자를 구분합니다. 페이지가 `/about/`에 있으면 `/About/`은 대소문자를 구분하는 정적 호스트에서처럼 404입니다.
