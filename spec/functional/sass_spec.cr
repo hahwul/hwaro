@@ -47,6 +47,29 @@ describe "Sass build integration" do
     end
   end
 
+  it "auto-includes a hidden Sass entry that the compiler publishes" do
+    config = SASS_CONFIG + "\n\n" + <<-TOML
+      [auto_includes]
+      enabled = true
+      dirs = ["css"]
+      TOML
+    build_site(
+      config,
+      content_files: {"index.md" => INDEX_MD},
+      template_files: {"index.html" => "{{ auto_includes_css }}", "page.html" => "{{ auto_includes_css }}"},
+      static_files: {
+        "css/.theme/style.scss" => "@use 'vars'; .a { color: vars.$color; }",
+        "css/.theme/_vars.scss" => "$color: red;",
+        "css/.theme/style.css"  => ".a { color: blue; }",
+      },
+    ) do
+      File.read("public/css/.theme/style.css").should contain("color: red;")
+      html = File.read("public/index.html")
+      html.scan(%r{/css/\.theme/style\.css}).size.should eq(1)
+      html.should_not contain("_vars.css")
+    end
+  end
+
   it "reclaims cached files and directories that block compiled stylesheets" do
     build_site(
       SASS_CONFIG,

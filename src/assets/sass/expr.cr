@@ -1755,8 +1755,9 @@ module Hwaro
 
           # A key is a duplicate when an earlier key `eq?`s it. Two strings
           # are equal exactly when their decoded text is, and a string key
-          # equals nothing else from its side (Str#eq?), so string keys are
-          # found in a set and only the other keys are compared one by one.
+          # is checked in a set unless it represents a color. Color keys
+          # share the comparison path with numbers and lists so equivalent
+          # spellings compare equal.
           # Every reference to a map variable re-reads the literal, and
           # comparing each key with all earlier ones made an 800-key icon
           # map cost 320k comparisons per `map-get`.
@@ -1769,7 +1770,7 @@ module Hwaro
             node.pairs.each do |pair|
               key = eval(pair.key)
               duplicate = others.any?(&.eq?(key))
-              if key.is_a?(Str)
+              if key.is_a?(Str) && !ColorV.coerce?(key)
                 duplicate ||= !strings.add?(key.decoded)
               else
                 others << key
@@ -1912,14 +1913,7 @@ module Hwaro
             return true if left.eq?(right)
             l = left.is_a?(Raw) ? Expr.coerce(left.text) : left
             r = right.is_a?(Raw) ? Expr.coerce(right.text) : right
-            return true if l.eq?(r)
-            # Colors compare by channel across spellings: `red == #f00`.
-            # Neither side coerces to ColorV via Expr.coerce (colors are
-            # only produced on demand), so ask the color parser directly.
-            if (lc = ColorV.coerce?(l)) && (rc = ColorV.coerce?(r))
-              return lc.eq?(rc)
-            end
-            false
+            l.eq?(r)
           end
 
           private def compare(op : Symbol, left : Value, right : Value) : Value

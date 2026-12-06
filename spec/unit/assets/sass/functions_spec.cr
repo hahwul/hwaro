@@ -42,6 +42,69 @@ describe "Sass functions with CSS names" do
 end
 
 describe "Sass functions" do
+  it "returns an empty comma list when zipping zero inputs" do
+    css = compile(<<-SCSS)
+      @use "sass:list";
+      .a { count: list.length(list.zip()); separator: list.separator(list.zip()); }
+      SCSS
+    css.should contain("count: 0;")
+    css.should contain("separator: comma;")
+  end
+
+  it "honors an explicit separator on an empty or singleton list when joining" do
+    css = compile(<<-SCSS)
+      @use "sass:list";
+      .a {
+        first: list.join((a,), b);
+        second: list.join(a, (b,));
+        third: list.join(list.join((), (), $separator: slash), a b);
+      }
+      SCSS
+    css.should contain("first: a, b;")
+    css.should contain("second: a, b;")
+    css.should contain("third: a / b;")
+  end
+
+  it "matches different spellings of a color in list and map operations" do
+    css = compile(<<-SCSS)
+      @use "sass:list";
+      @use "sass:map";
+      $palette: (white: 1, red: 2);
+      .a {
+        index: list.index((white, "red", red), #f00);
+        quoted-index: list.index((red, "red"), "red");
+        lookup: map.get($palette, #ff0000);
+        replaced: map.get(map.set($palette, #f00, 3), red);
+        removed: map.has-key(map.remove($palette, #fff), white);
+      }
+      SCSS
+    css.should contain("index: 3;")
+    css.should contain("quoted-index: 2;")
+    css.should contain("lookup: 2;")
+    css.should contain("replaced: 3;")
+    css.should contain("removed: false;")
+    expect_raises(Hwaro::Assets::Sass::SyntaxError, /Duplicate key/) do
+      compile("$palette: (white: 1, #fff: 2);")
+    end
+  end
+
+  it "compares empty maps to empty lists in either order" do
+    css = compile(<<-SCSS)
+      @use "sass:map";
+      $empty: map.remove((a: 1), a);
+      .a {
+        map-first: $empty == ();
+        list-first: [] == $empty;
+        lookup: map.get(((): 1), $empty);
+        nonempty: (a: 1) == ();
+      }
+      SCSS
+    css.should contain("map-first: true;")
+    css.should contain("list-first: true;")
+    css.should contain("lookup: 1;")
+    css.should contain("nonempty: false;")
+  end
+
   # ===========================================================================
   # @function / @return
   # ===========================================================================

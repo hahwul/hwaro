@@ -25,6 +25,13 @@ module Hwaro
           # a BOM'd partial embeds an invisible char into the first selector
           # it contributes mid-sheet.
           @chars = source.lchop('\u{FEFF}').chars
+          if @chars.includes?('\r') || @chars.includes?('\f')
+            # CSS treats CRLF, CR and form feed as a single newline each.
+            @chars = @chars.each_with_index.compact_map do |char, index|
+              next if char == '\r' && @chars[index + 1]? == '\n'
+              char.in?('\r', '\f') ? '\n' : char
+            end.to_a
+          end
           @pos = 0
           @line = 1
           @column = 1

@@ -59,7 +59,8 @@ module Hwaro
             # Partials never produce output; a hand-written sibling of the
             # same name is already in `files`.
             project_root = Dir.current
-            Dir.glob(File.join(Utils::PathUtils.glob_escape(static_dir), "**", "*.scss")).each do |scss|
+            glob_match = File::MatchOptions.glob_default | File::MatchOptions::DotFiles
+            Dir.glob(File.join(Utils::PathUtils.glob_escape(static_dir), "**", "*.scss"), match: glob_match).each do |scss|
               next if File.basename(scss).starts_with?("_")
               next unless Utils::PathUtils.file?(scss)
               next if static_config && static_config.excluded?(Path[scss].relative_to("static").to_s)

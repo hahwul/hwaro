@@ -686,14 +686,14 @@ module Hwaro
             arity!("join", args, 2, 4)
             base = args[0]
             # `$separator: auto` takes $list1's separator, else $list2's,
-            # else space. A scalar or a 0/1-element list carries no
-            # meaningful separator, so committing to Space there turns the
-            # accumulate-into-an-empty-list idiom into a space list.
+            # else space. Comma and slash separators are explicit even on
+            # empty and singleton lists. Space is inferred from multiple
+            # items, so a single value can inherit the other separator.
             other = args[1]
             sep =
-              if base.is_a?(ListV) && base.items.size > 1
+              if base.is_a?(ListV) && (!base.sep.space? || base.items.size > 1)
                 base.sep
-              elsif other.is_a?(ListV) && other.items.size > 1
+              elsif other.is_a?(ListV)
                 other.sep
               else
                 ListV::Sep::Space
@@ -709,9 +709,8 @@ module Hwaro
           end,
           "zip" => Fn.new do |args, kwargs|
             no_kwargs!("list.zip", kwargs)
-            arity!("zip", args, 1, Int32::MAX)
             lists = args.map { |a| list_of(a) }
-            size = lists.min_of(&.size)
+            size = lists.min_of?(&.size) || 0
             items = (0...size).map do |i|
               ListV.new(lists.map { |l| l[i] }, ListV::Sep::Space).as(Value)
             end
