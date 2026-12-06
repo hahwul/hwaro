@@ -312,12 +312,11 @@ module Hwaro
           Logger.warn "Serving the previous output (if any) — the watcher will rebuild on your next save."
         end
 
-        # Watch-triggered rebuilds should preserve the already-built output
-        # so per-image mtime-skip (and any future incremental hook logic)
-        # can short-circuit. Cold start still wipes — see above — to keep
-        # serve honest about fresh state.
+        # Preserve this session's output for watch rebuilds so image mtime
+        # checks can skip unchanged files. If startup failed, the first
+        # recovery build must still use startup's output cleanup policy.
         watch_options = build_options.dup
-        watch_options.preserve_output = true
+        watch_options.preserve_output = initial_error.nil?
         # Once the deferred pages have been rendered we don't want subsequent
         # watch-triggered rebuilds to also defer — that would re-stash the
         # same pages on every file save. Fast-start is a cold-start only

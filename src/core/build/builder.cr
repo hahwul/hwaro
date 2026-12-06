@@ -884,7 +884,6 @@ module Hwaro
           # for missing files and TOML parse failures, so callers (and
           # `--json` consumers) can branch on HWARO_E_CONFIG without the
           # build pipeline rewrapping the exception.
-          previous_config = @config
           config = Models::Config.load(env: options.env)
           # Before anything is written: a cold build wipes the output first.
           config.require_resolved_base_url!(options.base_url)
@@ -937,10 +936,9 @@ module Hwaro
           # Reset internal caches (preserve @config loaded above)
           @carry_prune_baselines = @prune_baselines_pending
           @prune_baselines_pending = true
-          # Shaped by the config the previous site was BUILT with: a config
-          # edit that turned an `[outputs]` format or AMP off must still
-          # prune the files those wrote.
-          current_outputs = @site ? owned_output_paths(options.output_dir, previous_config) : Set(String).new
+          # The old site owns the output, even if a failed pre-build hook
+          # left the builder holding a newer config.
+          current_outputs = owned_output_paths(options.output_dir)
           @previous_page_outputs = @carry_prune_baselines ? @previous_page_outputs | current_outputs : current_outputs
           # `||=`: a rebuild that failed left a partial @site and kept the last
           # good one here; the successful end of #run releases it.

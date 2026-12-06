@@ -1,5 +1,6 @@
 require "../spec_helper"
 require "../../src/services/server/server"
+require "http/client"
 
 # Regression coverage for serve rebuilds that left output behind which a cold
 # build of the same final source does not produce.
@@ -223,6 +224,84 @@ describe "serve orphaned outputs" do
 
         Dir.exists?("public/amp").should be_false
         File.exists?("public/posts/keep/index.html").should be_true
+      end
+    end
+  end
+
+  it "prunes a disabled output format after recovering from a pre-build hook failure" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_tagged_site
+        base = File.read("config.toml")
+        File.write("config.toml", base + "\n[outputs]\npage = [\"json\"]\n")
+        File.write("templates/page.json.jinja", %({"title":"{{ page.title }}"}))
+        builder = Hwaro::Services::Server.new.orphan_builder
+        options = orphan_options
+        html = "public/posts/keep/index.html"
+        json = "public/posts/keep/index.json"
+
+        builder.run(options).should be_true
+        File.read(json).should eq(%({"title":"Keep"}))
+
+        File.write("config.toml", base + "\n[build]\nhooks.pre = [\"exit 17\"]\n")
+        expect_raises(Hwaro::HwaroError, "hooks.pre command failed") do
+          builder.run(options)
+        end
+        File.read(json).should eq(%({"title":"Keep"}))
+
+        File.write("config.toml", base)
+        builder.run(options).should be_true
+        File.read(html).should contain("Keep")
+        File.exists?(json).should be_false
+      end
+    end
+  end
+
+  it "cleans the previous session's output after recovering from a failed startup build" do
+    binary = hwaro_binary
+    pending! "bin/hwaro not built — run `shards build` first" unless File.exists?(binary)
+
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_tagged_site
+        base = File.read("config.toml")
+        options = orphan_options
+        options.output_dir = Hwaro::Config::Options::ServeOptions::DEV_OUTPUT_DIR
+        Hwaro::Services::Server.new.orphan_builder.run(options).should be_true
+
+        File.delete("content/posts/gone.md")
+        File.write("content/posts/new.md", "---\ntitle: New\n---\nnew")
+        File.write("config.toml", base + "\n[build]\nhooks.pre = [\"exit 17\"]\n")
+        port = TCPServer.open("127.0.0.1", 0, &.local_address.port)
+        process = Process.new(binary, ["serve", "--json", "--no-live-reload", "-p", port.to_s],
+          chdir: dir, output: Process::Redirect::Pipe, error: Process::Redirect::Close)
+        begin
+          ready = Channel(String?).new(1)
+          spawn { ready.send(process.output.gets) }
+          select
+          when line = ready.receive
+            JSON.parse(line || "")["event"].as_s.should eq("ready")
+          when timeout(15.seconds)
+            fail "serve did not signal readiness after the startup build failed"
+          end
+
+          HTTP::Client.new("127.0.0.1", port) do |client|
+            client.connect_timeout = 2.seconds
+            client.read_timeout = 5.seconds
+            client.get("/posts/gone/").status_code.should eq(200)
+            File.write("config.toml", base)
+
+            deadline = Time.instant + 15.seconds
+            until client.get("/posts/new/").status_code == 200
+              fail "serve did not rebuild after the configuration was fixed" if Time.instant >= deadline
+              sleep 100.milliseconds
+            end
+            client.get("/posts/gone/").status_code.should eq(404)
+          end
+        ensure
+          process.terminate unless process.terminated?
+          process.wait
+        end
       end
     end
   end

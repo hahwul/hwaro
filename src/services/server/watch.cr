@@ -49,6 +49,7 @@ module Hwaro
               # apply_changeset updates @rebuild_failed after successful
               # rebuilds and rebuilds that report failure via false.
               apply_changeset(changeset, build_options)
+              build_options.preserve_output = true unless @rebuild_failed
             rescue ex
               # Surface the failure in both the terminal and the browser.
               @rebuild_failed = true

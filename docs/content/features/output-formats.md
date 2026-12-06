@@ -204,8 +204,8 @@ want byte-identical output across builds (see
 ## Disabling a Format
 
 Removing a format from `[outputs]` (or from a page's front matter) deletes the
-`index.<fmt>` files earlier builds wrote for it on the next build, including
-an incremental `--cache` build.
+`index.<fmt>` files earlier builds wrote for it on the next successful build,
+including an incremental `--cache` build or a rebuild in `hwaro serve`.
 
 ## See Also
 
