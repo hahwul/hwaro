@@ -411,6 +411,64 @@ describe "cache: alternating output directories" do
   end
 end
 
+describe "cache: linked site files" do
+  it "refreshes linked pages and copies when the new source has identical file stamps" do
+    posix_only!("symlinks need privileges on Windows")
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", CACHE_CONFIG)
+        %w[content/bundle inputs static templates].each { |path| FileUtils.mkdir_p(path) }
+        File.write("content/bundle/index.md", "---\ntitle: Bundle\n---\nBundle")
+        File.write("templates/page.html", "{{ content }}")
+        stamp = Time.utc(2020, 1, 1)
+        %w[one two sun].each do |text|
+          File.write("inputs/#{text}.md", "---\ntitle: Linked\n---\n#{text}")
+          File.write("inputs/#{text}.txt", text)
+          File.touch("inputs/#{text}.md", stamp)
+          File.touch("inputs/#{text}.txt", stamp)
+        end
+        links = {
+          "content/linked.md"         => "../inputs/%s.md",
+          "static/linked.txt"         => "../inputs/%s.txt",
+          "content/bundle/linked.txt" => "../../inputs/%s.txt",
+        }
+        links.each { |path, target| File.symlink(target % "one", path) }
+
+        cached_build.should be_true
+        File.read("public/linked/index.html").should contain(">one<")
+        File.read("public/linked.txt").should eq("one")
+        File.read("public/bundle/linked.txt").should eq("one")
+
+        links.each do |path, target|
+          File.delete(path)
+          File.symlink(target % "two", path)
+        end
+        cached_build.should be_true
+        {
+          "public/linked/index.html" => File.read("public/linked/index.html").strip,
+          "public/linked.txt"        => File.read("public/linked.txt"),
+          "public/bundle/linked.txt" => File.read("public/bundle/linked.txt"),
+        }.should eq({
+          "public/linked/index.html" => "<p>two</p>",
+          "public/linked.txt"        => "two",
+          "public/bundle/linked.txt" => "two",
+        })
+
+        # A regular file can take over the link's name with the same stamp.
+        links.each_key do |path|
+          File.delete(path)
+          File.write(path, File.read("inputs/sun#{File.extname(path)}"))
+          File.touch(path, stamp)
+        end
+        cached_build.should be_true
+        File.read("public/linked/index.html").should contain(">sun<")
+        File.read("public/linked.txt").should eq("sun")
+        File.read("public/bundle/linked.txt").should eq("sun")
+      end
+    end
+  end
+end
+
 describe "cache: data files read through load_data()" do
   it "re-reads a symlinked input when both targets have the same size and mtime" do
     posix_only!("symlinks need privileges on Windows")

@@ -804,6 +804,19 @@ describe Hwaro::Core::Build::Cache do
   # invalidate
   # ===========================================================================
   describe "#copy_stamp_trusted?" do
+    it "inherits pending checks without a disk cache when preserving a copied link" do
+      before = Hwaro::Core::Build::Cache.new(enabled: false)
+      after = Hwaro::Core::Build::Cache.new(enabled: false)
+      now = Time.utc.to_unix_ms
+      settled = now - 10_000
+      dest = "public/linked.txt"
+
+      before.copy_stamp_trusted?(dest, settled, now, source_linked: true).should be_false
+      after.inherit_copy_checks(before)
+      after.copy_stamp_trusted?(dest, settled, now).should be_false
+      after.copy_stamp_trusted?(dest, settled, now).should be_true
+    end
+
     # #859: one Cache serves every rebuild of a serve session, so a racy copy
     # must stay listed until a settled check takes it off, saved or not.
     it "distrusts a racy copy until one check against a settled source" do

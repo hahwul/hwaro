@@ -339,7 +339,9 @@ module Hwaro::Core::Build::Phases::Render
         next true if fmt_paths.any? { |path| static_copied_output?(path, cwd) }
         next true if cache.derived_paths_for(source_path).any? { |path| static_copied_output?(path, cwd) }
       end
-      next true if cache.changed?(source_path, output_path || "", page.cascade_fingerprint, page_template_hash(page, templates, site), extra_outputs: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), relations_hash: relations_hash)
+      next true if cache.changed?(source_path, output_path || "", page.cascade_fingerprint, page_template_hash(page, templates, site),
+                     extra_outputs: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), relations_hash: relations_hash,
+                     source_digest: page.source_read.try(&.[2]))
       # Another writer can change which aliases this page publishes even
       # though its source stayed the same. Render to update its derived files.
       next true if alias_outputs_changed?(page, output_dir, cache, source_path, templates, site)

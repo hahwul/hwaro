@@ -1034,12 +1034,14 @@ module Hwaro::Core::Build::Phases::ParseContent
       # stamp mismatch in Cache#update instead of being recorded as the
       # bytes this render used (#859).
       now_ms = Time.utc.to_unix_ms
-      info = File.info(source_path)
+      info = File.info(source_path, follow_symlinks: false)
+      linked = info.symlink?
+      info = File.info(source_path) if linked
       raw_content = File.read(source_path)
       mtime_ms = info.modification_time.to_unix_ms
       # Must equal Cache#compute_file_hash of the same bytes.
-      racy_digest = Cache.stable_mtime?(mtime_ms, now_ms) ? nil : Digest::MD5.hexdigest(raw_content)
-      page.source_read = {mtime_ms, info.size.to_i64, racy_digest}
+      digest = Digest::MD5.hexdigest(raw_content) if linked || !Cache.stable_mtime?(mtime_ms, now_ms)
+      page.source_read = {mtime_ms, info.size.to_i64, digest}
     end
     config = @config
     data = Processor::Markdown.parse(raw_content, source_path,
