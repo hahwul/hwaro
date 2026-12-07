@@ -240,6 +240,21 @@ describe "Sass raw token passthrough" do
       css.should contain("color: blue;")
     end
 
+    it "preserves CSS escapes in custom property names through minification" do
+      css = compile_source(<<-'SCSS')
+        $theme: palette;
+        $size: 4px;
+        .a {
+          --t\6f kens-#{$theme}\:override: start { width: #{$size}; literal: $size; } end;
+          color: red;
+        }
+        SCSS
+      value = %q(--t\6f kens-palette\:override: start { width: 4px; literal: $size; } end)
+      css.should contain(value)
+      Hwaro::Utils::CssMinifier.minify(css).should contain(value)
+      css.should contain("color: red;")
+    end
+
     it "keeps // in a value" do
       css = compile_source(".a { --u: http://a.b/c; x: y }")
       css.should contain("--u: http://a.b/c;")

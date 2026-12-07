@@ -69,6 +69,8 @@ In a cached or watched rebuild, a compiled stylesheet can take the place of a di
 
 Custom property values can include a balanced brace block alongside other tokens. This works in style rules, mixins, and descriptor blocks such as `@font-face`, including when the name uses interpolation after a literal `--` prefix (`--#{$name}`). CSS minification preserves the tokens and spacing of these brace-block values.
 
+Custom property names beginning with `--` can also contain CSS escapes, including when the name contains Sass interpolation.
+
 CSS custom functions with a literal `--` prefix, such as `@function --accent(--color <color>) returns <color>`, pass through to the browser. Their `result` descriptors preserve CSS tokens and accept Sass interpolation (`#{...}`).
 
 Empty CSS definitions such as `@function --accent() {}` and `@keyframes fade {}` stay in the output. Empty `@media` and `@supports` blocks are omitted.
@@ -101,6 +103,8 @@ Hwaro implements a practical SCSS subset, the features hand-written site stylesh
 | Plain CSS | ✅ any valid `.css` compiles to itself (whitespace-normalized) |
 
 The `@for` loop variable uses the start bound's unit. Sass converts a compatible end bound to that unit before checking that the bound is an integer and deciding the iteration direction.
+
+Explicit Sass calls inside a CSS calculation are evaluated before emission. For example, `calc(100% - math.div(6px, 2))` becomes `calc(100% - 3px)` with `sass:math` loaded. CSS feature checks keep the outer `calc()` syntax.
 
 A `!default` value is evaluated when the variable is unset or `null`. An existing value such as `false` or a value supplied by `@use ... with (...)` skips evaluation of the default.
 

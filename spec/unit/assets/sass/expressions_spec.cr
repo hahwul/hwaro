@@ -206,6 +206,38 @@ describe "Sass grouping parentheses" do
     css.should contain("url(a.png)")
   end
 
+  it "resolves explicit Sass functions inside CSS calculations" do
+    css = compile(<<-SCSS)
+      @use "sass:math";
+      $gutter: 6px;
+      @function double($n) { @return $n * 2; }
+      .a {
+        width: calc(100% - math.div(6px, 2));
+        height: calc(100% - math.div($gutter, 2));
+        padding: calc(1px + double(2px));
+        margin: calc(var(--space) + math.div($gutter, 2));
+        inset: calc(100% - calc(math.div(6px, 2)));
+        font: calc(math.div(32px, 2))/1.5 system-ui;
+      }
+      SCSS
+    css.should contain("width: calc(100% - 3px);")
+    css.should contain("height: calc(100% - 3px);")
+    css.should contain("padding: 5px;")
+    css.should contain("margin: calc(var(--space) + 3px);")
+    css.should contain("inset: calc(100% - 3px);")
+    css.should match(%r{font: 16px\s*/\s*1\.5 system-ui;})
+  end
+
+  it "resolves Sass calls in CSS feature checks while preserving the calculation" do
+    css = compile(<<-SCSS)
+      @use "sass:math";
+      @supports (width: calc(1px + math.div(6px, 2))) {
+        .a { color: red; }
+      }
+      SCSS
+    css.should contain("@supports (width: calc(1px + 3px))")
+  end
+
   # The expression parser is recursive descent, so one nesting level costs one
   # native stack frame: a generated or corrupted stylesheet with a few thousand
   # nested parens used to take the whole build down with SIGSEGV. The depth cap
