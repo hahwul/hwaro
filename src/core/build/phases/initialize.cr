@@ -21,6 +21,9 @@ module Hwaro::Core::Build::Phases::Initialize
       cache_enabled = ctx.options.cache
 
       build_cache = Cache.new(enabled: cache_enabled, cache_path: Cache.path_for(ctx.options.serve_mode))
+      if ctx.options.preserve_output && (previous_cache = @cache)
+        build_cache.inherit_copy_checks(previous_cache)
+      end
       @cache = build_cache
       # Before `--full` clears the metadata it reads.
       cache_tracks_output = build_cache.tracks_output_dir?(output_dir)
@@ -500,11 +503,12 @@ module Hwaro::Core::Build::Phases::Initialize
   #   `open(2)` on a FIFO with no writer BLOCKS FOREVER, so one such entry
   #   hung the whole build with no output at all. Anything that isn't a file
   #   is unpublishable and worth saying out loud.
-  private def publishable_static_info(src_path : String) : File::Info?
+  private def publishable_static_info(src_path : String) : {File::Info, Bool}?
     lstat = File.info?(src_path, follow_symlinks: false)
     return if lstat.nil?
 
-    if lstat.symlink?
+    linked = lstat.symlink?
+    if linked
       info = static_target_info(src_path)
       return if info.nil?
       # The walk does not descend into a linked directory; say so instead of
@@ -528,7 +532,7 @@ module Hwaro::Core::Build::Phases::Initialize
       return
     end
 
-    info
+    {info, linked}
   end
 
   private def collect_static_files(
@@ -549,8 +553,9 @@ module Hwaro::Core::Build::Phases::Initialize
       # the directory check AND proves it isn't a symlink (previously every
       # file paid a stat plus an lstat). Only actual symlinks pay the
       # follow-up target stat and realpath cost.
-      info = publishable_static_info(src_path)
-      next unless info
+      source = publishable_static_info(src_path)
+      next unless source
+      info, linked = source
 
       next if Utils::FileSafe.temp_name?(File.basename(src_path))
       relative = Path[src_path].relative_to(src_dir).to_s
@@ -594,9 +599,8 @@ module Hwaro::Core::Build::Phases::Initialize
       # unpublished until some later edit moved the mtime clear of the
       # window. Compare the bytes in that narrow window instead: coarse
       # destinations still skip the copy, real edits still land.
-      # Racy-git: an exact match that copy_stamp_trusted? refuses falls
-      # through to the byte compare.
-      trusted = copy_stamp_trusted?(dest_path, info.modification_time, now)
+      # Linked and racy sources need a byte check even for an exact match.
+      trusted = copy_stamp_trusted?(dest_path, info.modification_time, now, source_linked: linked)
       if incremental && (dest_info = File.info?(dest_path)) && dest_info.file? &&
          info.size == dest_info.size
         delta = (info.modification_time - dest_info.modification_time).abs
@@ -614,12 +618,12 @@ module Hwaro::Core::Build::Phases::Initialize
   end
 
   # Cache#copy_stamp_trusted?, or the bare racy-git rule before a cache exists.
-  private def copy_stamp_trusted?(dest : String, src_mtime : Time, now_ms : Int64) : Bool
+  private def copy_stamp_trusted?(dest : String, src_mtime : Time, now_ms : Int64, *, source_linked : Bool = false) : Bool
     mtime_ms = src_mtime.to_unix_ms
     if cache = @cache
-      cache.copy_stamp_trusted?(dest, mtime_ms, now_ms)
+      cache.copy_stamp_trusted?(dest, mtime_ms, now_ms, source_linked: source_linked)
     else
-      Cache.stable_mtime?(mtime_ms, now_ms)
+      !source_linked && Cache.stable_mtime?(mtime_ms, now_ms)
     end
   end
 

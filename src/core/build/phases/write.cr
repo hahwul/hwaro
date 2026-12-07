@@ -409,7 +409,8 @@ module Hwaro::Core::Build::Phases::Write
 
         # Bundle assets follow symlinks at copy time. Apply the same
         # project-boundary and protected-target policy as static files.
-        if File.symlink?(source_path) && !Hwaro::Utils::PathUtils.publishable_project_source?(source_path, Dir.current)
+        linked = File.symlink?(source_path)
+        if linked && !Hwaro::Utils::PathUtils.publishable_project_source?(source_path, Dir.current)
           Logger.warn "Skipping bundle asset symlink with an unsafe target: #{source_path}"
           next
         end
@@ -447,8 +448,7 @@ module Hwaro::Core::Build::Phases::Write
         # skip forever when an asset is replaced by a same-size file with an
         # older preserved mtime (rsync -a / tar -x restoring a revision).
         src_info = File.info?(source_path)
-        # Racy-git: an exact match copy_stamp_trusted? refuses compares bytes.
-        trusted = src_info && copy_stamp_trusted?(dest_path, src_info.modification_time, now) &&
+        trusted = src_info && copy_stamp_trusted?(dest_path, src_info.modification_time, now, source_linked: linked) &&
                   !changed.try(&.includes?(source_path))
         if src_info && (dest_info = File.info?(dest_path))
           if src_info.size == dest_info.size && src_info.modification_time == dest_info.modification_time

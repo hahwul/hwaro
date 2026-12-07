@@ -247,11 +247,9 @@ module Hwaro
         @[JSON::Field(key: "render_input_keys", emit_null: false)]
         property render_input_keys : Array(String) = [] of String
 
-        # Static and bundle copies made while their source mtime was still
-        # inside its timestamp tick (#859). The copy is stamped with the
-        # source mtime, so a same-size rewrite in that tick matches it
-        # exactly; the next build byte-compares these instead of trusting
-        # the match.
+        # Static and bundle copies whose source was linked or had a racy
+        # mtime (#859). The next build checks the bytes even if a regular
+        # file has taken over the source path with the same stamp.
         @[JSON::Field(key: "racy_copies", emit_null: false)]
         property racy_copies : Array(String) = [] of String
 
@@ -348,10 +346,8 @@ module Hwaro
         # drained once by the Finalize phase.
         @orphaned_outputs = [] of String
 
-        # Racy copies not yet checked against a settled source (see
-        # CacheMetadata#racy_copies): loaded with the cache, kept across serve
-        # rebuilds that reuse it.
-        @racy_copies = Set(String).new
+        # Copies still needing a byte check (see CacheMetadata#racy_copies).
+        @copies_to_verify = Set(String).new
 
         # The workspace an entry's output paths are anchored to. They are
         # absolute in memory (what `OutputGuard.safe_output_path` hands the
@@ -622,7 +618,7 @@ module Hwaro
         # `extra_outputs` are secondary sibling output files (see `[outputs]`)
         # that must also still exist on disk — a manually deleted `index.json`
         # forces a rebuild just like a deleted `index.html` does.
-        def changed?(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, extra_outputs : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", relations_hash : String = "") : Bool
+        def changed?(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, extra_outputs : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", relations_hash : String = "", *, source_digest : String? = nil) : Bool
           return true unless @enabled
           return true unless File.exists?(file_path)
 
@@ -681,23 +677,20 @@ module Hwaro
             now = Time.utc.to_unix_ms
             info = File.info(file_path)
             current_mtime = info.modification_time.to_unix_ms
-            if current_mtime != entry.mtime || (entry.size >= 0 && info.size != entry.size)
-              # mtime changed — verify with content hash to catch false positives
-              # (e.g. file touched but content identical)
-              current_hash = compute_file_hash(file_path)
+            if source_digest || current_mtime != entry.mtime || (entry.size >= 0 && info.size != entry.size)
+              current_hash = source_digest || compute_file_hash(file_path)
               return true if current_hash != entry.hash
-              # Content identical, only the mtime moved (touch, git checkout).
-              # Refresh the stored mtime so the NEXT build takes the mtime fast
-              # path — otherwise every subsequent warm build re-hashes the file
-              # (unchanged entries skip #update, so nothing else repairs it).
-              # `entry` is a struct copy, so mutating the local and storing it
-              # back keeps every other field intact without a hand-maintained
-              # field-by-field reconstruction.
-              refreshed = entry
-              refreshed.mtime = Cache.stable_mtime?(current_mtime, now) ? current_mtime : UNSTABLE_MTIME
-              refreshed.size = info.size.to_i64
+
+              # An identical touch can restore the fast path. An observed
+              # digest marks a racy or linked read, so check again next time
+              # even if a regular file takes over the source path.
+              mtime = !source_digest && Cache.stable_mtime?(current_mtime, now) ? current_mtime : UNSTABLE_MTIME
+              return false if entry.mtime == mtime && entry.size == info.size
+
+              entry.mtime = mtime
+              entry.size = info.size.to_i64
               @mutex.synchronize do
-                @entries[file_path] = refreshed
+                @entries[file_path] = entry
                 @dirty = true
               end
               return false
@@ -857,7 +850,7 @@ module Hwaro
             # Fast path: skip update if entry is unchanged (protected by mutex)
             @mutex.synchronize do
               existing = @entries[file_path]?
-              if existing && !edited_since_read && existing.mtime == mtime && existing.size == size && existing.output_path == output_path &&
+              if existing && !read_digest && !edited_since_read && existing.mtime == mtime && existing.size == size && existing.output_path == output_path &&
                  existing.cascade_hash == cascade_hash && existing.template_hash == effective_template_hash &&
                  existing.output_paths == output_paths && existing.assets_hash == assets_hash &&
                  existing.git_hash == git_hash && existing.derived_paths == derived_paths &&
@@ -975,7 +968,7 @@ module Hwaro
         def save
           return unless @enabled
           @mutex.synchronize do
-            racy_copies = @racy_copies.to_a.sort!
+            racy_copies = @copies_to_verify.to_a.sort!
             if racy_copies != @metadata.racy_copies
               @metadata.racy_copies = racy_copies
               @dirty = true
@@ -1014,21 +1007,24 @@ module Hwaro
           end
         end
 
-        # May a copy whose size and mtime equal its source's skip the byte
-        # compare? Not while the source mtime is racy (#857), nor on the
-        # first check after a copy was made inside that window (#859): the
-        # copy carries the source mtime, so a same-size rewrite in that tick
-        # matches it exactly. That check takes `dest` off the list, since the
-        # caller then compares the bytes or copies again.
-        def copy_stamp_trusted?(dest : String, src_mtime_ms : Int64, now_ms : Int64) : Bool
-          racy = !Cache.stable_mtime?(src_mtime_ms, now_ms)
-          return !racy unless @enabled
+        # A new build in a serve session may keep output even with caching
+        # disabled. Carry the pending byte checks with the preserved files.
+        def inherit_copy_checks(previous : Cache) : Nil
+          previous.@mutex.synchronize { @copies_to_verify.concat(previous.@copies_to_verify) }
+        end
+
+        # A link can resolve to different bytes under the same stamp, just
+        # like a same-size rewrite within a timestamp tick. Verify linked and
+        # racy copies now and once more after the source becomes regular and
+        # settled. The caller compares the bytes or copies again.
+        def copy_stamp_trusted?(dest : String, src_mtime_ms : Int64, now_ms : Int64, *, source_linked : Bool = false) : Bool
+          verify = source_linked || !Cache.stable_mtime?(src_mtime_ms, now_ms)
           @mutex.synchronize do
-            if racy
-              @racy_copies << dest
+            if verify
+              @copies_to_verify << dest
               false
             else
-              !@racy_copies.delete(dest)
+              !@copies_to_verify.delete(dest)
             end
           end
         end
@@ -1052,7 +1048,7 @@ module Hwaro
             # Try loading new format with metadata
             data = CacheData.from_json(content)
             @metadata = data.metadata
-            @racy_copies = @metadata.racy_copies.to_set
+            @copies_to_verify = @metadata.racy_copies.to_set
             data.entries.each { |e| @entries[e.path] = reanchored(e) }
             @loaded = true
             reason = if foreign_outputs?
