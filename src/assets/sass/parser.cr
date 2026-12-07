@@ -953,12 +953,13 @@ module Hwaro
         # name beginning with literal `--` may also include interpolation.
         private def parse_raw_property(line : Int32, column : Int32) : Ast::DeclarationNode?
           start = @s.snapshot
-          name = @s.read_ident
+          name = @s.read_ident(escapes: true)
           name_pieces = [name.as(Ast::Piece)]
           if name.starts_with?("--")
             while @s.peek == '#' && @s.peek(1) == '{'
               name_pieces << parse_interp
-              name_pieces << @s.read_ident if Scanner.ident_char?(@s.peek)
+              fragment = @s.read_ident(escapes: true)
+              name_pieces << fragment unless fragment.empty?
             end
           elsif name.compare("result", case_insensitive: true) != 0
             @s.restore(start)

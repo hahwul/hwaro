@@ -20,8 +20,8 @@
 # Otherwise the operands render joined by a literal `/`, which is what
 # keeps CSS shorthands like `font: 12px/1.5` and `grid-area: 1 / 2` safe.
 #
-# CSS-owned function spans (`url(...)`, `calc(...)`, `var(...)`, ...)
-# lex as verbatim raw tokens and are never evaluated.
+# CSS-owned spans such as `url(...)` and `calc(...)` lex as raw tokens.
+# Calculations can still fold or resolve a Sass call inside the span.
 
 require "./ast"
 require "./value"
@@ -135,15 +135,14 @@ module Hwaro
           end
         end
 
-        # A CSS-owned function span (`calc(...)`, `var(...)`, `url(...)`)
+        # A CSS-owned function span (`calc(...)`, `env(...)`, `url(...)`)
         # whose argument text is interrupted by interpolation or `$var`
-        # pieces: `calc(#{$a} + 2px)`, `var(--#{$prefix}x)`. The span is
-        # never evaluated as Sass — the dynamic pieces resolve to text and
-        # splice back into the verbatim span (dart-sass treats these spans
-        # as unparsed too). Templates in `parts` are either a real `#{...}`
-        # body or a synthesized single-`$var` template.
+        # pieces: `calc(#{$a} + 2px)`, `env(--#{$prefix}x)`. The span is
+        # normally resolved by splicing dynamic pieces into the verbatim
+        # span. Keeping the original pieces lets `calc()` evaluate a Sass
+        # call with typed arguments.
         class RawSpanE < Node
-          getter parts : Array(String | Ast::TextTemplate)
+          getter parts : Array(Ast::Piece)
 
           def initialize(@parts)
           end
@@ -202,13 +201,14 @@ module Hwaro
           getter ns : String?
           # Str payload
           getter str_parts : Array(String | Ast::TextTemplate)?
+          getter span_parts : Array(Ast::Piece)?
           getter quote : Char
           # Interp payload
           getter template : Ast::TextTemplate?
 
           def initialize(@kind, @text, @space_before,
                          @num_value = 0.0, @num_unit = "", @ns = nil,
-                         @str_parts = nil, @quote = '"', @template = nil)
+                         @str_parts = nil, @span_parts = nil, @quote = '"', @template = nil)
           end
         end
 
@@ -242,7 +242,7 @@ module Hwaro
 
         # :nodoc:
         class Lexer
-          def initialize(template : Ast::TextTemplate, @host : Host? = nil)
+          def initialize(template : Ast::TextTemplate, @host : Host? = nil, @parse_calc : Bool = false)
             @pieces = template.pieces
             @piece_i = 0
             @char_i = 0
@@ -480,6 +480,7 @@ module Hwaro
 
           private def raw_span_fn?(name : String) : Bool
             down = name.downcase
+            return false if @parse_calc && down == "calc"
             return false if (host = @host) && SHADOWABLE_SPAN_FNS.includes?(down) && host.expr_scoped_fn?(name)
             # `calc` and its vendor spellings (`-webkit-calc`), as dart-sass
             # strips the prefix. Not any name ending in "calc": Foundation's
@@ -495,7 +496,7 @@ module Hwaro
           # as a RawSpan token whose dynamic parts resolve at eval time.
           private def lex_raw_span(start : Int32) : Nil
             space = @space
-            parts = [] of String | Ast::TextTemplate
+            parts = [] of Ast::Piece
             buf = String::Builder.new
             buf << text[start...@char_i] # function name (cursor on '(')
             depth = 0
@@ -515,11 +516,8 @@ module Hwaro
                   case piece
                   in String
                     break
-                  in Ast::Interp
-                    parts << piece.inner
-                  in Ast::VarRef
-                    parts << Ast::TextTemplate.new(
-                      Array(Ast::Piece){piece}, piece.line, piece.column)
+                  in Ast::Interp, Ast::VarRef
+                    parts << piece
                   end
                 end
                 next
@@ -551,7 +549,7 @@ module Hwaro
             if parts.size == 1 && (only = parts[0]).is_a?(String)
               @toks << Tok.new(TokKind::Raw, only, space)
             else
-              @toks << Tok.new(TokKind::RawSpan, "", space, str_parts: parts)
+              @toks << Tok.new(TokKind::RawSpan, "", space, span_parts: parts)
             end
             @space = false
           end
@@ -982,7 +980,7 @@ module Hwaro
               Lit.new(Raw.new(tok.text))
             when TokKind::RawSpan
               @pos += 1
-              parts = tok.str_parts || fail
+              parts = tok.span_parts || fail
               RawSpanE.new(parts)
             when TokKind::Amp
               @pos += 1
@@ -1143,8 +1141,8 @@ module Hwaro
         # Parses a template into an expression tree; nil when the text is
         # outside the expression grammar (lenient callers then use the
         # legacy verbatim path).
-        def self.parse(template : Ast::TextTemplate, host : Host? = nil) : Node?
-          toks = Lexer.new(template, host).lex
+        def self.parse(template : Ast::TextTemplate, host : Host? = nil, *, parse_calc : Bool = false) : Node?
+          toks = Lexer.new(template, host, parse_calc).lex
           return if toks.empty?
           Parser.new(toks).parse
         rescue DepthExceeded
@@ -1207,12 +1205,8 @@ module Hwaro
         # passes through verbatim as before (valid CSS the browser
         # computes itself; a partial rewrite of working CSS buys nothing).
         def self.fold_calc(text : String) : Number?
-          stripped = text.strip
-          return unless stripped.ends_with?(')')
-          paren = stripped.index('(')
-          return unless paren
-          return unless stripped[0...paren].compare("calc", case_insensitive: true) == 0
-          inner = stripped[(paren + 1)...-1]
+          return unless parts = calc_parts(text)
+          _, inner = parts
           # CSS requires whitespace around binary +/-; dart-sass errors on
           # `calc(1px+2px)` and a browser drops the declaration. The Sass
           # expression grammar is laxer, so folding without this check
@@ -1228,6 +1222,56 @@ module Hwaro
           Number.new(result.value, result.unit)
         rescue SoftEvalError
           nil
+        end
+
+        # Parse the calculation only when its contents could have a call.
+        # Leave native CSS calculations on the existing verbatim path.
+        def self.calc_with_sass_calls(text : String, host : Host) : {String, Node}?
+          return unless parts = calc_parts(text)
+          name, inner = parts
+          node = calc_sass_arguments([inner.as(Ast::Piece)], host)
+          {name, node} if node
+        end
+
+        def self.calc_with_sass_calls(node : RawSpanE, host : Host) : {String, Node}?
+          pieces = node.parts
+          head = pieces.first?.as?(String)
+          tail = pieces.last?.as?(String)
+          return unless head && tail && head[0, 5].compare("calc(", case_insensitive: true) == 0
+
+          args = pieces.dup
+          args[0] = head[5..]
+          args[-1] = tail.chomp(')')
+          arguments = calc_sass_arguments(args, host)
+          {head[0, 4], arguments} if arguments
+        end
+
+        private def self.calc_sass_arguments(pieces : Array(Ast::Piece), host : Host) : Node?
+          return unless pieces.any? { |piece| piece.is_a?(String) && piece.includes?('(') }
+          template = Ast::TextTemplate.new(pieces, 1, 1)
+          node = parse(template, host, parse_calc: true)
+          node if node && calc_calls_sass?(node, host)
+        end
+
+        private def self.calc_parts(text : String) : {String, String}?
+          text = text.strip
+          return unless text.ends_with?(')') && text[0, 5].compare("calc(", case_insensitive: true) == 0
+          {text[0, 4], text[5...-1]}
+        end
+
+        private def self.calc_calls_sass?(node : Node, host : Host) : Bool
+          case node
+          when CallE
+            return true if node.ns.nil? && host.expr_scoped_fn?(node.name)
+            return true if host.expr_known_fn?(node.ns, node.name) &&
+                           (node.ns || !Evaluator::SHADOWED_CSS_FNS.includes?(Sass.normalize_ident(node.name)))
+            node.args.any? { |arg| calc_calls_sass?(arg, host) }
+          when Binary then calc_calls_sass?(node.left, host) || calc_calls_sass?(node.right, host)
+          when Unary  then calc_calls_sass?(node.operand, host)
+          when ParenE then calc_calls_sass?(node.inner, host)
+          when ListE  then node.items.any? { |item| calc_calls_sass?(item, host) }
+          else             false
+          end
         end
 
         # Every binary `+`/`-` must have whitespace on both sides. `-` is
@@ -1422,8 +1466,8 @@ module Hwaro
             # is the font-shorthand slash and must ship verbatim, exactly
             # as it did before calc folding existed.
             force_div || div_operand_forces?(node.left) || div_operand_forces?(node.right) ||
-              (!node.left.is_a?(Lit) && computes?(node.left, host, force_div, fold_calc, amp)) ||
-              (!node.right.is_a?(Lit) && computes?(node.right, host, force_div, fold_calc, amp))
+              slash_operand_computes?(node.left, host, fold_calc, amp) ||
+              slash_operand_computes?(node.right, host, fold_calc, amp)
           when Unary
             # Even a plain `-$a` / `+$a` counts: the verbatim path renders
             # `+5` for `+$a` where dart-sass emits the evaluated `5`.
@@ -1460,17 +1504,24 @@ module Hwaro
             # Every other literal resolves identically via verbatim.
             case value = node.value
             when NullV then true
-            when Raw   then fold_calc && !Expr.fold_calc(value.text).nil?
+            when Raw   then !!calc_with_sass_calls(value.text, host) || (fold_calc && !Expr.fold_calc(value.text).nil?)
             else            false
             end
+          when RawSpanE
+            !calc_with_sass_calls(node, host).nil?
           when AmpE
             amp
           else
-            # RawSpanE deliberately doesn't compute: interpolated
-            # `calc(#{$a})` spans resolve identically via the verbatim
-            # path, which keeps existing output byte-identical.
             false
           end
+        end
+
+        private def self.slash_operand_computes?(node : Node, host : Host, fold_calc : Bool, amp : Bool) : Bool
+          if node.is_a?(Lit)
+            value = node.value
+            return value.is_a?(Raw) && !calc_with_sass_calls(value.text, host).nil?
+          end
+          computes?(node, host, fold_calc: fold_calc, amp: amp)
         end
 
         # Host services the evaluator needs from the statement evaluator.
@@ -1723,18 +1774,30 @@ module Hwaro
               # simplification: `calc(10px + 5px * 2)` is `20px`) —
               # except where the caller preserves calc (@supports).
               value = node.value
-              if @fold_calc && value.is_a?(Raw) && (folded = Expr.fold_calc(value.text))
-                folded
-              else
-                value
+              if value.is_a?(Raw)
+                if calculation = Expr.calc_with_sass_calls(value.text, @host)
+                  return eval_calculation(*calculation)
+                end
+                return Expr.fold_calc(value.text) || value if @fold_calc
               end
+              value
             when VarE    then Expr.coerce(@host.expr_var(node.name, node.ns))
             when InterpE then Expr.coerce(@host.expr_interp(node.template))
             when StrE    then eval_str(node)
             when RawSpanE
               # Interpolated spans stay opaque text — dart-sass doesn't
               # simplify `calc(#{$w} * 2)` either.
-              Raw.new(node.parts.join { |p| p.is_a?(String) ? p : @host.expr_interp(p) })
+              if calculation = Expr.calc_with_sass_calls(node, @host)
+                return eval_calculation(*calculation)
+              end
+              Raw.new(node.parts.join do |part|
+                case part
+                in String      then part
+                in Ast::Interp then @host.expr_interp(part.inner)
+                in Ast::VarRef
+                  @host.expr_interp(Ast::TextTemplate.new([part.as(Ast::Piece)], part.line, part.column))
+                end
+              end)
             when AmpE
               if parents = @host.expr_parent_selectors
                 ListV.new(parents.map { |p| Str.new(p, quoted: false).as(Value) }, ListV::Sep::Comma)
@@ -1751,6 +1814,14 @@ module Hwaro
             else
               raise SoftEvalError.new("unsupported expression")
             end
+          end
+
+          private def eval_calculation(name : String, arguments : Node) : Value
+            text = "#{name}(#{calc_text(arguments, simplify: false)})"
+            if @fold_calc && (folded = Expr.fold_calc(text))
+              return folded
+            end
+            Raw.new(text)
           end
 
           # A key is a duplicate when an earlier key `eq?`s it. Two strings
@@ -2134,6 +2205,15 @@ module Hwaro
               end
             when ParenE
               return "(#{calc_text(node.inner, simplify)})"
+            when CallE
+              name = node.name.downcase
+              if node.ns.nil? && node.kwargs.empty? && node.spread.nil? &&
+                 (name == "calc" || MATH_CSS_FNS.includes?(name)) && !@host.expr_scoped_fn?(node.name)
+                args = node.args.map { |arg| calc_text(arg, simplify: false) }
+                text = "#{node.name}(#{args.join(", ")})"
+                return Expr.fold_calc(text).try(&.to_css) || text if @fold_calc && name == "calc"
+                return text
+              end
             end
             eval(node).to_css
           end

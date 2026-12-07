@@ -106,11 +106,21 @@ module Hwaro
           i
         end
 
-        # Reads an identifier (CSS ident charset; no escape support).
-        def read_ident : String
+        # CSS property names can retain escapes. Sass names use the plain
+        # identifier rules unless the caller explicitly opts in.
+        def read_ident(*, escapes : Bool = false) : String
           String.build do |io|
-            while Scanner.ident_char?(peek)
-              io << advance
+            loop do
+              if Scanner.ident_char?(peek)
+                io << advance
+              elsif escapes && peek == '\\' && (escaped = peek(1)) && escaped != '\n'
+                stop = Scanner.css_escape_end(@chars, @pos)
+                while @pos < stop
+                  io << advance
+                end
+              else
+                break
+              end
             end
           end
         end
