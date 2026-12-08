@@ -1361,6 +1361,10 @@ module Hwaro
             return unless folded
             args << folded
           end
+          # `NaN < x` and `x < NaN` are both false, so min/max/clamp would
+          # keep a finite sibling (`calc(min(1, 0/0))` folded to `1`).
+          # Decline; Infinity still compares.
+          return if args.any?(&.value.nan?)
           basis = args.find { |n| !n.unit.empty? }
           # clamp with mixed unitless/united operands is invalid CSS and a
           # dart-sass error — decline so the verbatim declaration stays
