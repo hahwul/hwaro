@@ -331,6 +331,95 @@ describe Hwaro::Services::Deployer do
       end
     end
 
+    # `"{url}"` makes shell_escape's single quotes literal. A `"` in the
+    # value closes the template quotes, and the newline is a new command.
+    it "asks before a quoted placeholder can close its quotes" do
+      posix_only!("sh quoting")
+      Dir.mktmpdir do |dir|
+        sentinel = File.join(dir, "pwned")
+        src = dest_spec_site(dir)
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"])
+        config = dest_spec_command_config(%(echo "{url}"))
+        config.deployment.targets.first.url = "https://ex.ample/\"\ntouch #{sentinel} #"
+
+        err = expect_raises(Hwaro::HwaroError) do
+          Hwaro::Services::Deployer.new.run(options, config)
+        end
+        err.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+        (err.message || "").should contain("Cannot prompt")
+        File.exists?(sentinel).should be_false
+      end
+    end
+
+    it "keeps a quote and a newline inside an unquoted placeholder" do
+      posix_only!("sh quoting")
+      Dir.mktmpdir do |dir|
+        sentinel = File.join(dir, "pwned")
+        src = dest_spec_site(dir)
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"])
+        config = dest_spec_command_config("echo {url}")
+        config.deployment.targets.first.url = "https://ex.ample/\"\ntouch #{sentinel} #"
+
+        Hwaro::Services::Deployer.new.run(options, config).should be_true
+        File.exists?(sentinel).should be_false
+      end
+    end
+
+    it "asks before a single-quoted placeholder inserts a newline or a redirect" do
+      posix_only!("sh quoting")
+      Dir.mktmpdir do |dir|
+        sentinel = File.join(dir, "pwned")
+        src = dest_spec_site(dir)
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"])
+
+        {"hello\ntouch #{sentinel}", "hello>#{sentinel}"}.each do |url|
+          File.delete(sentinel) if File.exists?(sentinel)
+          config = dest_spec_command_config("echo '{url}'")
+          config.deployment.targets.first.url = url
+          err = expect_raises(Hwaro::HwaroError) do
+            Hwaro::Services::Deployer.new.run(options, config)
+          end
+          err.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+          File.exists?(sentinel).should be_false
+        end
+
+        plain = dest_spec_command_config("echo '{url}'")
+        plain.deployment.targets.first.url = "https://example.com/a"
+        Hwaro::Services::Deployer.new.run(options, plain).should be_true
+      end
+    end
+
+    it "asks when a backslash hides the brace of a double-quoted placeholder" do
+      posix_only!("sh quoting")
+      Dir.mktmpdir do |dir|
+        sentinel = File.join(dir, "pwned")
+        src = dest_spec_site(dir)
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"])
+        config = dest_spec_command_config(%(echo "\\{url}"))
+        config.deployment.targets.first.url = "https://ex.ample/\"\ntouch #{sentinel} #"
+
+        err = expect_raises(Hwaro::HwaroError) do
+          Hwaro::Services::Deployer.new.run(options, config)
+        end
+        err.code.should eq(Hwaro::Errors::HWARO_E_USAGE)
+        File.exists?(sentinel).should be_false
+      end
+    end
+
+    it "runs a double-quoted placeholder whose value has a newline but no quote" do
+      posix_only!("sh quoting")
+      Dir.mktmpdir do |dir|
+        sentinel = File.join(dir, "pwned")
+        src = dest_spec_site(dir)
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"])
+        config = dest_spec_command_config(%(echo "{url}"))
+        config.deployment.targets.first.url = "hello\ntouch #{sentinel}"
+
+        Hwaro::Services::Deployer.new.run(options, config).should be_true
+        File.exists?(sentinel).should be_false
+      end
+    end
+
     it "leaves shell ${VAR} expansion to the shell instead of rejecting it" do
       posix_only!("sh single-quote escaping")
       Dir.mktmpdir do |dir|
