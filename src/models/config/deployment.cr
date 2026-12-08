@@ -92,8 +92,38 @@ module Hwaro
             end
           end
 
+          if type = target_h["type"]?
+            if type.as_s? == "github-pages"
+              target.github_pages = load_github_pages_target(target_h, target)
+            elsif target.url.empty? && target.command.nil?
+              raise deployment_target_error(name, "'type' must be \"github-pages\" when used in place of a URL, path or command.")
+            end
+          end
+
           target
         end
+      end
+
+      private def self.load_github_pages_target(target_h : Hash(String, TOML::Any), target : DeploymentTarget) : GitHubPagesTarget
+        name = target.name
+        if target_h.has_key?("command") || target_h.has_key?("url") || target_h.has_key?("URL") || target_h.has_key?("path")
+          raise deployment_target_error(name, "GitHub Pages uses 'remote' and 'branch'. Remove 'url', 'path' and 'command' from this target.")
+        end
+        if target_h.has_key?("include") || target_h.has_key?("exclude") || target.strip_index_html
+          raise deployment_target_error(name, "GitHub Pages publishes the built tree. Remove 'include', 'exclude' and 'strip_index_html' from this target.")
+        end
+
+        remote = target_h.fetch("remote", TOML::Any.new("origin")).as_s?
+        branch = target_h.fetch("branch", TOML::Any.new("gh-pages")).as_s?
+        build = target_h.fetch("build", TOML::Any.new(false)).as_bool?
+        raise deployment_target_error(name, "'remote' must be a non-empty Git remote name.") if remote.nil? || remote.blank? || remote.includes?('\0')
+        raise deployment_target_error(name, "'branch' must be a non-empty Git branch name.") if branch.nil? || branch.blank?
+        raise deployment_target_error(name, "'build' must be a boolean.") if build.nil?
+        GitHubPagesTarget.new(remote, branch, build)
+      end
+
+      private def self.deployment_target_error(name : String, message : String) : Hwaro::HwaroError
+        Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_CONFIG, message: "[[deployment.targets]] #{name}: #{message}")
       end
 
       # A target's include/exclude glob. A present but non-string value (e.g.

@@ -66,7 +66,7 @@ module Hwaro
             # Effective dry-run (the --dry-run flag OR deployment.dryRun in
             # config) returns the planned ops as a JSON array and exits
             # without deploying. Schema per issue #356:
-            #   [{target, action: "create"|"update"|"delete"|"command", path, source, destination}]
+            #   [{target, action, path, source, destination, headers?}]
             # Previously only the CLI flag was honored here, so a config-level
             # dryRun fell through to the deploy path and reported
             # {"status":"ok"} with zero counts as if a real deploy happened.
@@ -223,11 +223,14 @@ module Hwaro
 
           if json
             mapped = deployment.targets.map do |t|
-              {
-                name:    t.name,
-                url:     t.url,
-                command: t.command,
-              }
+              item = {"name" => t.name, "url" => t.url, "command" => t.command} of String => String | Bool?
+              if pages = t.github_pages
+                item["type"] = "github-pages"
+                item["remote"] = pages.remote
+                item["branch"] = pages.branch
+                item["build"] = pages.build
+              end
+              item
             end
             STDOUT.puts mapped.to_json
             return
@@ -274,6 +277,9 @@ module Hwaro
 
         # Render the most informative destination string for a deployment target.
         private def format_target_destination(target : Models::DeploymentTarget) : String
+          if pages = target.github_pages
+            return "#{pages.destination} (github-pages)"
+          end
           url = target.url.empty? ? "(no url)" : target.url
           extra = target.command ? " (command)" : ""
           "#{url}#{extra}"

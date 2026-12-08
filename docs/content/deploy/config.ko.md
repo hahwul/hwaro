@@ -32,9 +32,9 @@ camelCase 표기인 `dryRun`, `maxDeletes`, `source`(`source_dir` 대신)도
 읽으며, 타깃의 `URL`·`stripIndexHTML`, 매처의 `cacheControl`·`contentType`도
 마찬가지입니다.
 
-`max_deletes`는 **내장** `file://` 동기화에만 적용됩니다. 커맨드 타깃
-(`s3://`, `gs://`, `az://`, 또는 명시적 `command`)은 외부 도구가 자체
-플래그로 삭제하므로 hwaro가 미리 개수를 셀 수 없습니다.
+`max_deletes`는 로컬 디렉터리와 GitHub Pages 대상에 적용됩니다. 커맨드
+대상(`s3://`, `gs://`, `az://`, 또는 명시적 `command`)의 삭제는 외부
+도구에서 제한합니다.
 
 소스 디렉터리가 비어 있거나, `include`/`exclude`가 아무 파일도 고르지
 못했는데 대상에는 파일이 남아 있는 경우에도 배포를 거부합니다. 이 조합은
@@ -74,6 +74,40 @@ url = "s3://my-bucket"
 command = "aws s3 sync {source}/ {url} --delete --exclude '.git/*'"
 # 사용자 지정 명령이 자동 생성보다 우선합니다
 ```
+
+### GitHub Pages 브랜치 대상
+
+```toml
+[[deployment.targets]]
+name = "pages"
+type = "github-pages"
+remote = "origin"
+branch = "gh-pages"
+build = true
+```
+
+| 키 | 기본값 | 설명 |
+|----|--------|------|
+| remote | "origin" | 푸시 URL이 하나인 Git 원격 저장소 이름 |
+| branch | "gh-pages" | 루트에서 게시하는 기존 브랜치 |
+| build | false | 선택한 환경으로 프로덕션 빌드 후 결과물 게시 |
+
+`build = true`이면 `[build] output_dir`(기본 `public`)을 배포합니다.
+`build = false`이면 `[deployment] source_dir` 또는 그 기본 경로를 사용합니다.
+`--source DIR`을 지정하면 빌드를 건너뛰고 해당 디렉터리를 배포합니다.
+배포 결과에는 소스의 심볼릭 링크, 버전 관리 메타데이터, Hwaro 내부 상태 및
+dotenv 비밀 파일이 포함되지 않습니다. `url`, `path`, `command`, `include`,
+`exclude`, `strip_index_html`은 다른 배포 대상에서 사용합니다. 배포 매처도
+GitHub Pages 대상에 적용되지 않습니다.
+
+`--dry-run`은 빌드하거나 원격 저장소에 접속하지 않고 대상과 예정된 작업을
+표시합니다. `--json`을 함께 쓰면 빌드가 설정된 경우 `build` 항목을 먼저 출력하고
+`publish` 항목을 출력합니다. 실제 배포는 원격 브랜치의 트리와 빌드 결과를
+비교하고, 커밋하기 전에 `max_deletes`를 확인합니다. `--force`로 빈 소스를
+배포할 수 있으며 푸시는 fast-forward 방식으로 진행됩니다.
+[GitHub Pages 설정](/ko/deploy/github-pages/)
+
+### URL 및 커맨드 대상
 
 **URL 스킴별 자동 생성 명령:**
 

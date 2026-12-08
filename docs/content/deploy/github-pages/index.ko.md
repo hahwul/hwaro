@@ -117,56 +117,39 @@ base_url = "https://username.github.io/repo"
 
 ## 방법 2: `hwaro deploy`로 배포
 
-배포 스크립트 `scripts/deploy-ghpages.sh`를 작성합니다:
-
-```bash
-#!/bin/bash
-set -e
-
-SOURCE_DIR="${1:?Usage: deploy-ghpages.sh <source-dir>}"
-REMOTE_URL=$(git remote get-url origin)
-TMPDIR=$(mktemp -d)
-
-cp -r "$SOURCE_DIR"/. "$TMPDIR"
-touch "$TMPDIR/.nojekyll"
-
-cd "$TMPDIR"
-git init -b gh-pages
-git add -A
-git commit -m "Deploy to GitHub Pages"
-git push --force "$REMOTE_URL" gh-pages
-
-rm -rf "$TMPDIR"
-```
-
-```bash
-chmod +x scripts/deploy-ghpages.sh
-```
-
-`config.toml`에 타깃을 추가합니다:
+로컬 Git 체크아웃에서 `config.toml`에 배포 대상을 추가합니다. 아래 설정은
+`main` 같은 소스 브랜치에서 사이트를 빌드해 `origin`의 `gh-pages`에 게시합니다.
+게시 전용 브랜치를 만들고 GitHub 저장소의 **Settings → Pages**에서
+**Deploy from a branch**를 선택한 뒤 그 브랜치의 **/ (root)**를 지정하세요.
+[GitHub의 게시 소스 설정 문서](https://docs.github.com/ko/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 ```toml
-[[deployment.targets]]
-name = "github-pages"
-command = "scripts/deploy-ghpages.sh {source}"
-```
+[deployment]
+target = "pages"
 
-이제 빌드하고 배포합니다:
+[[deployment.targets]]
+name = "pages"
+type = "github-pages"
+remote = "origin"
+branch = "gh-pages"
+build = true
+```
 
 ```bash
-hwaro build
-hwaro deploy github-pages
-
-# 배포하지 않고 미리 보기
-hwaro deploy github-pages --dry-run
+hwaro deploy
+hwaro deploy --dry-run
 ```
 
-### GitHub Pages 설정
+빌드 결과는 `[build] output_dir`(기본 `public/`)에서 가져옵니다. 이미 빌드한
+결과를 배포하려면 `build = false`로 설정하거나 `hwaro deploy --source dist`를
+실행하세요. `--source`를 지정하면 해당 디렉터리를 바로 배포합니다.
 
-1. 저장소 **Settings** → **Pages**로 이동
-2. "Build and deployment"에서 **Deploy from a branch** 선택
-3. `gh-pages` 브랜치와 `/ (root)` 폴더 선택
-4. **Save** 클릭
+Hwaro는 기존 Git 인증 정보로 게시 브랜치에 fast-forward 푸시합니다. 출력에
+`.nojekyll`이 없으면 빈 파일을 추가하며, 출력의 `CNAME`과 숨김 파일을 포함하고
+더 이상 출력에 없는 파일은 게시 브랜치에서 제거합니다. 사용자 지정 도메인을
+사용한다면 빌드에 포함되도록 `static/CNAME`에 도메인을 적으세요. 게시 트리가
+같으면 커밋을 만들지 않습니다. 배포 중 다른 푸시로 브랜치가 업데이트되면
+`hwaro deploy`를 다시 실행하세요.
 
 ## 방법 3: 브랜치 수동 배포
 
