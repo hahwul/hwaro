@@ -82,6 +82,21 @@ describe "check-links stability regressions" do
         .should eq(["https://example.com/s?q=a&b=c#frag"])
     end
 
+    it "checks a reference definition whose destination contains a space" do
+      external_urls("[the page][id]\n\n[id]: <https://example.com/a b>\n")
+        .should eq(["https://example.com/a b"])
+    end
+
+    it "still checks a bare reference definition" do
+      external_urls("[the page][id]\n\n[id]: https://example.com/plain\n")
+        .should eq(["https://example.com/plain"])
+    end
+
+    it "does not treat an unused reference-shaped line as a link" do
+      external_urls("[Note]: /usr/bin is where the binary lives on most systems\n")
+        .should be_empty
+    end
+
     it "still ignores relative and scheme-only destinations" do
       external_urls("[r](/relative/) [m](mailto:a@b.c) [t](tel:123)")
         .should be_empty
