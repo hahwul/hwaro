@@ -160,6 +160,25 @@ describe Hwaro::Core::Build::RemoteFetch do
     end
   end
 
+  it "accepts a chunked body that also carries Content-Length" do
+    server = TCPServer.new("127.0.0.1", 0)
+    port = server.local_address.port
+    spawn do
+      if client = server.accept?
+        client.gets("\r\n\r\n")
+        client << "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nContent-Length: 100\r\n\r\n2\r\nok\r\n0\r\n\r\n"
+        client.close
+      end
+    end
+    begin
+      body, content_type, _ = Hwaro::Core::Build::RemoteFetch.fetch("http://127.0.0.1:#{port}/", {} of String => String, 1024_i64, 10.seconds)
+      body.should eq("ok")
+      content_type.should eq("application/json")
+    ensure
+      server.close
+    end
+  end
+
   it "rejects a body shorter than its Content-Length instead of treating it as complete" do
     server = TCPServer.new("127.0.0.1", 0)
     port = server.local_address.port

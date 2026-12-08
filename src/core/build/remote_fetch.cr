@@ -272,8 +272,12 @@ module Hwaro
           # as a clean end of body; a truncated payload that still parses
           # (CSV rows, a shorter JSON array) would be cached as complete. A
           # decompressed response has no Content-Length left (the stdlib drops it).
-          if declared = response.headers["Content-Length"]?.try(&.to_i64?)
-            raise FetchError.new("response truncated: received #{total} of #{declared} bytes") if total < declared
+          # A chunked body is already framed: a leftover Content-Length is not
+          # the decoded size, and rejecting it drops a complete payload.
+          unless response.headers["Transfer-Encoding"]?.try(&.downcase.includes?("chunked"))
+            if declared = response.headers["Content-Length"]?.try(&.to_i64?)
+              raise FetchError.new("response truncated: received #{total} of #{declared} bytes") if total < declared
+            end
           end
           buffer.to_s
         end
