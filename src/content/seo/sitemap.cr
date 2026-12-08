@@ -49,7 +49,9 @@ module Hwaro
           head = File.open(path) { |f| f.read_string(Math.min(f.size, INDEX_HEADER.bytesize.to_i64).to_i) }
           return 0 unless head == INDEX_HEADER
           File.read(path).scan("<sitemap>").size
-        rescue IO::Error
+        rescue IO::Error | ArgumentError
+          # A regex over invalid UTF-8 raises ArgumentError. The file is
+          # not an index this generator wrote.
           0
         end
 

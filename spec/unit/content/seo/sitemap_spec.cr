@@ -1,6 +1,29 @@
 require "../../../spec_helper"
 
 describe Hwaro::Content::Seo::Sitemap do
+  describe ".published_outputs" do
+    it "counts the parts named by a sitemap index" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "sitemap.xml")
+        File.write(path, Hwaro::Content::Seo::Sitemap::INDEX_HEADER + "  <sitemap>\n  </sitemap>\n</sitemapindex>\n")
+        config = Hwaro::Models::Config.new
+        config.sitemap.enabled = true
+        Hwaro::Content::Seo::Sitemap.published_outputs(config, dir).should eq([path, File.join(dir, "sitemap-1.xml")])
+      end
+    end
+
+    it "does not raise when an index body is not valid UTF-8" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "sitemap.xml")
+        File.write(path, Hwaro::Content::Seo::Sitemap::INDEX_HEADER)
+        File.open(path, "ab", &.write(Bytes[0xff]))
+        config = Hwaro::Models::Config.new
+        config.sitemap.enabled = true
+        Hwaro::Content::Seo::Sitemap.published_outputs(config, dir).should eq([path])
+      end
+    end
+  end
+
   describe ".generate" do
     it "generates sitemap.xml with pages" do
       Dir.mktmpdir do |dir|
