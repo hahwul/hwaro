@@ -77,7 +77,7 @@ module Hwaro
       private enum TomlContext
         Bare    # a bare value or key: inserted as TOML source
         Basic   # inside "..." or """...""": escaped
-        Literal # inside '...' or '''...''': inserted verbatim (no escapes exist)
+        Literal # inside '...' or '''...''': verbatim, unless it would end the string
       end
 
       # Substitute placeholders in a TOML document without letting a value
@@ -144,7 +144,7 @@ module Hwaro
                         else
                           TomlContext::Literal
                         end
-              io << resolve_toml(m, context, missing)
+              io << resolve_toml(m, context, missing, delimiter)
               i = m.byte_end(0)
               next
             end
@@ -158,21 +158,28 @@ module Hwaro
 
       # One placeholder's replacement: the same POSIX-shell semantics as
       # `substitute`, with an environment value escaped for a basic string.
-      private def self.resolve_toml(m : Regex::MatchData, context : TomlContext, missing : Set(String)) : String
+      private def self.resolve_toml(m : Regex::MatchData, context : TomlContext, missing : Set(String), delimiter : String) : String
         name = m[1]? || m[3]
         env_value = ENV[name]?
         if m[1]? && m[0].includes?(":-")
-          return escape_toml_value(env_value, context) if env_value && !env_value.empty?
+          return escape_toml_value(env_value, context, delimiter) if env_value && !env_value.empty?
           return m[2]? || ""
         end
         if env_value.nil?
           missing.add(name)
           return m[0]
         end
-        escape_toml_value(env_value, context)
+        escape_toml_value(env_value, context, delimiter)
       end
 
-      private def self.escape_toml_value(value : String, context : TomlContext) : String
+      private def self.escape_toml_value(value : String, context : TomlContext, delimiter : String) : String
+        if context.literal? && literal_value_breaks?(value, delimiter)
+          raise Hwaro::HwaroError.new(
+            Hwaro::Errors::HWARO_E_CONFIG,
+            "cannot insert an environment value into a literal TOML string because it would end the string",
+            "Put the placeholder in a double-quoted string so the value can be escaped.",
+          )
+        end
         return value unless context.basic?
         String.build(value.bytesize) do |io|
           value.each_char do |char|
@@ -190,6 +197,16 @@ module Hwaro
               end
             end
           end
+        end
+      end
+
+      # A literal TOML string has no escapes. A closer or, in a single-line
+      # literal, a newline lets the value change the rest of the document.
+      private def self.literal_value_breaks?(value : String, delimiter : String) : Bool
+        case delimiter
+        when "'"   then value.includes?('\'') || value.includes?('\n')
+        when "'''" then value.includes?("'''")
+        else            false
         end
       end
 
