@@ -853,4 +853,27 @@ describe "ContentValidator @/ links resolve like the build" do
   it "does not resolve a link that escapes the content directory" do
     broken_links("[a](@/../README.md)", {"../README.md" => "readme"}).size.should eq(1)
   end
+
+  # `[^\)]+` used to stop at the first `)`, so a path the build resolves
+  # (`@/docs/foo_(bar).md`) was reported broken, and the link after it was
+  # scanned from the leftover `.md)`.
+  it "accepts one level of parentheses in an internal destination" do
+    body = %([a](@/docs/foo_(bar).md) [b](<@/docs/foo_(bar).md>) [c](@/docs/foo_(bar).md "see (note)"))
+    broken_links(body, {"docs/foo_(bar).md" => target}).should be_empty
+  end
+
+  it "reports a missing parenthesized destination in full" do
+    broken_links("[a](@/docs/foo_(bar).md)").should eq(["Possible broken internal link: @/docs/foo_(bar).md"])
+  end
+
+  it "still checks the link after a parenthesized destination" do
+    broken_links("[a](@/docs/foo_(bar).md) [b](@/missing.md)", {"docs/foo_(bar).md" => target}).should eq(["Possible broken internal link: @/missing.md"])
+  end
+
+  it "still reports a parenthesized link to a draft" do
+    messages = broken_links("[a](@/docs/foo_(bar).md)", {"docs/foo_(bar).md" => "---\ntitle: D\ndraft: true\n---\n"})
+    messages.size.should eq(1)
+    messages[0].should contain("@/docs/foo_(bar).md")
+    messages[0].should contain("draft")
+  end
 end
