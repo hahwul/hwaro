@@ -339,9 +339,17 @@ module Hwaro
           # own opening quote: `["']…["']` cut `alt="Bob's dog"` at the
           # apostrophe. A lazy-load `data-src` (which the old `\bsrc=` also
           # matched) stands in for a missing `src`.
+          # Stash the image markdown across the link pass. A linked image is
+          # `[![](src)](href)`, and escaping every `](` in that body would
+          # break the image. The stash is restored before emphasis, so an
+          # alt is still visible to those passes. Author-typed `](` is not
+          # an `<img>` and is still escaped.
+          media = [] of String
           result = result.gsub(/<img\b[^>]*>/i) do |tag|
             src = attr_value(tag, "src").presence || attr_value(tag, "data-src")
-            src.nil? || src.empty? ? tag : safe_media(src, attr_value(tag, "alt") || "", image: true)
+            piece = src.nil? || src.empty? ? tag : safe_media(src, attr_value(tag, "alt") || "", image: true)
+            media << piece
+            media_placeholder(media.size - 1)
           end
 
           # Links — likewise drop a dangerous href but keep the link text.
@@ -370,6 +378,7 @@ module Hwaro
           if result.matches?(ANCHOR_CLOSE_RE)
             result = result.gsub(ANCHOR_RE) { safe_media($1, $2, image: false) }
           end
+          result = restore_media(result, media) unless media.empty?
 
           # Bold
           result = result.gsub(/<(?:strong|b)>(.*?)<\/(?:strong|b)>/mi) { emphasize($1, "**") }
@@ -531,6 +540,19 @@ module Hwaro
           "\u0000hwaro-code-#{index}\u0000"
         end
 
+        private def self.media_placeholder(index : Int32) : String
+          "\u0000hwaro-media-#{index}\u0000"
+        end
+
+        MEDIA_PLACEHOLDER_RE = /\x{0}hwaro-media-(\d+)\x{0}/
+
+        private def self.restore_media(text : String, media : Array(String)) : String
+          text.gsub(MEDIA_PLACEHOLDER_RE) do
+            index = $1.to_i?
+            index ? (media[index]? || $0) : $0
+          end
+        end
+
         CODE_PLACEHOLDER_RE = /\x{0}hwaro-code-(\d+)\x{0}/
         MORE_PLACEHOLDER    = "\u0000hwaro-more\u0000"
         MORE_TAG_RE         = /<!--more(?:\s.*?)?-->|<!--\s*more\s*-->/mi
@@ -576,13 +598,131 @@ module Hwaro
         # drop the URL and keep just the text/alt. Reuses the single source of
         # truth for URL-scheme sanitisation so imported content can never carry
         # a live `javascript:`/`vbscript:`/`file:`/non-image-`data:` reference.
+        #
+        # The label and destination are escaped the way CommonMark reads them.
+        # A raw `]` in the alt (`alt="](https://evil.example/x.png)"`) closed
+        # the label early and made the imported image point at the attacker's
+        # URL. A `)` the destination cannot balance, or whitespace, ended the
+        # URL early. Those characters are percent-encoded (angle brackets
+        # would be eaten by the later tag strip). Balanced brackets and
+        # parentheses stay as written, so ordinary links do not move.
         private def self.safe_media(url : String, text : String, image : Bool) : String
-          return text unless Hwaro::Content::Processors::InlineMarkdown.safe_url?(url)
-          image ? "![#{text}](#{url})" : "[#{text}](#{url})"
+          # One structural decode, matching the later prose pass, so
+          # `&#93;` / `&#41;` are escaped as the characters they become.
+          # `&amp;` stays for that pass (`&amp;#93;` must not unwrap into a
+          # raw bracket after this escape). The scheme check uses a full
+          # decode, or `java&#115;cript:` survives into the file.
+          text = decode_html_entities(text, decode_amp: false)
+          url = decode_html_entities(url, decode_amp: false)
+          return text unless Hwaro::Content::Processors::InlineMarkdown.safe_url?(fully_decoded(url))
+          label = escape_link_label(text)
+          dest = markdown_destination(url)
+          image ? "![#{label}](#{dest})" : "[#{label}](#{dest})"
         end
 
-        private def self.decode_html_entities(text : String) : String
+        private def self.fully_decoded(text : String) : String
+          4.times do
+            decoded = decode_html_entities(text)
+            return text if decoded == text
+            text = decoded
+          end
           text
+        end
+
+        # CommonMark ASCII punctuation. A `\` before one of these is an escape.
+        private MARKDOWN_PUNCT = {
+          '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/',
+          ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']', '^', '_', '`', '{', '|', '}', '~',
+        }
+
+        private def self.escape_link_label(text : String) : String
+          return text unless text.includes?('\\') || text.includes?(']')
+          depth = 0
+          chars = text.chars
+          String.build(text.bytesize) do |io|
+            chars.each_with_index do |char, index|
+              nxt = chars[index + 1]?
+              if char == '\\' && (nxt.nil? || MARKDOWN_PUNCT.includes?(nxt))
+                io << '\\' << char
+              elsif char == ']' && (depth.zero? || closes_link?(chars, index))
+                # A `]` followed by `(` is a CommonMark closer even when a
+                # `[` earlier in the label appeared to balance it, so
+                # `[click](https://evil.example/)` would steal the href.
+                io << '\\' << char
+                depth -= 1 if depth > 0
+              else
+                depth += 1 if char == '['
+                depth -= 1 if char == ']' && depth > 0
+                io << char
+              end
+            end
+          end
+        end
+
+        # Percent-encode a destination CommonMark would cut. A raw destination
+        # may contain parentheses only while they stay balanced, and never
+        # whitespace. Encoding (rather than `<...>`) survives the later tag
+        # strip, which would delete an angle-bracketed URL.
+        private def self.markdown_destination(url : String) : String
+          awkward_destination?(url) ? encode_awkward_destination(url) : url
+        end
+
+        # `](` starts a nested destination. Whitespace between them still counts.
+        private def self.closes_link?(chars : Array(Char), index : Int32) : Bool
+          nxt = index + 1
+          while nxt < chars.size && chars[nxt].ascii_whitespace?
+            nxt += 1
+          end
+          nxt < chars.size && chars[nxt] == '('
+        end
+
+        private def self.awkward_destination?(url : String) : Bool
+          depth = 0
+          chars = url.chars
+          chars.each_with_index do |char, index|
+            return true if breaks_destination?(char)
+            if char == '\\'
+              nxt = chars[index + 1]?
+              return true if nxt.nil? || MARKDOWN_PUNCT.includes?(nxt)
+            end
+            case char
+            when '('
+              depth += 1
+            when ')'
+              return true if depth.zero?
+              depth -= 1
+            end
+          end
+          !depth.zero?
+        end
+
+        private def self.breaks_destination?(char : Char) : Bool
+          char.ord < 0x20 || char == '\u007F' || char.ascii_whitespace? ||
+            char == '<' || char == '>'
+        end
+
+        private def self.encode_awkward_destination(url : String) : String
+          chars = url.chars
+          String.build(url.bytesize) do |io|
+            chars.each_with_index do |char, index|
+              prev = index > 0 ? chars[index - 1] : nil
+              nxt = chars[index + 1]?
+              # `\@` is an escape, so the `@` would become the userinfo
+              # separator and move the host. Encode both.
+              slash_escape = char == '\\' && (nxt.nil? || MARKDOWN_PUNCT.includes?(nxt))
+              hidden_at = char == '@' && prev == '\\'
+              if slash_escape || hidden_at || breaks_destination?(char) ||
+                 char == '(' || char == ')'
+                char.each_byte { |byte| io << '%' << "0123456789ABCDEF"[byte >> 4] << "0123456789ABCDEF"[byte & 0x0F] }
+              else
+                io << char
+              end
+            end
+          end
+        end
+
+        private def self.decode_html_entities(text : String, *, decode_amp : Bool = true) : String
+          decoded = text
             .gsub("&lt;", "<")
             .gsub("&gt;", ">")
             .gsub("&quot;", "\"")
@@ -622,10 +762,12 @@ module Hwaro
                 ""
               end
             end
-            .gsub(AMP_ENTITY, "&")
           # An encoded `&` (`&amp;`, `&#038;`, `&#x26;`) LAST: decoding it
           # first turned `&amp;lt;` (a literal "&lt;" in the source text)
-          # into a real `<` — the classic double-unescape.
+          # into a real `<` — the classic double-unescape. Link escaping
+          # skips this step so `&amp;#93;` is not peeled into a bracket
+          # the prose pass then turns into a raw `]`.
+          decode_amp ? decoded.gsub(AMP_ENTITY, "&") : decoded
         end
       end
     end

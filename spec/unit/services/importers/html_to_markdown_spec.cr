@@ -33,6 +33,78 @@ describe Hwaro::Services::Importers::HtmlToMarkdown do
       result.should eq("![Alt text](/img.png)")
     end
 
+    it "does not let an alt close the image and point it at another URL" do
+      html = %(<img src="https://ok.example/a.png" alt="](https://evil.example/x.png)" />)
+      Hwaro::Services::Importers::HtmlToMarkdown.convert(html).should eq(
+        "![\\](https://evil.example/x.png)](https://ok.example/a.png)"
+      )
+    end
+
+    it "keeps balanced brackets in link text" do
+      Hwaro::Services::Importers::HtmlToMarkdown.convert(%(<a href="/ok">see [docs]</a>)).should eq(
+        "[see [docs]](/ok)"
+      )
+    end
+
+    it "percent-encodes a destination a raw parenthesis would cut" do
+      Hwaro::Services::Importers::HtmlToMarkdown.convert("<img src=\"https://ok.example/a).png\" alt=\"x\" />").should eq(
+        "![x](https://ok.example/a%29.png)"
+      )
+    end
+
+    it "leaves a balanced parenthesis in a destination as written" do
+      url = "https://en.wikipedia.org/wiki/Ruby_(programming_language)"
+      Hwaro::Services::Importers::HtmlToMarkdown.convert(%(<img src="#{url}" alt="x" />)).should eq(
+        "![x](#{url})"
+      )
+    end
+
+    it "escapes a backslash that would eat the next punctuation" do
+      Hwaro::Services::Importers::HtmlToMarkdown.convert(%(<img src="/x.png" alt="a\\*b" />)).should eq(
+        "![a\\\\*b](/x.png)"
+      )
+    end
+
+    it "escapes a bracket that an entity would decode into" do
+      html = %(<img src="https://ok.example/a.png" alt="&#93;(https://evil.example/x.png)" />)
+      Hwaro::Services::Importers::HtmlToMarkdown.convert(html).should eq(
+        "![\\](https://evil.example/x.png)](https://ok.example/a.png)"
+      )
+    end
+
+    it "percent-encodes a parenthesis that an entity would decode into" do
+      Hwaro::Services::Importers::HtmlToMarkdown.convert(%(<img src="https://ok.example/a&#41;.png" alt="x" />)).should eq(
+        "![x](https://ok.example/a%29.png)"
+      )
+    end
+
+    it "does not let a nested markdown link steal the href" do
+      html = "<a href=\"https://ok.example/\">[click](https://evil.example/)</a>"
+      Hwaro::Services::Importers::HtmlToMarkdown.convert(html).should eq(
+        "[[click\\](https://evil.example/)](https://ok.example/)"
+      )
+    end
+
+    it "does not let a backslash move the host" do
+      html = %(<img src="https://ok.example\\@evil.example/x.png" alt="x" />)
+      Hwaro::Services::Importers::HtmlToMarkdown.convert(html).should eq(
+        "![x](https://ok.example%5C%40evil.example/x.png)"
+      )
+    end
+
+    it "percent-encodes angle brackets so the tag strip cannot retarget a link" do
+      html = %(<a href="https://<ok.example/@>evil.example/phish">click</a>)
+      result = Hwaro::Services::Importers::HtmlToMarkdown.convert(html)
+      result.should_not contain("](https://evil.example")
+      result.should contain("%3C")
+    end
+
+    it "drops a javascript scheme hidden in an entity" do
+      result = Hwaro::Services::Importers::HtmlToMarkdown.convert(%(<a href="java&#115;cript:alert(1)">Click</a>))
+      result.should eq("Click")
+      result.should_not contain("javascript:")
+    end
+
     it "converts an uppercase closing anchor tag" do
       # The anchor pass is skipped for documents with no closing tag at all,
       # and that probe has to be case-insensitive like the conversion itself.
