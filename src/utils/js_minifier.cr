@@ -284,7 +284,7 @@ module Hwaro
       # its body open a string that ran on through the file.
       REGEX_PRECEDING_KEYWORDS = Set{
         "return", "typeof", "instanceof", "in", "new", "delete", "void",
-        "throw", "case", "do", "else", "yield", "await",
+        "throw", "case", "do", "else", "yield", "await", "default", "extends",
       }
 
       # Keywords whose parenthesised head is followed by a statement.
