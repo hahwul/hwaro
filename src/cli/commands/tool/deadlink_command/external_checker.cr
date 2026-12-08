@@ -218,26 +218,11 @@ module Hwaro
             end
           end
 
-          # Structured classification via Socket::IPAddress predicates — the
-          # old string-prefix checks missed IPv4-mapped IPv6 loopback
-          # (`::ffff:127.0.0.1`) and the fe81–febf link-local range. An
-          # IPv4-mapped address is unmapped first because the stdlib
-          # predicates only classify the mapped form as loopback, not as
-          # private/link-local.
+          # Same classifier as a privacy-mode fetch. The stdlib predicates miss
+          # CGNAT, benchmarking, multicast, and IPv4 embedded in 6to4, NAT64,
+          # Teredo, and IPv4-compatible addresses.
           private def private_ip_address?(ip : Socket::IPAddress) : Bool
-            if mapped = ipv4_mapped_address(ip)
-              return private_ip_address?(mapped)
-            end
-            ip.loopback? || ip.private? || ip.link_local? || ip.unspecified?
-          end
-
-          private def ipv4_mapped_address(ip : Socket::IPAddress) : Socket::IPAddress?
-            return unless ip.family.inet6?
-            address = ip.address
-            return unless address.starts_with?("::ffff:") && address.includes?('.')
-            Socket::IPAddress.new(address.lchop("::ffff:"), 0)
-          rescue Socket::Error | ArgumentError
-            nil
+            Hwaro::Core::Build::Privacy.internal_address?(ip)
           end
         end
       end
