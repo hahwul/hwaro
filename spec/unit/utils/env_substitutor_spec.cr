@@ -208,6 +208,26 @@ describe Hwaro::Utils::EnvSubstitutor do
       toml_out.should contain("$HWARO_SPEC_TOML_UNSET_Y")
     end
 
+    it "refuses a literal value that would end the string" do
+      ENV["HWARO_SPEC_TOML_V"] = "a' # injected"
+      expect_raises(Hwaro::HwaroError, "literal TOML") do
+        Hwaro::Utils::EnvSubstitutor.substitute_toml(%(title = '${HWARO_SPEC_TOML_V}'\n))
+      end
+    ensure
+      ENV.delete("HWARO_SPEC_TOML_V")
+    end
+
+    it "keeps a literal value that does not end the string" do
+      ENV["HWARO_SPEC_TOML_V"] = "plain"
+      toml_out, _ = Hwaro::Utils::EnvSubstitutor.substitute_toml(%(title = '${HWARO_SPEC_TOML_V}'\n))
+      TOML.parse(toml_out)["title"].as_s.should eq("plain")
+      ENV["HWARO_SPEC_TOML_V"] = "it's fine"
+      toml_out, _ = Hwaro::Utils::EnvSubstitutor.substitute_toml(%(title = '''${HWARO_SPEC_TOML_V}'''\n))
+      TOML.parse(toml_out)["title"].as_s.should eq("it's fine")
+    ensure
+      ENV.delete("HWARO_SPEC_TOML_V")
+    end
+
     it "does not treat a # inside a string as a comment" do
       ENV["HWARO_SPEC_TOML_V"] = "v"
       toml_out, _ = Hwaro::Utils::EnvSubstitutor.substitute_toml(%(a = "#${HWARO_SPEC_TOML_V}"\nb = '#${HWARO_SPEC_TOML_V}'\n))
