@@ -179,6 +179,10 @@ module Hwaro::Core::Build::Phases::Initialize
         # templates' reads (Builder#record_taxonomy_render_reads) before a
         # warm build may keep the term pages they render.
         config_hash = "#{config_hash}-taxonomy-reads:1"
+        # Privacy-enabled sites rebuild once so a warm page does not keep a
+        # download that embedded an internal address in a transition prefix.
+        # Sites with privacy off keep the previous checksum.
+        config_hash = "#{config_hash}-privacy-tunnels:1" if config.privacy.enabled
         # Rebuild once after the protected-source and SVG publishing defaults
         # change, even when the source and Hwaro::VERSION have not moved.
         config_hash = "#{config_hash}-security-policy:1"

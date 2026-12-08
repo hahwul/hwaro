@@ -23,11 +23,12 @@
 #
 # The URLs fetched here come from third parties (redirects, stylesheet
 # bodies), not from the author, so every hop is vetted: a host that resolves
-# to a loopback, private, link-local, CGNAT, unspecified or multicast address
-# is refused unless `include` names it, and the connection is pinned to the
-# address that was vetted. The extension a file is published under comes
-# from a per-tag allowlist, so a fetched body can never become same-origin
-# HTML.
+# to a loopback, private, link-local, CGNAT, unspecified, multicast, or
+# transition address embedding one of those (6to4, NAT64, Teredo,
+# IPv4-compatible) is refused unless `include` names it, and the connection
+# is pinned to the address that was vetted. The extension a file is published
+# under comes from a per-tag allowlist, so a fetched body can never become
+# same-origin HTML.
 
 require "digest/sha256"
 require "html"
@@ -206,16 +207,14 @@ module Hwaro
 
         # True for an address a build must never fetch from on a third
         # party's say-so: loopback, private (RFC 1918, ULA), link-local,
-        # CGNAT, benchmarking ranges, unspecified, multicast/reserved, and IPv4-mapped forms.
+        # CGNAT, benchmarking ranges, unspecified, multicast/reserved,
+        # IPv4-mapped forms, and transition addresses that embed one of those.
         def self.internal_address?(ip : Socket::IPAddress) : Bool
           address = ip.address
           if address.starts_with?("::ffff:") && (v4 = address.lchop("::ffff:")).includes?('.')
             return internal_address?(Socket::IPAddress.new(v4, 0))
           end
-          # NAT64 (64:ff9b::/96) carries an IPv4 address in its last 32 bits.
-          if v4 = nat64_ipv4(address)
-            return internal_address?(Socket::IPAddress.new(v4, 0))
-          end
+          return true if embedded_internal?(address)
           return true if ip.loopback? || ip.private? || ip.link_local? || ip.unspecified?
           if ip.family.inet?
             a, b = address.split('.').first(2).map(&.to_i)
@@ -226,14 +225,55 @@ module Hwaro
           end
         end
 
-        private def self.nat64_ipv4(address : String) : String?
-          return unless address.downcase.starts_with?("64:ff9b::")
-          rest = address[9..]
-          return rest if rest.includes?('.')
-          words = rest.split(':')
-          return unless 1 <= words.size <= 2 && words.all?(&.matches?(/\A[0-9a-fA-F]{1,4}\z/))
-          value = words.reduce(0_u32) { |acc, w| (acc << 16) | w.to_u32(16) }
-          {value >> 24, (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff}.join('.')
+        # Crystal's `IPAddress#address` is canonical and has no dotted quad
+        # except for IPv4-mapped form, which `internal_address?` unwraps first.
+        # An embedding is internal when the IPv4 it names is internal. Local-use
+        # NAT64 is internal as a prefix: it is not routed on the public internet.
+        private def self.embedded_internal?(address : String) : Bool
+          return false unless hextets = ipv6_hextets(address)
+          # RFC 8215. The whole /48 is for a local NAT64, like RFC 1918.
+          return true if hextets[0] == 0x64 && hextets[1] == 0xff9b && hextets[2] == 1
+          ipv4s = [] of String
+          # 6to4 (RFC 3056): 2002:{ipv4}::/16.
+          ipv4s << ipv4_octets(hextets[1], hextets[2]) if hextets[0] == 0x2002
+          # Deprecated IPv4-compatible ::/96. Mapped ::ffff:0:0/96 is not this:
+          # its sixth hextet is 0xffff, and Crystal prints that form with a dotted tail.
+          ipv4s << ipv4_octets(hextets[6], hextets[7]) if hextets[0, 6].all?(&.zero?)
+          # Well-known NAT64 (RFC 6052) 64:ff9b::/96. `64:ff9b::` is 0.0.0.0;
+          # the old parser skipped that empty tail.
+          if hextets[0] == 0x64 && hextets[1] == 0xff9b && hextets[2, 4].all?(&.zero?)
+            ipv4s << ipv4_octets(hextets[6], hextets[7])
+          end
+          # Teredo (RFC 4380): server is hextets 2-3; client is 6-7 XOR 0xffff.
+          # Either side being internal is enough — the relay still reaches it.
+          if hextets[0] == 0x2001 && hextets[1] == 0
+            ipv4s << ipv4_octets(hextets[2], hextets[3])
+            ipv4s << ipv4_octets(hextets[6] ^ 0xffff, hextets[7] ^ 0xffff)
+          end
+          ipv4s.any? { |v4| internal_address?(Socket::IPAddress.new(v4, 0)) }
+        end
+
+        private def self.ipv6_hextets(address : String) : Array(Int32)?
+          return if address.includes?('.') || address.includes?(":::")
+          text = address.downcase
+          if text.includes?("::")
+            return if text.scan("::").size > 1
+            left, right = text.split("::", 2)
+            left_parts = left.empty? ? [] of String : left.split(':')
+            right_parts = right.empty? ? [] of String : right.split(':')
+            missing = 8 - left_parts.size - right_parts.size
+            return if missing < 0
+            parts = left_parts + Array.new(missing, "0") + right_parts
+          else
+            parts = text.split(':')
+            return unless parts.size == 8
+          end
+          return unless parts.size == 8 && parts.all?(&.matches?(/\A[0-9a-f]{1,4}\z/))
+          parts.map(&.to_i(16))
+        end
+
+        private def self.ipv4_octets(hi : Int32, lo : Int32) : String
+          "#{hi >> 8}.#{hi & 0xff}.#{lo >> 8}.#{lo & 0xff}"
         end
 
         @site_origins : Set(String)
@@ -545,7 +585,13 @@ module Hwaro
         private def obtain(url : String) : {String, String?, String}?
           entry = @index[url]?
           cached = entry.try { |e| read_blob(e.file) }
-          if entry && cached && Time.unix(entry.fetched_at) <= @now && @now - Time.unix(entry.fetched_at) < @privacy.cache_ttl
+          # A literal address `vet_hop` would refuse must not come back from
+          # the cache. The entry can outlive the check that first allowed it.
+          refused = false
+          if entry && cached
+            refused = refused_literal_url?(url) || refused_literal_url?(entry.final_url)
+          end
+          if entry && cached && !refused && Time.unix(entry.fetched_at) <= @now && @now - Time.unix(entry.fetched_at) < @privacy.cache_ttl
             return {cached, entry.content_type, entry.final_url}
           end
 
@@ -564,7 +610,7 @@ module Hwaro
             message
           end
 
-          if entry && cached
+          if entry && cached && !refused
             Logger.warn "[privacy] #{RemoteFetch.sanitized_url(url)}: #{reason} — using the cached copy from #{Time.unix(entry.fetched_at)}."
             return {cached, entry.content_type, entry.final_url}
           end
@@ -583,6 +629,24 @@ module Hwaro
 
         private def network_failed?(url : String) : Bool
           @mutex.synchronize { @network_failed.includes?(url) }
+        end
+
+        # True when `url`'s host is a literal IP `vet_hop` would refuse.
+        # Hosts named in `include` stay cacheable: the operator allowed them.
+        # Compared the same way as `vet_hop` (brackets stripped).
+        private def refused_literal_url?(url : String) : Bool
+          uri = parse_uri?(url)
+          return false unless uri
+          host = uri.host.to_s.downcase.lchop('[').rchop(']')
+          return false if host.empty? || @privacy.include.includes?(host)
+          # `IPAddress` rejects a zone on anything but link-local, but
+          # `Addrinfo` (what `vet_hop` uses) still returns the address.
+          literal = host
+          if cut = literal.index('%')
+            literal = literal[0, cut]
+          end
+          ip = Socket::IPAddress.new(literal, 0) rescue return false
+          Privacy.internal_address?(ip)
         end
 
         # Every hop of every privacy fetch: refuse a host that resolves to an
