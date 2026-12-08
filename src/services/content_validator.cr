@@ -314,13 +314,21 @@ module Hwaro
         names
       end
 
+      # One balanced pair of parentheses, the same shape as check-links
+      # `LINK_DEST`. Plain `([^\)]+)` stopped at the first `)`, so
+      # `[x](@/docs/foo_(bar).md)` was looked up as `@/docs/foo_(bar` and
+      # reported broken while the build resolves the real path. The loops
+      # are possessive: one JIT frame per character aborted the command on
+      # a long destination.
+      INTERNAL_LINK_RE = /(?<!!)\[([^\]]*)\]\(((?:[^()]++|\([^()]*+\))*+)\)/
+
       # Check for broken internal links (@/ prefixed) in markdown body.
       # Resolved through the build's own exact content-path lookup (see
       # InternalLinkIndex), so this agrees with both `hwaro build` and
       # `tool check-links`.
       private def check_internal_links(file_path : String, content : String, issues : Array(Issue))
         body = Utils::MarkdownCode.strip(extract_body(content))
-        body.scan(/(?<!!)\[([^\]]*)\]\(([^\)]+)\)/) do |match|
+        body.scan(INTERNAL_LINK_RE) do |match|
           raw_url = match[2].strip
           key = InternalLinkIndex.key(link_destination(match[2])) || next
           reason = link_index.unresolved_reason(key) || next
