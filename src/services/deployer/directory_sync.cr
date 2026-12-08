@@ -458,7 +458,9 @@ module Hwaro
         # open with `<` too, and `about.html` is a file, not a slug.
         ext = File.extname(path).downcase
         ext.empty? || (ext != ".html" && ext != ".htm" && head.matches?(/<!doctype\s+html|<html[\s>]/i))
-      rescue File::Error | IO::Error
+      rescue File::Error | IO::Error | ArgumentError
+        # Matching the sniff against invalid UTF-8 raises ArgumentError.
+        # That file is not a stripped HTML page.
         false
       end
 
