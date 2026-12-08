@@ -658,6 +658,15 @@ describe Hwaro::Utils::JsMinifier do
       end
     end
 
+    it "keeps a regex after default or extends" do
+      Hwaro::Utils::JsMinifier.minify("export default /a//b/;\nlast()").should contain("/a//b/")
+      Hwaro::Utils::JsMinifier.minify("export default /a//b/;\nlast()").should contain("last()")
+      Hwaro::Utils::JsMinifier.minify("class A extends /a//b/ {}\nlast()").should contain("/a//b/")
+      Hwaro::Utils::JsMinifier.minify("class A extends /a//b/ {}\nlast()").should contain("last()")
+      Hwaro::Utils::JsMinifier.minify("export default 1 / 2 // note\nw = 1").should eq("export default 1 / 2\nw = 1")
+      Hwaro::Utils::JsMinifier.minify("v = o.default / 2 // note\nw = 1").should eq("v = o.default / 2\nw = 1")
+    end
+
     it "still treats a keyword-named property or identifier before a slash as division" do
       Hwaro::Utils::JsMinifier.minify("v = o.return / 2 // note\nw = 1").should eq("v = o.return / 2\nw = 1")
       Hwaro::Utils::JsMinifier.minify("v = of / 2 // note\nw = 1").should eq("v = of / 2\nw = 1")
