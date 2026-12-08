@@ -2,11 +2,15 @@ require "compress/gzip"
 require "file_utils"
 require "digest/sha256"
 require "json"
+require "random/secure"
 require "set"
 require "uri"
 
 require "../cli/prompt"
 require "../cli/runner"
+require "../config/options/build_options"
+require "../content/hooks"
+require "../core/build/builder"
 require "../models/config"
 require "../utils/dev_marker"
 require "../utils/errors"
@@ -18,6 +22,7 @@ require "./deployer/command_target"
 require "./deployer/validation"
 require "./deployer/fs_utils"
 require "./deployer/matchers"
+require "./deployer/github_pages"
 
 module Hwaro
   module Services
@@ -77,20 +82,25 @@ module Hwaro
       end
 
       # Build a list of planned operations across all configured (or explicitly
-      # requested) targets without performing any filesystem writes or external
-      # commands. Raises the same classified errors as `#run` (missing source,
-      # no/unknown targets, bad target config, overlap, delete cap) so
-      # `hwaro deploy --dry-run --json` fails the same way a real deploy
-      # would instead of reporting an empty plan.
+      # requested) targets without building, writing files or contacting a
+      # remote. GitHub Pages plans show the steps; local sync plans can also
+      # report individual file changes and check the delete cap.
       def plan(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Array(PlannedOp)
         ops = [] of PlannedOp
-        deployment, source_dir, target_names = load_deploy_inputs(options, config)
+        config, source_dir, target_names = load_deploy_inputs(options, config)
+        deployment = config.deployment
         targets = resolve_targets!(target_names, deployment)
         warn_deployment_config(deployment)
-        effective = EffectiveOptions.new(deployment, options)
+        effective = EffectiveOptions.new(config, options)
         matchers = compile_matchers(deployment)
 
         targets.each do |target|
+          if pages = target.github_pages
+            ops.concat(classify_io_errors(target) { plan_github_pages(target, pages, source_dir, effective, deployment) })
+            next
+          end
+
+          require_source_dir!(source_dir)
           if command = target.command
             warn_unapplied_target_options(target)
             warn_unapplied_matchers(target, deployment)
@@ -172,7 +182,8 @@ module Hwaro
       # caller can emit a top-level error payload (shape unchanged).
       def deploy_structured(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Array(DeployResult)
         results = [] of DeployResult
-        deployment, source_dir, target_names = load_deploy_inputs(options, config)
+        config, source_dir, target_names = load_deploy_inputs(options, config)
+        deployment = config.deployment
         warn_deployment_config(deployment)
 
         targets = target_names.compact_map do |name|
@@ -189,7 +200,7 @@ module Hwaro
           end
         end
 
-        effective = EffectiveOptions.new(deployment, options)
+        effective = EffectiveOptions.new(config, options)
 
         targets.each do |target|
           results << deploy_target_structured(target, source_dir, effective, deployment)
@@ -261,16 +272,16 @@ module Hwaro
       # Load the config and resolve the source directory and requested target
       # names — the shared opening of `#plan`, `#run` and
       # `#deploy_structured`, raising the same classified errors for each.
-      private def load_deploy_inputs(options : Config::Options::DeployOptions, config : Models::Config?) : {Models::DeploymentConfig, String, Array(String)}
+      private def load_deploy_inputs(options : Config::Options::DeployOptions, config : Models::Config?) : {Models::Config, String, Array(String)}
         config ||= Models::Config.load(env: options.env)
         deployment = config.deployment
 
         source_dir = resolve_source_dir(options, deployment)
-        require_source_dir!(source_dir)
-
         target_names = resolve_target_names(options, deployment)
+        builds_pages = options.source_dir.nil? && target_names.any? { |name| deployment.target_named(name).try(&.github_pages).try(&.build) }
+        require_source_dir!(source_dir) unless builds_pages
         require_target_names!(target_names)
-        {deployment, source_dir, target_names}
+        {config, source_dir, target_names}
       end
 
       private def warn_deployment_config(deployment : Models::DeploymentConfig) : Nil
@@ -294,6 +305,12 @@ module Hwaro
         structured : Bool = true,
         counts : TargetCounts = TargetCounts.new,
       ) : {Bool, TargetCounts}
+        if pages = target.github_pages
+          classify_io_errors(target) { deploy_github_pages(target, pages, source_dir, effective, deployment, counts) }
+          return {true, counts}
+        end
+
+        require_source_dir!(source_dir)
         if command = target.command
           warn_unapplied_matchers(target, deployment)
           ok = deploy_via_command(target, source_dir, command, effective)
@@ -325,11 +342,12 @@ module Hwaro
       end
 
       def run(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Bool
-        deployment, source_dir, target_names = load_deploy_inputs(options, config)
+        config, source_dir, target_names = load_deploy_inputs(options, config)
+        deployment = config.deployment
         targets = resolve_targets!(target_names, deployment)
         warn_deployment_config(deployment)
 
-        effective = EffectiveOptions.new(deployment, options)
+        effective = EffectiveOptions.new(config, options)
 
         # All failure paths inside a target deploy raise HwaroError, so the
         # loop body either completes or the error propagates up to the
@@ -350,7 +368,15 @@ module Hwaro
         getter force : Bool
         getter max_deletes : Int32
 
-        def initialize(deployment : Models::DeploymentConfig, options : Config::Options::DeployOptions)
+        getter env : String?
+        getter config : Models::Config
+        getter pages_build_dir : String?
+        property pages_built : Bool = false
+
+        def initialize(@config : Models::Config, options : Config::Options::DeployOptions)
+          deployment = @config.deployment
+          @env = options.env
+          @pages_build_dir = options.source_dir.nil? ? (@config.build.output_dir || "public") : nil
           @confirm = options.confirm.nil? ? deployment.confirm : options.confirm.as(Bool)
           @dry_run = options.dry_run.nil? ? deployment.dry_run : options.dry_run.as(Bool)
           @force = options.force.nil? ? deployment.force : options.force.as(Bool)

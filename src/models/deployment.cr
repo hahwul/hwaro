@@ -20,6 +20,16 @@ module Hwaro
       end
     end
 
+    record GitHubPagesTarget, remote : String, branch : String, build : Bool do
+      def ref : String
+        "refs/heads/#{branch}"
+      end
+
+      def destination : String
+        "#{remote}:#{ref}"
+      end
+    end
+
     class DeploymentTarget
       property name : String
       property url : String
@@ -27,6 +37,7 @@ module Hwaro
       property exclude : String?
       property strip_index_html : Bool
       property command : String?
+      property github_pages : GitHubPagesTarget? = nil
 
       def initialize
         @name = ""

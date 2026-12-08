@@ -32,9 +32,9 @@ The camelCase spellings `dryRun`, `maxDeletes` and `source` (for
 `source_dir`) are read as well, as are `URL` and `stripIndexHTML` on a target
 and `cacheControl` and `contentType` on a matcher.
 
-`max_deletes` bounds the **built-in** `file://` sync only. Command targets
-(`s3://`, `gs://`, `az://`, or an explicit `command`) delete through the
-external tool's own flags, which hwaro cannot count in advance.
+`max_deletes` applies to local directory and GitHub Pages targets. Command
+targets (`s3://`, `gs://`, `az://`, or an explicit `command`) set deletion
+limits through the external tool.
 
 A deploy also refuses outright when the source directory is empty, or when
 `include`/`exclude` selected no files while the destination still holds
@@ -75,6 +75,40 @@ url = "s3://my-bucket"
 command = "aws s3 sync {source}/ {url} --delete --exclude '.git/*'"
 # Custom command overrides auto-generation
 ```
+
+### GitHub Pages branch target
+
+```toml
+[[deployment.targets]]
+name = "pages"
+type = "github-pages"
+remote = "origin"
+branch = "gh-pages"
+build = true
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| remote | "origin" | Configured Git remote with one push URL |
+| branch | "gh-pages" | Existing branch that publishes from its root |
+| build | false | Run a production build using the selected environment, then publish its output |
+
+With `build = true`, the source is `[build] output_dir` (default `public`).
+With `build = false`, it is `[deployment] source_dir` or its usual fallback.
+`--source DIR` takes precedence and skips the build. The target publishes
+the output tree as a snapshot. It omits symlinks inside the tree, version
+control metadata, Hwaro's internal state, and dotenv secrets.
+`url`, `path`, `command`, `include`, `exclude`, and `strip_index_html`
+are for other target types. Deployment matchers have no effect here.
+
+`--dry-run` shows the destination and planned actions without building
+or contacting the remote. With `--json`, this is a `build` operation
+when enabled, followed by a `publish` operation. The live deploy
+fetches the branch, compares its tree with the output, and enforces
+`max_deletes` before committing. `--force` permits an empty source
+and still uses a fast-forward push. [GitHub Pages setup](/deploy/github-pages/#method-2-deploy-via-hwaro-deploy)
+
+### URL and command targets
 
 **Auto-generated commands by URL scheme:**
 

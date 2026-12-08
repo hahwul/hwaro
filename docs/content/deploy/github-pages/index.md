@@ -117,56 +117,40 @@ base_url = "https://username.github.io/repo"
 
 ## Method 2: Deploy via `hwaro deploy`
 
-Create a deploy script `scripts/deploy-ghpages.sh`:
-
-```bash
-#!/bin/bash
-set -e
-
-SOURCE_DIR="${1:?Usage: deploy-ghpages.sh <source-dir>}"
-REMOTE_URL=$(git remote get-url origin)
-TMPDIR=$(mktemp -d)
-
-cp -r "$SOURCE_DIR"/. "$TMPDIR"
-touch "$TMPDIR/.nojekyll"
-
-cd "$TMPDIR"
-git init -b gh-pages
-git add -A
-git commit -m "Deploy to GitHub Pages"
-git push --force "$REMOTE_URL" gh-pages
-
-rm -rf "$TMPDIR"
-```
-
-```bash
-chmod +x scripts/deploy-ghpages.sh
-```
-
-Add the target to `config.toml`:
+Add the target to `config.toml` in your local Git checkout. This example
+builds from your source branch, such as `main`, and publishes to `gh-pages`
+on `origin`. Create a dedicated publishing branch and select it in your
+repository's **Settings → Pages** under **Deploy from a branch**, using
+the **/ (root)** folder. [GitHub publishing source settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 ```toml
-[[deployment.targets]]
-name = "github-pages"
-command = "scripts/deploy-ghpages.sh {source}"
-```
+[deployment]
+target = "pages"
 
-Then build and deploy:
+[[deployment.targets]]
+name = "pages"
+type = "github-pages"
+remote = "origin"
+branch = "gh-pages"
+build = true
+```
 
 ```bash
-hwaro build
-hwaro deploy github-pages
-
-# Preview without deploying
-hwaro deploy github-pages --dry-run
+hwaro deploy
+hwaro deploy --dry-run
 ```
 
-### Configure GitHub Pages
+The build uses `[build] output_dir` (default `public/`). To publish an
+already-built site, set `build = false` or run `hwaro deploy --source dist`.
+An explicit `--source` publishes that directory directly.
 
-1. Go to repository **Settings** → **Pages**
-2. Under "Build and deployment", select **Deploy from a branch**
-3. Choose `gh-pages` branch, `/ (root)` folder
-4. Click **Save**
+Hwaro uses your existing Git credentials and pushes a fast-forward
+update. It adds an empty `.nojekyll` if needed, carries over `CNAME` and
+other generated dotfiles, and deletes paths missing from the output.
+If you use a custom domain, put it in `static/CNAME` so it is included
+in every build. If the publishing tree already matches, Hwaro skips the
+commit. If another push updates the branch during deployment, run
+`hwaro deploy` again.
 
 ## Method 3: Manual Branch Deploy
 

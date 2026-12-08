@@ -877,14 +877,14 @@ module Hwaro
         # Returns false when the build failed without raising (pre-hook
         # failure or a phase abort) — the serve watcher branches on this to
         # surface the failure instead of live-reloading onto a broken site.
-        def run(options : Config::Options::BuildOptions) : Bool
+        def run(options : Config::Options::BuildOptions, config : Models::Config? = nil) : Bool
           @render_workers = options.workers
           # Load config once and reuse throughout the build.
           # `Models::Config.load` raises `HwaroError(HWARO_E_CONFIG)` directly
           # for missing files and TOML parse failures, so callers (and
           # `--json` consumers) can branch on HWARO_E_CONFIG without the
           # build pipeline rewrapping the exception.
-          config = Models::Config.load(env: options.env)
+          config ||= Models::Config.load(env: options.env)
           # Before anything is written: a cold build wipes the output first.
           config.require_resolved_base_url!(options.base_url)
           @config = config

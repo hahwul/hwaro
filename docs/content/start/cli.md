@@ -532,7 +532,9 @@ hwaro serve --header "X-Custom: foo" --header "Cache-Control: no-store"
 
 ### deploy
 
-Deploy the generated site to configured targets.
+Deploy the generated site to configured targets. A GitHub Pages target
+with `build = true` builds and publishes in one command.
+[GitHub Pages setup](/deploy/github-pages/)
 
 ```bash
 hwaro deploy [target ...]
@@ -564,14 +566,14 @@ cannot reconcile:
   never interpolates `{source}` is exempt, since it does not read the
   source at all.
 - `--max-deletes` caps the delete pass (256 by default; any negative value
-  disables it). It applies to the built-in `file://` sync only; a command
-  target's own `--delete` flag is not bounded by it.
+  disables it). It applies to the built-in directory sync and GitHub Pages.
+  Command targets set deletion limits through their external tools.
 - Symlinks at the destination are never written or deleted *through*. A link
   standing where a file or directory belongs is replaced; a stale one is
   unlinked without touching what it points at.
-- Source symlinks are followed when their targets resolve within the project
-  or the resolved source directory; links escaping both are skipped. This also
-  supports a `public/` symlink to an external deploy directory.
+- The directory sync follows source symlinks that resolve within the project
+  or source directory. GitHub Pages skips links inside the source tree.
+  Both accept a `public/` symlink to an external output directory.
 - `--json` is non-interactive: combining it with `--confirm` fails instead of
   writing a prompt into the JSON document.
 - A command whose template contains shell metacharacters (`|`, `;`, `&`,
