@@ -89,6 +89,12 @@ describe "Sass unit conversion" do
     compile_source(%(@use "sass:math";\no { c: math.compatible(1px, 1in); })).should contain("c: true;")
   end
 
+  it "renders calc(NaN) when math.min or math.max sees NaN" do
+    css = compile_source(%(@use "sass:math";\no { a: math.min(math.pow(-1, 0.5), 1); b: math.max(math.pow(-8, 0.5), 1); }))
+    css.should contain("a: calc(NaN);")
+    css.should contain("b: calc(NaN);")
+  end
+
   it "converts in math.div and min/max" do
     css = compile_source(%(@use "sass:math";\no { a: math.div(1in, 96px); b: math.min(1in, 50px); c: math.max(1s, 500ms); }))
     css.should contain("a: 1;")
