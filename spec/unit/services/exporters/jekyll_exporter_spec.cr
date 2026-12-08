@@ -578,6 +578,121 @@ describe Hwaro::Services::Exporters::JekyllExporter do
       end
     end
 
+    # Jekyll's Psych reads a bare `12:30` as the integer 45000. Crystal's
+    # emitter does not quote it, so the string has to be quoted here.
+    it "quotes a clock string so Jekyll does not read it as a number" do
+      Dir.mktmpdir do |dir|
+        content_dir = File.join(dir, "content")
+        output_dir = File.join(dir, "export")
+        FileUtils.mkdir_p(File.join(content_dir, "posts"))
+        File.write(File.join(content_dir, "posts", "post.md"), <<-'TOML'
+          +++
+          title = "Post"
+          date = "2024-01-01"
+          clock = "12:30"
+          starts = ["1:05", "9:00"]
+          flag = "y"
+          ratio = "1:2.5"
+          underscored = "1_2:30"
+          trailing = "1:2."
+          pair = "99:99"
+          dotus = "12:30._"
+          blanks = "1:2.__"
+          frac = "5:0:0._1"
+          note = "hello\n\n  clock: 12:30\n\n  "
+          [meta]
+          when = "3:15"
+          name = "ada"
+          [bio]
+          note = "a: b\nc: d"
+          [[slots]]
+          name = "dawn"
+          when = "6:00"
+          +++
+
+          Body
+          TOML
+        )
+
+        exporter = Hwaro::Services::Exporters::JekyllExporter.new
+        options = Hwaro::Config::Options::ExportOptions.new(target_type: "jekyll", content_dir: content_dir, output_dir: output_dir)
+        exporter.run(options)
+
+        content = File.read(Dir.glob(File.join(output_dir, "_posts", "*.md")).first)
+        content.should contain(%(clock: "12:30"))
+        content.should contain(%(- "1:05"))
+        content.should contain(%(- "9:00"))
+        content.should contain(%(when: "3:15"))
+        content.should contain("name: ada")
+        content.should contain("name: dawn")
+        content.should contain(%(when: "6:00"))
+        content.should contain(%(ratio: "1:2.5"))
+        content.should contain(%(underscored: "1_2:30"))
+        content.should contain(%(trailing: "1:2."))
+        content.should contain("pair: 99:99")
+        content.should_not contain(%(pair: "99:99"))
+        content.should contain(%(dotus: "12:30._"))
+        content.should contain(%(blanks: "1:2.__"))
+        content.should contain(%(frac: "5:0:0._1"))
+        content.should contain("flag: y")
+        content.should_not contain("flag: \"y\"")
+
+        parsed = YAML.parse(content.match!(/\A---\n(.*?)\n---/m)[1])
+        parsed["clock"].as_s.should eq("12:30")
+        parsed["ratio"].as_s.should eq("1:2.5")
+        parsed["underscored"].as_s.should eq("1_2:30")
+        parsed["trailing"].as_s.should eq("1:2.")
+        parsed["pair"].as_s.should eq("99:99")
+        parsed["dotus"].as_s.should eq("12:30._")
+        parsed["blanks"].as_s.should eq("1:2.__")
+        parsed["frac"].as_s.should eq("5:0:0._1")
+        parsed["flag"].as_s.should eq("y")
+        parsed["note"].as_s.should eq("hello\n\n  clock: 12:30\n\n  ")
+        parsed["bio"]["note"].as_s.should eq("a: b\nc: d")
+        parsed["slots"][0]["name"].as_s.should eq("dawn")
+        parsed["slots"][0]["when"].as_s.should eq("6:00")
+      end
+    end
+
+    # A chopped scalar document turned a nested null into the string "---"
+    # and made a multiline key illegal YAML. Libyaml has to emit both.
+    it "keeps a nested null and a multiline passthrough key" do
+      Dir.mktmpdir do |dir|
+        content_dir = File.join(dir, "content")
+        output_dir = File.join(dir, "export")
+        FileUtils.mkdir_p(File.join(content_dir, "posts"))
+        long = "custom field " * 8
+        source = String.build do |io|
+          io.puts "---"
+          io.puts "title: Post"
+          io.puts "date: \"2024-01-01\""
+          io.puts "\"a: b\\nc\": kept"
+          io.puts "#{long.inspect}: x"
+          io.puts "extra:"
+          io.puts "  note:"
+          io.puts "  items:"
+          io.puts "    -"
+          io.puts "---"
+          io.puts
+          io.puts "Body"
+        end
+        File.write(File.join(content_dir, "posts", "post.md"), source)
+
+        exporter = Hwaro::Services::Exporters::JekyllExporter.new
+        options = Hwaro::Config::Options::ExportOptions.new(target_type: "jekyll", content_dir: content_dir, output_dir: output_dir)
+        exporter.run(options)
+
+        content = File.read(Dir.glob(File.join(output_dir, "_posts", "*.md")).first)
+        content.should_not contain("note: \"---\"")
+        content.should_not contain("note: ---")
+        parsed = YAML.parse(content.match!(/\A---\n(.*?)\n---/m)[1])
+        parsed["extra"]["note"].raw.should be_nil
+        parsed["extra"]["items"][0].raw.should be_nil
+        parsed["a: b\nc"].as_s.should eq("kept")
+        parsed[long].as_s.should eq("x")
+      end
+    end
+
     it "does not double the date prefix for already-prefixed sources" do
       Dir.mktmpdir do |dir|
         content_dir = File.join(dir, "content")

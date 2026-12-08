@@ -335,7 +335,55 @@ module Hwaro
           end
           return if leftovers.empty?
 
-          YAML::Any.new(leftovers).to_yaml.lchop("---\n").chomp
+          # Crystal's emitter leaves a whole-value `12:30` bare, and Jekyll's
+          # YAML 1.1 loader reads that as a sexagesimal integer. Quote only
+          # those string nodes, through libyaml, so a nested null stays null
+          # and a multiline key stays an explicit key.
+          emit_passthrough(YAML::Any.new(leftovers))
+        end
+
+        # Psych's sexagesimal (scalar_scanner.rb): ASCII hours, one or two
+        # groups of 0–59, optional fraction that may be only underscores.
+        # `99:99` and `12:30:60` do not match — Psych already keeps them strings.
+        SEXAGESIMAL_VALUE = /\A[+-]?[0-9][0-9_]*(?::[0-5]?[0-9]){1,2}(?:\.[0-9_]*)?\z/
+
+        private def emit_passthrough(value : YAML::Any) : String
+          nodes = YAML::Nodes::Builder.new
+          emit_yaml_node(nodes, value)
+          yaml = YAML.build do |builder|
+            nodes.document.to_yaml(builder)
+          end.chomp
+          if yaml.starts_with?("---\n")
+            yaml.lchop("---\n")
+          elsif yaml.starts_with?("--- ")
+            yaml.lchop("--- ")
+          else
+            yaml
+          end
+        end
+
+        private def emit_yaml_node(yaml : YAML::Nodes::Builder, value : YAML::Any) : Nil
+          case raw = value.raw
+          when Hash(YAML::Any, YAML::Any)
+            yaml.mapping do
+              raw.each do |key, child|
+                emit_yaml_node(yaml, key)
+                emit_yaml_node(yaml, child)
+              end
+            end
+          when Array(YAML::Any)
+            yaml.sequence do
+              raw.each { |child| emit_yaml_node(yaml, child) }
+            end
+          when String
+            if raw.matches?(SEXAGESIMAL_VALUE)
+              yaml.scalar(raw, style: YAML::ScalarStyle::DOUBLE_QUOTED)
+            else
+              raw.to_yaml(yaml)
+            end
+          else
+            raw.to_yaml(yaml)
+          end
         end
 
         # Map a Hwaro content path to its Jekyll-conventional destination.
