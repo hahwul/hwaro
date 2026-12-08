@@ -108,14 +108,19 @@ describe "check-links stability regressions" do
       cmd = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new
       {"::ffff:127.0.0.1", "::ffff:192.168.1.5", "::ffff:10.0.0.1",
        "fe81::1", "febf::1", "fd00::1", "127.0.0.1", "10.1.1.1",
-       "192.168.0.9", "172.20.1.1", "169.254.1.1", "::", "0.0.0.0", "::1"}.each do |addr|
+       "192.168.0.9", "172.20.1.1", "169.254.1.1", "::", "0.0.0.0", "::1",
+       "100.64.0.1", "224.0.0.1", "192.0.0.1", "198.18.0.1", "2001:2::1",
+       "64:ff9b::", "64:ff9b::c0a8:1", "2002:c0a8:1::", "::c0a8:1",
+       "64:ff9b:1::", "2001:0:c0a8:1::"}.each do |addr|
         cmd.stability_private_ip_for_test?(Socket::IPAddress.new(addr, 0)).should be_true
       end
     end
 
     it "leaves public addresses alone" do
       cmd = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new
-      {"8.8.8.8", "93.184.216.34", "2607:f8b0::1", "172.15.0.1", "172.32.0.1"}.each do |addr|
+      {"8.8.8.8", "93.184.216.34", "2607:f8b0::1", "172.15.0.1", "172.32.0.1",
+       "100.63.255.255", "100.128.0.1", "198.20.0.0", "64:ff9b::808:808",
+       "2002:808:808::", "::808:808", "ff::1"}.each do |addr|
         cmd.stability_private_ip_for_test?(Socket::IPAddress.new(addr, 0)).should be_false
       end
     end
