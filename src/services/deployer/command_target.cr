@@ -63,6 +63,7 @@ module Hwaro
         # bare placeholder gets, so a `%` a value brought in is judged too.
         risky = DANGEROUS_SHELL_PATTERNS.matches?(command) ||
                 (quoted_placeholder?(command) && DANGEROUS_SHELL_PATTERNS.matches?(expanded)) ||
+                quoted_value_breakout?(command, source_dir, target) ||
                 ({{ flag?(:windows) }} && expanded.count('%') > command.count('%'))
         if !effective.force && risky
           Logger.warn "Deploy command contains shell metacharacters (pipes, redirects, subshells, etc.)."
@@ -212,6 +213,71 @@ module Hwaro
           end
         end
         false
+      end
+
+      # shell_escape wraps the value in single quotes. Inside `"…"`, those
+      # quotes are ordinary characters, so a `"` in the value ends the
+      # template quotes. Inside `'…'`, the escape's opening quote closes
+      # the template quote and the value is inserted bare, so a newline
+      # or a redirection is a new command. A bare `{source}` is not
+      # checked here. Pipes and `$()` already match the expanded text.
+      private def quoted_value_breakout?(command : String, source_dir : String, target : Models::DeploymentTarget) : Bool
+        quote = nil.as(Char?)
+        escaped = false
+        command.each_char_with_index do |char, idx|
+          if escaped
+            escaped = false
+            # Double quotes only escape $, `, ", \, and newline. `\{url}`
+            # is still a placeholder, and expand_placeholders replaces it.
+            if char == '{' && quote == '"' && double_quoted_breakout?(command, idx, source_dir, target)
+              return true
+            end
+            next
+          end
+          case char
+          when '\\'
+            escaped = quote != '\''
+          when '\'', '"'
+            if quote.nil?
+              quote = char
+            elsif quote == char
+              quote = nil
+            end
+          when '{'
+            if quote == '"' && double_quoted_breakout?(command, idx, source_dir, target)
+              return true
+            elsif quote == '\'' && single_quoted_breakout?(command, idx, source_dir, target)
+              return true
+            end
+          end
+        end
+        false
+      end
+
+      private def double_quoted_breakout?(command : String, idx : Int32, source_dir : String, target : Models::DeploymentTarget) : Bool
+        COMMAND_PLACEHOLDERS.each do |name|
+          next unless command[idx + 1, name.size + 1] == "#{name}}"
+          return placeholder_raw_value(name, source_dir, target).includes?('"')
+        end
+        false
+      end
+
+      private def single_quoted_breakout?(command : String, idx : Int32, source_dir : String, target : Models::DeploymentTarget) : Bool
+        COMMAND_PLACEHOLDERS.each do |name|
+          next unless command[idx + 1, name.size + 1] == "#{name}}"
+          value = placeholder_raw_value(name, source_dir, target)
+          return value.includes?('\n') || value.includes?('<') || value.includes?('>')
+        end
+        false
+      end
+
+      private def placeholder_raw_value(name : String, source_dir : String, target : Models::DeploymentTarget) : String
+        case name
+        when "source" then command_source(source_dir)
+        when "url"    then target.url
+        when "target" then target.name
+        else               ""
+        end
       end
 
       # A command target only reads the deploy source if its template
