@@ -364,22 +364,32 @@ module Hwaro
             no_kwargs!("math.min", kwargs)
             arity!("min", args, 1, Int32::MAX)
             numbers = args.map { |a| number!("min", a) }
-            base = same_units!("min", numbers)
-            # Return the winning operand as-is. Stamping the first non-empty
-            # unit seen across all args onto the winner fabricates a unit
-            # the result never had: `min(1, 2px)` is `1`, not `1px`.
-            # Convertible units compare in a common basis (`min(1in, 50px)`
-            # is `50px`).
-            winner = numbers.min_by { |n| comparable_value(n, base) }
-            Number.new(winner.value, winner.unit)
+            # Crystal raises ArgumentError when min_by compares NaN.
+            # `math.pow(-1, 0.5)` is NaN and already renders as calc(NaN).
+            if numbers.any?(&.value.nan?)
+              Number.new(Float64::NAN, "")
+            else
+              base = same_units!("min", numbers)
+              # Return the winning operand as-is. Stamping the first non-empty
+              # unit seen across all args onto the winner fabricates a unit
+              # the result never had: `min(1, 2px)` is `1`, not `1px`.
+              # Convertible units compare in a common basis (`min(1in, 50px)`
+              # is `50px`).
+              winner = numbers.min_by { |n| comparable_value(n, base) }
+              Number.new(winner.value, winner.unit)
+            end
           end,
           "max" => Fn.new do |args, kwargs|
             no_kwargs!("math.max", kwargs)
             arity!("max", args, 1, Int32::MAX)
             numbers = args.map { |a| number!("max", a) }
-            base = same_units!("max", numbers)
-            winner = numbers.max_by { |n| comparable_value(n, base) }
-            Number.new(winner.value, winner.unit)
+            if numbers.any?(&.value.nan?)
+              Number.new(Float64::NAN, "")
+            else
+              base = same_units!("max", numbers)
+              winner = numbers.max_by { |n| comparable_value(n, base) }
+              Number.new(winner.value, winner.unit)
+            end
           end,
           "clamp" => Fn.new do |args, kwargs|
             args = args_with_kwargs("math.clamp", args, kwargs, %w[min number max])
