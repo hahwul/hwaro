@@ -233,7 +233,9 @@ module Hwaro
           # CommonMark only treats such a line as a definition when a matching
           # reference exists, so requiring one removes the whole false-positive
           # class rather than blacklisting shapes.
-          REFERENCE_DEFINITION_RE = /^ {0,3}\[([^\]\n]+)\]:[ \t]*(\S+)/m
+          # An angle-bracket destination may contain spaces (`</my page.md>`).
+          # `\S+` stops at the first space, so that destination was never checked.
+          REFERENCE_DEFINITION_RE = /^ {0,3}\[([^\]\n]+)\]:[ \t]*(<[^>\n]*>|\S+)/m
 
           # `[text][label]`, `[label][]`, and the shortcut form `[label]` — the
           # last excluding anything followed by `(`, `[` or `:`, which is an
@@ -258,12 +260,17 @@ module Hwaro
               label = match[1]
               next if label.starts_with?('^')
               next unless used.includes?(label.strip.downcase)
-              dest = match[2]
-              dest = dest[1..-2] if dest.starts_with?('<') && dest.ends_with?('>')
+              raw = match[2]
+              dest = raw
+              if raw.starts_with?('<') && raw.ends_with?('>')
+                dest = raw[1..-2]
+              end
               next unless dest.starts_with?('#') || dest.starts_with?('/') || dest.starts_with?("./") ||
                           dest.starts_with?("../") || dest.starts_with?("@/") ||
                           dest =~ /\A[a-z][a-z0-9+.\-]*:/i
-              yield dest
+              # Keep the brackets. `markdown_link_target` unwraps them after
+              # the title, so a space inside survives.
+              yield raw
             end
           end
         end
