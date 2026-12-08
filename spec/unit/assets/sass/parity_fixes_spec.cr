@@ -348,6 +348,26 @@ describe "Sass dart parity fixes" do
       value_of("min(0 / 0, 8)").should eq("min(0 / 0, 8)")
     end
 
+    # `NaN < x` is false, so min/max/clamp inside calc() kept the first
+    # finite operand (`calc(min(1, 0/0))` folded to `1`). A NaN argument
+    # has to decline the fold; Infinity still compares and may fold.
+    it "does not fold calc min, max, or clamp onto a finite NaN sibling" do
+      value_of("calc(min(1, 0/0))").should eq("calc(min(1, 0/0))")
+      value_of("calc(min(0/0, 1))").should eq("calc(min(0/0, 1))")
+      value_of("calc(max(1, 0/0))").should eq("calc(max(1, 0/0))")
+      value_of("calc(max(0/0, 1))").should eq("calc(max(0/0, 1))")
+      value_of("calc(clamp(1, 2, 0/0))").should eq("calc(clamp(1, 2, 0/0))")
+      value_of("calc(clamp(0/0, 1, 2))").should eq("calc(clamp(0/0, 1, 2))")
+      value_of("calc(clamp(1, 0/0, 2))").should eq("calc(clamp(1, 0/0, 2))")
+      value_of("calc(min(1px, 2px, 0/0))").should eq("calc(min(1px, 2px, 0/0))")
+      value_of("calc(min(2, 1))").should eq("1")
+      value_of("calc(min(5, 2px))").should eq("2px")
+      value_of("calc(max(2px, 1px))").should eq("2px")
+      value_of("calc(clamp(96px, 1in, 200px))").should eq("96px")
+      value_of("calc(min(1px, 1px / 0))").should eq("1px")
+      value_of("min(2px, 1px)").should eq("1px")
+    end
+
     it "matches dart's per-request extend insertion order" do
       # dart-sass 1.103 (verified): each request inserts directly after
       # the extended selector, so the LATER extender lands first.
