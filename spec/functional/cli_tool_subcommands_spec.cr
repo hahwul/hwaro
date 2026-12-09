@@ -1364,6 +1364,107 @@ describe "hwaro tool urls" do
   end
 end
 
+describe "hwaro tool explain-template" do
+  it "uses the render resolver for a cascade, explicit template, and section fallback" do
+    with_initialized_project do |project_dir|
+      content = File.join(project_dir, "content", "guide")
+      Dir.mkdir(content)
+      File.write(File.join(project_dir, "config.toml"), %(title = "Test"\nbase_url = "https://example.org/repo"\n))
+      File.write(File.join(content, "_index.md"), <<-TOML)
+        +++
+        title = "Guide"
+        page_template = "parent"
+        [cascade]
+        template = "inherited"
+        +++
+        TOML
+      File.write(File.join(content, "inside.md"), %(+++\ntitle = "Inside"\n+++\nBody.))
+      File.write(File.join(content, "explicit.md"), %(+++\ntitle = "Explicit"\ntemplate = "missing"\n+++\nBody.))
+      File.write(File.join(content, "preview.md"), %(+++\ntitle = "Preview"\ndraft = true\n+++\nBody.))
+      File.write(File.join(project_dir, "config.preview.toml"), "[build]\ndrafts = true\n")
+      templates = File.join(project_dir, "templates")
+      File.write(File.join(templates, "inherited.html"), "<main>Inherited layout {{ content }}</main>")
+      File.write(File.join(templates, "parent.jinja"), "<main>Section default {{ content }}</main>")
+
+      args = %w[tool explain-template --json]
+      status, output, _ = run_hwaro(args + ["https://example.org/repo/guide/inside/"], chdir: project_dir)
+      status.success?.should be_true
+      report = JSON.parse(output)
+      report["url"].as_s.should eq("/repo/guide/inside/")
+      report["selected"]["file"].as_s.should eq("templates/inherited.html")
+      report["selected"]["source"].as_s.should contain("content/guide/_index.md ([cascade])")
+      Dir.exists?(File.join(project_dir, "public")).should be_false
+
+      status, output, _ = run_hwaro(args + ["content/guide/explicit.md"], chdir: project_dir)
+      status.success?.should be_true
+      report = JSON.parse(output)
+      report["candidates"].as_a.first["available"].as_bool.should be_false
+      report["candidates"].as_a.first["source"].as_s.should contain("(front matter)")
+      report["selected"]["reason"].as_s.should eq("page_template")
+      report["selected"]["file"].as_s.should eq("templates/parent.jinja")
+
+      status, output, _ = run_hwaro(args + ["--env", "preview", "/repo/guide/preview/"], chdir: project_dir)
+      status.success?.should be_true
+      JSON.parse(output)["selected"]["name"].as_s.should eq("inherited")
+
+      %w[https://example.org/guide/inside/ https://example.org:9443/repo/guide/inside/].each do |url|
+        status, output, _ = run_hwaro(args + [url], chdir: project_dir)
+        status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
+        JSON.parse(output)["error"]["code"].as_s.should eq("HWARO_E_CONTENT")
+      end
+
+      hidden = File.join(project_dir, "content", "hidden")
+      Dir.mkdir(hidden)
+      File.write(File.join(hidden, "_index.md"), %(+++\ntitle = "Hidden index"\ndraft = true\n[cascade]\ntemplate = "inherited"\n+++\n))
+      File.write(File.join(hidden, "child.md"), %(+++\ntitle = "Published child"\n+++\n))
+      status, output, _ = run_hwaro(args + ["/hidden/child/"], chdir: project_dir)
+      status.success?.should be_true
+      JSON.parse(output)["selected"]["source"].as_s.should eq("content/hidden/_index.md ([cascade])")
+
+      build, _, _ = run_hwaro(%w[build], chdir: project_dir)
+      build.success?.should be_true
+      File.read(File.join(project_dir, "public/guide/inside/index.html")).should contain("Inherited layout")
+      File.read(File.join(project_dir, "public/guide/explicit/index.html")).should contain("Section default")
+    end
+  end
+
+  it "finds a page generated from local data by its public URL" do
+    with_initialized_project do |project_dir|
+      File.open(File.join(project_dir, "config.toml"), "a") do |io|
+        io << <<-TOML
+
+          [[content.generate]]
+          source = "products"
+          section = "products"
+          slug = "sku"
+          title = "name"
+          TOML
+      end
+      FileUtils.mkdir_p(File.join(project_dir, "data"))
+      File.write(File.join(project_dir, "data/products.json"), %([{"sku":"widget","name":"Widget"}]))
+      status, output, _ = run_hwaro(%w[tool explain-template /products/widget/ --json], chdir: project_dir)
+      status.success?.should be_true
+      report = JSON.parse(output)
+      report["source"].as_s.should eq("data.products")
+      report["selected"]["file"].as_s.should eq("templates/page.html")
+    end
+  end
+
+  it "reports aliases without a layout and classifies unresolved routes" do
+    with_initialized_project do |project_dir|
+      File.write(File.join(project_dir, "content/about.md"), %(+++\ntitle = "About"\naliases = ["/old/"]\n+++\n))
+      args = %w[tool explain-template --json]
+      status, output, _ = run_hwaro(args + ["/old/"], chdir: project_dir)
+      status.success?.should be_true
+      JSON.parse(output)["status"].as_s.should eq("redirect")
+
+      status, output, _ = run_hwaro(args + ["/missing/"], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      JSON.parse(output)["error"]["code"].as_s.should eq("HWARO_E_CONTENT")
+    end
+  end
+end
+
 # Regression: `doctor -q` printed its `[warning] …` lines on stdout, while
 # `--quiet` keeps warnings and errors on stderr for every other command
 # (`tool validate -q` included), as the CLI docs promise.

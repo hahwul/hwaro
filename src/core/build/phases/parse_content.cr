@@ -1457,6 +1457,15 @@ module Hwaro::Core::Build::Phases::ParseContent
   # Collect cascades from the page's ancestor directories, shallowest first,
   # restricted to sections in the same language tree.
   def merged_cascade_for(page : Models::Page, cascade_map : Hash(Tuple(String, String), Hash(String, Models::ExtraValue))) : Hash(String, Models::ExtraValue)
+    merged = {} of String => Models::ExtraValue
+    each_ancestor_cascade(page, cascade_map) { |_, cascade| merged.merge!(cascade) }
+    merged
+  end
+
+  private def each_ancestor_cascade(
+    page : Models::Page, cascade_map : Hash(Tuple(String, String), Hash(String, Models::ExtraValue)),
+    & : String, Hash(String, Models::ExtraValue) ->
+  ) : Nil
     dir = Path[page.path].dirname.to_s
     dir = "" if dir == "."
 
@@ -1468,18 +1477,15 @@ module Hwaro::Core::Build::Phases::ParseContent
         chain << acc
       end
     end
-    # Cascade applies to descendants only — a section's own cascade must not
-    # apply to itself.
+    # A section's own cascade applies solely to its descendants.
     chain.pop if page.is_a?(Models::Section)
 
     language = effective_cascade_language(page)
-    merged = {} of String => Models::ExtraValue
     chain.each do |ancestor_dir|
       if cascade = cascade_map[{ancestor_dir, language}]?
-        merged.merge!(cascade)
+        yield ancestor_dir, cascade
       end
     end
-    merged
   end
 
   # Pages in the default language may carry nil or the default code —

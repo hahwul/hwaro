@@ -20,9 +20,9 @@ describe Hwaro::CLI::Commands::ToolCommand do
   end
 
   describe ".subcommands" do
-    it "returns 11 subcommands" do
+    it "returns 12 subcommands" do
       subs = Hwaro::CLI::Commands::ToolCommand.subcommands
-      subs.size.should eq(11)
+      subs.size.should eq(12)
     end
 
     it "includes convert subcommand" do
