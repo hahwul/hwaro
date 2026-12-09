@@ -108,6 +108,8 @@ hwaro new posts/hello --field author="Mina Kim" --field status=review --field ex
 
 `hwaro new`가 TOML 또는 YAML 프론트 매터에 스키마 필드를 쓰면, 아키타입에 적힌 날짜 전용 값과 시간대 없는 날짜·시간, 명시한 UTC 오프셋을 유지합니다.
 
+설명이나 태그를 입력하지 않으면 TOML, YAML, JSON 아키타입의 선택적 `description`, `tags` 자리표시자에 스키마 기본값을 적용할 수 있습니다.
+
 ## Doctor와 Validate
 
 [`hwaro doctor`](/ko/start/tools/doctor/)와 [`hwaro tool validate`](/ko/start/tools/validate/)는 기본 빌드가 게시하는 페이지에 같은 검사를 실행하고, 빌드와 같은 위반을 `content-schema-violation` 오류로 보고합니다. `tool validate`는 콘텐츠 디렉터리 옆의 `config.toml`(`-c site/content` → `site/config.toml`)을, 그것이 `[[content.schema]]`를 선언할 때만 읽습니다. `tool validate --json`은 각 페이지가 받는 기본값도 나열합니다:
