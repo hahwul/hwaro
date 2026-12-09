@@ -96,7 +96,7 @@ module Hwaro
             collect_static_files("static", output_dir, config.static, incremental: false, claim_outputs: false)
           end
           @output_url_winners = compute_output_url_winners(all_pages)
-          record_markdown_source_aux_directories(site, templates, output_dir)
+          record_markdown_source_aux_directories(site, templates, output_dir, plan_only: true)
           validate_pagination_output_directories(site, templates, output_dir)
 
           @pages_by_path = build_pages_by_path(site) if resolve_redirects
@@ -124,7 +124,15 @@ module Hwaro
               file = entry.kind == "feed" || (entry.kind == "alias" && !entry.url.ends_with?('/'))
               Path[output_dir, key, file ? "" : "index.html"].expand(output_cwd).to_s.rstrip('/')
             end.to_set
-            occupied.concat(live_generated_replacement_paths(output_dir))
+            occupied.concat(owned_output_paths(output_dir))
+            occupied.concat(bundle_asset_outputs(output_dir))
+            occupied.concat(planned_raw_output_paths(output_dir))
+            probe_dir = Dir.exists?(output_dir) ? output_dir : output_cwd
+            fold_case = Utils::PathUtils.case_folding_fs?(probe_dir)
+            occupied.concat(planned_auxiliary_outputs(config, output_dir, plan_assets: true) do |relative|
+              key = fold_case ? Utils::PathUtils.output_fold_key(relative) : relative
+              key.split('/').includes?(Content::ReadingView::FILENAME)
+            end)
             each_reading_view(site, output_dir, occupied) do |section, _|
               planned << PlannedUrl.new(Content::ReadingView.url(section), "reading", File.join("content", section.path))
             end

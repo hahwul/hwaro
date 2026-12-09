@@ -64,6 +64,12 @@ module Hwaro::Core::Build::Phases::Render
       @markdown_source_directories.to_a.sort!.each do |directory|
         Utils::DigestUtils.update_length_prefixed(digest, directory)
       end
+      unless @markdown_source_claimed_files.empty?
+        Utils::DigestUtils.update_length_prefixed(digest, "markdown-source-files")
+        @markdown_source_claimed_files.to_a.sort!.each do |file|
+          Utils::DigestUtils.update_length_prefixed(digest, file)
+        end
+      end
     end
     digest.hexfinal
   end

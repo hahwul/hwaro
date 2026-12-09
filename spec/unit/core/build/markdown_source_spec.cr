@@ -125,6 +125,114 @@ describe "[markdown_source] build" do
     end
   end
 
+  it "keeps bundle outputs and Markdown source links consistent across cached builds" do
+    config = COPY_CONFIG + <<-TOML
+
+      [assets]
+      enabled = true
+      output_dir = "blog"
+      fingerprint = false
+      [[assets.bundles]]
+      name = "index.md"
+      files = ["manual.txt"]
+      TOML
+    pages = {"blog/_index.md" => HELLO}
+    build_site(config, content_files: pages, template_files: source_templates,
+      data_files: source_data, static_files: {"manual.txt" => "Bundle bytes"}, cache: true) do |_, builder|
+      options = Hwaro::Config::Options::BuildOptions.new(cache: true)
+      2.times do
+        File.read("public/blog/index.md").should eq("Bundle bytes")
+        File.read("public/blog/index.html").should contain("[blog/_index.md|]")
+        routes = Hwaro::Core::Build::Builder.new.plan_urls(options)
+        routes.none? { |route| route.url == "/blog/index.md" }.should be_true
+        builder.run(options).should be_true
+      end
+
+      File.delete("static/manual.txt")
+      builder.run(options).should be_true
+      File.read("public/blog/index.md").should eq(HELLO)
+      File.read("public/blog/index.html").should contain("[blog/_index.md|/blog/index.md]")
+    end
+  end
+
+  it "lets a serve rebuild replace a copied source with a bundle directory" do
+    config = BASIC_CONFIG + <<-TOML
+
+      [markdown_source]
+      enabled = true
+
+      [assets]
+      enabled = true
+      output_dir = "blog"
+      fingerprint = false
+      [[assets.bundles]]
+      name = "index.md/manual.txt"
+      files = ["manual.txt"]
+      TOML
+    build_site(config, content_files: {"blog/_index.md" => HELLO}, template_files: source_templates,
+      static_files: {"manual.txt" => ""}, cache: true) do |_, builder|
+      path = "public/blog/index.md"
+      File.read(path).should eq(HELLO)
+
+      options = Hwaro::Config::Options::BuildOptions.new(cache: true, serve_mode: true, preserve_output: true)
+      names = ["index.md"]
+      names << "INDEX.MD" if Hwaro::Utils::PathUtils.case_folding_fs?(Dir.current)
+      names.each do |name|
+        File.write("config.toml", config.sub("index.md/manual.txt", "#{name}/manual.txt"))
+        File.write("static/manual.txt", "Bundle bytes")
+        builder.run(options).should be_true
+        File.read(File.join(path, "manual.txt")).should eq("Bundle bytes")
+        File.read("public/blog/index.html").should contain("[blog/_index.md|]")
+
+        File.write("static/manual.txt", "")
+        builder.run(options).should be_true
+        File.read(path).should eq(HELLO)
+      end
+    end
+  end
+
+  it "gives a generated index priority and publishes the source when the index becomes empty" do
+    config = BASIC_CONFIG + "\n[markdown_source]\nenabled = true\n[search]\nenabled = true\nfilename = \"index.md\"\n"
+    pages = {"index.md" => HELLO}
+    build_site(config, content_files: pages, template_files: source_templates, cache: true) do |_, builder|
+      File.read("public/index.html").should contain("[index.md|]")
+      JSON.parse(File.read("public/index.md")).as_a.should_not be_empty
+      options = Hwaro::Config::Options::BuildOptions.new(cache: true)
+      Hwaro::Core::Build::Builder.new.plan_urls(options).none? { |route| route.url == "/index.md" }.should be_true
+
+      File.write("content/index.md", HELLO.sub(%(title = "Hello"), %(title = "Hello"\nin_search_index = false)))
+      builder.run(options).should be_true
+      File.read("public/index.html").should contain("[index.md|/index.md]")
+      File.read("public/index.md").should eq(File.read("content/index.md"))
+      Hwaro::Core::Build::Builder.new.plan_urls(options).any? { |route| route.url == "/index.md" && route.kind == "source" }.should be_true
+    end
+  end
+
+  it "reserves directories used by published Sass outputs in the build and URL plan" do
+    config = BASIC_CONFIG + <<-TOML
+
+      [markdown_source]
+      enabled = true
+
+      [outputs]
+      print_sections = ["blog"]
+
+      [sass]
+      enabled = true
+      TOML
+    static = {
+      "blog/index.md/style.scss"   => "p { color: red; }",
+      "blog/print.html/style.scss" => "p { color: blue; }",
+    }
+    build_site(config, content_files: {"blog/_index.md" => HELLO}, template_files: source_templates, static_files: static) do
+      File.read("public/blog/index.md/style.css").should contain("color:red")
+      File.read("public/blog/print.html/style.css").should contain("color:blue")
+      File.read("public/blog/index.html").should contain("[blog/_index.md|]")
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      routes.none? { |route| route.url.in?("/blog/index.md", "/blog/print.html") }.should be_true
+    end
+  end
+
   it "handles a custom taxonomy taking and releasing the copy's path" do
     config = COPY_CONFIG + %Q(\n[[taxonomies]]\nname = "guide/index.md"\n)
     page = %(+++\ntitle = "Guide"\n"guide/index.md" = ["Spring"]\n+++\n)

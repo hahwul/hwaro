@@ -52,6 +52,7 @@ module Hwaro::Core::Build::Phases::Render
 
   private def record_markdown_source_directories(files : Hash(String, String)) : Nil
     @markdown_source_directories.clear
+    @markdown_source_claimed_files.clear
     return unless markdown_source_copy?
     output_dir = @context.try(&.options.output_dir) || output_cwd
     probe_dir = Dir.exists?(output_dir) ? output_dir : output_cwd
@@ -70,13 +71,30 @@ module Hwaro::Core::Build::Phases::Render
     end
   end
 
-  private def record_markdown_source_aux_directories(site : Models::Site, templates : Hash(String, String), output_dir : String) : Nil
+  private def record_markdown_source_aux_directories(site : Models::Site, templates : Hash(String, String), output_dir : String, *, plan_only : Bool = false) : Nil
     return unless markdown_source_copy?
 
     seen = Set(String).new
+    root = File.expand_path(output_dir, output_cwd)
     paths = bundle_asset_outputs(output_dir) + planned_raw_output_paths(output_dir)
     paths.each do |file|
-      next unless relative = Utils::PathUtils.relative_path(file, output_dir)
+      next unless relative = Utils::PathUtils.relative_path(File.expand_path(file, output_cwd), root)
+      record_markdown_source_directory(File.dirname(relative), seen)
+    end
+
+    reserved = planned_auxiliary_outputs(site.config, output_dir, plan_assets: plan_only) do |relative|
+      markdown_source_directory_key(relative).split('/').includes?("index.md")
+    end
+    unless plan_only
+      @generated_claims_mutex.synchronize do
+        reserved.concat(@generator_output_claims)
+        reserved.concat(@sass_output_claims)
+      end
+    end
+    reserved.each do |file|
+      next unless relative = Utils::PathUtils.relative_path(File.expand_path(file, output_cwd), root)
+      key = markdown_source_directory_key(relative)
+      @markdown_source_claimed_files << key if File.basename(key) == "index.md"
       record_markdown_source_directory(File.dirname(relative), seen)
     end
 
@@ -138,7 +156,8 @@ module Hwaro::Core::Build::Phases::Render
     return unless File.basename(dest) == "index.md"
     return unless File.dirname(dest) == File.dirname(html)
     return unless relative = Utils::PathUtils.relative_path(dest, File.expand_path(output_dir, output_cwd))
-    return if @markdown_source_directories.includes?(markdown_source_directory_key(relative))
+    key = markdown_source_directory_key(relative)
+    return if @markdown_source_directories.includes?(key) || @markdown_source_claimed_files.includes?(key)
     return if !plan_only && Dir.exists?(dest)
     owner = page_output_owner(dest, output_dir)
     return if owner && owner != page.path
