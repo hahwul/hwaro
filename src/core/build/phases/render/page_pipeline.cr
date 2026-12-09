@@ -171,7 +171,7 @@ module Hwaro::Core::Build::Phases::Render
   private def resolve_toc_shortcodes(headers : Array(Models::TocHeader), shortcode_results : Hash(String, String)) : Nil
     headers.each do |header|
       if Utils::ByteScan.includes?(header.title, "<!--HWARO-SHORTCODE-PLACEHOLDER-")
-        header.title = Processor::Markdown.heading_text(replace_shortcode_placeholders(header.title, shortcode_results))
+        header.title = Processor::Markdown.heading_text(replace_shortcode_placeholders(header.title, shortcode_results, text_only: true))
       end
       resolve_toc_shortcodes(header.children, shortcode_results)
     end

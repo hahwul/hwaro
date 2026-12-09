@@ -23,14 +23,15 @@ module Hwaro
         # Order matches the templates' "Usage:" comments below. Named arguments
         # always win — aliases only fill slots the caller did not provide.
         POSITIONAL_PARAMS = {
-          "shortcodes/youtube" => ["id"],
-          "shortcodes/vimeo"   => ["id"],
-          "shortcodes/gist"    => ["user", "id", "file"],
-          "shortcodes/tweet"   => ["user", "id"],
-          "shortcodes/codepen" => ["user", "id"],
-          "shortcodes/figure"  => ["src", "alt", "caption"],
-          "shortcodes/alert"   => ["type", "title"],
-          "shortcodes/callout" => ["type", "title"],
+          "shortcodes/youtube"  => ["id"],
+          "shortcodes/vimeo"    => ["id"],
+          "shortcodes/gist"     => ["user", "id", "file"],
+          "shortcodes/tweet"    => ["user", "id"],
+          "shortcodes/codepen"  => ["user", "id"],
+          "shortcodes/figure"   => ["src", "alt", "caption"],
+          "shortcodes/alert"    => ["type", "title"],
+          "shortcodes/callout"  => ["type", "title"],
+          "shortcodes/glossary" => ["key", "label"],
         }
 
         # Parameters a built-in template interpolates straight into a URL or
@@ -70,6 +71,12 @@ module Hwaro
 
         private def self.build_templates : Hash(String, String)
           t = {} of String => String
+
+          # Filled from site.data.glossary by the shortcode processor. The
+          # visible definition is also the fallback in browsers without popovers.
+          t["shortcodes/glossary"] = <<-HTML
+            {%- if glossary_id -%}<button type="button" class="sc-glossary-term" popovertarget="{{ glossary_id | e }}">{{ glossary_label | e }}</button><span class="sc-glossary-definition" id="{{ glossary_id | e }}" popover="auto" tabindex="-1" autofocus>{{ glossary_term | e }}: {{ glossary_definition | e }}</span>{%- else -%}<span class="sc-glossary-label">{{ glossary_label | e }}</span>{%- endif -%}
+            HTML
 
           # ── YouTube ──────────────────────────────────────────────
           # Usage: {{ youtube(id="dQw4w9WgXcQ") }}

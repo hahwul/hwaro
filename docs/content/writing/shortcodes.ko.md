@@ -52,7 +52,7 @@ Hwaro에는 템플릿 파일 없이 바로 동작하는 내장 숏코드가 들�
 파라미터는 이름을 지정하거나 각 숏코드에 표시된 순서대로 전달할 수 있습니다.
 예를 들어 `{{ youtube("VIDEO_ID") }}`와 `{{ gist("username", "gist_id") }}`는
 위치 인자를 사용하며, 따옴표로 감싼 빈 값도 해당 위치를 차지합니다.
-위치 순서는 `youtube`와 `vimeo`가 `id`, `gist`가 `user`, `id`, `file`, `tweet`과 `codepen`이 `user`, `id`, `figure`가 `src`, `alt`, `caption`, `alert`와 `callout`이 `type`, `title`, `include_code`와 `include_md`가 `path`입니다. 나머지 파라미터는 이름으로만 전달합니다.
+위치 순서는 `youtube`와 `vimeo`가 `id`, `gist`가 `user`, `id`, `file`, `tweet`과 `codepen`이 `user`, `id`, `figure`가 `src`, `alt`, `caption`, `alert`와 `callout`이 `type`, `title`, `include_code`와 `include_md`가 `path`, `glossary`가 `key`, `label`입니다. 나머지 파라미터는 이름으로만 전달합니다.
 
 ### youtube
 
@@ -176,6 +176,27 @@ CodePen을 삽입합니다.
 ```
 [WARN] Shortcode `codepen` is missing required argument `user` — it renders a broken embed. Usage: `{{ codepen(user="…", id="…") }}`.
 ```
+
+### glossary
+
+공유할 용어는 `data/glossary.yml`에 정의합니다. JSON이나 TOML 데이터 파일도 사용할 수 있습니다.
+
+```yaml
+permalink:
+  term: 고유 주소
+  definition: 페이지의 영구 URL입니다.
+slug: 페이지 URL의 마지막 경로 조각입니다.
+```
+
+문단에서 정의를 열어 볼 수 있게 하려면 해당 용어에 숏코드를 사용합니다.
+
+```markdown
+각 페이지에는 {{ glossary("permalink", "영구 링크") }}가 있습니다.
+```
+
+용어 키는 필수이며, 두 번째 인자는 문단에 표시할 이름입니다. 객체에는 기본 표시 이름인 `term`과 일반 텍스트로 된 `definition`을 넣을 수 있습니다. 값이 문자열이면 키가 기본 표시 이름입니다.
+
+버튼을 터치하거나 Enter 또는 Space를 누르면 정의가 열리고 Escape로 닫을 수 있습니다. 브라우저가 JavaScript 없이 팝오버를 처리합니다. 팝오버를 지원하지 않는 브라우저에서는 정의를 문단에 표시합니다. 페이지 요약과 목차, 링크에는 표시 이름만 들어갑니다. 등록되지 않은 키는 빌드 중 경고를 표시하고 문단에는 표시 이름을 남깁니다. 일반 텍스트와 코드 예제는 그대로 유지됩니다.
 
 ### include_code
 

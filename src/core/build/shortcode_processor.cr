@@ -11,6 +11,7 @@
 # so documentation can show literal `{{ ... }}` examples safely.
 
 require "crinja"
+require "digest/sha256"
 require "../../utils/logger"
 require "../../content/processors/fence_tracker"
 require "../../content/processors/inline_markdown"
@@ -389,8 +390,26 @@ module Hwaro
           # outside a code fence (see `mask_raw_blocks`).
           masked = mask_raw_blocks(masked, spans)
           masked = mask_html_comments(masked, spans)
+          unless templates.has_key?("shortcodes/glossary")
+            masked = mask_glossary_code_examples(masked, spans)
+          end
           processed = process_shortcodes_in_chunk(masked, templates, context, shortcode_results, crinja_env_override, template_cache_override, depth, spans, warnings)
           unmask_inline_code(processed, spans)
+        end
+
+        # Keep the built-in glossary literal in raw HTML examples as well as
+        # Markdown code spans. Other shortcodes can still populate raw HTML.
+        GLOSSARY_CODE_RE = /<(?<tag>pre|code)(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>.*?<\/\k<tag>[ \t]*>/im
+        GLOSSARY_CALL_RE = /\{\{\s*(?:glossary\s*\(|shortcode\s*\(\s*["']glossary["'](?=[\s,)])).*?\)\s*\}\}/
+
+        private def mask_glossary_code_examples(content : String, spans : Array(String)) : String
+          return content unless content.includes?("glossary") && content.includes?('<')
+          content.gsub(GLOSSARY_CODE_RE) do |code|
+            code.gsub(GLOSSARY_CALL_RE) do |call|
+              spans << call
+              "\x00HWARO-INLINE-CODE-#{spans.size - 1}\x00"
+            end
+          end
         end
 
         # Token format for masked inline code spans. NUL bytes cannot appear
@@ -1007,7 +1026,14 @@ module Hwaro
             end
           end
 
-          warn_missing_shortcode_args(name, template_key, args, warnings) unless user_template
+          builtin_glossary = name == "glossary" && user_template.nil?
+          unless user_template
+            if builtin_glossary
+              args = glossary_arguments(args, context, shortcode_results.try(&.size), warnings)
+            else
+              warn_missing_shortcode_args(name, template_key, args, warnings)
+            end
+          end
 
           # Only a block shortcode's body (passed via `extra_args`) is the
           # author's page content that may stay safe markup; a `body="…"`
@@ -1019,9 +1045,62 @@ module Hwaro
             placeholder = "#{SHORTCODE_PLACEHOLDER_PREFIX}#{results.size}#{SHORTCODE_PLACEHOLDER_SUFFIX}"
             results[placeholder] = html
             placeholder
+          elsif builtin_glossary
+            # A layout expands shortcodes before Crinja compiles the resulting
+            # source. Keep data-derived label text out of that template syntax.
+            html.gsub('{', "&#123;").gsub('}', "&#125;")
           else
             html
           end
+        end
+
+        # Summaries are reused in listings and feeds, so emit their label
+        # alone. Page bodies have one ID per occurrence, namespaced by the
+        # content path so combined outputs such as print pages can reuse them.
+        GLOSSARY_SUMMARY_CONTEXT = "__hwaro_glossary_summary__"
+
+        private def glossary_arguments(args : Hash(String, String), context : Hash(String, Crinja::Value), index : Int32?, warnings : Array(String)?) : Hash(String, String)
+          key = args["key"]?.to_s.strip
+          data = glossary_attribute(context["site"]?, "data")
+          entries = glossary_attribute(data, "glossary")
+          entry = glossary_attribute(entries, key) unless key.empty?
+          term = glossary_attribute(entry, "term").try { |value| value.raw.as?(String) }
+          term = key if term.nil? || term.strip.empty?
+          label = args["label"]?
+          label = term if label.nil? || label.strip.empty?
+          definition = entry.try { |value| value.raw.as?(String) } ||
+                       glossary_attribute(entry, "definition").try { |value| value.raw.as?(String) }
+          path = glossary_attribute(context["page"]?, "path").try { |value| value.raw.as?(String) }
+          result = {"glossary_label" => label, "glossary_id" => ""}
+
+          if definition.nil? || definition.strip.empty?
+            message = if key.empty?
+                        "Glossary shortcode is missing a term key. Use {{ glossary(\"key\") }}."
+                      elsif entry.nil?
+                        "Unknown glossary term #{key.inspect}. Define it in data/glossary."
+                      else
+                        "Glossary term #{key.inspect} needs a non-empty text definition in data/glossary."
+                      end
+            message = "#{path}: #{message}" if path
+            warnings.try { |items| items << message unless items.includes?(message) }
+            should_warn = @crinja_cache_mutex.synchronize do
+              (@shortcode_warnings_seen ||= Set(String).new).add?(message)
+            end
+            Logger.warn message if should_warn
+          elsif index && path && !context.has_key?(GLOSSARY_SUMMARY_CONTEXT)
+            scope = Digest::SHA256.hexdigest(path)[0, 16]
+            result["glossary_id"] = "hwaro-glossary-#{scope}-#{index}"
+            result["glossary_term"] = term
+            result["glossary_definition"] = definition
+          end
+
+          result
+        end
+
+        private def glossary_attribute(value : Crinja::Value?, key : String) : Crinja::Value?
+          return unless value && value.mapping?
+          entry = value[key]?
+          entry unless entry.nil? || entry.undefined?
         end
 
         # A token that starts as `identifier =` is a named argument; anything
@@ -1262,8 +1341,13 @@ module Hwaro
         # same way, or the token shipped.
         SHORTCODE_PLACEHOLDER_RESTORE_RE = /<!--(HWARO-SHORTCODE-PLACEHOLDER-\d+)-->|&lt;!(?:--|–)(HWARO-SHORTCODE-PLACEHOLDER-\d+)(?:--|–)&gt;|!--(HWARO-SHORTCODE-PLACEHOLDER-\d+)--|<(\/?)code\b/
 
-        private def replace_shortcode_placeholders(html : String, shortcode_results : Hash(String, String)) : String
+        GLOSSARY_LABEL_RE   = /\A<(?:button type="button" class="sc-glossary-term" [^>]+|span class="sc-glossary-label")>([^<]*)</
+        GLOSSARY_RESTORE_RE = Regex.new(SHORTCODE_PLACEHOLDER_RESTORE_RE.source + "|<(/?)(?i:a|button)(?=[\\s>])")
+
+        private def replace_shortcode_placeholders(html : String, shortcode_results : Hash(String, String), *, text_only : Bool = false) : String
           return html if shortcode_results.empty?
+          glossary = shortcode_results.any? { |_, value| glossary_markup?(value) }
+          pattern = glossary ? GLOSSARY_RESTORE_RE : SHORTCODE_PLACEHOLDER_RESTORE_RE
           result = html
           (MAX_SHORTCODE_NESTING + 1).times do
             # Substring probe before the regex pass: the typical page pays
@@ -1271,14 +1355,24 @@ module Hwaro
             # whole rendered HTML.
             return result unless Utils::ByteScan.includes?(result, "HWARO-SHORTCODE-PLACEHOLDER-")
             code_depth = 0
-            replaced = result.gsub(SHORTCODE_PLACEHOLDER_RESTORE_RE) do |match, m|
+            interactive_depth = 0
+            replaced = result.gsub(pattern) do |match, m|
               if m[1]?
-                shortcode_results[match]? || match
+                output = shortcode_results[match]? || match
+                if glossary && (text_only || interactive_depth > 0)
+                  output.match(GLOSSARY_LABEL_RE).try(&.[1]) || output
+                else
+                  output
+                end
+              elsif closing = m[5]?
+                interactive_depth = closing.empty? ? interactive_depth + 1 : Math.max(interactive_depth - 1, 0)
+                match
               elsif closing = m[4]?
                 code_depth = closing.empty? ? code_depth + 1 : Math.max(code_depth - 1, 0)
                 match
               elsif code_depth == 0 && (output = shortcode_results["<!--#{m[2]? || m[3]}-->"]?)
-                HTML.escape(output)
+                # A glossary is a text reference, never a URL or attribute.
+                glossary_markup?(output) ? "" : HTML.escape(output)
               else
                 match
               end
@@ -1287,6 +1381,11 @@ module Hwaro
             result = replaced
           end
           result
+        end
+
+        private def glossary_markup?(output : String) : Bool
+          output.starts_with?("<button type=\"button\" class=\"sc-glossary-term\" ") ||
+            output.starts_with?("<span class=\"sc-glossary-label\">")
         end
 
         # True when `name` is a registered Crinja function in the env used

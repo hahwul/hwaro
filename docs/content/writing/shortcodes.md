@@ -55,7 +55,7 @@ positional arguments; quoted empty values still occupy their position.
 The positional order is: `youtube` and `vimeo` take `id`; `gist` takes `user`,
 `id`, `file`; `tweet` and `codepen` take `user`, `id`; `figure` takes `src`,
 `alt`, `caption`; `alert` and `callout` take `type`, `title`; `include_code`
-and `include_md` take `path`. Other parameters are named only.
+and `include_md` take `path`; `glossary` takes `key`, `label`. Other parameters are named only.
 
 ### youtube
 
@@ -179,6 +179,27 @@ to find the dead embed on the published page:
 ```
 [WARN] Shortcode `codepen` is missing required argument `user` — it renders a broken embed. Usage: `{{ codepen(user="…", id="…") }}`.
 ```
+
+### glossary
+
+Define shared terms in `data/glossary.yml` (or the equivalent JSON or TOML data file).
+
+```yaml
+permalink:
+  term: Permalink
+  definition: The permanent URL for a page.
+slug: The last segment of a page URL.
+```
+
+Call the shortcode where a definition should be available.
+
+```markdown
+Every page has a {{ glossary("permalink", "permanent link") }}.
+```
+
+The key is required. The optional label changes what readers see in the paragraph. A mapping can provide `term` as the default label and `definition` as plain text. A string entry uses the key as its default label.
+
+Readers can open the definition by tapping the button or pressing Enter or Space. Escape closes it. The browser handles the popover without JavaScript. Browsers without native popovers display the definition inline. Page summaries, the table of contents, and link labels display the name without the control. Hwaro warns about unknown keys and shows the label in their place. Plain text and code examples are unaffected.
 
 ### include_code
 
