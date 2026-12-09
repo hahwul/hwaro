@@ -226,8 +226,9 @@ hwaro new my-post.md --section blog --draft --tags "go,web" --date 2026-03-22
 
 위저드는 비대화형 컨텍스트(파이프, CI, 에이전트, `--json`, `--quiet`)에서는
 절대 실행되지 않고 대신 분류된 `HWARO_E_USAGE` 오류를 출력하므로, 스크립트
-호출은 예측 가능하게 유지됩니다. `<path>`(그리고 필요한 플래그)를 주면
-프롬프트를 완전히 건너뜁니다.
+호출은 예측 가능하게 유지됩니다. `<path>`를 주면 위저드를 건너뜁니다. 대화형
+터미널에서는 일치하는 [콘텐츠 스키마](/ko/writing/schema/)에 필요한 필드가
+빠져 있으면 해당 값을 묻습니다. `--field`로 필요한 값을 넘기면 바로 생성합니다.
 
 **옵션:**
 
@@ -237,6 +238,7 @@ hwaro new my-post.md --section blog --draft --tags "go,web" --date 2026-03-22
 | --date DATE | 콘텐츠 날짜 (기본값: 현재, 예: `2026-03-22`) |
 | --draft | 초안으로 표시 |
 | --tags TAGS | 쉼표로 구분한 태그 |
+| --field KEY=VALUE | 일치하는 콘텐츠 스키마의 필드 값 설정 (반복 사용 가능) |
 | -s, --section NAME | 섹션 디렉터리 (예: `blog`, `docs`) |
 | -a, --archetype NAME | 사용할 아키타입 |
 | --bundle | 단일 파일 대신 리프 번들 디렉터리(`foo/index.md`) 생성 |

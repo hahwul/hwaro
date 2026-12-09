@@ -94,6 +94,18 @@ A malformed schema (unknown `type`, an `enum` the type can't carry, `min` greate
 
 In `hwaro serve`, a violation shows in the browser error overlay like other content errors; saving the fixed file rebuilds and clears it.
 
+## Create a page with `hwaro new`
+
+`hwaro new` checks the new page against the first matching schema, including when it creates a leaf bundle or a draft. It uses the front matter produced by the archetype and flags, honours section cascades, and writes schema defaults for fields that still have no value.
+
+In an interactive terminal, the command asks for missing required fields and offers a picker for enums. Press Ctrl-D to cancel. In scripts or with `--json` or `--quiet`, supply any missing fields with repeatable `--field KEY=VALUE` options. The command reports missing or invalid values before writing the file.
+
+```bash
+hwaro new posts/hello --field author="Mina Kim" --field status=review --field extra.rating=4
+```
+
+Use the field name as declared, including `extra.` when present. Use `true` or `false` for booleans, plain text for strings and dates, and JSON for arrays and tables (for example, `--field 'tags=["release","docs"]'` for a declared `tags` field). An explicit `--field` value overrides the same field supplied by the archetype.
+
 ## Doctor and Validate
 
 [`hwaro doctor`](/start/tools/doctor/) and [`hwaro tool validate`](/start/tools/validate/) run the same check over the pages a default build publishes and report the same violations as `content-schema-violation` errors. `tool validate` reads the `config.toml` next to the content directory (`-c site/content` → `site/config.toml`), and only when it declares `[[content.schema]]`. `tool validate --json` also lists the defaults each page takes:

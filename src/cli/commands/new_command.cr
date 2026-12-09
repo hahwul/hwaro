@@ -19,12 +19,15 @@ module Hwaro
         POSITIONAL_ARGS    = ["path"]
         POSITIONAL_CHOICES = [] of String
 
+        FIELD_FLAG = FlagInfo.new(short: nil, long: "--field", description: "Set a schema field (repeatable)", takes_value: true, value_hint: "KEY=VALUE")
+
         # Flags defined here are used both for OptionParser and completion generation
         FLAGS = [
           # Content metadata
           FlagInfo.new(short: "-t", long: "--title", description: "Content title", takes_value: true, value_hint: "TITLE"),
           FlagInfo.new(short: nil, long: "--date", description: "Content date (default: now, e.g. 2026-03-22)", takes_value: true, value_hint: "DATE"),
           FlagInfo.new(short: nil, long: "--draft", description: "Mark as draft"),
+          FIELD_FLAG,
           FlagInfo.new(short: nil, long: "--tags", description: "Comma-separated tags", takes_value: true, value_hint: "TAGS"),
           FlagInfo.new(short: "-s", long: "--section", description: "Section directory (e.g. blog, docs)", takes_value: true, value_hint: "NAME"),
           FlagInfo.new(short: "-a", long: "--archetype", description: "Archetype to use", takes_value: true, value_hint: "NAME"),
@@ -87,9 +90,9 @@ module Hwaro
           # keeps the fast classified usage error so scripted callers see the
           # same taxonomy (code/category/exit) as before and never block on a
           # prompt that will not be answered.
+          interactive = !json_output && !Logger.quiet? && Prompt.interactive?
           raw_path = options.path
           if raw_path.nil?
-            interactive = !json_output && !Logger.quiet? && Prompt.interactive?
             if interactive
               unless NewWizard.new.run(options, discover_archetypes)
                 Logger.info "Cancelled."
@@ -187,7 +190,8 @@ module Hwaro
           # path as-is (see Creator#run).
           options.path = sanitized
 
-          created_path = Services::Creator.new.run(options, load_config_if_present)
+          schema_prompt = ->prompt_schema_field(Models::ContentSchemaField) if interactive
+          created_path = Services::Creator.new.run(options, load_config_if_present, schema_prompt: schema_prompt)
 
           if json_output
             payload = {
@@ -195,6 +199,20 @@ module Hwaro
               "path"   => created_path,
             }
             STDOUT.puts payload.to_json
+          end
+        rescue Services::NewContentSchema::Cancelled
+          Logger.info "Cancelled."
+        end
+
+        private def prompt_schema_field(field : Models::ContentSchemaField) : String?
+          label = "#{field.name} (#{field.type}#{", JSON" if field.type.in?("array", "table")})"
+          if values = field.enum_values
+            choices = values.map(&.inspect)
+            choice = Prompt.select(label, choices, "Enter to cancel")
+            return unless index = choices.index(choice)
+            values[index].to_s
+          else
+            Prompt.ask_required(label)
           end
         end
 
@@ -256,6 +274,7 @@ module Hwaro
           date = nil.as(String?)
           draft = nil.as(Bool?)
           tags = [] of String
+          fields = {} of String => String
           section = nil.as(String?)
           bundle = nil.as(Bool?)
           json_output = false
@@ -267,6 +286,17 @@ module Hwaro
             parser.on("-t TITLE", "--title TITLE", "Content title") { |t| title = CLI.utf8_flag!("--title", t) }
             parser.on("--date DATE", "Content date (default: now)") { |d| date = d }
             parser.on("--draft", "Mark as draft") { draft = true }
+            CLI.register_flag(parser, FIELD_FLAG) do |argument|
+              key, separator, value = CLI.utf8_flag!("--field", argument).partition('=')
+              if key.empty? || separator.empty?
+                raise Hwaro::HwaroError.new(
+                  code: Hwaro::Errors::HWARO_E_USAGE,
+                  message: "--field expects KEY=VALUE.",
+                  hint: "Use a field name from the matching [[content.schema]] rule.",
+                )
+              end
+              fields[key] = value
+            end
             parser.on("--tags TAGS", "Comma-separated tags") { |t| tags = CLI.utf8_flag!("--tags", t).split(",").map(&.strip).reject(&.empty?) }
             parser.on("-s NAME", "--section NAME", "Section directory (e.g. blog, docs)") { |s| section = s }
             parser.on("-a NAME", "--archetype NAME", "Archetype to use") { |a| archetype = a }
@@ -308,6 +338,7 @@ module Hwaro
             date: date,
             draft: draft,
             tags: tags,
+            fields: fields,
             section: section,
             bundle: bundle,
           ), json_output}

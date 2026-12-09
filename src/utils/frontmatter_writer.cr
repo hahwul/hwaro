@@ -90,9 +90,9 @@ module Hwaro
       end
 
       # Convert a parsed TOML value into the YAML::Any tree the emitters
-      # consume. Time leaves become frontmatter date strings (see
-      # `serialize_time`).
-      def self.toml_to_yaml_any(value : TOML::Any, depth : Int32 = 0) : YAML::Any
+      # consume. Cross-format conversion turns Time leaves into date strings
+      # (see `serialize_time`); same-dialect edits can retain native timestamps.
+      def self.toml_to_yaml_any(value : TOML::Any, depth : Int32 = 0, *, preserve_times : Bool = false) : YAML::Any
         Nesting.check!(depth)
         raw = value.raw
 
@@ -106,11 +106,11 @@ module Hwaro
         when Bool
           YAML::Any.new(raw)
         when Time
-          YAML::Any.new(serialize_time(raw))
+          preserve_times ? YAML::Any.new(raw) : YAML::Any.new(serialize_time(raw))
         when Array
           arr = raw.map { |item|
             if item.is_a?(TOML::Any)
-              toml_to_yaml_any(item, depth + 1)
+              toml_to_yaml_any(item, depth + 1, preserve_times: preserve_times)
             else
               YAML::Any.new(item.to_s)
             end
@@ -120,7 +120,7 @@ module Hwaro
           if raw.is_a?(Hash(String, TOML::Any))
             hash = {} of YAML::Any => YAML::Any
             raw.each do |k, v|
-              hash[YAML::Any.new(k)] = toml_to_yaml_any(v, depth + 1)
+              hash[YAML::Any.new(k)] = toml_to_yaml_any(v, depth + 1, preserve_times: preserve_times)
             end
             YAML::Any.new(hash)
           else
@@ -213,7 +213,7 @@ module Hwaro
         # matches what the build makes of a null custom/extra value. For a
         # key whose `""` is a meaningful SET value (`slug = ""` collides with
         # the section index) a caller can name it here instead.
-        def initialize(@omit_null_keys : Set(String) = Set(String).new)
+        def initialize(@omit_null_keys : Set(String) = Set(String).new, *, @preserve_times : Bool = false)
           @output = String::Builder.new
         end
 
@@ -221,6 +221,16 @@ module Hwaro
           return "" unless yaml.as_h?
           process_table(yaml, [] of String, true, 0)
           @output.to_s
+        end
+
+        # Keep document order when editing existing front matter. The last
+        # occurrence of an extra key (bare or in [extra]) is significant.
+        def build_inline(document : YAML::Any) : String
+          String.build do |io|
+            document.as_h.each do |key, value|
+              io << format_key(FrontmatterWriter.key_string(key)) << " = " << to_toml_value(value) << '\n'
+            end
+          end
         end
 
         # Convenience for callers holding a string-keyed field map (exporters).
@@ -325,7 +335,7 @@ module Hwaro
               raw.to_s
             end
           when Time
-            FrontmatterWriter.serialize_time(raw)
+            @preserve_times ? raw.to_rfc3339(fraction_digits: 9) : FrontmatterWriter.serialize_time(raw)
           when Bytes
             "\"#{Base64.strict_encode(raw)}\""
           when Array
