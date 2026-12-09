@@ -143,7 +143,7 @@ describe Hwaro::Services::ConfigSnippets do
       end
     {% end %}
 
-    {% for method in ["feeds", "links", "git", "sass", "serve", "menus"] %}
+    {% for method in ["feeds", "links", "git", "markdown_source", "sass", "serve", "menus"] %}
       it "{{ method.id }} is non-empty" do
         Hwaro::Services::ConfigSnippets.{{ method.id }}.should_not be_empty
       end

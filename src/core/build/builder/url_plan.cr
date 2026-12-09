@@ -8,9 +8,11 @@ module Hwaro
     module Build
       class Builder
         # One URL a build publishes. `kind` is "page", "section", "alias",
-        # "pagination", "taxonomy", "term", "feed" or "reading"; `source` is the content
-        # file behind it, nil for a URL no authored file owns (taxonomy
-        # pages, feeds, `[[content.generate]]` pages).
+        # "pagination", "taxonomy", "term", "feed", "reading", or "source"
+        # (the copied `index.md` from `[markdown_source]` mode `copy`).
+        # `source` is the content file behind it, nil for a URL no authored
+        # file owns (taxonomy pages, feeds, `[[content.generate]]` pages).
+        # Repository mode adds no file and no row.
         record PlannedUrl, url : String, kind : String, source : String?, redirect_target : String? = nil
 
         # The URLs `run(options)` would publish, in write order, with no
@@ -31,6 +33,8 @@ module Hwaro
         # page set before Render) and everything from Render on. Not listed:
         # files that are not routes of their own — static and bundle files,
         # sitemap/robots/llms/search index, `[outputs]` formats, AMP mirrors.
+        # `[markdown_source]` mode `copy` is listed as kind `source` (the
+        # same path the render would write). Repository mode adds no row.
         def plan_urls(options : Config::Options::BuildOptions, *, cascade_sections : Array(Models::Section)? = nil) : Array(PlannedUrl)
           config = Models::Config.load(env: options.env)
           @config = config
@@ -139,6 +143,8 @@ module Hwaro
           end
           url = page.url.starts_with?('/') ? page.url : "/#{page.url}"
           planned << PlannedUrl.new(url, page.is_a?(Models::Section) ? "section" : "page", source)
+          source_plan = markdown_source_for(page, output_dir)
+          planned << PlannedUrl.new(source_plan[:url], "source", source) if source_plan[:dest]
 
           return unless page.is_a?(Models::Section) && paginated_section?(page, determine_template(page, templates, site))
           section_pagination(page, site).paginated_pages.each do |paginated|

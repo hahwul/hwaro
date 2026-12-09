@@ -1140,7 +1140,11 @@ module Hwaro
             site.pages.reject! { |p| excluded_paths.includes?(p.path) }
             site.sections.reject! { |p| excluded_paths.includes?(p.path) }
             excluded_pages.each do |p|
-              stale = old_output_paths[p.path]? || [get_output_path(p, output_dir)].compact
+              stale = (old_output_paths[p.path]? || [get_output_path(p, output_dir)].compact).dup
+              # Alias stubs, pagination and a copied Markdown source are not
+              # in that list. A warm serve start never rendered the page, so
+              # the cache entry is the only record of them.
+              stale.concat(take_recorded_derived_outputs(p, output_dir))
               prune_unclaimed_outputs(stale, output_dir)
             end
             prune_unclaimed_outputs(withheld_raw_outputs(output_dir), output_dir)
@@ -1149,13 +1153,31 @@ module Hwaro
           relocated = [] of String
           changed_pages.each do |page|
             next unless olds = old_output_paths[page.path]?
-            relocated.concat(olds - collect_page_output_paths(page, output_dir) - page_asset_outputs(page, output_dir))
+            current = collect_page_output_paths(page, output_dir) + page_asset_outputs(page, output_dir)
+            relocated.concat(olds - current)
+            # The primary file moved or the page stopped publishing
+            # (`render = false`). Derived files sit beside it.
+            if (primary = olds.first?) && !current.includes?(primary)
+              relocated.concat(take_recorded_derived_outputs(page, output_dir))
+            end
           end
           # A relocated bundle's assets are published at its new URL (unchanged
           # copies are skipped by size + mtime).
           process_assets(changed_pages, output_dir, false) unless relocated.empty?
           prune_unclaimed_outputs(relocated, output_dir) unless relocated.empty?
           settle_page_outputs(output_dir, except: old_output_paths.values.flatten)
+        end
+
+        # Derived outputs recorded for `page`: the in-session map when this
+        # process rendered it, otherwise the cache entry a warm `serve
+        # --cache` start left untouched. Removes the map entry so
+        # `prune_unclaimed_outputs` does not keep the file.
+        private def take_recorded_derived_outputs(page : Models::Page, output_dir : String) : Array(String)
+          recorded = @page_derived_mutex.synchronize { @rendered_derived_outputs.delete(page.path) }
+          return recorded unless recorded.nil?
+          return [] of String unless cache = @cache
+          source, _ = cache_paths_for(page, output_dir)
+          cache.derived_paths_for(source)
         end
 
         # The pages whose output-URL verdict this pass flips against

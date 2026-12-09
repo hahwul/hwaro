@@ -111,14 +111,14 @@ describe "registration order" do
     Hwaro::Models::Config::SECTION_LOADERS.map(&.keys.join(",")).should eq(%w[
       sitemap robots llms feeds search content content content content
       pagination highlight auto_includes og menus taxonomies search languages
-      versions build serve markdown series related git permalinks assets
+      versions build serve markdown series related git markdown_source permalinks assets
       sass pwa amp image_processing doctor static deployment
     ] + [""] + %w[outputs templates links data privacy csp content content])
   end
 
   it "keeps the config snippet registry" do
     Hwaro::Services::ConfigSnippets::SECTION_REGISTRY.keys.should eq(%w[
-      highlight og search serve pagination series related git markdown
+      highlight og search serve pagination series related git markdown_source markdown
       sitemap robots llms feeds build links permalinks auto_includes assets sass
       deployment image_processing pwa amp menus
     ])
@@ -128,7 +128,7 @@ describe "registration order" do
     Hwaro::Models::Config::KNOWN_TOP_LEVEL_KEYS.should eq(%w[
       title description base_url default_language
       amp assets auto_includes build content csp data deployment doctor feeds
-      git highlight image_processing languages links llms markdown menus og
+      git highlight image_processing languages links llms markdown markdown_source menus og
       outputs pagination permalinks privacy pwa related robots sass search
       series serve sitemap static taxonomies templates versions
     ])

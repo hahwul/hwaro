@@ -91,6 +91,8 @@
           url: /features/output-formats/
         - title: Git Metadata
           url: /features/git-info/
+        - title: Markdown Source
+          url: /features/markdown-source/
     - title: Build & Performance
       items:
         - title: Incremental Build

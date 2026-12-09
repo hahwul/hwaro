@@ -376,6 +376,7 @@ Browsers encode a raw `href="{{ page.url }}"` themselves, so ordinary links need
 | page.related_posts | Array\<Page> | Pages sharing taxonomy terms (requires `[related]` enabled) |
 | page.backlinks | Array\<Page> | Published pages in the same language linking here, newest first (requires `[content] backlinks = true`; see [Backlinks](/writing/obsidian/#backlinks)) |
 | page.git | Object? | Commit metadata for the source file (requires `[git]` enabled; `nil` for uncommitted or generated pages). Fields: `hash`, `short_hash`, `lastmod` (Time), `first_commit` (Time), `author_name`, `author_email` — see [Git Metadata](/features/git-info/) |
+| page.source_url | String | Root-relative path of the copied Markdown (`/blog/hello/index.md`), shaped like `page.url` and without `base_url`, when `[markdown_source]` mode is `copy`. An absolute `http` or `https` URL in `repository` mode. `""` when the page has no published source. See [Markdown Source](/features/markdown-source/) |
 
 ### Boolean Flags
 

@@ -89,6 +89,8 @@
           url: /ko/features/output-formats/
         - title: Git 메타데이터
           url: /ko/features/git-info/
+        - title: 마크다운 원문
+          url: /ko/features/markdown-source/
     - title: 빌드와 성능
       items:
         - title: 증분 빌드

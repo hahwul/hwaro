@@ -376,6 +376,7 @@ john-doe:
 | page.related_posts | Array\<Page> | 택소노미 항목을 공유하는 페이지(`[related]` 활성화 필요) |
 | page.backlinks | Array\<Page> | 이 페이지로 링크하는 같은 언어의 게시된 페이지, 최신순(`[content] backlinks = true` 필요, [백링크](/ko/writing/obsidian/#백링크) 참고) |
 | page.git | Object? | 소스 파일의 커밋 메타데이터(`[git]` 활성화 필요, 커밋되지 않았거나 생성된 페이지는 `nil`). 필드: `hash`, `short_hash`, `lastmod`(Time), `first_commit`(Time), `author_name`, `author_email` — [Git 메타데이터](/ko/features/git-info/) 참고 |
+| page.source_url | String | `[markdown_source]` mode가 `copy`일 때 복사된 마크다운의 루트 상대 경로(`/blog/hello/index.md`). `page.url`과 같은 모양이며 `base_url`은 없음. `repository` 모드에서는 절대 `http` 또는 `https` URL. 게시할 원문이 없으면 `""`. [마크다운 원문](/ko/features/markdown-source/) 참고 |
 
 ### 불리언 플래그
 

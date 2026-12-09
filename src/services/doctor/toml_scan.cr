@@ -183,6 +183,8 @@ module Hwaro
         "related", "series", "pagination",
         # Git metadata — only meaningful inside a repository with full history
         "git",
+        # Page Markdown source — off unless a site wants a view-source link
+        "markdown_source",
         # Navigation menus — many sites hardcode nav in the theme instead
         "menus",
         # Content authoring niceties

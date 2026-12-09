@@ -26,6 +26,7 @@ module Hwaro
         "series"           => {description: "Series grouping", snippet: -> { series(commented: true) }},
         "related"          => {description: "Related posts", snippet: -> { related(commented: true) }},
         "git"              => {description: "Git commit metadata (page.git, lastmod fallback)", snippet: -> { git }},
+        "markdown_source"  => {description: "Publish a page's Markdown source (copy or repository link)", snippet: -> { markdown_source }},
         "markdown"         => {description: "Markdown parser options", snippet: -> { markdown(commented: true) }},
         "sitemap"          => {description: "Sitemap generation", snippet: -> { sitemap(commented: true) }},
         "robots"           => {description: "Robots.txt generation", snippet: -> { robots(commented: true) }},
@@ -666,6 +667,23 @@ module Hwaro
           # enabled = true
           # use_lastmod = true   # page.updated ← latest commit when front matter has none
           # use_date = false     # page.date ← first commit when front matter has none
+
+          TOML
+      end
+
+      def self.markdown_source : String
+        <<-TOML
+
+          # =============================================================================
+          # Markdown Source (Optional)
+          # =============================================================================
+          # Publish each published page's Markdown next to its HTML, or point
+          # templates at a repository URL. Off unless you remove the comments.
+
+          # [markdown_source]
+          # enabled = false
+          # mode = "copy"          # "copy" or "repository"
+          # repository = ""        # required when mode = "repository"
 
           TOML
       end

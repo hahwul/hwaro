@@ -74,6 +74,7 @@ module Hwaro::Core::Build::Phases::Render
       # incremental `serve` path, where only the changed page is invalidated.
       "updated"         => Crinja::Value.new(p.updated.try(&.to_s("%Y-%m-%d")) || ""),
       "git"             => git_crinja_for(p),
+      "source_url"      => Crinja::Value.new(page_source_url(p)),
       "in_search_index" => Crinja::Value.new(p.in_search_index),
       "series"          => Crinja::Value.new(p.series || ""),
       "tags"            => Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }),

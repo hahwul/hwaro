@@ -436,6 +436,7 @@ module Hwaro::Core::Build::Phases::Render
     end
 
     generate_aliases(page, site, output_dir, verbose)
+    publish_markdown_source(page, output_dir, verbose)
   end
 
   # Builds the per-page render-hook context: the same per-worker Crinja env
