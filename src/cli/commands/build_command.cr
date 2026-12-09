@@ -29,6 +29,7 @@ module Hwaro
           DRAFTS_FLAG,
           INCLUDE_EXPIRED_FLAG,
           INCLUDE_FUTURE_FLAG,
+          PUBLICATION_AT_FLAG,
 
           # Build behavior
           MINIFY_FLAG,
@@ -104,6 +105,9 @@ module Hwaro
             builder.register(hookable)
           end
 
+          publication_timestamp = options.publication_timestamp
+          Logger.info "Publication preview at #{publication_timestamp}" if publication_timestamp
+
           start = Time.instant
           begin
             unless builder.run(options)
@@ -153,6 +157,7 @@ module Hwaro
               "raw_files_processed" => stats.try(&.raw_files_processed) || 0,
               "pages_not_published" => stats.try(&.pages_unpublished) || 0,
             }
+            payload["publication_at"] = publication_timestamp if publication_timestamp
             puts payload.to_json
           end
         end
@@ -169,6 +174,7 @@ module Hwaro
           drafts = false
           include_expired = false
           include_future = false
+          publication_at : Time? = nil
 
           # Build behavior
           minify = false
@@ -204,6 +210,7 @@ module Hwaro
             CLI.register_flag(parser, DRAFTS_FLAG) { |_| drafts = true }
             CLI.register_flag(parser, INCLUDE_EXPIRED_FLAG) { |_| include_expired = true }
             CLI.register_flag(parser, INCLUDE_FUTURE_FLAG) { |_| include_future = true }
+            CLI.register_flag(parser, PUBLICATION_AT_FLAG) { |value| publication_at = CLI.publication_at_flag!(value) }
 
             # Build behavior
             CLI.register_flag(parser, MINIFY_FLAG) { |_| minify = true }
@@ -258,6 +265,7 @@ module Hwaro
             drafts: drafts,
             include_expired: include_expired,
             include_future: include_future,
+            publication_at: publication_at,
             minify: minify,
             parallel: parallel,
             workers: workers,

@@ -1,3 +1,4 @@
+require "../../utils/date_utils"
 require "../../utils/errors"
 
 module Hwaro
@@ -9,6 +10,7 @@ module Hwaro
         property drafts : Bool
         property include_expired : Bool
         property include_future : Bool
+        property publication_at : Time?
         property minify : Bool
         property parallel : Bool
         # Number of concurrent render workers (fibers) for the parallel render
@@ -114,6 +116,7 @@ module Hwaro
           @fast_start : Bool = false,
           @fast_start_count : Int32 = 20,
           @serve_mode : Bool = false,
+          @publication_at : Time? = nil,
         )
           # Validate NOW, not lazily from `batch_size`. That was first reached
           # in the render phase — after `setup_output_dir` had already wiped
@@ -122,6 +125,14 @@ module Hwaro
           if limit = @memory_limit
             parse_memory_limit(limit)
           end
+        end
+
+        def publication_time : Time
+          @publication_at || Time.utc
+        end
+
+        def publication_timestamp : String?
+          @publication_at.try { |time| Utils::DateUtils.format_zoned_timestamp(time) }
         end
 
         def streaming? : Bool

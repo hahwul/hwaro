@@ -853,15 +853,14 @@ module Hwaro::Core::Build::Phases::ParseContent
     include_drafts = ctx.options.drafts
     filter_expired = !ctx.options.include_expired
     filter_future = !ctx.options.include_future
-    now = Time.utc
-    soon = now + 7.days
+    now = ctx.options.publication_time
 
     # Warn about pages expiring soon (before filtering). all_pages so
     # section `_index` files with an `expires` date warn too.
     if filter_expired
       ctx.all_pages.each do |p|
         if exp = p.expires
-          if exp > now && exp <= soon
+          if exp > now && exp - now <= 7.days
             Logger.warn "Page '#{p.path}' expires on #{exp.to_s("%Y-%m-%d")} (within 7 days)"
           end
         end

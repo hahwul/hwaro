@@ -27,6 +27,7 @@ module Hwaro
           DRAFTS_FLAG,
           INCLUDE_EXPIRED_FLAG,
           INCLUDE_FUTURE_FLAG,
+          PUBLICATION_AT_FLAG,
 
           # Build behavior
           MINIFY_FLAG,
@@ -132,6 +133,7 @@ module Hwaro
           drafts = false
           include_expired = false
           include_future = false
+          publication_at : Time? = nil
 
           # Build behavior
           minify = false
@@ -178,6 +180,7 @@ module Hwaro
             CLI.register_flag(parser, DRAFTS_FLAG) { |_| drafts = true }
             CLI.register_flag(parser, INCLUDE_EXPIRED_FLAG) { |_| include_expired = true }
             CLI.register_flag(parser, INCLUDE_FUTURE_FLAG) { |_| include_future = true }
+            CLI.register_flag(parser, PUBLICATION_AT_FLAG) { |value| publication_at = CLI.publication_at_flag!(value) }
 
             # Build behavior
             CLI.register_flag(parser, MINIFY_FLAG) { |_| minify = true }
@@ -261,6 +264,7 @@ module Hwaro
             drafts: drafts,
             include_expired: include_expired,
             include_future: include_future,
+            publication_at: publication_at,
             minify: minify,
             workers: workers,
             open_browser: open_browser,

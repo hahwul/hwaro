@@ -147,7 +147,7 @@ module Hwaro
         case raw = value.raw
         when Time
           # Time#to_yaml compresses any midnight to a date, losing its offset.
-          nodes.scalar(raw.to_rfc3339(fraction_digits: 9))
+          nodes.scalar(Utils::FrontmatterWriter.serialize_edited_time(raw))
         when Hash
           nodes.mapping(reference: raw) do
             raw.each do |key, entry|
@@ -184,7 +184,7 @@ module Hwaro
         name = field.extra_key || field.name
         key = YAML::Any.new(name)
         encoded = if value.is_a?(Time)
-                    YAML::Any.new(value.to_rfc3339(fraction_digits: 9))
+                    YAML::Any.new(Utils::FrontmatterWriter.serialize_edited_time(value))
                   else
                     YAML.parse(value.to_yaml)
                   end

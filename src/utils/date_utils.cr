@@ -91,6 +91,26 @@ module Hwaro
         nil
       end
 
+      # A preview represents a single instant regardless of the machine's
+      # time zone. Keep the offset mandatory, including for ISO 8601 values
+      # whose seconds are omitted.
+      ZONED_TIMESTAMP = /\A\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)\z/
+
+      def parse_zoned_timestamp(value : String) : Time?
+        return unless value.matches?(ZONED_TIMESTAMP)
+        Time.parse_iso8601(value.upcase)
+      rescue Time::Format::Error | Time::Error | ArgumentError
+        nil
+      end
+
+      # Time#to_rfc3339 formats in UTC. Keep the chosen offset and local
+      # calendar values when reporting or writing an authored timestamp.
+      def format_zoned_timestamp(time : Time) : String
+        fraction = time.nanosecond.zero? ? "" : ".#{time.nanosecond.to_s.rjust(9, '0').rstrip('0')}"
+        offset = time.offset.zero? ? "Z" : time.to_s("%:z")
+        "#{time.to_s("%Y-%m-%dT%H:%M:%S")}#{fraction}#{offset}"
+      end
+
       # The shape of a date the build reads: a four-digit year, optionally a
       # time of day (`T`, `t` or a space, then `HH:MM:SS` and a fraction) and
       # a zone (`Z`, `+09`, `+0900` or `+09:00`, also after a space). The whole

@@ -4,6 +4,9 @@
 # Each command defines its own FLAGS constant which is used both for
 # OptionParser and for completion generation.
 
+require "../utils/date_utils"
+require "../utils/errors"
+
 module Hwaro
   module CLI
     # Flag information for CLI options
@@ -51,6 +54,7 @@ module Hwaro
     DRAFTS_FLAG                = FlagInfo.new(short: "-d", long: "--drafts", description: "Include draft content")
     INCLUDE_EXPIRED_FLAG       = FlagInfo.new(short: nil, long: "--include-expired", description: "Include expired content")
     INCLUDE_FUTURE_FLAG        = FlagInfo.new(short: nil, long: "--include-future", description: "Include future-dated content")
+    PUBLICATION_AT_FLAG        = FlagInfo.new(short: nil, long: "--at", description: "Preview publication at an ISO 8601 timestamp with a timezone", takes_value: true, value_hint: "TIME")
     MINIFY_FLAG                = FlagInfo.new(short: nil, long: "--minify", description: "Minify HTML/JSON/XML output (strips comments, intra-tag and inter-tag whitespace by neighbour class; preserves pre/code/script/style/svg/math/textarea/noscript)")
     BASE_URL_FLAG              = FlagInfo.new(short: nil, long: "--base-url", description: "Override base_url from config.toml", takes_value: true, value_hint: "URL")
     SKIP_CACHE_BUSTING_FLAG    = FlagInfo.new(short: nil, long: "--skip-cache-busting", description: "Disable cache busting query parameters on CSS/JS resources")
@@ -84,6 +88,15 @@ module Hwaro
         code: Hwaro::Errors::HWARO_E_USAGE,
         message: "#{flag} value is not valid UTF-8: #{value.scrub.inspect}",
         hint: "Pass the value as UTF-8 text (check the terminal's or script's encoding).",
+      )
+    end
+
+    def self.publication_at_flag!(value : String) : Time
+      time = Utils::DateUtils.parse_zoned_timestamp(utf8_flag!("--at", value))
+      time || raise Hwaro::HwaroError.new(
+        code: Hwaro::Errors::HWARO_E_USAGE,
+        message: "Invalid --at timestamp #{value.inspect}.",
+        hint: "Use an ISO 8601 timestamp with Z or a UTC offset, e.g. 2030-06-15T09:00:00+09:00.",
       )
     end
 
