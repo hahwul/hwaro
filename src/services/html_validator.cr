@@ -10,6 +10,23 @@ module Hwaro
                                XML::HTMLParserOptions::NONET
       private HIDDEN_ELEMENTS = %w[script style template noscript]
       private HEADINGS        = %w[h1 h2 h3 h4 h5 h6]
+      # Non-abstract WAI-ARIA 1.2 roles. The first token in this set is the
+      # role browsers use; a later token is only a fallback for an unknown one.
+      private ARIA_ROLES = Set{
+        "alert", "alertdialog", "application", "article", "banner", "blockquote",
+        "button", "caption", "cell", "checkbox", "code", "columnheader", "combobox",
+        "complementary", "contentinfo", "definition", "deletion", "dialog",
+        "directory", "document", "emphasis", "feed", "figure", "form", "generic",
+        "grid", "gridcell", "group", "heading", "img", "insertion", "link", "list",
+        "listbox", "listitem", "log", "main", "marquee", "math", "menu", "menubar",
+        "menuitem", "menuitemcheckbox", "menuitemradio", "meter", "navigation",
+        "none", "note", "option", "paragraph", "presentation", "progressbar",
+        "radio", "radiogroup", "region", "row", "rowgroup", "rowheader",
+        "scrollbar", "search", "searchbox", "separator", "slider", "spinbutton",
+        "status", "strong", "subscript", "superscript", "switch", "tab", "table",
+        "tablist", "tabpanel", "term", "textbox", "time", "timer", "toolbar",
+        "tooltip", "tree", "treegrid", "treeitem",
+      }
 
       def initialize(@output_dir : String)
       end
@@ -57,7 +74,7 @@ module Hwaro
         document.xpath_nodes("//body//*").each do |node|
           next if hidden?(node)
 
-          if node.name == "img" && node["alt"]?.nil?
+          if html_image?(node) && node["alt"]?.nil?
             issues << finding(file, "html-img-alt-missing", "The <img> element needs an alt attribute.", node)
           end
 
@@ -73,7 +90,7 @@ module Hwaro
             previous_heading = level
           end
 
-          mains << node if node.name == "main" || node["role"]?.try(&.strip) == "main"
+          mains << node if node.name == "main" || effective_role(node) == "main"
         end
 
         if mains.empty?
@@ -113,8 +130,36 @@ module Hwaro
           node["aria-hidden"]?.try(&.strip.downcase) == "true"
       end
 
+      # Browsers parse a start tag named `image` as `img`, except inside SVG,
+      # where `<image>` is the SVG image element.
+      private def html_image?(node : XML::Node) : Bool
+        case node.name
+        when "img"   then true
+        when "image" then !inside?(node, "svg")
+        else              false
+        end
+      end
+
+      private def inside?(node : XML::Node, name : String) : Bool
+        current = node.parent
+        while element = current
+          return true if element.name == name
+          current = element.parent
+        end
+        false
+      end
+
+      # The first supported role token. `role="main button"` is main;
+      # `role="navigation main"` is navigation, not a second main.
+      private def effective_role(node : XML::Node) : String?
+        raw = node["role"]?
+        return unless raw
+        raw.split.each { |token| return token if ARIA_ROLES.includes?(token) }
+        nil
+      end
+
       private def link_or_button(node : XML::Node) : String?
-        role = node["role"]?.try(&.strip)
+        role = effective_role(node)
         return role if role.in?("link", "button")
         return "link" if node.name == "a" && node["href"]?
         return "button" if node.name == "button" || button_input_type(node)

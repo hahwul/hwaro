@@ -43,7 +43,7 @@ hwaro tool validate --html --strict --json
 hwaro tool validate --html --output dist
 ```
 
-기본적으로 `[build].output_dir`(미설정 시 `public/`)을 사용하며, `HWARO_ENV`에 지정된 설정도 읽습니다. 프로젝트 밖에서 실행하거나 빌드의 `--output` 옵션을 사용했다면 `--output DIR`을 지정합니다. 일반 파일인 `.html`과 `.htm`을 검사하며, 즉시 이동하는 리다이렉트 페이지는 건너뜁니다. 출력이 비어 있거나 개발 서버가 만든 출력이면 오류를 반환합니다.
+기본적으로 `[build].output_dir`(미설정 시 `public/`)을 사용하며, `HWARO_ENV`에 지정된 설정도 읽습니다. 프로젝트 밖에서 실행하거나 빌드의 `--output` 옵션을 사용했다면 `--output DIR`을 지정합니다. 일반 파일인 `.html`과 `.htm`을 검사하며, 즉시 이동하는 리다이렉트 페이지는 건너뜁니다. 출력이 비어 있거나 개발 서버가 만든 출력이면 오류를 반환합니다. `role` 속성은 지원되는 ARIA 역할 중 첫 토큰을 씁니다. 그래서 `role="main button"`은 본문 랜드마크이고 `role="button link"`는 버튼입니다. SVG 밖에 쓴 `image` 시작 태그는 `<img>`로 검사합니다.
 
 | 규칙 ID | 경고가 발생하는 조건 |
 |---------|-------------------|
