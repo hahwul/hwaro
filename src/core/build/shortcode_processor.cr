@@ -1344,6 +1344,29 @@ module Hwaro
         GLOSSARY_LABEL_RE   = /\A<(?:button type="button" class="sc-glossary-term" [^>]+|span class="sc-glossary-label")>([^<]*)</
         GLOSSARY_RESTORE_RE = Regex.new(SHORTCODE_PLACEHOLDER_RESTORE_RE.source + "|<(/?)(?i:a|button)(?=[\\s>])")
 
+        private GLOSSARY_TAG_RE = /<\/?([a-zA-Z][^\s\/<>]*+)#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
+
+        private def glossary_interactive_tags(html : String) : Set(Int32)
+          opaque = Content::Processors::MarkdownExtensions.raw_text_spans(html, comments: true)
+          offsets = Set(Int32).new
+          options = utf_checked_once(html)
+          pos = 0
+          while tag = GLOSSARY_TAG_RE.match_at_byte_index(html, pos, options)
+            start = tag.byte_begin(0)
+            span = opaque.bsearch { |candidate| candidate.end > start }
+            pos = if span && span.begin <= start
+                    span.end
+                  else
+                    # Consume the entire tag so text in a quoted attribute
+                    # cannot change whether a glossary reference is interactive.
+                    name = tag[1].downcase
+                    offsets << start if name.in?("a", "button")
+                    tag.byte_end(0)
+                  end
+          end
+          offsets
+        end
+
         private def replace_shortcode_placeholders(html : String, shortcode_results : Hash(String, String), *, text_only : Bool = false) : String
           return html if shortcode_results.empty?
           glossary = shortcode_results.any? { |_, value| glossary_markup?(value) }
@@ -1356,6 +1379,7 @@ module Hwaro
             return result unless Utils::ByteScan.includes?(result, "HWARO-SHORTCODE-PLACEHOLDER-")
             code_depth = 0
             interactive_depth = 0
+            interactive_tags = glossary_interactive_tags(result) if glossary && !text_only
             replaced = result.gsub(pattern) do |match, m|
               if m[1]?
                 output = shortcode_results[match]? || match
@@ -1365,7 +1389,9 @@ module Hwaro
                   output
                 end
               elsif closing = m[5]?
-                interactive_depth = closing.empty? ? interactive_depth + 1 : Math.max(interactive_depth - 1, 0)
+                if interactive_tags.try(&.includes?(m.byte_begin(0)))
+                  interactive_depth = closing.empty? ? interactive_depth + 1 : Math.max(interactive_depth - 1, 0)
+                end
                 match
               elsif closing = m[4]?
                 code_depth = closing.empty? ? code_depth + 1 : Math.max(code_depth - 1, 0)

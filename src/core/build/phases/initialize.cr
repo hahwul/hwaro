@@ -179,8 +179,8 @@ module Hwaro::Core::Build::Phases::Initialize
         # templates' reads (Builder#record_taxonomy_render_reads) before a
         # warm build may keep the term pages they render.
         config_hash = "#{config_hash}-taxonomy-reads:1"
-        # Cached HTML predating glossary-aware heading IDs has stale anchors.
-        config_hash = "#{config_hash}-glossary-heading-ids:1"
+        # Refresh cached glossary heading IDs and popover markup once.
+        config_hash = "#{config_hash}-glossary-render:2"
         # Privacy-enabled sites rebuild once so a warm page does not keep a
         # download that embedded an internal address in a transition prefix.
         # Sites with privacy off keep the previous checksum.

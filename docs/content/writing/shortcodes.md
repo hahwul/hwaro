@@ -199,7 +199,7 @@ Every page has a {{ glossary("permalink", "permanent link") }}.
 
 The key is required. The optional label changes what readers see in the paragraph. A mapping can provide `term` as the default label and `definition` as plain text. A string entry uses the key as its default label.
 
-Readers can open the definition by tapping the button or pressing Enter or Space. Escape closes it. The browser handles the popover without JavaScript. Browsers without native popovers display the definition inline. Page summaries, the table of contents, and link labels display the name without the control. Hwaro warns about unknown keys and shows the label in their place. Plain text and code examples are unaffected.
+Readers can open the definition by tapping the button or pressing Enter or Space. Escape closes it. The browser handles the popover without JavaScript. Browsers without native popovers display the definition inline. Page summaries, the table of contents, and references inside links or buttons display the name as text. Only actual link and button elements affect a reference, so examples in HTML comments or quoted attributes do not suppress popovers. Hwaro warns about unknown keys and shows the label in their place. Plain text and code examples are unaffected.
 
 In Markdown headings, the glossary label also contributes to the generated anchor ID. A custom heading ID takes precedence.
 

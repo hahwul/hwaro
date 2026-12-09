@@ -173,6 +173,34 @@ describe "glossary definitions in Markdown" do
     end
   end
 
+  it "ignores tag-like text when choosing whether to show a popover" do
+    source = <<-MD
+      <!-- An example of an opening <a> tag. -->
+
+      After a comment: {{ glossary("slug") }}.
+
+      <span title="An opening <button> tag">Markup</span> {{ glossary("slug") }}.
+
+      <textarea>An opening <button> tag</textarea> {{ glossary("slug") }}.
+
+      <a href="/example/" title="Closing </a> tag">Inside a link: {{ glossary("slug") }}</a>.
+
+      <svg><a/><rect width="20" height="20"/></svg>
+
+      After the link: {{ glossary("slug") }}.
+      MD
+    build_site(
+      BASIC_CONFIG,
+      content_files: {"notes.md" => source},
+      template_files: {"page.html" => "{{ content }}"},
+      data_files: {"glossary.yml" => "slug: A page URL segment.\n"},
+    ) do |_dir, _builder|
+      html = File.read("public/notes/index.html")
+      html.scan("popovertarget").size.should eq(4)
+      html.should contain(%(<a href="/example/" title="Closing </a> tag">Inside a link: slug</a>))
+    end
+  end
+
   it "keeps glossary label delimiters as text when called from a layout" do
     build_site(
       BASIC_CONFIG,
