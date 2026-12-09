@@ -25,7 +25,7 @@ repository = ""        # required when mode = "repository"
 
 `mode = "repository"` writes no file. `page.source_url` is `repository` with one trailing slash removed, then `/`, then the content path. Each path segment is percent-encoded. `repository = "https://github.com/user/repo/blob/main/content"` and `content/blog/hello.md` produce `https://github.com/user/repo/blob/main/content/blog/hello.md`.
 
-The repository value has to be an `http` or `https` URL with a host and no userinfo. `javascript:`, `file:`, and a protocol-relative `//` URL are rejected at load time.
+The repository value has to be an `http` or `https` URL with a host and no userinfo, query, or fragment. `javascript:`, `file:`, and a protocol-relative `//` URL are rejected at load time.
 
 ## What Gets Published
 

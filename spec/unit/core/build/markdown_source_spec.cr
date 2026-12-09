@@ -1,6 +1,18 @@
 require "../../../spec_helper"
 require "../../../support/build_helper"
 
+module Hwaro
+  module Core
+    module Build
+      class Builder
+        def test_forget_derived_outputs
+          @page_derived_mutex.synchronize { @rendered_derived_outputs.clear }
+        end
+      end
+    end
+  end
+end
+
 private COPY_CONFIG = <<-TOML
   title = "T"
   base_url = "http://localhost"
@@ -154,6 +166,42 @@ describe "[markdown_source] build" do
       end
     end
   end
+
+  it "removes a copied index.md when a cache-hit page leaves a serve session" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          title = "T"
+          base_url = "http://localhost"
+
+          [markdown_source]
+          enabled = true
+          TOML
+        FileUtils.mkdir_p("content/blog")
+        FileUtils.mkdir_p("templates")
+        File.write("content/blog/hello.md", HELLO)
+        File.write("content/about.md", "+++\ntitle = \"About\"\n+++\nAbout\n")
+        File.write("templates/page.html", PAGE_TEMPLATE)
+
+        builder, options = source_serve
+        File.exists?("public/blog/hello/index.md").should be_true
+        File.exists?("public/about/index.md").should be_true
+        # A warm `serve --cache` start does not render unchanged pages, so
+        # this session never recorded the copies. The next edit still has
+        # to delete them.
+        builder.test_forget_derived_outputs
+
+        File.write("content/blog/hello.md", "+++\ntitle = \"Hello\"\ndraft = true\n+++\nHello body\n")
+        File.write("content/about.md", "+++\ntitle = \"About\"\nrender = false\n+++\nAbout\n")
+        builder.run_incremental(["content/blog/hello.md", "content/about.md"], options).should be_true
+
+        File.exists?("public/blog/hello/index.md").should be_false
+        File.exists?("public/blog/hello/index.html").should be_false
+        File.exists?("public/about/index.md").should be_false
+        File.exists?("public/about/index.html").should be_false
+      end
+    end
+  end
 end
 
 private def source_build
@@ -162,4 +210,16 @@ private def source_build
   builder.run(Hwaro::Config::Options::BuildOptions.new(
     output_dir: "public", cache: true, highlight: false, parallel: false,
   )).should be_true
+end
+
+private def source_serve
+  options = Hwaro::Config::Options::BuildOptions.new(
+    output_dir: "public", cache: true, highlight: false, parallel: false,
+  )
+  options.serve_mode = true
+  options.preserve_output = true
+  builder = Hwaro::Core::Build::Builder.new
+  Hwaro::Content::Hooks.all.each { |hook| builder.register(hook) }
+  builder.run(options).should be_true
+  {builder, options}
 end

@@ -25,7 +25,7 @@ repository = ""        # mode가 "repository"일 때 필수
 
 `mode = "repository"`는 파일을 쓰지 않습니다. `page.source_url`은 `repository`에서 끝의 슬래시 하나를 뺀 뒤 `/`와 콘텐츠 경로를 붙인 값입니다. 경로의 각 구간은 퍼센트 인코딩됩니다. `repository = "https://github.com/user/repo/blob/main/content"`이고 파일이 `content/blog/hello.md`이면 결과는 `https://github.com/user/repo/blob/main/content/blog/hello.md`입니다.
 
-`repository`는 호스트가 있고 사용자 정보가 없는 `http` 또는 `https` URL이어야 합니다. `javascript:`, `file:`, 프로토콜 상대 `//` URL은 설정을 읽는 시점에 거부됩니다.
+`repository`는 호스트가 있고 사용자 정보, 쿼리, 프래그먼트가 없는 `http` 또는 `https` URL이어야 합니다. `javascript:`, `file:`, 프로토콜 상대 `//` URL은 설정을 읽는 시점에 거부됩니다.
 
 ## 게시되는 페이지
 

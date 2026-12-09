@@ -81,7 +81,8 @@ module Hwaro
         return false unless scheme == "http" || scheme == "https"
         host = uri.host
         return false if host.nil? || host.empty?
-        uri.user.nil? && uri.password.nil?
+        return false unless uri.user.nil? && uri.password.nil?
+        uri.query.nil? && uri.fragment.nil?
       rescue URI::Error
         false
       end
@@ -124,7 +125,7 @@ module Hwaro
             raise markdown_source_config_error("[markdown_source] repository is required when mode is \"repository\".")
           end
           unless MarkdownSourceConfig.http_repository?(source.repository)
-            raise markdown_source_config_error("[markdown_source] repository must be an http or https URL without userinfo, got #{source.repository.inspect}.")
+            raise markdown_source_config_error("[markdown_source] repository must be an http or https URL without userinfo, a query, or a fragment, got #{source.repository.inspect}.")
           end
         end
 
@@ -138,7 +139,7 @@ module Hwaro
         Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
           message: message,
-          hint: "[markdown_source] keys: enabled, mode (\"copy\" or \"repository\"), repository (an http or https URL, required when mode is \"repository\").",
+          hint: "[markdown_source] keys: enabled, mode (\"copy\" or \"repository\"), repository (an http or https URL with no userinfo, query, or fragment; required when mode is \"repository\").",
         )
       end
     end

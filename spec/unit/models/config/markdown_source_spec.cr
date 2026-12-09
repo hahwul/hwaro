@@ -59,6 +59,8 @@ describe "[markdown_source] config" do
       "//github.com/user/repo",
       "https://user:pass@github.com/user/repo",
       "https://user@github.com/user/repo",
+      "https://example.com/content?ref=main",
+      "https://example.com/content#file",
     ].each do |repository|
       err = expect_config_error(<<-TOML)
         [markdown_source]
