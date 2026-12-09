@@ -205,6 +205,7 @@ module Hwaro::Core::Build::Phases::ParseContent
         summary_md = expand_includes(summary_md, page, site)
         processed = if content_may_contain_shortcodes?(summary_md)
                       context = build_template_variables(page, site, "", "", "", global_vars: globals.call)
+                      context[ShortcodeProcessor::GLOSSARY_SUMMARY_CONTEXT] = Crinja::Value.new(true)
                       process_shortcodes_jinja(summary_md, templates, context, shortcode_results)
                     else
                       summary_md
@@ -386,6 +387,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     shortcode_results = {} of String => String
     processed = if content_may_contain_shortcodes?(raw)
                   context = build_template_variables(page, site, "", "", "", global_vars: globals.call)
+                  context[ShortcodeProcessor::GLOSSARY_SUMMARY_CONTEXT] = Crinja::Value.new(true)
                   process_shortcodes_jinja(raw, templates, context, shortcode_results)
                 else
                   raw
