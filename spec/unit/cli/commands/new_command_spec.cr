@@ -406,6 +406,36 @@ describe "hwaro new with a content schema" do
     end
   end
 
+  it "overrides archetype taxonomy terms with an explicit schema field" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [[taxonomies]]
+          name = "genres"
+
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields.genres]
+          type = "array"
+          TOML
+        Dir.mkdir("archetypes")
+        File.write("archetypes/posts.md", <<-MD)
+          +++
+          [taxonomies]
+          genres = ["fiction"]
+          topics = ["books"]
+          +++
+          MD
+
+        Hwaro::CLI::Commands::NewCommand.new.run(["posts/note", "--field", %q(genres=["history"])])
+
+        parsed = Hwaro::Processor::Markdown.parse(File.read("content/posts/note.md"))
+        parsed[:taxonomies]["genres"].should eq(["history"])
+        parsed[:taxonomies]["topics"].should eq(["books"])
+      end
+    end
+  end
+
   it "accepts cascaded required fields from the translation's ancestors" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
