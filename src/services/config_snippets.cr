@@ -947,11 +947,17 @@ module Hwaro
 
             # [deployment]
             # target = "prod"
+            # build = false
             # source_dir = "public"
             #
             # [[deployment.targets]]
             # name = "prod"
             # url = "file://./out"
+            #
+            # [[deployment.targets]]
+            # name = "pages"
+            # type = "github-pages" # or "codeberg-pages"
+            # build = true
 
             TOML
         else
@@ -963,7 +969,9 @@ module Hwaro
             # Configure deploy targets for `hwaro deploy`
             #
             # - Local filesystem sync: url = "file://./out"
-            # - Remote/object stores: set `command` and use external tools (aws/gsutil/rsync/etc)
+            # - Object stores: url = "s3://bucket", "gs://bucket", or "az://container"
+            # - Git branch publishing: type = "github-pages" or "codeberg-pages"
+            # - Custom deployment: use `command` to run an external tool
             #
             # Placeholders for `command`:
             #   {source} => source directory (default: public)
@@ -972,6 +980,7 @@ module Hwaro
 
             # [deployment]
             # target = "prod"
+            # build = false
             # source_dir = "public"
             # confirm = false
             # dryRun = false
@@ -984,7 +993,11 @@ module Hwaro
             # [[deployment.targets]]
             # name = "s3"
             # url = "s3://my-bucket"
-            # command = "aws s3 sync {source}/ {url} --delete"
+            #
+            # [[deployment.targets]]
+            # name = "pages"
+            # type = "github-pages" # or "codeberg-pages"
+            # build = true
 
             # [[deployment.matchers]]
             # pattern = '^.+\\.html$'   # TOML literal string: backslashes stay as typed

@@ -22,7 +22,8 @@ require "./deployer/command_target"
 require "./deployer/validation"
 require "./deployer/fs_utils"
 require "./deployer/matchers"
-require "./deployer/github_pages"
+require "./deployer/git_branch"
+require "./deployer/build_and_preflight"
 
 module Hwaro
   module Services
@@ -87,7 +88,7 @@ module Hwaro
       # report individual file changes and check the delete cap.
       def plan(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Array(PlannedOp)
         ops = [] of PlannedOp
-        config, source_dir, target_names = load_deploy_inputs(options, config)
+        config, target_names = load_deploy_inputs(options, config)
         deployment = config.deployment
         targets = resolve_targets!(target_names, deployment)
         warn_deployment_config(deployment)
@@ -95,11 +96,20 @@ module Hwaro
         matchers = compile_matchers(deployment)
 
         targets.each do |target|
-          if pages = target.github_pages
-            ops.concat(classify_io_errors(target) { plan_github_pages(target, pages, source_dir, effective, deployment) })
+          build_dir = deploy_build_dir(target, effective)
+          source_dir = build_dir || resolve_source_dir(effective.source)
+          if pages = target.git_branch
+            ops.concat(classify_io_errors(target) { plan_git_branch(target, pages, source_dir, build_dir, effective, deployment, check: options.check) })
             next
           end
 
+          if build_dir || options.check
+            destination = preflight_destination!(target, source_dir, check_tools: options.check)
+            if build_dir
+              ops.concat(build_publish_plan(target, build_dir, destination))
+              next
+            end
+          end
           require_source_dir!(source_dir)
           if command = target.command
             warn_unapplied_target_options(target)
@@ -169,7 +179,15 @@ module Hwaro
           end
         end
 
-        ops
+        emitted_builds = Set(String?).new
+        ops.reject { |op| op.action == "build" && !emitted_builds.add?(op.destination) }
+      end
+
+      def check(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Array(String)
+        config ||= Models::Config.load(env: options.env)
+        options.check = true
+        plan(options, config)
+        resolve_target_names(options, config.deployment)
       end
 
       # Run a real deploy and return a per-target summary suitable for
@@ -182,7 +200,7 @@ module Hwaro
       # caller can emit a top-level error payload (shape unchanged).
       def deploy_structured(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Array(DeployResult)
         results = [] of DeployResult
-        config, source_dir, target_names = load_deploy_inputs(options, config)
+        config, target_names = load_deploy_inputs(options, config)
         deployment = config.deployment
         warn_deployment_config(deployment)
 
@@ -201,9 +219,14 @@ module Hwaro
         end
 
         effective = EffectiveOptions.new(config, options)
+        # Retain the top-level error for a missing source shared by all
+        # selected targets. In a mixed run, building targets can still deploy.
+        if results.empty? && targets.none? { |target| deploy_build_dir(target, effective) }
+          require_source_dir!(resolve_source_dir(effective.source))
+        end
 
         targets.each do |target|
-          results << deploy_target_structured(target, source_dir, effective, deployment)
+          results << deploy_target_structured(target, effective, deployment)
         end
 
         results
@@ -214,7 +237,6 @@ module Hwaro
       # than propagating so one failing target doesn't abort the run.
       private def deploy_target_structured(
         target : Models::DeploymentTarget,
-        source_dir : String,
         effective : EffectiveOptions,
         deployment : Models::DeploymentConfig,
       ) : DeployResult
@@ -224,7 +246,7 @@ module Hwaro
         error : Hwaro::HwaroError? = nil
 
         begin
-          ok, counts = deploy_target_with_counts(target, source_dir, effective, deployment, counts: counts)
+          ok, counts = deploy_target_with_counts(target, effective, deployment, counts: counts)
         rescue ex : Hwaro::HwaroError
           error = ex
         rescue ex
@@ -269,19 +291,15 @@ module Hwaro
         {"code" => code, "category" => category, "message" => message, "hint" => hint} of String => String?
       end
 
-      # Load the config and resolve the source directory and requested target
-      # names — the shared opening of `#plan`, `#run` and
-      # `#deploy_structured`, raising the same classified errors for each.
-      private def load_deploy_inputs(options : Config::Options::DeployOptions, config : Models::Config?) : {Models::Config, String, Array(String)}
+      # Select destinations before looking for build output.
+      # A new project needs target setup before it can deploy.
+      private def load_deploy_inputs(options : Config::Options::DeployOptions, config : Models::Config?) : {Models::Config, Array(String)}
         config ||= Models::Config.load(env: options.env)
         deployment = config.deployment
 
-        source_dir = resolve_source_dir(options, deployment)
         target_names = resolve_target_names(options, deployment)
-        builds_pages = options.source_dir.nil? && target_names.any? { |name| deployment.target_named(name).try(&.github_pages).try(&.build) }
-        require_source_dir!(source_dir) unless builds_pages
         require_target_names!(target_names)
-        {config, source_dir, target_names}
+        {config, target_names}
       end
 
       private def warn_deployment_config(deployment : Models::DeploymentConfig) : Nil
@@ -299,21 +317,39 @@ module Hwaro
       # code path either way.
       private def deploy_target_with_counts(
         target : Models::DeploymentTarget,
-        source_dir : String,
         effective : EffectiveOptions,
         deployment : Models::DeploymentConfig,
         structured : Bool = true,
         counts : TargetCounts = TargetCounts.new,
       ) : {Bool, TargetCounts}
-        if pages = target.github_pages
-          classify_io_errors(target) { deploy_github_pages(target, pages, source_dir, effective, deployment, counts) }
+        build_dir = deploy_build_dir(target, effective)
+        source_dir = build_dir || resolve_source_dir(effective.source)
+        if pages = target.git_branch
+          classify_io_errors(target) { deploy_git_branch(target, pages, source_dir, build_dir, effective, deployment, counts) }
           return {true, counts}
+        end
+
+        destination = preflight_destination!(target, source_dir, check_tools: !effective.dry_run)
+        confirmed = false
+        if build_dir
+          if effective.dry_run
+            log_deploy_plan(target, build_publish_plan(target, build_dir, destination))
+            return {true, counts}
+          end
+          if effective.confirm
+            unless confirm?("Build and deploy '#{target.name}' to #{destination}?")
+              Logger.warn "Cancelled."
+              return {true, counts}
+            end
+            confirmed = true
+          end
+          build_deploy_site(source_dir, effective)
         end
 
         require_source_dir!(source_dir)
         if command = target.command
           warn_unapplied_matchers(target, deployment)
-          ok = deploy_via_command(target, source_dir, command, effective)
+          ok = deploy_via_command(target, source_dir, command, effective, confirmed: confirmed)
           return {ok, TargetCounts.new}
         end
 
@@ -323,9 +359,9 @@ module Hwaro
         if directory_destination = local_directory_destination(url)
           outcome = classify_io_errors(target) do
             if structured
-              deploy_to_directory_with_counts(target, source_dir, directory_destination, effective, deployment, counts)
+              deploy_to_directory_with_counts(target, source_dir, directory_destination, effective, deployment, counts, confirmed: confirmed)
             else
-              {deploy_to_directory(target, source_dir, directory_destination, effective, deployment), TargetCounts.new}
+              {deploy_to_directory(target, source_dir, directory_destination, effective, deployment, confirmed: confirmed), TargetCounts.new}
             end
           end
           return outcome
@@ -334,7 +370,7 @@ module Hwaro
         if auto_command = auto_command_for_url(url, source_dir)
           Logger.debug "  Auto-generated command for #{url}"
           uploads = classify_io_errors(target) { metadata_uploads(url, source_dir, compile_matchers(deployment)) }
-          ok = deploy_via_command(target, source_dir, auto_command, effective, uploads)
+          ok = deploy_via_command(target, source_dir, auto_command, effective, uploads, confirmed: confirmed)
           return {ok, TargetCounts.new}
         end
 
@@ -342,13 +378,22 @@ module Hwaro
       end
 
       def run(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Bool
-        config, source_dir, target_names = load_deploy_inputs(options, config)
+        config, target_names = load_deploy_inputs(options, config)
         deployment = config.deployment
         targets = resolve_targets!(target_names, deployment)
-        warn_deployment_config(deployment)
 
         effective = EffectiveOptions.new(config, options)
+        if effective.dry_run && targets.any? { |target| deploy_build_dir(target, effective) }
+          by_target = plan(options, config).group_by(&.target)
+          targets.each do |target|
+            if ops = by_target[target.name]?
+              log_deploy_plan(target, ops)
+            end
+          end
+          return true
+        end
 
+        warn_deployment_config(deployment)
         # All failure paths inside a target deploy raise HwaroError, so the
         # loop body either completes or the error propagates up to the
         # Runner which renders the classified error + exit code. The Bool
@@ -356,7 +401,7 @@ module Hwaro
         # care about success/skip. `structured: false` picks the human
         # reporting style.
         targets.each do |target|
-          deploy_target_with_counts(target, source_dir, effective, deployment, structured: false)
+          deploy_target_with_counts(target, effective, deployment, structured: false)
         end
 
         true
@@ -370,13 +415,16 @@ module Hwaro
 
         getter env : String?
         getter config : Models::Config
-        getter pages_build_dir : String?
-        property pages_built : Bool = false
+        getter source : String
+        getter build_dir : String?
+        property built : Bool = false
+        property build_error : Exception? = nil
 
         def initialize(@config : Models::Config, options : Config::Options::DeployOptions)
           deployment = @config.deployment
           @env = options.env
-          @pages_build_dir = options.source_dir.nil? ? (@config.build.output_dir || "public") : nil
+          @source = options.source_dir || deployment.source_dir
+          @build_dir = options.source_dir.nil? ? (@config.build.output_dir || "public") : nil
           @confirm = options.confirm.nil? ? deployment.confirm : options.confirm.as(Bool)
           @dry_run = options.dry_run.nil? ? deployment.dry_run : options.dry_run.as(Bool)
           @force = options.force.nil? ? deployment.force : options.force.as(Bool)

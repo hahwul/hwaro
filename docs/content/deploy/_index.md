@@ -40,6 +40,7 @@ hwaro deploy              # Deploy to [deployment] target, else the first config
 hwaro deploy s3           # Deploy to a specific target by name
 hwaro deploy s3 backup    # Deploy to multiple targets
 hwaro deploy --dry-run    # Preview changes
+hwaro deploy --check      # Check settings and Git branch access
 ```
 
 See [Deploy Configuration](/deploy/config/) for full target setup, matchers, and options.

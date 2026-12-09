@@ -1,48 +1,63 @@
 module Hwaro
   module Services
-    # The GitHub Actions deploy workflow YAML that
-    # `hwaro tool platform github-pages` (PlatformConfig) writes to
-    # `.github/workflows/deploy.yml`.
+    # The GitHub Actions workflow written by `hwaro tool platform github-pages`.
     module GithubActionsWorkflow
-      def self.content : String
+      def self.content(output_dir : String = "public") : String
+        artifact_path = Utils::FrontmatterWriter.yaml_scalar(output_dir)
         <<-YAML
           ---
-          name: Hwaro CI/CD
+          name: Deploy Hwaro to GitHub Pages
 
           on:
             push:
-              branches: [main]
+              branches: ["**"]
             pull_request:
-              branches: [main]
             workflow_dispatch:
 
           permissions:
-            contents: write
+            contents: read
+
+          concurrency:
+            group: pages-${{ github.ref }}
+            cancel-in-progress: false
 
           jobs:
             build:
+              if: github.event_name == 'pull_request' || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
               runs-on: ubuntu-latest
-              if: github.event_name == 'pull_request'
               steps:
                 - name: Checkout
                   uses: actions/checkout@v6
+                  with:
+                    persist-credentials: false
 
-                - name: Build Only
+                - name: Build site
                   uses: hahwul/hwaro@v#{Hwaro.release_channel}
                   with:
                     build_only: true
+                    output_dir: #{artifact_path}
+
+                - name: Upload Pages artifact
+                  if: github.event_name != 'pull_request'
+                  uses: actions/upload-pages-artifact@v5
+                  with:
+                    path: #{artifact_path}
+                    include-hidden-files: true
 
             deploy:
+              if: github.event_name != 'pull_request' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+              needs: build
               runs-on: ubuntu-latest
-              if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+              permissions:
+                pages: write
+                id-token: write
+              environment:
+                name: github-pages
+                url: ${{ steps.deployment.outputs.page_url }}
               steps:
-                - name: Checkout
-                  uses: actions/checkout@v6
-
-                - name: Build and Deploy
-                  uses: hahwul/hwaro@v#{Hwaro.release_channel}
-                  with:
-                    token: ${{ secrets.GITHUB_TOKEN }}
+                - name: Deploy to GitHub Pages
+                  id: deployment
+                  uses: actions/deploy-pages@v5
 
           YAML
       end

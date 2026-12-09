@@ -532,14 +532,15 @@ hwaro serve --header "X-Custom: foo" --header "Cache-Control: no-store"
 
 ### deploy
 
-Deploy the generated site to configured targets. A GitHub Pages target
-with `build = true` builds and publishes in one command.
-[GitHub Pages setup](/deploy/github-pages/)
+Deploy the site to configured targets. Set `build = true` in
+`[deployment]` or on a target to build and publish in one command.
+[Deployment configuration](/deploy/config/)
 
 ```bash
 hwaro deploy [target ...]
 hwaro deploy --target prod
 hwaro deploy --dry-run
+hwaro deploy --check
 ```
 
 **Options:**
@@ -548,7 +549,8 @@ hwaro deploy --dry-run
 |------|-------------|
 | -s, --source DIR | Source directory to deploy (default: deployment.source_dir or public) |
 | -t, --target NAME | Deploy target name (repeatable; equivalent to a positional target) |
-| --dry-run | Show planned changes without writing |
+| --dry-run | Show planned changes without contacting remotes |
+| --check | Check settings, CLI dependencies, and Git branch access without building or publishing |
 | --confirm | Ask for confirmation before deploying |
 | --force | Force upload/copy (ignore file comparisons), and allow clearing a destination from an empty source |
 | --max-deletes N | Maximum number of deletes (default: deployment.max_deletes or 256, -1 disables) |
@@ -566,13 +568,13 @@ cannot reconcile:
   never interpolates `{source}` is exempt, since it does not read the
   source at all.
 - `--max-deletes` caps the delete pass (256 by default; any negative value
-  disables it). It applies to the built-in directory sync and GitHub Pages.
+  disables it). It applies to the built-in directory sync and Git branch targets.
   Command targets set deletion limits through their external tools.
 - Symlinks at the destination are never written or deleted *through*. A link
   standing where a file or directory belongs is replaced; a stale one is
   unlinked without touching what it points at.
 - The directory sync follows source symlinks that resolve within the project
-  or source directory. GitHub Pages skips links inside the source tree.
+  or source directory. Git branch targets skip links inside the source tree.
   Both accept a `public/` symlink to an external output directory.
 - `--json` is non-interactive: combining it with `--confirm` fails instead of
   writing a prompt into the JSON document.

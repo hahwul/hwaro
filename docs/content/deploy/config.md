@@ -12,6 +12,7 @@ Configure deployment targets for the `hwaro deploy` command in `config.toml`.
 ```toml
 [deployment]
 target = "prod"
+build = false
 source_dir = "public"
 confirm = false
 dry_run = false
@@ -22,6 +23,7 @@ max_deletes = 256
 |-----|------|---------|-------------|
 | target | string | — | Default target name to deploy to |
 | source_dir | string | "public" | Directory containing the built site (follows `[build] output_dir` when only that is set) |
+| build | bool | false | Build once before deploying; individual targets can override this |
 | confirm | bool | false | Prompt for confirmation before deploying |
 | dry_run | bool | false | Show what would be deployed without making changes |
 | force | bool | false | Copy every file even when identical at the destination (same as `--force`); also lifts the empty-source refusal and skips the shell-metacharacter confirmation described below |
@@ -32,7 +34,7 @@ The camelCase spellings `dryRun`, `maxDeletes` and `source` (for
 `source_dir`) are read as well, as are `URL` and `stripIndexHTML` on a target
 and `cacheControl` and `contentType` on a matcher.
 
-`max_deletes` applies to local directory and GitHub Pages targets. Command
+`max_deletes` applies to local directory and Git branch targets. Command
 targets (`s3://`, `gs://`, `az://`, or an explicit `command`) set deletion
 limits through the external tool.
 
@@ -55,6 +57,12 @@ built-in sync copies serially and command targets manage their own
 concurrency. Setting it to anything other than the default 10 prints a
 warning.
 
+A target's `build` overrides `[deployment] build`. A build uses the
+selected environment and `[build] output_dir` (default `public`). Targets
+that request a build share one run. Targets with builds disabled use
+`[deployment] source_dir` and its usual fallback. Use `--source DIR` to
+publish an existing directory to all selected targets.
+
 ## Targets
 
 Define one or more deployment targets:
@@ -76,7 +84,7 @@ command = "aws s3 sync {source}/ {url} --delete --exclude '.git/*'"
 # Custom command overrides auto-generation
 ```
 
-### GitHub Pages branch target
+### GitHub Pages and Codeberg Pages branch targets
 
 ```toml
 [[deployment.targets]]
@@ -89,13 +97,11 @@ build = true
 
 | Key | Default | Description |
 |-----|---------|-------------|
+| type | — | `github-pages` or `codeberg-pages` |
 | remote | "origin" | Configured Git remote with one push URL |
-| branch | "gh-pages" | Existing branch that publishes from its root |
-| build | false | Run a production build using the selected environment, then publish its output |
+| branch | "gh-pages" for GitHub, "pages" for Codeberg | Existing branch that publishes from its root |
 
-With `build = true`, the source is `[build] output_dir` (default `public`).
-With `build = false`, it is `[deployment] source_dir` or its usual fallback.
-`--source DIR` takes precedence and skips the build. The target publishes
+The target publishes
 the output tree as a snapshot. It omits symlinks inside the tree, version
 control metadata, Hwaro's internal state, and dotenv secrets.
 `url`, `path`, `command`, `include`, `exclude`, and `strip_index_html`
@@ -106,7 +112,12 @@ or contacting the remote. With `--json`, this is a `build` operation
 when enabled, followed by a `publish` operation. The live deploy
 fetches the branch, compares its tree with the output, and enforces
 `max_deletes` before committing. `--force` permits an empty source
-and still uses a fast-forward push. [GitHub Pages setup](/deploy/github-pages/#method-2-deploy-via-hwaro-deploy)
+and still uses a fast-forward push.
+
+`hwaro deploy --check` verifies read access to the configured Git branch,
+local destinations, and the required CLI for S3, GCS, or Azure. Builds,
+pushes, and uploads happen during a live deploy.
+[GitHub Pages setup](/deploy/github-pages/) · [Codeberg Pages setup](/deploy/codeberg-pages/)
 
 ### URL and command targets
 
@@ -190,6 +201,7 @@ double quotes, so `%` and `^` count as metacharacters there too.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| build | bool | `[deployment] build` | Build before deploying to this target |
 | name | string | — | Target identifier (must be unique; duplicates are warned about and only the first is used) |
 | url | string | — | Destination URL (`file://`, `s3://`, `gs://`, `az://`) |
 | path | string | — | Alias for `url` when deploying to a local directory (`path = "~/public"`; `~` is expanded) |

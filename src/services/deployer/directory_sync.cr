@@ -181,12 +181,14 @@ module Hwaro
         effective : EffectiveOptions,
         deployment : Models::DeploymentConfig,
         counts : TargetCounts = TargetCounts.new,
+        *,
+        confirmed : Bool = false,
       ) : {Bool, TargetCounts}
         Logger.heading("deploy", target.name)
         sync = prepare_directory_sync(target, source_dir, dest_dir, effective, deployment)
 
         return {true, counts} if effective.dry_run
-        return {true, counts} unless sync_confirmed?(sync.dest_dir, effective)
+        return {true, counts} unless confirmed || sync_confirmed?(sync.dest_dir, effective)
 
         write_directory_sync(sync, counts)
         Logger.info "" if Logger.color_enabled?
@@ -203,6 +205,8 @@ module Hwaro
         dest_dir : String,
         effective : EffectiveOptions,
         deployment : Models::DeploymentConfig,
+        *,
+        confirmed : Bool = false,
       ) : Bool
         sync = prepare_directory_sync(target, source_dir, dest_dir, effective, deployment)
         dest_dir = sync.dest_dir
@@ -218,7 +222,7 @@ module Hwaro
           return true
         end
 
-        return true unless sync_confirmed?(dest_dir, effective)
+        return true unless confirmed || sync_confirmed?(dest_dir, effective)
 
         counts = write_directory_sync(sync)
         Logger.info "" if Logger.color_enabled?

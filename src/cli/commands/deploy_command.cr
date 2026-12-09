@@ -13,7 +13,7 @@ module Hwaro
       class DeployCommand
         # Single source of truth for command metadata
         NAME               = "deploy"
-        DESCRIPTION        = "Deploy the built site using config.toml"
+        DESCRIPTION        = "Build and deploy a site using config.toml"
         POSITIONAL_ARGS    = ["target ..."]
         POSITIONAL_CHOICES = [] of String
 
@@ -22,6 +22,7 @@ module Hwaro
           FlagInfo.new(short: "-s", long: "--source", description: "Source directory to deploy (default: deployment.source_dir or public)", takes_value: true, value_hint: "DIR"),
           FlagInfo.new(short: "-t", long: "--target", description: "Deploy target name (repeatable; equivalent to a positional target)", takes_value: true, value_hint: "NAME"),
           FlagInfo.new(short: nil, long: "--dry-run", description: "Show planned changes without writing"),
+          FlagInfo.new(short: nil, long: "--check", description: "Check deploy settings and Git branch access without building or publishing"),
           FlagInfo.new(short: nil, long: "--confirm", description: "Ask for confirmation before deploying"),
           FlagInfo.new(short: nil, long: "--force", description: "Force upload/copy (ignore file comparisons)"),
           FlagInfo.new(short: nil, long: "--max-deletes", description: "Maximum number of deletes (default: deployment.max_deletes or 256, -1 disables)", takes_value: true, value_hint: "N"),
@@ -51,6 +52,11 @@ module Hwaro
 
           if list_targets
             print_targets(options.env, json: json_output)
+            return
+          end
+
+          if options.check
+            check_targets(options, json: json_output)
             return
           end
 
@@ -144,6 +150,7 @@ module Hwaro
           confirm = nil.as(Bool?)
           force = nil.as(Bool?)
           max_deletes = nil.as(Int32?)
+          check = false
           list_targets = false
           json_output = false
           env_name = ENV["HWARO_ENV"]?.presence
@@ -156,6 +163,7 @@ module Hwaro
             # "Invalid option: --target" for a documented flag is a dead end.
             parser.on("-t NAME", "--target NAME", "Deploy target name (repeatable; equivalent to a positional target)") { |name| flag_targets << name }
             parser.on("--dry-run", "Show planned changes without writing") { dry_run = true }
+            parser.on("--check", "Check deploy settings and Git branch access without building or publishing") { check = true }
             parser.on("--confirm", "Ask for confirmation before deploying") { confirm = true }
             parser.on("--force", "Force upload/copy (ignore file comparisons)") { force = true }
             parser.on("--max-deletes N", "Maximum number of deletes (default: deployment.max_deletes or 256, -1 disables)") do |n|
@@ -182,6 +190,8 @@ module Hwaro
               Logger.result "  url     = \"s3://bucket\"      # auto-runs `aws s3 sync …`"
               Logger.result "  url     = \"gs://bucket\"      # auto-runs `gsutil rsync …`"
               Logger.result "  url     = \"az://container\"   # auto-runs `az storage blob sync …`"
+              Logger.result "  type    = \"github-pages\" or \"codeberg-pages\" (Git branch)"
+              Logger.result "  build   = true               # build before deploying"
               Logger.result "  command = \"…\"                # arbitrary shell command"
               hint = configured_targets_hint(env_name)
               unless hint.empty?
@@ -205,10 +215,26 @@ module Hwaro
               force: force,
               max_deletes: max_deletes,
               env: env_name,
+              check: check,
             ),
             list_targets,
             json_output,
           }
+        end
+
+        private def check_targets(options : Config::Options::DeployOptions, *, json : Bool) : Nil
+          if options.dry_run
+            raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE, message: "Use either --check or --dry-run.")
+          end
+          names = Services::Deployer.new.check(options)
+          if json
+            STDOUT.puts({status: "ok", targets: names}.to_json)
+          else
+            Logger.result "Deployment checks passed for #{names.join(", ")}."
+          end
+        rescue ex : Hwaro::HwaroError
+          Runner.exit_with_error_payload(ex) if json
+          raise ex
         end
 
         private def print_targets(env : String? = nil, json : Bool = false)
@@ -224,11 +250,11 @@ module Hwaro
           if json
             mapped = deployment.targets.map do |t|
               item = {"name" => t.name, "url" => t.url, "command" => t.command} of String => String | Bool?
-              if pages = t.github_pages
-                item["type"] = "github-pages"
+              if pages = t.git_branch
+                item["type"] = pages.type
                 item["remote"] = pages.remote
                 item["branch"] = pages.branch
-                item["build"] = pages.build
+                item["build"] = t.build.nil? ? deployment.build : t.build
               end
               item
             end
@@ -277,8 +303,8 @@ module Hwaro
 
         # Render the most informative destination string for a deployment target.
         private def format_target_destination(target : Models::DeploymentTarget) : String
-          if pages = target.github_pages
-            return "#{pages.destination} (github-pages)"
+          if pages = target.git_branch
+            return "#{pages.destination} (#{pages.type})"
           end
           url = target.url.empty? ? "(no url)" : target.url
           extra = target.command ? " (command)" : ""

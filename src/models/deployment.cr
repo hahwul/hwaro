@@ -20,7 +20,15 @@ module Hwaro
       end
     end
 
-    record GitHubPagesTarget, remote : String, branch : String, build : Bool do
+    record GitBranchTarget, type : String, remote : String, branch : String do
+      def github_pages? : Bool
+        type == "github-pages"
+      end
+
+      def label : String
+        github_pages? ? "GitHub Pages" : "Codeberg Pages"
+      end
+
       def ref : String
         "refs/heads/#{branch}"
       end
@@ -37,7 +45,8 @@ module Hwaro
       property exclude : String?
       property strip_index_html : Bool
       property command : String?
-      property github_pages : GitHubPagesTarget? = nil
+      property git_branch : GitBranchTarget? = nil
+      property build : Bool? = nil
 
       def initialize
         @name = ""
@@ -56,6 +65,7 @@ module Hwaro
       DEFAULT_WORKERS = 10
 
       property target : String?
+      property build : Bool = false
       property confirm : Bool
       property dry_run : Bool
       property force : Bool

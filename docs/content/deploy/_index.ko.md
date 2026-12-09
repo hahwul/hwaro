@@ -40,6 +40,7 @@ hwaro deploy              # [deployment] target에, 없으면 첫 번째로 설�
 hwaro deploy s3           # 이름으로 특정 타깃에 배포
 hwaro deploy s3 backup    # 여러 타깃에 배포
 hwaro deploy --dry-run    # 변경 사항 미리 보기
+hwaro deploy --check      # 배포 전 설정과 Git 브랜치 확인
 ```
 
 타깃 설정, 매처, 옵션 전체는 [배포 설정](/ko/deploy/config/)을 참고합니다.
