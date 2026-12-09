@@ -104,7 +104,7 @@ Error [HWARO_E_CONTENT]: 4 front-matter schema violations:
 hwaro new posts/hello --field author="Mina Kim" --field status=review --field extra.rating=4
 ```
 
-`extra.` 접두사를 포함해 스키마에 선언한 필드 이름을 그대로 사용합니다. 불리언은 `true` 또는 `false`, 문자열과 날짜는 일반 텍스트, 배열과 테이블은 JSON으로 입력합니다. 예를 들어 `tags`가 스키마에 선언돼 있다면 `--field 'tags=["release","docs"]'`를 사용할 수 있습니다. `--field`로 명시한 값은 같은 필드에 아키타입이 제공한 값보다 우선합니다.
+`extra.` 접두사를 포함해 스키마에 선언한 필드 이름을 그대로 사용합니다. 불리언은 `true` 또는 `false`, 문자열과 날짜는 일반 텍스트, 배열과 테이블은 JSON으로 입력합니다. 예를 들어 `tags`가 스키마에 선언돼 있다면 `--field 'tags=["release","docs"]'`를 사용할 수 있습니다. `--field`로 명시한 값은 같은 필드에 아키타입이 제공한 값보다 우선합니다. 사이트에 설정된 분류를 배열 필드로 지정하면 아키타입의 `[taxonomies]`에 있는 같은 분류 값도 덮어씁니다.
 
 ## Doctor와 Validate
 

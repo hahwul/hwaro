@@ -55,7 +55,7 @@ module Hwaro
         if edits.empty?
           candidate = source
         else
-          candidate = write_fields(source, edits, config, path)
+          candidate = write_fields(source, edits, config, path, taxonomy_set)
           extra = Processor::Markdown.parse(candidate, path, declared, taxonomy_set)[:extra]
         end
         result = Content::FrontMatterSchema.check(rule, path, candidate, extra, cascade, taxonomies: taxonomies)
@@ -82,7 +82,7 @@ module Hwaro
 
         return candidate if additions.empty?
         edits.merge!(additions)
-        output = write_fields(source, edits, config, path)
+        output = write_fields(source, edits, config, path, taxonomy_set)
         extra = Processor::Markdown.parse(output, path, declared, taxonomy_set)[:extra]
         result = Content::FrontMatterSchema.check(rule, path, output, extra, cascade, taxonomies: taxonomies)
         Content::FrontMatterSchema.raise_if_any!(result.violations, FIELD_HINT)
@@ -112,7 +112,7 @@ module Hwaro
         nil
       end
 
-      private def write_fields(source, edits, config, path) : String
+      private def write_fields(source, edits, config, path, taxonomy_names) : String
         clean = Utils::TextUtils.strip_bom(source)
         bom = source.starts_with?('\uFEFF') ? "\uFEFF" : ""
         scanner = Utils::FrontmatterScanner
@@ -126,7 +126,7 @@ module Hwaro
                    else            YAML.parse(block)
                    end
         root = document.as_h? || {} of YAML::Any => YAML::Any
-        edits.each { |field, value| set_field(root, field, value, path) }
+        edits.each { |field, value| set_field(root, field, value, path, taxonomy_names) }
         document = YAML::Any.new(root)
         bom + case dialect
         when :toml then "+++\n#{Utils::FrontmatterWriter::TomlBuilder.new(preserve_times: true).build_inline(document)}+++\n#{body}"
@@ -180,7 +180,7 @@ module Hwaro
         end
       end
 
-      private def set_field(root, field, value, path) : Nil
+      private def set_field(root, field, value, path, taxonomy_names) : Nil
         name = field.extra_key || field.name
         key = YAML::Any.new(name)
         encoded = if value.is_a?(Time)
@@ -208,6 +208,17 @@ module Hwaro
           root[key] = encoded if root.has_key?(key)
         else
           root[key] = encoded
+        end
+
+        # Build gives nested taxonomy arrays precedence over bare arrays.
+        # Keep existing declarations in sync so the edit reaches the page.
+        if field.extra_key.nil? && field.type == "array" && taxonomy_names.includes?(name)
+          taxonomy_key = YAML::Any.new("taxonomies")
+          if (taxonomies = root[taxonomy_key]?.try(&.as_h?)) && taxonomies.has_key?(key)
+            updated = taxonomies.dup
+            updated[key] = encoded
+            root[taxonomy_key] = YAML::Any.new(updated)
+          end
         end
       end
 
