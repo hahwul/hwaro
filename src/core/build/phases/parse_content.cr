@@ -58,7 +58,11 @@ module Hwaro::Core::Build::Phases::ParseContent
       compute_backlinks(site) if site.config.backlinks
       # The image hooks have not run yet: rerender_image_summaries redoes
       # the summaries they change once the resize map is filled.
-      render_page_summaries(ctx.all_pages, site, templates, ctx.options.highlight && site.config.highlight.enabled, images_ready: false)
+      # Copy-mode summaries can link to any page's Markdown. Render them
+      # after the output plan has decided which copies can be published.
+      unless markdown_source_copy?
+        render_page_summaries(ctx.all_pages, site, templates, ctx.options.highlight && site.config.highlight.enabled, images_ready: false)
+      end
       # The shortcode contexts above cached page values (every page, through
       # the globals, and each page's neighbours) as they stand now — before
       # Transform and the BeforeRender hooks fill fields such as `image`

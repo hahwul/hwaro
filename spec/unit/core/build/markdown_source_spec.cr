@@ -75,6 +75,105 @@ describe "[markdown_source] build" do
     end
   end
 
+  it "explains the page layout only for the page route or authored source path" do
+    pages = {"blog/hello.md" => HELLO}
+    build_site(COPY_CONFIG, content_files: pages, template_files: source_templates, data_files: source_data) do
+      options = Hwaro::Config::Options::BuildOptions.new
+      expect_raises(Hwaro::HwaroError, "copied Markdown source") do
+        Hwaro::Core::Build::Builder.new.explain_template("/blog/hello/index.md", options)
+      end
+      ["/blog/hello/", "content/blog/hello.md"].each do |location|
+        report = Hwaro::Core::Build::Builder.new.explain_template(location, options)
+        report.selected.not_nil!.name.should eq("page")
+      end
+    end
+  end
+
+  it "gives page and alias directories priority over a copied source" do
+    pages = {
+      "blog/hello.md" => HELLO,
+      "z-child.md"    => %(+++\ntitle = "Child"\npath = "/blog/hello/index.md/"\n+++\nChild body.),
+      "blog/other.md" => HELLO,
+      "z-alias.md"    => %(+++\ntitle = "Alias owner"\naliases = ["/blog/other/index.md/old/"]\n+++\n),
+    }
+    build_site(COPY_CONFIG, content_files: pages, template_files: source_templates, data_files: source_data) do
+      File.read("public/blog/hello/index.md/index.html").should contain("z-child.md")
+      File.read("public/blog/other/index.md/old/index.html").should contain("http-equiv=\"refresh\"")
+      File.read("public/blog/hello/index.html").should contain("[blog/hello.md|]")
+      File.read("public/blog/other/index.html").should contain("[blog/other.md|]")
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      routes.none? { |route| route.kind == "source" && route.url == "/blog/hello/index.md" }.should be_true
+    end
+  end
+
+  it "reserves directories used by raw files and nested pagination paths" do
+    pages = {
+      "blog/_index.md"                => %(+++\ntitle = "Blog"\npaginate = 1\npaginate_path = "index.md/archive"\n+++\n),
+      "blog/hello.md"                 => HELLO,
+      "blog/hello/index.md/meta.json" => %({"format":"raw"}),
+      "blog/other.md"                 => HELLO,
+    }
+    build_site(COPY_CONFIG, content_files: pages, template_files: source_templates, data_files: source_data) do
+      File.file?("public/blog/index.md/archive/2/index.html").should be_true
+      File.file?("public/blog/hello/index.md/meta.json").should be_true
+      File.read("public/blog/index.html").should contain("[blog/_index.md|]")
+      File.read("public/blog/hello/index.html").should contain("[blog/hello.md|]")
+      urls = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      copied = urls.select(&.kind.==("source")).map(&.url)
+      copied.should_not contain("/blog/index.md")
+      copied.should_not contain("/blog/hello/index.md")
+    end
+  end
+
+  it "reserves a directory used by a custom taxonomy" do
+    config = COPY_CONFIG + %Q(\n[[taxonomies]]\nname = "guide/index.md"\n)
+    pages = {"guide.md" => %(+++\ntitle = "Guide"\n"guide/index.md" = ["Spring"]\n+++\n)}
+    build_site(config, content_files: pages, template_files: source_templates, data_files: source_data) do
+      File.file?("public/guide/index.md/spring/index.html").should be_true
+      File.read("public/guide/index.html").should contain("[guide.md|]")
+      urls = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      urls.none? { |route| route.kind == "source" && route.url == "/guide/index.md" }.should be_true
+    end
+  end
+
+  it "exposes the same source URL to summary shortcodes as to the page layout" do
+    pages = {
+      "blog/hello.md" => HELLO + %(\n{{ source_link() }}\n\n<!-- more -->\n\nRemainder.),
+      "z-child.md"    => %(+++\ntitle = "Child"\npath = "/blog/hello/index.md/"\n+++\n),
+    }
+    templates = {
+      "page.html"                   => "<article>{{ page.summary | safe }}</article>",
+      "shortcodes/source_link.html" => "<strong>Source: [{{ page.source_url }}]</strong>",
+    }
+    build_site(COPY_CONFIG, content_files: pages, template_files: templates, data_files: source_data) do
+      html = File.read("public/blog/hello/index.html")
+      html.should contain("<strong>Source: []</strong>")
+      html.should_not contain("/blog/hello/index.md")
+    end
+  end
+
+  it "updates cached source links as another page takes and releases the directory" do
+    source_path = "public/blog/hello/index.md"
+    html_path = "public/blog/hello/index.html"
+    content_path = "content/z-child.md"
+    build_site(COPY_CONFIG, content_files: {"blog/hello.md" => HELLO}, template_files: source_templates, data_files: source_data, cache: true) do
+      File.read(source_path).should eq(HELLO)
+      File.write(content_path, %(+++\ntitle = "Child"\npath = "/blog/hello/index.md/"\n+++\n))
+      options = Hwaro::Config::Options::BuildOptions.new(cache: true)
+
+      Hwaro::Core::Build::Builder.new.run(options).should be_true
+      File.file?(File.join(source_path, "index.html")).should be_true
+      File.read(html_path).should contain("[blog/hello.md|]")
+
+      File.delete(content_path)
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(options)
+      routes.any? { |route| route.kind == "source" && route.url == "/blog/hello/index.md" }.should be_true
+      Hwaro::Core::Build::Builder.new.run(options).should be_true
+      File.read(source_path).should eq(HELLO)
+      File.read(html_path).should contain("[blog/hello.md|/blog/hello/index.md]")
+    end
+  end
+
   it "links the repository URL and writes no index.md" do
     config = <<-TOML
       title = "T"

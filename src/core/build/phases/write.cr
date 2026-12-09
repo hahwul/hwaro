@@ -124,17 +124,17 @@ module Hwaro::Core::Build::Phases::Write
   # generated feed — the opposite of `static/`, which they beat — and serve,
   # re-rendering the page on an edit, disagreed with the build. They lose
   # now, as a static file does (see `copy_changed_static`).
-  def content_copy_shadowed_outputs(output_dir : String) : Set(String)
+  def content_copy_shadowed_outputs(output_dir : String, *, include_page_derived : Bool = true) : Set(String)
     cwd = Dir.current
     shadowed = owned_output_paths(output_dir).map { |path| File.expand_path(path, cwd) }.to_set
     copies = @generated_claims_mutex.synchronize { @content_copy_claims.map { |path| File.expand_path(path, cwd) }.to_set }
-    generated_output_paths(output_dir).each do |path|
+    generated_output_paths(output_dir, include_page_derived: include_page_derived).each do |path|
       full = File.expand_path(path, cwd)
       shadowed << full unless copies.includes?(full)
     end
     # A `--cache` hit renders nothing, so its alias stubs and `/page/N/`
     # pages are on record only in its cache entry.
-    if (cache = @cache) && cache.enabled? && (site = @site)
+    if include_page_derived && (cache = @cache) && cache.enabled? && (site = @site)
       rendered = @page_derived_mutex.synchronize { @derived_outputs_this_pass.keys.to_set }
       (site.pages + site.sections).each do |page|
         next if rendered.includes?(page.path)
@@ -273,12 +273,12 @@ module Hwaro::Core::Build::Phases::Write
 
   # A generator can reclaim a directory before publishing a file at its
   # place. Dynamic writers such as search pass their newly planned paths.
-  def reclaim_generated_output_directories(paths : Array(String), output_dir : String) : Nil
+  def reclaim_generated_output_directories(paths : Array(String), output_dir : String, *, include_page_derived : Bool = true) : Nil
     return unless @kept_output_dir
     directories = paths.select { |path| Dir.exists?(path) }
     return if directories.empty?
 
-    retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir))
+    retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir, include_page_derived: include_page_derived))
     directories.each { |path| remove_stale_dir_in_the_way(path, &retired) }
   end
 
@@ -309,20 +309,23 @@ module Hwaro::Core::Build::Phases::Write
     end
   end
 
-  private def live_generated_replacement_paths(output_dir : String) : Set(String)
-    live = content_copy_shadowed_outputs(output_dir)
+  private def live_generated_replacement_paths(output_dir : String, *, include_page_derived : Bool = true) : Set(String)
+    live = content_copy_shadowed_outputs(output_dir, include_page_derived: include_page_derived)
     live.concat(bundle_asset_outputs(output_dir))
-    # The raw lane runs after the generators, so its files have no claims
-    # yet. Keep those the build is still going to publish.
-    if ctx = @context
-      withheld = withheld_bundle_dirs
-      ctx.raw_files.each do |raw|
-        unless withheld_content_file?(raw.relative_path, withheld)
-          live << File.join(output_dir, Utils::PathUtils.nfc(raw.relative_path))
-        end
+    live.concat(planned_raw_output_paths(output_dir))
+    live
+  end
+
+  # The raw lane runs after the generators, so its files have no claims
+  # yet. Keep those the build is still going to publish.
+  private def planned_raw_output_paths(output_dir : String) : Array(String)
+    return [] of String unless ctx = @context
+    withheld = withheld_bundle_dirs
+    ctx.raw_files.compact_map do |raw|
+      unless withheld_content_file?(raw.relative_path, withheld)
+        File.join(output_dir, Utils::PathUtils.nfc(raw.relative_path))
       end
     end
-    live
   end
 
   private def reclaim_output_directory(path : String, output_dir : String, live : Set(String)) : Bool

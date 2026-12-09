@@ -106,7 +106,7 @@ module Hwaro
         # files, the PWA files, and the alias stubs / `/page/N/` pages page
         # renders derived. A cold build writes all of them after copying
         # `static/`, so a static file at one of these paths never wins there.
-        private def generated_output_paths(output_dir : String, *, include_sass : Bool = true) : Array(String)
+        private def generated_output_paths(output_dir : String, *, include_sass : Bool = true, include_page_derived : Bool = true) : Array(String)
           paths = [] of String
           @generated_claims_mutex.synchronize do
             paths.concat(@generator_output_claims)
@@ -114,9 +114,11 @@ module Hwaro
             @last_feed_outputs.try { |feeds| paths.concat(feeds) }
             @last_taxonomy_outputs.try(&.each { |relative| paths << File.join(output_dir, relative) })
           end
-          @page_derived_mutex.synchronize do
-            {@rendered_derived_outputs, @derived_outputs_this_pass, @page_derived_outputs}.each do |recorded|
-              recorded.each_value { |derived| paths.concat(derived) }
+          if include_page_derived
+            @page_derived_mutex.synchronize do
+              {@rendered_derived_outputs, @derived_outputs_this_pass, @page_derived_outputs}.each do |recorded|
+                recorded.each_value { |derived| paths.concat(derived) }
+              end
             end
           end
           if config = @config

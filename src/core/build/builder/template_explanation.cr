@@ -20,6 +20,11 @@ module Hwaro::Core::Build
       candidates = [] of Phases::Render::TemplateCandidate
 
       route = template_explanation_route(target, routes, config)
+      if route.try(&.kind) == "source"
+        raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_CONTENT,
+          message: "The requested URL is a copied Markdown source.",
+          hint: "Use the content path or the page's HTML URL to explain its template.")
+      end
       page = if route && route.kind == "page" && route.source.nil?
                ctx.all_pages.find { |item| item.synthesized? && !item.output_suppressed && "/#{item.url.lchop('/')}" == route.url }
              else

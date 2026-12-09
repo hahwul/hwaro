@@ -9,7 +9,7 @@ module Hwaro::Core::Build::Phases::Render
   # link to a file this build does not write. The warning for an unsafe
   # source is the writer's job (`publish_markdown_source`), not this method's:
   # templates and `tool urls` call it too.
-  private def markdown_source_for(page : Models::Page, output_dir : String) : NamedTuple(url: String, dest: String?, source_file: String?, unsafe: Bool)
+  private def markdown_source_for(page : Models::Page, output_dir : String, *, plan_only : Bool = false) : NamedTuple(url: String, dest: String?, source_file: String?, unsafe: Bool)
     none = {url: "", dest: nil.as(String?), source_file: nil.as(String?), unsafe: false}
     cfg = markdown_source_config
     return none unless cfg && cfg.enabled
@@ -22,7 +22,7 @@ module Hwaro::Core::Build::Phases::Render
     if cfg.repository_mode?
       return {url: cfg.repository_url(page.path), dest: nil.as(String?), source_file: located[:file], unsafe: false}
     end
-    dest = markdown_source_dest(page, output_dir)
+    dest = markdown_source_dest(page, output_dir, plan_only: plan_only)
     return none unless dest
     {url: cfg.copy_url(page.url), dest: dest, source_file: located[:file], unsafe: false}
   end
@@ -45,10 +45,82 @@ module Hwaro::Core::Build::Phases::Render
       !page.has_redirect? && !page.generated && !page.synthesized?
   end
 
+  private def markdown_source_copy? : Bool
+    cfg = markdown_source_config
+    !!cfg && cfg.enabled && !cfg.repository_mode?
+  end
+
+  private def record_markdown_source_directories(files : Hash(String, String)) : Nil
+    @markdown_source_directories.clear
+    return unless markdown_source_copy?
+    output_dir = @context.try(&.options.output_dir) || output_cwd
+    probe_dir = Dir.exists?(output_dir) ? output_dir : output_cwd
+    @markdown_source_fold_case = Utils::PathUtils.case_folding_fs?(probe_dir)
+    seen = Set(String).new
+    directories = files.keys.map { |file| File.dirname(file) }
+    directories.concat(@static_dirs)
+    directories.each { |dir| record_markdown_source_directory(dir, seen) }
+  end
+
+  private def record_markdown_source_directory(dir : String, seen : Set(String)) : Nil
+    until dir == "." || !seen.add?(dir)
+      key = markdown_source_directory_key(dir)
+      @markdown_source_directories << key if File.basename(key) == "index.md"
+      dir = File.dirname(dir)
+    end
+  end
+
+  private def record_markdown_source_aux_directories(site : Models::Site, templates : Hash(String, String), output_dir : String) : Nil
+    return unless markdown_source_copy?
+
+    seen = Set(String).new
+    paths = bundle_asset_outputs(output_dir) + planned_raw_output_paths(output_dir)
+    paths.each do |file|
+      next unless relative = Utils::PathUtils.relative_path(file, output_dir)
+      record_markdown_source_directory(File.dirname(relative), seen)
+    end
+
+    if site.config.taxonomies.any? { |taxonomy| markdown_source_directory_key(taxonomy.name).split('/').includes?("index.md") }
+      Content::Taxonomies.planned_urls(site, output_dir).each do |route|
+        next if route.kind == "feed"
+        next unless dir = Utils::PathUtils.output_file_key(route.url)
+        record_markdown_source_directory(dir, seen) unless dir.empty?
+      end
+    end
+
+    site.sections.each do |section|
+      next if section.output_suppressed || !section.render
+      paginate_path = markdown_source_directory_key(section.paginate_path)
+      next unless paginate_path.split('/').includes?("index.md")
+      next unless parent = url_output_path(section.url.lchop("/"))
+      next unless paginated_section?(section, determine_template(section, templates, site))
+      if section_pagination(section, site).paginated_pages.size > 1
+        record_markdown_source_directory(Path.posix(parent, section.paginate_path).to_s, seen)
+      end
+    end
+  end
+
+  private def markdown_source_directory_key(path : String) : String
+    @markdown_source_fold_case ? Utils::PathUtils.output_fold_key(path) : path
+  end
+
+  # In a kept build, a removed page or alias may have previously used this
+  # destination as a directory. Reclaim only directories of retired outputs.
+  private def reclaim_markdown_source_destinations(pages : Array(Models::Page), output_dir : String) : Nil
+    return unless @kept_output_dir && markdown_source_copy?
+    blocked = pages.compact_map do |page|
+      dest = markdown_source_for(page, output_dir, plan_only: true)[:dest]
+      dest if dest && Dir.exists?(dest)
+    end
+    # The route plan already ruled out live alias and pagination paths.
+    # Old recorded derived outputs are evidence of ownership, not liveness.
+    reclaim_generated_output_directories(blocked, output_dir, include_page_derived: false)
+  end
+
   # Sibling `index.md` of this page's HTML, or nil. `get_output_path` returns
   # nil instead of the output root, and a destination that is not that sibling
   # is not written.
-  private def markdown_source_dest(page : Models::Page, output_dir : String) : String?
+  private def markdown_source_dest(page : Models::Page, output_dir : String, *, plan_only : Bool) : String?
     return if collision_suppressed?(page, page.url)
     html = get_output_path(page, output_dir, "index.html")
     dest = get_output_path(page, output_dir, "index.md")
@@ -56,7 +128,9 @@ module Hwaro::Core::Build::Phases::Render
     return if dest == html
     return unless File.basename(dest) == "index.md"
     return unless File.dirname(dest) == File.dirname(html)
-    return if Dir.exists?(dest)
+    return unless relative = Utils::PathUtils.relative_path(dest, File.expand_path(output_dir, output_cwd))
+    return if @markdown_source_directories.includes?(markdown_source_directory_key(relative))
+    return if !plan_only && Dir.exists?(dest)
     owner = page_output_owner(dest, output_dir)
     return if owner && owner != page.path
     dest

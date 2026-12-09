@@ -544,6 +544,8 @@ module Hwaro::Core::Build::Phases::Initialize
     output_dir : String,
     static_config : Models::StaticConfig,
     incremental : Bool,
+    *,
+    claim_outputs : Bool = true,
   ) : Array({String, String, Time})
     files_to_copy = [] of {String, String, Time}
     glob_match = File::MatchOptions.glob_default | File::MatchOptions::DotFiles
@@ -580,7 +582,7 @@ module Hwaro::Core::Build::Phases::Initialize
       # so without the claim a file deleted from `static/` kept being served
       # (and deployed) forever; with it, Finalize deletes exactly the copies
       # whose source is gone (see Phases::Finalize#stale_generated_outputs).
-      claim_generated_output(dest_path, static_copy: true)
+      claim_generated_output(dest_path, static_copy: true) if claim_outputs
       # `info` from above already carries the source mtime — re-statting
       # src_path here tripled the stat count over static/ on watch rebuilds.
       #

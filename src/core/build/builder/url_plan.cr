@@ -92,7 +92,11 @@ module Hwaro
           ctx.templates = templates
 
           all_pages = ctx.all_pages
+          if markdown_source_copy? || !config.outputs.print_sections.empty?
+            collect_static_files("static", output_dir, config.static, incremental: false, claim_outputs: false)
+          end
           @output_url_winners = compute_output_url_winners(all_pages)
+          record_markdown_source_aux_directories(site, templates, output_dir)
           validate_pagination_output_directories(site, templates, output_dir)
 
           @pages_by_path = build_pages_by_path(site) if resolve_redirects
@@ -115,8 +119,6 @@ module Hwaro
           end
 
           unless config.outputs.print_sections.empty?
-            # Populate the same published static directory claims as a build.
-            collect_static_files("static", output_dir, config.static, incremental: false)
             occupied = planned.compact_map do |entry|
               next unless key = Utils::PathUtils.output_file_key(entry.url)
               file = entry.kind == "feed" || (entry.kind == "alias" && !entry.url.ends_with?('/'))
@@ -142,7 +144,7 @@ module Hwaro
           config = @config || raise "Config not initialized"
           paths = live_generated_replacement_paths(output_dir)
           if Dir.exists?("static")
-            collect_static_files("static", output_dir, config.static, incremental: false).each do |_, destination, _|
+            collect_static_files("static", output_dir, config.static, incremental: false, claim_outputs: false).each do |_, destination, _|
               paths << destination
             end
           end
@@ -165,7 +167,7 @@ module Hwaro
                               site.config.with_base_path(resolve_redirect_target(page, site, target, warn: false))
                             end
           planned << PlannedUrl.new(url, page.is_a?(Models::Section) ? "section" : "page", source, redirect_target)
-          source_plan = markdown_source_for(page, output_dir)
+          source_plan = markdown_source_for(page, output_dir, plan_only: true)
           planned << PlannedUrl.new(source_plan[:url], "source", source) if source_plan[:dest]
 
           return unless page.is_a?(Models::Section) && paginated_section?(page, determine_template(page, templates, site))
