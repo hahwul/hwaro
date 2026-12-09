@@ -106,10 +106,19 @@ module Hwaro
       # Time#to_rfc3339 formats in UTC. Keep the chosen offset and local
       # calendar values when reporting or writing an authored timestamp.
       def format_zoned_timestamp(time : Time) : String
-        fraction = time.nanosecond.zero? ? "" : ".#{time.nanosecond.to_s.rjust(9, '0').rstrip('0')}"
         offset = time.offset.zero? ? "Z" : time.to_s("%:z")
-        "#{time.to_s("%Y-%m-%dT%H:%M:%S")}#{fraction}#{offset}"
+        "#{format_local_timestamp(time)}#{offset}"
       end
+
+      def format_local_timestamp(time : Time) : String
+        fraction = time.nanosecond.zero? ? "" : ".#{time.nanosecond.to_s.rjust(9, '0').rstrip('0')}"
+        "#{time.to_s("%Y-%m-%dT%H:%M:%S")}#{fraction}"
+      end
+
+      # Used only during same-format edits, so a zero offset never has to
+      # distinguish a floating calendar value from an authored UTC instant.
+      LOCAL_DATE_LITERAL     = Time::Location.fixed("local date literal", 0)
+      LOCAL_DATETIME_LITERAL = Time::Location.fixed("local datetime literal", 0)
 
       # The shape of a date the build reads: a four-digit year, optionally a
       # time of day (`T`, `t` or a space, then `HH:MM:SS` and a fraction) and

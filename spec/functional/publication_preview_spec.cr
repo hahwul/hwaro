@@ -103,6 +103,41 @@ describe "publication preview clock" do
     end
   end
 
+  it "keeps authored timestamp types when schema-aware new rewrites front matter in UTC" do
+    binary = hwaro_binary
+    pending! "bin/hwaro not built" unless File.exists?(binary)
+    cases = [
+      {
+        %(+++\ndate = 2030-01-01\nupdated = 2030-01-02T00:00:00\nexpires = 2030-01-02T15:00:00Z\n+++\n),
+        %(date = 2030-01-01\n), %(updated = 2030-01-02T00:00:00\n), %(expires = 2030-01-02T15:00:00Z\n),
+      },
+      {
+        %(---\ndate: 2030-01-01\nupdated: 2030-01-02T00:00:00\nexpires: 2030-01-02T15:00:00Z\n---\n),
+        %(date: 2030-01-01\n), %(updated: 2030-01-02T00:00:00\n), %(expires: 2030-01-02T15:00:00Z\n),
+      },
+    ]
+    cases.each do |archetype, date, updated, expires|
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "config.toml"), <<-TOML)
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields.editor]
+          type = "string"
+          required = true
+          TOML
+        Dir.mkdir(File.join(dir, "archetypes"))
+        File.write(File.join(dir, "archetypes/posts.md"), archetype)
+        status = Process.run(binary, %w[new posts/entry --field editor=Mina],
+          env: {"TZ" => "UTC"}, chdir: dir, output: Process::Redirect::Close)
+        status.success?.should be_true
+        source = File.read(File.join(dir, "content/posts/entry.md"))
+        source.should contain(date)
+        source.should contain(updated)
+        source.should contain(expires)
+      end
+    end
+  end
+
   it "serves the requested instant and retains it after a content edit" do
     binary = hwaro_binary
     pending! "bin/hwaro not built" unless File.exists?(binary)

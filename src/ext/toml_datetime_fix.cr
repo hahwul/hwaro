@@ -27,6 +27,7 @@
 # offsets and models local times, and `next_char` honours the peek buffer.
 
 require "toml"
+require "../utils/date_utils"
 
 # Replaces the upstream methods wholesale (no `previous_def`), so pin the
 # version they were copied from — see toml_nesting_limit_fix.cr.
@@ -34,7 +35,24 @@ require "toml"
   {% raise "src/ext/toml_datetime_fix.cr replaces TOML::Lexer#consume_datetime/#consume_time/#next_char from toml 0.8.1, but a different toml version is vendored. Re-check the patch against the new upstream source and update the version pin." %}
 {% end %}
 
+module TOML
+  def self.parse_for_frontmatter_edit(input : String) : Table
+    lexer = Lexer.new(input)
+    lexer.preserve_local_dates = true
+    Parser.new(lexer).parse
+  end
+end
+
+class TOML::Parser
+  def initialize(@lexer : Lexer)
+    @names = [] of String
+    next_token
+  end
+end
+
 class TOML::Lexer
+  property preserve_local_dates : Bool = false
+
   # Upstream `next_char` (lexer.cr:629) returned the char `peek_next_char`
   # had buffered WITHOUT making it `current_char`. `consume_datetime` peeks
   # after `date + space` and returns for a date-only value, so
@@ -97,6 +115,11 @@ class TOML::Lexer
     @token.string_value = text
   end
 
+  private def consume_local_date(year : Int32, month : Int32, day : Int32) : Time
+    location = @preserve_local_dates ? Hwaro::Utils::DateUtils::LOCAL_DATE_LITERAL : Time::Location.local
+    Time.local(year, month, day, location: location)
+  end
+
   private def consume_datetime(year)
     t_delimiter_with_space = false
 
@@ -114,12 +137,12 @@ class TOML::Lexer
       t_delimiter_with_space = true
     else
       @token.type = :TIME
-      @token.time_value = Time.local(year.to_i32, month, day)
+      @token.time_value = consume_local_date(year.to_i32, month, day)
       return
     end
     if t_delimiter_with_space && !peek_next_char.to_i?
       @token.type = :TIME
-      @token.time_value = Time.local(year.to_i32, month, day)
+      @token.time_value = consume_local_date(year.to_i32, month, day)
       return
     end
     hour = consume_datetime_component 2, "expected hour digit"
@@ -152,7 +175,8 @@ class TOML::Lexer
     end
 
     if local_time
-      time = Time.local(year.to_i32, month, day, hour, minute, second, nanosecond: nanosecond)
+      location = @preserve_local_dates ? Hwaro::Utils::DateUtils::LOCAL_DATETIME_LITERAL : Time::Location.local
+      time = Time.local(year.to_i32, month, day, hour, minute, second, nanosecond: nanosecond, location: location)
     elsif hour_offset && minute_offset
       # Keep the author's offset (see the header); `Z` stays UTC below.
       offset = (hour_offset * 3600 + minute_offset * 60) * (negative ? -1 : 1)

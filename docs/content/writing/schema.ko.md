@@ -106,6 +106,8 @@ hwaro new posts/hello --field author="Mina Kim" --field status=review --field ex
 
 `extra.` 접두사를 포함해 스키마에 선언한 필드 이름을 그대로 사용합니다. 불리언은 `true` 또는 `false`, 문자열과 날짜는 일반 텍스트, 배열과 테이블은 JSON으로 입력합니다. 예를 들어 `tags`가 스키마에 선언돼 있다면 `--field 'tags=["release","docs"]'`를 사용할 수 있습니다. `--field`로 명시한 값은 같은 필드에 아키타입이 제공한 값보다 우선합니다. 사이트에 설정된 분류를 배열 필드로 지정하면 아키타입의 `[taxonomies]`에 있는 같은 분류 값도 덮어씁니다.
 
+`hwaro new`가 TOML 또는 YAML 프론트 매터에 스키마 필드를 쓰면, 아키타입에 적힌 날짜 전용 값과 시간대 없는 날짜·시간, 명시한 UTC 오프셋을 유지합니다.
+
 ## Doctor와 Validate
 
 [`hwaro doctor`](/ko/start/tools/doctor/)와 [`hwaro tool validate`](/ko/start/tools/validate/)는 기본 빌드가 게시하는 페이지에 같은 검사를 실행하고, 빌드와 같은 위반을 `content-schema-violation` 오류로 보고합니다. `tool validate`는 콘텐츠 디렉터리 옆의 `config.toml`(`-c site/content` → `site/config.toml`)을, 그것이 `[[content.schema]]`를 선언할 때만 읽습니다. `tool validate --json`은 각 페이지가 받는 기본값도 나열합니다:
