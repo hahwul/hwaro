@@ -60,11 +60,20 @@ module Hwaro
         cascade_extra = cascade["extra"]?.as?(Hash(String, Models::ExtraValue)) || {} of String => Models::ExtraValue
         line_for = ->(key : String, extra_first : Bool?) { locate ? line_of(source, key, extra_first) : nil }
 
+        own_taxonomies = top["taxonomies"]?.as?(Hash(String, Models::ExtraValue))
         violations = [] of Violation
         defaults = {} of String => Models::SchemaValue
         rule.fields.each do |field|
           known = field.extra_key.nil? && KNOWN_KEYS.includes?(field.name)
-          value = if known
+          # A valid nested list replaces a bare custom taxonomy or
+          # categories array in the Markdown parser. Explicit extra fields
+          # and dedicated fields such as tags retain their own values.
+          nested_terms = if field.extra_key.nil? && field.type == "array" && (field.name == "categories" || (!known && taxonomies.includes?(field.name)))
+                           own_taxonomies.try(&.[field.name]?).as?(Array(String) | Array(Models::ExtraValue))
+                         end
+          value = if nested_terms
+                    nested_terms
+                  elsif known
                     # `build_cascade_map` already dropped non-cascadable keys.
                     top.fetch(field.name) { cascade.fetch(field.name) { taxonomy_terms(top, cascade, field.name) } }
                   else
@@ -82,7 +91,12 @@ module Hwaro
             # extra.<key> looks in [extra] first; a bare unknown name at the
             # top level first; a known field only at the top level.
             extra_first = known ? nil : !field.extra_key.nil?
-            violations << Violation.new(file, line_for.call(field.extra_key || field.name, extra_first), field.name, problem)
+            line = if nested_terms
+                     line_of(source, field.name, nil, table: "taxonomies") if locate
+                   else
+                     line_for.call(field.extra_key || field.name, extra_first)
+                   end
+            violations << Violation.new(file, line, field.name, problem)
           end
         end
 
@@ -186,8 +200,8 @@ module Hwaro
       # or inside the `extra` table. `extra_first` picks which wins (nil:
       # top level only). Bare, quoted and escaped (`"q\"k"`) spellings are
       # recognised; nil when the key is not on a line of its own (an inline
-      # table, a dotted key).
-      private def line_of(source : String, key : String, extra_first : Bool?) : Int32?
+      # table, a dotted key). A named table other than extra is searched alone.
+      private def line_of(source : String, key : String, extra_first : Bool?, *, table : String = "extra") : Int32?
         return unless fm = Utils::FrontmatterScanner.detect(source)
         dialect, block = fm
         first = source[0, source.index(block) || 0].count('\n') + 1
@@ -199,10 +213,11 @@ module Hwaro
           # pattern. The line number is only a hint; report without it.
           return
         end
-        top_line = extra_line = nil
-        scope = ""         # "" top level, "extra", or another table
+        top_line = table_line = nil
+        table_key = /\A["']?#{Regex.escape(table)}["']?\s*:/
+        scope = ""         # "" top level, a named table, or another table
         top_indent = nil   # YAML/JSON: the top-level keys' indentation
-        extra_indent = nil # YAML/JSON: the `extra` table's keys' indentation
+        table_indent = nil # YAML/JSON: the searched table's keys' indentation
         ml_delim = nil     # TOML: the open multi-line string's delimiter
         block.each_line.with_index do |line, i|
           if delim = ml_delim
@@ -226,25 +241,26 @@ module Hwaro
             top_indent ||= indent
             if indent <= top_indent
               scope = ""
-              extra_indent = nil
-            elsif scope == "open-extra"
-              scope = "extra"
-              extra_indent = indent
+              table_indent = nil
+            elsif scope == "open-table"
+              scope = table
+              table_indent = indent
             else
-              # Only the extra table's own keys are "extra"; deeper is not.
-              scope = indent == extra_indent ? "extra" : "nested"
+              # Only keys at the table's own indentation belong to it.
+              scope = indent == table_indent ? table : "nested"
             end
           end
           if key_re.matches?(stripped)
             top_line ||= first + i if scope.empty?
-            extra_line ||= first + i if scope == "extra"
+            table_line ||= first + i if scope == table
           end
-          scope = "open-extra" if dialect != :toml && scope.empty? && stripped.matches?(/\A["']?extra["']?\s*:/)
+          scope = "open-table" if dialect != :toml && scope.empty? && table_key.matches?(stripped)
         end
+        return table_line unless table == "extra"
         case extra_first
         when nil  then top_line
-        when true then extra_line || top_line
-        else           top_line || extra_line
+        when true then table_line || top_line
+        else           top_line || table_line
         end
       end
     end

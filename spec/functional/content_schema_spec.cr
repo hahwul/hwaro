@@ -63,6 +63,39 @@ describe "[[content.schema]] build" do
     end
   end
 
+  it "publishes a bare custom taxonomy default while keeping extra defaults as metadata" do
+    config = BASIC_CONFIG + <<-TOML
+
+      [[taxonomies]]
+      name = "genres"
+      [[taxonomies]]
+      name = "labels"
+
+      [[content.schema]]
+      sections = ["**"]
+      [content.schema.fields.genres]
+      type = "array"
+      default = [2024, " Reference ", "Reference"]
+      [content.schema.fields."extra.labels"]
+      type = "array"
+      default = ["metadata"]
+      TOML
+    pages = {
+      "guide.md" => %(+++\ntitle = "Guide"\n+++\n),
+      "own.md"   => %(+++\ntitle = "Own"\n[taxonomies]\ngenres = ["Special"]\n+++\n),
+    }
+    build_site(config, content_files: pages, template_files: {"page.html" => "{{ page.extra.genres | join(',') }}|{{ page.taxonomies.genres | join(',') }}"}, cache: true) do |_, builder|
+      File.file?("public/genres/reference/index.html").should be_true
+      File.file?("public/genres/special/index.html").should be_true
+      File.exists?("public/labels/metadata/index.html").should be_false
+      File.file?("public/genres/2024/index.html").should be_true
+      File.read("public/guide/index.html").should eq("2024, Reference ,Reference|2024,Reference")
+      builder.run(Hwaro::Config::Options::BuildOptions.new(cache: true, highlight: false)).should be_true
+      builder.context.not_nil!.stats.cache_hits.should be > 0
+      File.file?("public/genres/reference/index.html").should be_true
+    end
+  end
+
   it "fails once with every violation across pages (HWARO_E_CONTENT), sorted by file" do
     err = expect_raises(Hwaro::HwaroError) do
       build_site(SCHEMA_CONFIG,
@@ -216,6 +249,42 @@ describe "[[content.schema]] CLI" do
       schema.map { |f| {f["file"].as_s, f["line"].as_i?} }.should eq([{"content/posts/a.md", nil}, {"content/posts/b.md", 3}])
       json["defaults"]["content/posts/a.md"]["status"].should eq("draft")
       json["defaults"]["content/posts/a.md"]["description"].should eq("No description.")
+    end
+  end
+
+  it "validates the authored custom taxonomy entry that the build publishes" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "config.toml"), <<-TOML)
+        title = "Test"
+        base_url = "https://example.org"
+
+        [[taxonomies]]
+        name = "genres"
+
+        [[content.schema]]
+        sections = ["**"]
+        [content.schema.fields.genres]
+        type = "array"
+        min = 2
+        [content.schema.fields."extra.genres"]
+        type = "array"
+        min = 1
+        TOML
+      Dir.mkdir(File.join(dir, "content"))
+      path = File.join(dir, "content", "article.md")
+      File.write(path, %(+++\ntitle = "Article"\ngenres = ["fiction", "memoir"]\n[taxonomies]\ngenres = ["history"]\n+++\n))
+      run_schema_cli(%w[build], dir)[0].should eq(Hwaro::Errors::EXIT_CONTENT)
+      code, report = run_schema_cli(%w[tool validate --json], dir)
+      code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      findings = JSON.parse(report)["findings"].as_a.select { |f| f["rule"] == "content-schema-violation" }
+      findings.map(&.["line"].as_i?).should eq([5])
+
+      File.write(path, %(+++\ntitle = "Article"\ngenres = ["fiction"]\n[taxonomies]\ngenres = ["history", "culture"]\n+++\n))
+      run_schema_cli(%w[tool validate --json], dir)[0].should eq(0)
+      run_schema_cli(%w[build], dir)[0].should eq(0)
+      File.file?(File.join(dir, "public/genres/history/index.html")).should be_true
+      File.file?(File.join(dir, "public/genres/culture/index.html")).should be_true
+      File.exists?(File.join(dir, "public/genres/fiction/index.html")).should be_false
     end
   end
 
