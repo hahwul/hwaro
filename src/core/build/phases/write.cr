@@ -16,6 +16,7 @@ module Hwaro::Core::Build::Phases::Write
       verbose = ctx.options.verbose
 
       generate_404_page(site, templates, output_dir, minify, verbose, @render_global_vars)
+      render_reading_views(site, templates, output_dir, minify, verbose)
 
       # Process raw files (JSON, XML). A file inside the bundle of a page
       # the build withholds (draft, future-dated, expired) stays

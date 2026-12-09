@@ -33,6 +33,7 @@ hwaro tool urls --json
 | `taxonomy` | Taxonomy index pages (`/tags/`) |
 | `term` | Taxonomy term pages (`/tags/crystal/`) |
 | `feed` | Site, section, language and taxonomy feeds (`/rss.xml`) |
+| `reading` | `print.html` for a [single-page reading view](/features/output-formats/) |
 
 URLs are site-root paths (`/posts/hello/`), spelled as the build links to them (a space in a file name is `%20`): the `base_url` and its subpath are not part of them, so the list is the same for every environment that shares the content.
 

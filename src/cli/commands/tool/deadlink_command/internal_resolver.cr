@@ -140,7 +140,7 @@ module Hwaro
               directories = Set(String).new
               entries.each do |entry|
                 case entry.kind
-                when "feed"
+                when "feed", "reading"
                   files << URI.decode(entry.url)
                 when "pagination", "taxonomy", "term"
                   directories << Services::PageRouteIndex.normalize(URI.decode(entry.url))

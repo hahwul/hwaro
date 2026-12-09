@@ -6,6 +6,8 @@
 # config (`[outputs]`) or front matter (`page.extra["outputs"]`). Hooked into
 # the render phase (see Phases::Render#render_page) so pagination naturally
 # limits generation to page 1 of a section.
+require "../../../content/reading_view"
+
 module Hwaro::Core::Build::Phases::OutputFormats
   # MIME types for the `rel=alternate` link tags (see `alternate_output_tags`)
   # and the dev server's Content-Type header.
@@ -193,6 +195,61 @@ module Hwaro::Core::Build::Phases::OutputFormats
     ensure_dir(Path[output_path].dirname.to_s)
     publish_output(output_path, content)
     Logger.action :create, output_path if verbose
+  end
+
+  private def each_reading_view(site : Models::Site, output_dir : String, occupied : Set(String), & : Models::Section, String ->) : Nil
+    sections = Content::ReadingView.sections(site)
+    return if sections.empty?
+
+    probe_dir = Dir.exists?(output_dir) ? output_dir : output_cwd
+    fold_case = Utils::PathUtils.case_folding_fs?(probe_dir)
+    root = Path[output_dir].expand(output_cwd)
+    files = occupied.map do |path|
+      expanded = File.expand_path(path, output_cwd)
+      fold_case ? Utils::PathUtils.output_fold_key(expanded) : expanded
+    end.to_set
+    directories = files.map { |path| File.dirname(path) }.to_set
+    sections.each do |section|
+      next unless path = get_output_path(section, output_dir, Content::ReadingView::FILENAME)
+      key = fold_case ? Utils::PathUtils.output_fold_key(path) : path
+      static_path = File.join("static", Path[path].relative_to(root).to_s)
+      if Dir.exists?(static_path) || files.includes?(key) || directories.any? { |dir| dir == key || dir.starts_with?("#{key}/") }
+        Logger.warn "Skipping reading view for #{section.path}: #{Content::ReadingView.url(section)} is already published."
+        next
+      end
+      files << key
+      yield section, path
+    end
+  end
+
+  # A reading view depends on every published chapter body, so write it once
+  # after the full Render phase has populated page.content.
+  private def render_reading_views(site : Models::Site, templates : Hash(String, String), output_dir : String, minify : Bool, verbose : Bool) : Nil
+    return if site.config.outputs.print_sections.empty?
+
+    occupied = live_generated_replacement_paths(output_dir)
+    root = Path[output_dir].expand(output_cwd)
+    name = Content::ReadingView::TEMPLATE
+    template = templates[name]? || Content::ReadingView::DEFAULT_TEMPLATE
+    each_reading_view(site, output_dir, occupied) do |section, path|
+      reclaim_generated_output_directories([path], output_dir)
+      if Dir.exists?(path)
+        Logger.warn "Skipping reading view for #{section.path}: #{Content::ReadingView.url(section)} is a directory."
+        next
+      end
+      body = Content::ReadingView.body(section, site)
+      html = Content::Processors::TemplateEngine.without_render_reads do
+        apply_template(template, body, section, site, "", "", templates, template_name: name,
+          global_vars: @render_global_vars, page_url_override: Content::ReadingView.url(section))
+      end
+      html = Utils::HtmlMinifier.minify(html) if minify
+      html = privacy_rewrite(html, section.path)
+      ensure_dir(File.dirname(path))
+      publish_output(path, html)
+      claim_generated_output(File.join(output_dir, Path[path].relative_to(root).to_s))
+      record_html_stats(html, path)
+      Logger.action :create, path if verbose
+    end
   end
 
   # Output paths `formats` would resolve to for `page`, skipping any that

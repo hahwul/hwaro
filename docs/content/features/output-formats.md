@@ -27,6 +27,7 @@ sections = []              # optional allowlist of section names; empty = all
 |-----|------|---------|-------------|
 | page | array | [] | Formats every regular page emits |
 | section | array | [] | Formats every section index emits |
+| print_sections | array | [] | Exact section paths for single-page reading views |
 | sections | array | [] | Section names (and their descendants) to restrict `section` output to; empty = all sections |
 
 Only four formats are supported, and the format name is the file extension:
@@ -41,6 +42,23 @@ classified config error, rather than silently producing no output.
 `sections` matches a section by name or by any of its descendants (a value of
 `"posts"` also matches `"posts/reviews"`), the same rule `[feeds].sections`
 uses.
+
+## Single-Page Reading and Print
+
+Set `print_sections` to combine a section's published chapters into one HTML document. This example creates `/guide/print.html`.
+
+```toml
+[outputs]
+print_sections = ["guide"]
+```
+
+Use exact section paths relative to `content/`. For example, `"guide/v2"` selects only that version. Use an empty string to select the root section. Each language and version gets its own reading page under that section's published URL.
+
+The view starts with the section introduction and includes published chapters and subsections in the same order as the section listing. Links to included pages and headings jump within the view. Relative images still resolve from their original page. The original URLs remain available.
+
+Open the reading page to print or save it as a PDF in the browser. To link to it from a section index, add `<a href="print.html">Read on one page</a>` to the template. To override the default layout, create `templates/section.print.html` and render `{{ content }}`. The `page` variable represents the original section.
+
+If a page or alias already uses `print.html`, it takes priority. With reading views enabled, `hwaro serve` uses a full rebuild on changes to keep the combined chapters current.
 
 ## Front Matter Override
 

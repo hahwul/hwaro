@@ -15,6 +15,8 @@ module Hwaro::Core::Build::Phases::Render
     highlight = ctx.options.highlight
     verbose = ctx.options.verbose
 
+    # Reading views need every chapter before the first write pass.
+    fast_start = ctx.options.fast_start && site.config.outputs.print_sections.empty?
     all_pages = ctx.all_pages
 
     # Filter pages for caching. Listing pages (homepage, section indexes,
@@ -64,7 +66,7 @@ module Hwaro::Core::Build::Phases::Render
                        # Don't record under fast-start: deferred listing pages
                        # render in a later pass, so persisting the new fingerprint
                        # now would let the next build skip them while stale.
-                       build_cache.record_set_fingerprints(page_set_fp, section_set_fp) unless ctx.options.fast_start
+                       build_cache.record_set_fingerprints(page_set_fp, section_set_fp) unless fast_start
                        # A CLI build can reconstruct the manifest from its
                        # per-output selector cache. A legacy cache needs one
                        # render to seed it. Serve extends the prior manifest.
@@ -108,7 +110,7 @@ module Hwaro::Core::Build::Phases::Render
     # supposed to deliver — fast-start was indistinguishable from a
     # normal serve cold start. The background pass re-runs those hooks
     # for the rest, then renders the deferred pages.
-    if ctx.options.fast_start
+    if fast_start
       priority, deferred = split_priority_pages(pages_to_build, ctx.options.fast_start_count)
       @deferred_pages = deferred
       # Held for render_deferred only, which never runs with nothing deferred.
@@ -223,10 +225,10 @@ module Hwaro::Core::Build::Phases::Render
     @render_reads_state = nil
     if cache_enabled
       @deferred_cache_keys = nil
-      if ctx.options.fast_start && has_deferred_pages?
+      if fast_start && has_deferred_pages?
         @deferred_cache_keys = {page_set_fp, section_set_fp, render_globals, render_input_values, rendered_every_page}
       else
-        build_cache.record_set_fingerprints(page_set_fp, section_set_fp) if ctx.options.fast_start
+        build_cache.record_set_fingerprints(page_set_fp, section_set_fp) if fast_start
         record_render_reads(build_cache, render_globals, render_input_values, rendered_every_page)
         @render_reads_state = {render_globals, render_input_values} unless ctx.options.serve_mode
       end

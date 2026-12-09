@@ -33,6 +33,7 @@ hwaro tool urls --json
 | `taxonomy` | 택소노미 인덱스 페이지 (`/tags/`) |
 | `term` | 택소노미 term 페이지 (`/tags/crystal/`) |
 | `feed` | 사이트, 섹션, 언어, 택소노미 피드 (`/rss.xml`) |
+| `reading` | [한 페이지 읽기 보기](/ko/features/output-formats/)의 `print.html` |
 
 URL은 사이트 루트 기준 경로(`/posts/hello/`)이며 빌드가 링크하는 표기 그대로입니다(파일 이름의 공백은 `%20`). `base_url`과 그 하위 경로는 포함되지 않으므로, 같은 콘텐츠를 쓰는 환경이라면 목록이 동일합니다.
 
