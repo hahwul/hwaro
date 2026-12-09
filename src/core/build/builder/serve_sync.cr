@@ -106,7 +106,8 @@ module Hwaro
         # files, the PWA files, and the alias stubs / `/page/N/` pages page
         # renders derived. A cold build writes all of them after copying
         # `static/`, so a static file at one of these paths never wins there.
-        private def generated_output_paths(output_dir : String, *, include_sass : Bool = true, include_recorded_outputs : Bool = true) : Array(String)
+        private def generated_output_paths(output_dir : String, *, include_sass : Bool = true, include_recorded_outputs : Bool = true,
+                                           current_derived_only : Bool = false) : Array(String)
           paths = [] of String
           @generated_claims_mutex.synchronize do
             paths.concat(@generator_output_claims)
@@ -117,8 +118,18 @@ module Hwaro
             end
           end
           if include_recorded_outputs
+            live_pages = if current_derived_only && (site = @site)
+                           (site.pages + site.sections).select { |page| page.render && !page.output_suppressed }.map(&.path).to_set
+                         end
             @page_derived_mutex.synchronize do
-              {@rendered_derived_outputs, @derived_outputs_this_pass, @page_derived_outputs}.each do |recorded|
+              # After Render, a page's new record takes precedence, even
+              # when it is empty. Only untouched live pages still use the
+              # last pass's derived files.
+              @rendered_derived_outputs.each do |page_path, derived|
+                next if live_pages && (!live_pages.includes?(page_path) || @derived_outputs_this_pass.has_key?(page_path))
+                paths.concat(derived)
+              end
+              {@derived_outputs_this_pass, @page_derived_outputs}.each do |recorded|
                 recorded.each_value { |derived| paths.concat(derived) }
               end
             end

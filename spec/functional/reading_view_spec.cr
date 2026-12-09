@@ -142,6 +142,30 @@ describe "section reading views" do
       File.read(path).should contain("http-equiv=\"refresh\"")
       routes = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
       routes.find!(&.url.==("/guide/print.html")).kind.should eq("alias")
+
+      options = Hwaro::Config::Options::BuildOptions.new(cache: true)
+      builder.run(options).should be_true
+      File.read(path).should contain("http-equiv=\"refresh\"")
+
+      File.write("content/guide/first.md", pages["guide/first.md"])
+      builder.run(options).should be_true
+      File.read(path).should contain("Read this chapter.")
+      File.read(path).should_not contain("http-equiv=\"refresh\"")
+    end
+  end
+  it "reclaims a former alias directory when writing a reading view" do
+    config = BASIC_CONFIG + "\n[outputs]\nprint_sections = [\"guide\"]\n"
+    pages = {
+      "guide/_index.md" => %(+++\ntitle = "Guide"\n+++\nSection introduction.),
+      "guide/first.md"  => %(+++\ntitle = "First"\naliases = ["/guide/print.html/old/"]\n+++\n),
+    }
+    build_site(config, pages, cache: true) do |_, builder|
+      path = "public/guide/print.html"
+      File.read(File.join(path, "old/index.html")).should contain("http-equiv=\"refresh\"")
+
+      File.delete("content/guide/first.md")
+      builder.run(Hwaro::Config::Options::BuildOptions.new(cache: true)).should be_true
+      File.read(path).should contain("Section introduction.")
     end
   end
 end
