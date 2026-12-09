@@ -9,6 +9,7 @@ module Hwaro
         property force : Bool?
         property max_deletes : Int32?
         property env : String?
+        property check : Bool
 
         def initialize(
           @source_dir : String? = nil,
@@ -18,6 +19,7 @@ module Hwaro
           @force : Bool? = nil,
           @max_deletes : Int32? = nil,
           @env : String? = nil,
+          @check : Bool = false,
         )
         end
       end

@@ -88,15 +88,6 @@ module Hwaro
         end
       end
 
-      # Render a value as a shell word, leaving ordinary directory names bare
-      # so the default workflow is unchanged. `[build] output_dir` is trusted
-      # config, but it may legitimately contain a space — unquoted, that would
-      # split into two `cd` arguments.
-      private def shell_word(value : String) : String
-        return value if value.matches?(/\A[A-Za-z0-9._\/-]+\z/)
-        "'" + value.gsub("'", "'\\''") + "'"
-      end
-
       # Escape a value for a TOML basic string. Front-matter aliases are
       # arbitrary user input; an unescaped quote/backslash — or a raw control
       # character such as a newline — would produce an unparseable
@@ -274,7 +265,7 @@ module Hwaro
       end
 
       private def generate_github_pages : String
-        GithubActionsWorkflow.content
+        GithubActionsWorkflow.content(output_dir)
       end
 
       private def generate_gitlab_ci : String
@@ -302,63 +293,43 @@ module Hwaro
         lines.join("\n")
       end
 
-      # Forgejo Actions workflow that builds the site and force-pushes the
-      # generated `public/` directory to the configured pages branch.
-      #
-      # Codeberg Pages publishes:
-      #   - Project site: a branch named `pages` in any repo →
-      #     https://USER.codeberg.page/REPO/  (default of this workflow).
-      #   - User/org site: the *default* branch of a repo named `pages` →
-      #     https://USER.codeberg.page/. Override `PAGES_BRANCH` to e.g.
-      #     `main` to target a user site without forking the workflow.
-      #
-      # Each run starts with a fresh `git init`, so commit history on the
-      # pages branch is intentionally not preserved — the branch is treated
-      # as a publish-only artifact. Auth uses the token-form remote URL so
-      # no SSH keys need to be preconfigured on the runner; the token must
-      # be supplied via the `CODEBERG_TOKEN` repository secret.
+      # Forgejo Actions publishes the build directly with the git-pages action.
       private def generate_codeberg_pages : String
-        lines = [] of String
-        lines << "---"
-        lines << "name: Hwaro Deploy"
-        lines << ""
-        lines << "on:"
-        lines << "  push:"
-        lines << "    branches: [main]"
-        lines << "  workflow_dispatch:"
-        lines << ""
-        lines << "jobs:"
-        lines << "  deploy:"
-        lines << "    runs-on: docker"
-        lines << "    container:"
-        lines << "      image: ghcr.io/hahwul/hwaro:#{Hwaro.release_channel}"
-        lines << "    env:"
-        lines << "      # Project site: \"pages\" (default). User/org site (repo named"
-        lines << "      # \"pages\"): override to your default branch, e.g. \"main\"."
-        lines << "      PAGES_BRANCH: pages"
-        lines << "    steps:"
-        lines << "      - name: Checkout"
-        lines << "        uses: actions/checkout@v4"
-        lines << ""
-        lines << "      - name: Build site"
-        lines << "        run: #{build_command}"
-        lines << ""
-        lines << "      - name: Deploy to Codeberg Pages"
-        lines << "        env:"
-        lines << "          CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}"
-        lines << "        run: |"
-        lines << "          cd #{shell_word(output_dir)}"
-        lines << "          git init -b \"$PAGES_BRANCH\""
-        lines << "          git config user.name  \"${{ github.actor }}\""
-        lines << "          git config user.email \"${{ github.actor }}@noreply.codeberg.org\""
-        lines << "          git add -A"
-        lines << "          git commit -m \"Deploy: $(date -u +'%Y-%m-%dT%H:%M:%SZ')\""
-        lines << "          git push --force \\"
-        lines << "            \"https://${{ github.actor }}:$CODEBERG_TOKEN@codeberg.org/${{ github.repository }}.git\" \\"
-        lines << "            \"$PAGES_BRANCH\""
-        lines << ""
+        source = Utils::FrontmatterWriter.yaml_scalar(output_dir)
+        <<-YAML
+          ---
+          name: Deploy Hwaro to Codeberg Pages
+          on:
+            push:
+              branches: ["**"]
+            workflow_dispatch:
 
-        lines.join("\n")
+          jobs:
+            deploy:
+              if: forge.ref == format('refs/heads/{0}', forge.event.repository.default_branch)
+              runs-on: docker
+              container:
+                image: node:22-bookworm
+              steps:
+                - name: Checkout
+                  uses: actions/checkout@v4
+                  with:
+                    persist-credentials: false
+                - name: Build site
+                  uses: docker://ghcr.io/hahwul/hwaro:#{Hwaro.release_channel}
+                  env:
+                    HWARO_PAGES_OUTPUT: #{source}
+                  with:
+                    entrypoint: /bin/sh
+                    args: -c 'hwaro build --output "$HWARO_PAGES_OUTPUT"'
+                - name: Deploy to Codeberg Pages
+                  uses: https://codeberg.org/git-pages/action@v2
+                  with:
+                    site: ${{ forge.event.repository.name == 'pages' && format('https://{0}.codeberg.page/', forge.repository_owner) || format('https://{0}.codeberg.page/{1}/', forge.repository_owner, forge.event.repository.name) }}
+                    token: ${{ forge.token }}
+                    source: #{source}
+
+          YAML
       end
 
       # On a configured project, only use aliases the build would publish.

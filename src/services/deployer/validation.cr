@@ -8,8 +8,7 @@ module Hwaro
   module Services
     class Deployer
       # Resolve the deploy source directory from options/config (expanded).
-      private def resolve_source_dir(options, deployment) : String
-        source = options.source_dir || deployment.source_dir
+      private def resolve_source_dir(source : String) : String
         # A blank path expands to the working directory: an unset
         # `${DEPLOY_SRC:-}` would publish the project itself.
         if source.blank?
@@ -281,7 +280,9 @@ module Hwaro
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
           message: "No deployment targets configured.",
-          hint: "Add '[[deployment.targets]]' to config.toml, or pass target names: hwaro deploy <targets>",
+          hint: "Add a target to config.toml, for example:\n\n" \
+                "[[deployment.targets]]\nname = \"pages\"\ntype = \"github-pages\"\nbuild = true\n\n" \
+                "Run 'hwaro deploy --help' for other destination types.",
         )
       end
 

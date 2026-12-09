@@ -538,14 +538,15 @@ hwaro serve --header "X-Custom: foo" --header "Cache-Control: no-store"
 
 ### deploy
 
-생성된 사이트를 설정된 대상에 배포합니다. GitHub Pages 대상에 `build = true`를
-지정하면 빌드와 배포를 한 명령으로 실행합니다.
-[GitHub Pages 설정](/ko/deploy/github-pages/)
+사이트를 설정된 대상에 배포합니다. `[deployment] build = true` 또는
+대상별 `build = true`로 빌드와 배포를 한 명령으로 실행합니다.
+[배포 설정](/ko/deploy/config/)
 
 ```bash
 hwaro deploy [target ...]
 hwaro deploy --target prod
 hwaro deploy --dry-run
+hwaro deploy --check
 ```
 
 **옵션:**
@@ -554,7 +555,8 @@ hwaro deploy --dry-run
 |------|-------------|
 | -s, --source DIR | 배포할 소스 디렉터리 (기본값: deployment.source_dir 또는 public) |
 | -t, --target NAME | 배포 대상 이름 (반복 지정 가능, 위치 인자와 동일) |
-| --dry-run | 실제로 쓰지 않고 계획된 변경만 표시 |
+| --dry-run | 원격 접속 없이 배포 계획 표시 |
+| --check | 빌드나 게시 없이 설정, CLI, Git 브랜치 접근 확인 |
 | --confirm | 배포 전 확인 요청 |
 | --force | 강제 업로드/복사 (파일 비교 무시). 빈 소스로 대상을 비우는 것도 허용 |
 | --max-deletes N | 최대 삭제 수 (기본값: deployment.max_deletes 또는 256, -1이면 제한 없음) |
@@ -570,13 +572,13 @@ hwaro deploy --dry-run
   비우려면 `--force`를 넘기세요. `{source}`를 쓰지 않는 `command` 타깃은 소스를
   읽지 않으므로 이 검사에서 제외됩니다.
 - `--max-deletes`는 삭제 단계를 제한합니다(기본 256, 음수면 해제). 내장
-  로컬 디렉터리와 GitHub Pages 대상에 적용됩니다. 커맨드 대상의 삭제는
+  로컬 디렉터리와 Git 브랜치 대상에 적용됩니다. 커맨드 대상의 삭제는
   해당 도구가 정합니다.
 - 대상에 있는 심볼릭 링크를 **따라가서** 쓰거나 지우지 않습니다. 파일이나
   디렉터리가 있어야 할 자리의 링크는 교체하고, 오래된 링크는 가리키는 대상을
   건드리지 않은 채 링크만 제거합니다.
 - 디렉터리 동기화는 프로젝트나 소스 안을 가리키는 링크를 따라갑니다.
-  GitHub Pages는 소스 내부의 링크를 건너뜁니다. 두 대상 모두 `public/` 자체가
+  Git 브랜치 대상은 소스 내부의 링크를 건너뜁니다. 두 대상 모두 `public/` 자체가
   외부 출력 디렉터리를 가리키는 링크인 경우를 지원합니다.
 - `--json`은 비대화형입니다. `--confirm`과 함께 쓰면 JSON 문서에 프롬프트를
   섞어 넣는 대신 오류로 실패합니다.

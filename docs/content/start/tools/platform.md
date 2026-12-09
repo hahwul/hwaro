@@ -57,13 +57,9 @@ Each config includes:
 
 - **Build command**: `hwaro build`
 - **Output directory**: your `[build] output_dir` (`public/` by default).
-  A customized value is carried into every generated config, so the host
-  publishes the directory `hwaro build` actually writes. For `gitlab-ci` a
-  non-default directory also adds `publish:` to the `pages` job. The
-  `github-pages` workflow is the exception: the `hahwul/hwaro` action builds
-  with `-o` into its own `output_dir` input (`public` by default) and deploys
-  that, so set the input instead (see
-  [Action Inputs](/deploy/github-pages/#action-inputs)).
+  A customized path is carried into each generated config. The GitHub and
+  Codeberg workflows use the same path for their build and publish steps.
+  GitLab CI also adds `publish:` to its Pages job for a custom directory.
 
 `netlify` and `vercel` also include:
 

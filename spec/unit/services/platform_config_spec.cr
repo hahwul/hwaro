@@ -500,11 +500,21 @@ describe Hwaro::Services::PlatformConfig do
     end
 
     describe "github-pages" do
-      it "follows the release line, never the development branch" do
+      it "builds with read permissions and deploys the artifact from the default branch" do
         result = Hwaro::Services::PlatformConfig.new(Hwaro::Models::Config.new).generate("github-pages")
+        workflow = YAML.parse(result)
+        jobs = workflow["jobs"]
 
-        result.scan("uses: hahwul/hwaro@v#{Hwaro.release_channel}").size.should eq(2)
-        result.should_not contain("hahwul/hwaro@main")
+        workflow["permissions"]["contents"].as_s.should eq("read")
+        jobs["build"]["if"].as_s.should contain("github.event.repository.default_branch")
+        jobs["build"]["steps"][1]["uses"].as_s.should eq("hahwul/hwaro@v#{Hwaro.release_channel}")
+        jobs["build"]["steps"][1]["with"]["build_only"].as_bool.should be_true
+        jobs["build"]["steps"][2]["if"].as_s.should eq("github.event_name != 'pull_request'")
+        jobs["build"]["steps"][2]["uses"].as_s.should eq("actions/upload-pages-artifact@v5")
+        jobs["build"]["steps"][2]["with"]["include-hidden-files"].as_bool.should be_true
+        jobs["deploy"]["needs"].as_s.should eq("build")
+        jobs["deploy"]["permissions"]["id-token"].as_s.should eq("write")
+        jobs["deploy"]["steps"][0]["uses"].as_s.should eq("actions/deploy-pages@v5")
       end
     end
 
@@ -523,35 +533,18 @@ describe Hwaro::Services::PlatformConfig do
     end
 
     describe "codeberg-pages" do
-      it "generates a Forgejo Actions workflow that builds and pushes to a pages branch" do
-        config = Hwaro::Models::Config.new
-        generator = Hwaro::Services::PlatformConfig.new(config)
-        result = generator.generate("codeberg-pages")
-
-        result.should contain("name: Hwaro Deploy")
-        result.should contain("runs-on: docker")
-        result.should contain("ghcr.io/hahwul/hwaro:#{Hwaro.release_channel}")
-        result.should contain("hwaro build")
-        result.should contain("CODEBERG_TOKEN")
-        result.should contain("codeberg.org/${{ github.repository }}.git")
-      end
-
-      it "exposes the pages branch as a configurable env var defaulting to 'pages'" do
-        config = Hwaro::Models::Config.new
-        generator = Hwaro::Services::PlatformConfig.new(config)
-        result = generator.generate("codeberg-pages")
-
-        result.should contain("PAGES_BRANCH: pages")
-        result.should contain("git init -b \"$PAGES_BRANCH\"")
-      end
-
-      it "uses Codeberg's noreply email domain" do
-        config = Hwaro::Models::Config.new
-        generator = Hwaro::Services::PlatformConfig.new(config)
-        result = generator.generate("codeberg-pages")
-
-        result.should contain("@noreply.codeberg.org")
-        result.should_not contain("users.noreply.codeberg.org")
+      it "publishes with the official git-pages action and workflow token" do
+        result = Hwaro::Services::PlatformConfig.new(Hwaro::Models::Config.new).generate("codeberg-pages")
+        deploy = YAML.parse(result)["jobs"]["deploy"]
+        deploy["if"].as_s.should contain("forge.event.repository.default_branch")
+        deploy["runs-on"].as_s.should eq("docker")
+        deploy["container"]["image"].as_s.should eq("node:22-bookworm")
+        deploy["steps"][1]["uses"].as_s.should eq("docker://ghcr.io/hahwul/hwaro:#{Hwaro.release_channel}")
+        step = deploy["steps"][2]
+        step["uses"].as_s.should eq("https://codeberg.org/git-pages/action@v2")
+        step["with"]["site"].as_s.should contain("forge.event.repository.name == 'pages'")
+        step["with"]["token"].as_s.should eq("${{ forge.token }}")
+        result.should_not contain("git push")
       end
     end
 

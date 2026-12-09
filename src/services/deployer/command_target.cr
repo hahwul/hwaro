@@ -23,6 +23,8 @@ module Hwaro
         command : String,
         effective : EffectiveOptions,
         uploads : Array(MetadataUpload) = [] of MetadataUpload,
+        *,
+        confirmed : Bool = false,
       ) : Bool
         Logger.heading("deploy", target.name)
         warn_unapplied_target_options(target)
@@ -57,7 +59,7 @@ module Hwaro
         # placeholder stands as a bare word, though — inside `"…"` or `'…'`
         # the template's own quotes undo it — so a quoted placeholder is
         # still judged by its expanded value.
-        needs_confirm = effective.confirm
+        needs_confirm = effective.confirm && !confirmed
         #
         # cmd.exe (Windows) expands `%NAME%` even inside the double quotes a
         # bare placeholder gets, so a `%` a value brought in is judged too.

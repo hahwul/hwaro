@@ -13,57 +13,24 @@ Deploy your Hwaro site to GitHub Pages for free hosting.
 
 ## Method 1: GitHub Actions (Recommended)
 
-Use the official [`hahwul/hwaro`](https://github.com/hahwul/hwaro) action to build and deploy without installing Hwaro manually.
+The workflow builds and publishes pushes to the default branch. Pull
+requests run a build check.
 
-### Create Workflow
+1. In **Settings → Pages → Build and deployment**, select **GitHub Actions**.
+2. Generate the workflow from the site directory.
 
-You can auto-generate the workflow file using:
+   ```bash
+   hwaro tool platform github-pages
+   ```
 
-```bash
-hwaro tool platform github-pages
-```
+3. Commit and push `.github/workflows/deploy.yml` to your default branch.
+   The **Actions** tab shows the deployment status and the published URL.
 
-Or create `.github/workflows/deploy.yml` manually:
-
-```yaml
----
-name: Hwaro CI/CD
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Build Only
-        uses: hahwul/hwaro@v1
-        with:
-          build_only: true
-
-  deploy:
-    runs-on: ubuntu-latest
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Build and Deploy
-        uses: hahwul/hwaro@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-```
+The workflow builds into `[build] output_dir` and uploads the same
+directory as a Pages artifact. When upgrading from the former generator,
+compare and replace the old workflow, then switch the Pages source to
+**GitHub Actions**.
+[GitHub's official workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
 ### Action Inputs
 
@@ -78,30 +45,13 @@ jobs:
 | `github_hostname` | GitHub hostname (for GitHub Enterprise) | `github.com` |
 | `token` | GitHub token for deployment | workflow token when deploying; none for `build_only` runs |
 
-If your Hwaro site is in a subdirectory (e.g., `docs/`), set `build_dir`:
-
-```yaml
-- name: Build and Deploy
-  uses: hahwul/hwaro@v1
-  with:
-    build_dir: "docs"
-    token: ${{ secrets.GITHUB_TOKEN }}
-```
+For a site in a subdirectory such as `docs/`, set `build_dir: docs` on
+the build step and `path: docs/public` on the upload step. Adjust the
+upload path if you set a different output directory.
 
 ### Pinning a Version
 
 `@v1` follows the 1.x releases: a site gets fixes and new features, and never an unreleased build or the next major version (see [Stability](/start/stability/#choosing-what-your-site-follows)). To pin one release, use its tag (`hahwul/hwaro@v1.0.0`) or the full commit SHA of that tag (`hahwul/hwaro@<40-character SHA> # v1.0.0`). `@main` follows the development branch. The action runs the Docker image published for that release; a SHA that is not a release commit fails with an error, because only releases have an image.
-
-### OG Image Caching
-
-The action automatically caches OG images between deploys. Before each build, it restores previously generated images from the `gh-pages` branch and enables `--cache` mode. Only pages with changed content (title, description, URL) or updated OG config will have their images regenerated. This significantly speeds up builds for large sites.
-
-### Configure GitHub Pages
-
-1. Go to repository **Settings** → **Pages**
-2. Under "Build and deployment", select **Deploy from a branch**
-3. Choose `gh-pages` branch, `/ (root)` folder
-4. Push to `main` branch to trigger deployment
 
 ### Set Base URL
 
@@ -136,8 +86,9 @@ build = true
 ```
 
 ```bash
-hwaro deploy
+hwaro deploy --check
 hwaro deploy --dry-run
+hwaro deploy
 ```
 
 The build uses `[build] output_dir` (default `public/`). To publish an
@@ -151,29 +102,6 @@ If you use a custom domain, put it in `static/CNAME` so it is included
 in every build. If the publishing tree already matches, Hwaro skips the
 commit. If another push updates the branch during deployment, run
 `hwaro deploy` again.
-
-## Method 3: Manual Branch Deploy
-
-```bash
-hwaro build
-
-# Create orphan branch
-git checkout --orphan gh-pages
-
-# Remove all files
-git rm -rf .
-
-# Copy built site
-cp -r public/* .
-
-# Commit and push
-git add .
-git commit -m "Deploy site"
-git push origin gh-pages --force
-
-# Return to main branch
-git checkout main
-```
 
 ## Custom Domain
 
@@ -189,13 +117,11 @@ Add a CNAME record pointing to `username.github.io`:
 | A | @ | 185.199.110.153 |
 | A | @ | 185.199.111.153 |
 
-### Add CNAME File
+### Set the custom domain
 
-Create `static/CNAME`:
-
-```
-www.yourdomain.com
-```
+Enter the domain under **Settings → Pages → Custom domain**. For branch
+publishing, also put the domain on one line in `static/CNAME` to include
+it in every build.
 
 ### Update Config
 
@@ -213,8 +139,8 @@ base_url = "https://www.yourdomain.com"
 ### 404 Errors
 
 - Check `base_url` matches your GitHub Pages URL
-- Ensure CNAME file is in `static/` directory
-- Wait a few minutes for deployment to complete
+- Check that **Settings → Pages** lists the publishing source used by your deployment method
+- Open the latest Pages deployment in **Actions** to check its status and URL
 
 ### Assets Not Loading
 

@@ -174,9 +174,134 @@ describe "hwaro deploy with a GitHub Pages branch target" do
       config = File.join(site, "config.toml")
       File.write(config, File.read(config).sub("site/releases", "missing-pages"))
       code, _, err = pages_spec_deploy(site)
-      code.should eq(Hwaro::Errors::EXIT_NETWORK)
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
       err.should contain("missing-pages")
+      err.should contain("does not exist")
+      Dir.exists?(File.join(site, "public")).should be_false
       pages_spec_git(remote, "for-each-ref", "--format=%(refname)", "refs/heads/").lines.should eq([PAGES_REF])
+    end
+  end
+
+  it "checks the remote branch without building or publishing and supports Codeberg's pages default" do
+    with_pages_repo do |site, remote, seed|
+      config = File.join(site, "config.toml")
+      File.write(config, File.read(config).sub("github-pages", "codeberg-pages").sub("branch = \"site/releases\"\n", ""))
+      pages_spec_git(seed, "push", remote, "HEAD:refs/heads/pages")
+      parent = pages_spec_git(remote, "rev-parse", "pages")
+      code, output, _ = pages_spec_deploy(site, "--check", "--json")
+      code.should eq(0)
+      JSON.parse(output)["targets"].as_a.map(&.as_s).should eq(["pages"])
+      Dir.exists?(File.join(site, "public")).should be_false
+      pages_spec_git(remote, "rev-parse", "pages").should eq(parent)
+      File.exists?(File.join(site, ".git", "FETCH_HEAD")).should be_false
+
+      pages_spec_deploy(site)[0].should eq(0)
+      pages_spec_git(remote, "rev-parse", "pages^").should eq(parent)
+      pages_spec_git(remote, "show", "pages:.well-known/verification").should eq("challenge\n")
+      pages_spec_git(remote, "ls-tree", "-r", "--name-only", "pages").lines.should_not contain(".nojekyll")
+    end
+  end
+
+  it "identifies missing configuration before looking for build output" do
+    with_pages_repo do |site, _, _|
+      code, _, err = pages_spec_deploy(site, "typo", "--dry-run")
+      code.should eq(Hwaro::Errors::EXIT_USAGE)
+      err.should contain("Unknown deploy target: typo")
+
+      pages_spec_git(site, "remote", "remove", "web")
+      code, _, err = pages_spec_deploy(site, "--dry-run")
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      err.should contain("remote \"web\" is unavailable")
+
+      File.write(File.join(site, "config.toml"), "title = \"Fresh project\"\n")
+      code, _, err = pages_spec_deploy(site, "--dry-run")
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      err.should contain("[[deployment.targets]]")
+      err.should contain("type = \"github-pages\"")
+    end
+  end
+
+  it "builds once for several local targets and honors the prebuilt override" do
+    with_pages_repo do |site, _, _|
+      File.write(File.join(site, "config.toml"), <<-TOML)
+        title = "Deploy"
+        base_url = "https://example.test"
+
+        [build]
+        output_dir = "dist"
+        hooks.pre = ["echo build >> build-count"]
+
+        [deployment]
+        build = true
+        source_dir = "prebuilt"
+
+        [[deployment.targets]]
+        name = "one"
+        path = "published-one"
+
+        [[deployment.targets]]
+        name = "two"
+        path = "published-two"
+        build = true
+
+        [[deployment.targets]]
+        name = "old"
+        path = "published-old"
+        build = false
+        TOML
+      count = File.join(site, "build-count")
+      code, output, _ = pages_spec_deploy(site, "one", "two", "--dry-run", "--json")
+      code.should eq(0)
+      JSON.parse(output).as_a.map(&.["action"].as_s).should eq(["build", "publish", "publish"])
+      File.exists?(count).should be_false
+
+      code, output, _ = pages_spec_deploy(site, "one", "--confirm", "--json")
+      code.should eq(Hwaro::Errors::EXIT_USAGE)
+      JSON.parse(output)["targets"][0]["error"]["message"].as_s.should contain("Cannot prompt")
+      File.exists?(count).should be_false
+      Dir.exists?(File.join(site, "dist")).should be_false
+
+      code, output, _ = pages_spec_deploy(site, "old", "--json")
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      JSON.parse(output)["error"]["message"].as_s.should contain("Source directory not found")
+
+      code, output, _ = pages_spec_deploy(site, "one", "two", "--json")
+      code.should eq(0)
+      JSON.parse(output)["targets"].as_a.size.should eq(2)
+      File.read_lines(count).size.should eq(1)
+      %w[published-one published-two].each do |dir|
+        File.read(File.join(site, dir, "index.html")).should contain("Hello from main.")
+      end
+
+      prebuilt = File.join(site, "prebuilt")
+      Dir.mkdir(prebuilt)
+      File.write(File.join(prebuilt, "index.html"), "old build")
+      pages_spec_deploy(site, "old")[0].should eq(0)
+      File.read(File.join(site, "published-old", "index.html")).should eq("old build")
+      pages_spec_deploy(site, "one", "--source", prebuilt)[0].should eq(0)
+      File.read(File.join(site, "published-one", "index.html")).should eq("old build")
+      File.read_lines(count).size.should eq(1)
+    end
+  end
+
+  it "checks the cloud CLI before building and keeps dry-run usable offline" do
+    with_pages_repo do |site, _, _|
+      File.write(File.join(site, "config.toml"), <<-TOML)
+        title = "Deploy"
+        base_url = "https://example.test"
+
+        [[deployment.targets]]
+        name = "cloud"
+        url = "az://bucket/site"
+        build = true
+        TOML
+      env = PAGES_ENV.merge({"PATH" => File.join(site, "missing-bin")})
+      pages_spec_deploy(site, "--dry-run", env: env)[0].should eq(0)
+      code, _, err = pages_spec_deploy(site, "--check", env: env)
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      err.should contain("requires 'az' on PATH")
+      pages_spec_deploy(site, env: env)[0].should eq(Hwaro::Errors::EXIT_CONFIG)
+      Dir.exists?(File.join(site, "public")).should be_false
     end
   end
 

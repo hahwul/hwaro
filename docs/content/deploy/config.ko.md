@@ -12,6 +12,7 @@ toc = true
 ```toml
 [deployment]
 target = "prod"
+build = false
 source_dir = "public"
 confirm = false
 dry_run = false
@@ -22,6 +23,7 @@ max_deletes = 256
 |-----|------|---------|-------------|
 | target | string | — | 기본으로 배포할 타깃 이름 |
 | source_dir | string | "public" | 빌드된 사이트가 있는 디렉터리 (이 키 없이 `[build] output_dir`만 지정하면 그 값을 따름) |
+| build | bool | false | 배포 전에 한 번 빌드합니다. 대상별로 변경할 수 있습니다 |
 | confirm | bool | false | 배포 전 확인 프롬프트 표시 |
 | dry_run | bool | false | 실제 변경 없이 배포될 내용만 표시 |
 | force | bool | false | 대상에 동일한 파일이 있어도 모든 파일을 복사(`--force`와 같음). 아래에 설명한 빈 소스 거부와 셸 메타문자 확인도 건너뜀 |
@@ -32,7 +34,7 @@ camelCase 표기인 `dryRun`, `maxDeletes`, `source`(`source_dir` 대신)도
 읽으며, 타깃의 `URL`·`stripIndexHTML`, 매처의 `cacheControl`·`contentType`도
 마찬가지입니다.
 
-`max_deletes`는 로컬 디렉터리와 GitHub Pages 대상에 적용됩니다. 커맨드
+`max_deletes`는 로컬 디렉터리와 Git 브랜치 대상에 적용됩니다. 커맨드
 대상(`s3://`, `gs://`, `az://`, 또는 명시적 `command`)의 삭제는 외부
 도구에서 제한합니다.
 
@@ -53,6 +55,12 @@ camelCase 표기인 `dryRun`, `maxDeletes`, `source`(`source_dir` 대신)도
 `workers`는 향후 호환성을 위해 받아들이기만 하고 적용하지 않습니다. 내장 동기화는
 순차적으로 복사하고, 커맨드 타깃은 각자 동시성을 관리합니다. 기본값 10이 아닌
 값을 지정하면 경고가 출력됩니다.
+
+대상의 `build`는 `[deployment] build`를 덮어씁니다. 빌드를 켠 대상은
+선택한 환경으로 `[build] output_dir`(기본 `public`)에 빌드합니다.
+여러 대상에서 같은 결과를 배포할 때는 한 번 빌드합니다. 빌드를 끈 대상은
+`[deployment] source_dir`의 기존 결과를 배포합니다. `--source DIR`을
+지정하면 모든 대상이 해당 경로의 결과물을 사용합니다.
 
 ## 타깃
 
@@ -75,7 +83,7 @@ command = "aws s3 sync {source}/ {url} --delete --exclude '.git/*'"
 # 사용자 지정 명령이 자동 생성보다 우선합니다
 ```
 
-### GitHub Pages 브랜치 대상
+### GitHub Pages와 Codeberg Pages 브랜치 대상
 
 ```toml
 [[deployment.targets]]
@@ -88,24 +96,24 @@ build = true
 
 | 키 | 기본값 | 설명 |
 |----|--------|------|
+| type | — | `github-pages` 또는 `codeberg-pages` |
 | remote | "origin" | 푸시 URL이 하나인 Git 원격 저장소 이름 |
-| branch | "gh-pages" | 루트에서 게시하는 기존 브랜치 |
-| build | false | 선택한 환경으로 프로덕션 빌드 후 결과물 게시 |
+| branch | GitHub는 "gh-pages", Codeberg는 "pages" | 루트에서 게시하는 기존 브랜치 |
 
-`build = true`이면 `[build] output_dir`(기본 `public`)을 배포합니다.
-`build = false`이면 `[deployment] source_dir` 또는 그 기본 경로를 사용합니다.
-`--source DIR`을 지정하면 빌드를 건너뛰고 해당 디렉터리를 배포합니다.
 배포 결과에는 소스의 심볼릭 링크, 버전 관리 메타데이터, Hwaro 내부 상태 및
 dotenv 비밀 파일이 포함되지 않습니다. `url`, `path`, `command`, `include`,
 `exclude`, `strip_index_html`은 다른 배포 대상에서 사용합니다. 배포 매처도
-GitHub Pages 대상에 적용되지 않습니다.
+Git 브랜치 대상에 적용되지 않습니다.
 
 `--dry-run`은 빌드하거나 원격 저장소에 접속하지 않고 대상과 예정된 작업을
 표시합니다. `--json`을 함께 쓰면 빌드가 설정된 경우 `build` 항목을 먼저 출력하고
 `publish` 항목을 출력합니다. 실제 배포는 원격 브랜치의 트리와 빌드 결과를
 비교하고, 커밋하기 전에 `max_deletes`를 확인합니다. `--force`로 빈 소스를
 배포할 수 있으며 푸시는 fast-forward 방식으로 진행됩니다.
-[GitHub Pages 설정](/ko/deploy/github-pages/)
+`hwaro deploy --check`는 Git 원격의 게시 브랜치를 읽을 수 있는지 확인합니다.
+로컬 대상은 경로를, S3·GCS·Azure는 필요한 CLI를 점검합니다.
+빌드, 푸시, 업로드는 실제 배포에서 수행됩니다.
+[GitHub Pages 설정](/ko/deploy/github-pages/) · [Codeberg Pages 설정](/ko/deploy/codeberg-pages/)
 
 ### URL 및 커맨드 대상
 
@@ -185,6 +193,7 @@ Windows에서는 명령이 `sh` 대신 `cmd.exe`로 실행됩니다. `cmd.exe`�
 
 | 키 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
+| build | bool | `[deployment] build` | 이 대상에 배포하기 전에 빌드할지 지정 |
 | name | string | — | 타깃 식별자(고유해야 합니다. 중복되면 경고하고 첫 번째만 사용) |
 | url | string | — | 대상 URL (`file://`, `s3://`, `gs://`, `az://`) |
 | path | string | — | 로컬 디렉터리로 배포할 때 쓰는 `url` 별칭 (`path = "~/public"`, `~`는 확장됨) |

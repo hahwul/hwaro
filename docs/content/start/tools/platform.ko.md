@@ -57,12 +57,9 @@ hwaro tool platform vercel --stdout
 
 - **빌드 명령**: `hwaro build`
 - **출력 디렉터리**: 설정한 `[build] output_dir` (기본값 `public/`). 값을
-  바꾸면 생성되는 모든 설정 파일에 그대로 반영되므로, 호스팅 서비스가
-  `hwaro build`가 실제로 쓰는 디렉터리를 배포합니다. `gitlab-ci`는 기본값이
-  아닐 때 `pages` 잡에 `publish:`도 함께 추가합니다. 예외는 `github-pages`
-  워크플로입니다. `hahwul/hwaro` 액션은 자체 `output_dir` 입력값(기본값
-  `public`)으로 `-o`를 지정해 빌드하고 그 디렉터리를 배포하므로, 이 경우에는
-  입력값을 설정하세요([액션 입력값](/ko/deploy/github-pages/#액션-입력값) 참고).
+  바꾸면 생성되는 모든 설정 파일에 반영됩니다. GitHub와 Codeberg 워크플로는
+  빌드와 게시 단계에서 같은 경로를 사용합니다. `gitlab-ci`는 사용자 지정
+  경로를 `pages` 잡의 `publish:`에도 추가합니다.
 
 `netlify`와 `vercel`에는 다음도 포함됩니다.
 

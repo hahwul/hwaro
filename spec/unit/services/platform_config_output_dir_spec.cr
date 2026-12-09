@@ -41,11 +41,15 @@ describe "PlatformConfig honors [build] output_dir" do
     result.should_not contain("      - public")
   end
 
-  it "cds into the configured output_dir in the codeberg-pages workflow" do
-    generator = platform_config_with("dist")
-    result = generator.generate("codeberg-pages")
-    result.should contain("cd dist")
-    result.should_not contain("cd public")
+  it "shares the same output path between the build and publish steps in both Pages workflows" do
+    generator = platform_config_with(%(my "site" out))
+    gh_steps = YAML.parse(generator.generate("github-pages"))["jobs"]["build"]["steps"]
+    gh_steps[1]["with"]["output_dir"].as_s.should eq(%(my "site" out))
+    gh_steps[2]["with"]["path"].as_s.should eq(%(my "site" out))
+
+    cb_steps = YAML.parse(generator.generate("codeberg-pages"))["jobs"]["deploy"]["steps"]
+    cb_steps[1]["env"]["HWARO_PAGES_OUTPUT"].as_s.should eq(%(my "site" out))
+    cb_steps[2]["with"]["source"].as_s.should eq(%(my "site" out))
   end
 
   # The default site must keep generating exactly what it generated before,
@@ -56,7 +60,7 @@ describe "PlatformConfig honors [build] output_dir" do
     generator.generate("netlify").should contain(%(publish = "public"))
     JSON.parse(generator.generate("vercel"))["outputDirectory"].as_s.should eq("public")
     generator.generate("cloudflare").should contain(%(pages_build_output_dir = "./public"))
-    generator.generate("codeberg-pages").should contain("cd public")
+    generator.generate("codeberg-pages").should contain("source: public")
 
     gitlab = generator.generate("gitlab-ci")
     gitlab.should contain("      - public")
@@ -74,7 +78,6 @@ describe "PlatformConfig honors [build] output_dir" do
 
     JSON.parse(generator.generate("vercel"))["outputDirectory"].as_s.should eq(%(my "site" out))
     TOML.parse(generator.generate("cloudflare"))["pages_build_output_dir"].as_s.should eq(%(./my "site" out))
-    generator.generate("codeberg-pages").should contain(%(cd 'my "site" out'))
     generator.generate("gitlab-ci").should contain(%(      - "my \\"site\\" out"))
   end
 end
