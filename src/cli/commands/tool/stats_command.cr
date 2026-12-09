@@ -9,6 +9,7 @@ require "json"
 require "option_parser"
 require "../../metadata"
 require "../../../services/content_stats"
+require "../../../services/output_budget"
 require "../../../utils/errors"
 require "../../../utils/logger"
 require "../../../utils/text_utils"
@@ -26,11 +27,19 @@ module Hwaro
           # Historical default for the tag chart; `--top` overrides it.
           DEFAULT_TOP_TAGS = 15
 
-          TOP_FLAG = FlagInfo.new(short: nil, long: "--top", description: "Show the top N tags in the chart (default: #{DEFAULT_TOP_TAGS})", takes_value: true, value_hint: "N")
+          BUDGETS_FLAG = FlagInfo.new(short: nil, long: "--budgets", description: "Check build output against [[build.budgets]]")
+          STRICT_FLAG  = FlagInfo.new(short: nil, long: "--strict", description: "Fail if an output size budget is exceeded")
+          OUTPUT_FLAG  = FlagInfo.new(short: "-o", long: "--output", description: "Output directory for --budgets", takes_value: true, value_hint: "DIR")
+
+          TOP_FLAG = FlagInfo.new(short: nil, long: "--top", description: "Limit text output to N tags or budget violations (default: #{DEFAULT_TOP_TAGS})", takes_value: true, value_hint: "N")
 
           FLAGS = [
             CONTENT_DIR_FLAG,
             TOP_FLAG,
+            BUDGETS_FLAG,
+            STRICT_FLAG,
+            OUTPUT_FLAG,
+            ENV_FLAG,
             JSON_FLAG,
             QUIET_FLAG,
             HELP_FLAG,
@@ -48,12 +57,21 @@ module Hwaro
 
           def run(args : Array(String))
             content_dir = "content"
+            explicit_content_dir = false
+            budgets = false
+            strict = false
+            output_dir : String? = nil
+            env : String? = nil
             json_output = false
             top = DEFAULT_TOP_TAGS
 
             OptionParser.parse(args) do |parser|
               parser.banner = "Usage: hwaro tool stats [options]"
-              CLI.register_flag(parser, CONTENT_DIR_FLAG) { |v| content_dir = v }
+              CLI.register_flag(parser, CONTENT_DIR_FLAG) { |v| content_dir = v; explicit_content_dir = true }
+              CLI.register_flag(parser, BUDGETS_FLAG) { |_| budgets = true }
+              CLI.register_flag(parser, STRICT_FLAG) { |_| strict = true }
+              CLI.register_flag(parser, OUTPUT_FLAG) { |v| output_dir = v }
+              CLI.register_flag(parser, ENV_FLAG) { |v| env = v }
               CLI.register_flag(parser, TOP_FLAG) do |v|
                 parsed = v.to_i?
                 unless parsed && parsed > 0
@@ -80,6 +98,18 @@ module Hwaro
             end
 
             Runner.enable_json_mode! if json_output
+
+            if budgets
+              if explicit_content_dir
+                raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
+                  message: "--content-dir applies to source statistics. Use --output DIR with --budgets.")
+              end
+              return print_budgets(output_dir, env, json_output, strict, top)
+            end
+            if strict || output_dir || env
+              raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
+                message: "Use --strict, --output, and --env with --budgets.")
+            end
 
             stats = Services::ContentStats.new(content_dir: content_dir)
             begin
@@ -175,6 +205,30 @@ module Hwaro
               summary += " · #{result.expired.format} expired" if result.expired > 0
               Logger.outcome("counted", summary)
             end
+          end
+
+          private def print_budgets(output_dir : String?, env : String?, json_output : Bool, strict : Bool, top : Int32) : Nil
+            config = Models::Config.load(env: env || ENV["HWARO_ENV"]?.presence)
+            directory = output_dir || config.build.output_dir || "public"
+            report = Services::OutputBudget.new(config, directory).run
+            if json_output
+              puts report.to_json
+            else
+              Logger.heading("stats budgets", Utils::TextUtils.strip_control(directory))
+              report.violations.first(top).each do |item|
+                path = Utils::TextUtils.strip_control(item.path)
+                Logger.warn "#{path}: #{item.bytes} B exceeds #{item.max_bytes} B by #{item.over_bytes} B"
+              end
+              if report.violations.size > top
+                Logger.warn "… and #{report.violations.size - top} more budget violations"
+              end
+              outcome = report.violations.empty? ? :result : :warn
+              Logger.outcome("checked", "#{report.matched_files} of #{report.checked_files} files matched · #{report.violations.size} over budget", outcome)
+            end
+            exit(Hwaro::Errors::EXIT_GENERIC) if strict && !report.violations.empty?
+          rescue ex : Hwaro::HwaroError
+            Runner.exit_with_error_payload(ex) if json_output
+            raise ex
           end
 
           # Receipt emphasis naming everything a default build will NOT ship.

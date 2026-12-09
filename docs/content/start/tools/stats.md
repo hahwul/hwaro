@@ -35,7 +35,11 @@ hwaro tool stats --json
 | Flag | Description |
 |------|-------------|
 | -c, --content-dir DIR | Content directory (default: content) |
-| --top N | Show the top N tags in the chart (default: 15) |
+| --top N | Show the top N tags or budget violations (default: 15) |
+| --budgets | Check file size limits in a build output directory |
+| --strict | Exit with code 1 if a `--budgets` check finds violations |
+| -o, --output DIR | Output directory to check with `--budgets` |
+| -e, --env ENV | Configuration overlay to use with `--budgets` |
 | -j, --json | Output result as JSON |
 | -h, --help | Show help |
 
@@ -93,3 +97,37 @@ output always contains every tag regardless of `--top`.
   }
 }
 ```
+
+## Build Output Size Budgets
+
+Configure `[[build.budgets]]` rules with output-relative paths or globs and a maximum byte count per file. The first matching rule wins, so put specific overrides before broader patterns.
+
+```toml
+[[build.budgets]]
+pattern = "search.json"
+max_bytes = 204800
+
+[[build.budgets]]
+pattern = "**/*.{css,js}"
+max_bytes = 102400
+
+[[build.budgets]]
+pattern = "**/*.html"
+max_bytes = 51200
+
+[[build.budgets]]
+pattern = "**/*.{png,jpg,webp}"
+max_bytes = 307200
+```
+
+```bash
+hwaro build
+hwaro tool stats --budgets
+hwaro tool stats --budgets --strict --json
+```
+
+The check reads each built file's byte size. A minified file is measured after minification. Transfer compression and total page payload size are outside this check. It skips symlinks and rejects the development server's output.
+
+The output directory comes from `[build].output_dir` and defaults to `public/`. If you used the build's `--output` option, pass the same path here. Use `--env` or `HWARO_ENV` to select the same configuration overlay as the build.
+
+Violations are sorted by bytes over the limit. `--top N` limits the text report, while JSON contains every violation. With `--strict`, a violation exits with code 1 after emitting the report.
