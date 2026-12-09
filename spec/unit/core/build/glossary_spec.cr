@@ -137,6 +137,42 @@ describe "glossary definitions in Markdown" do
     end
   end
 
+  [false, true].each do |heading_hook|
+    it "uses glossary labels in heading IDs (heading hook: #{heading_hook})" do
+      source = <<-MD
+        +++
+        toc = true
+        +++
+
+        ## {{ glossary("slug") }}
+
+        ## About {{ glossary("slug") }}
+
+        ## About {{ glossary("permalink", "Permanent link") }}
+
+        ## About {{ glossary("slug") }}
+
+        ## {{ glossary("slug") }} {#custom-id}
+        MD
+      templates = {"page.html" => "<header>{{ toc }}</header>{{ content }}"}
+      if heading_hook
+        templates["hooks/render-heading.html"] = %(<h{{ level }} id="{{ id }}">{{ text }}</h{{ level }}>)
+      end
+      build_site(
+        BASIC_CONFIG + "\n[markdown]\nheading_ids = true\ninsert_anchor_links = \"right\"\n",
+        content_files: {"notes.md" => source},
+        template_files: templates,
+        data_files: {"glossary.yml" => "slug: A page URL segment.\npermalink: A stable URL.\n"},
+      ) do |_dir, _builder|
+        html = File.read("public/notes/index.html")
+        ids = %w[slug about-slug about-permanent-link about-slug-1 custom-id]
+        html.scan(/<h2 id="([^"]+)">/).map(&.[1]).should eq(ids)
+        html.match!(/<header>(.*?)<\/header>/m)[1].scan(/href="#([^"]+)"/).map(&.[1]).should eq(ids)
+        html.scan(/class="anchor" href="#([^"]+)"/).map(&.[1]).should eq(ids)
+      end
+    end
+  end
+
   it "keeps glossary label delimiters as text when called from a layout" do
     build_site(
       BASIC_CONFIG,

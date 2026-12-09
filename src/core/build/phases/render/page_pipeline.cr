@@ -239,10 +239,13 @@ module Hwaro::Core::Build::Phases::Render
       anchor_style = anchors_cfg.in?("left", "before") ? "before" : "after"
       md_start = profiler ? Time.instant : nil
       md_input_bytes = processed_content.bytesize.to_i64
+      heading_labels = glossary_heading_labels(shortcode_results)
       html_content, toc_headers = if anchors_on
-                                    Processor::Markdown.render_with_anchors(processed_content, highlight, safe, anchor_style, lazy_loading, emoji, markdown_config: md_config, hooks: hooks_ctx)
+                                    Processor::Markdown.render_with_anchors(processed_content, highlight, safe, anchor_style, lazy_loading, emoji,
+                                      markdown_config: md_config, hooks: hooks_ctx, heading_labels: heading_labels)
                                   else
-                                    Processor::Markdown.render(processed_content, highlight, safe, lazy_loading, emoji, markdown_config: md_config, hooks: hooks_ctx)
+                                    Processor::Markdown.render(processed_content, highlight, safe, lazy_loading, emoji,
+                                      markdown_config: md_config, hooks: hooks_ctx, heading_labels: heading_labels)
                                   end
       if profiler && md_start
         md_elapsed = (Time.instant - md_start).total_milliseconds

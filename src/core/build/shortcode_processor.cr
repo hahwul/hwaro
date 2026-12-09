@@ -1383,6 +1383,15 @@ module Hwaro
           result
         end
 
+        private def glossary_heading_labels(shortcode_results : Hash(String, String)) : Hash(String, String)?
+          labels = nil
+          shortcode_results.each do |placeholder, output|
+            next unless match = output.match(GLOSSARY_LABEL_RE)
+            (labels ||= {} of String => String)[placeholder] = match[1]
+          end
+          labels
+        end
+
         private def glossary_markup?(output : String) : Bool
           output.starts_with?("<button type=\"button\" class=\"sc-glossary-term\" ") ||
             output.starts_with?("<span class=\"sc-glossary-label\">")

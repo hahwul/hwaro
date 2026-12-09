@@ -201,6 +201,8 @@ The key is required. The optional label changes what readers see in the paragrap
 
 Readers can open the definition by tapping the button or pressing Enter or Space. Escape closes it. The browser handles the popover without JavaScript. Browsers without native popovers display the definition inline. Page summaries, the table of contents, and link labels display the name without the control. Hwaro warns about unknown keys and shows the label in their place. Plain text and code examples are unaffected.
 
+In Markdown headings, the glossary label also contributes to the generated anchor ID. A custom heading ID takes precedence.
+
 ### include_code
 
 Include a source file, or part of it, as a fenced code block. The block goes through the normal code pipeline: highlighting, [fence options](/features/syntax-highlighting/), the copy button and render-codeblock hooks.
