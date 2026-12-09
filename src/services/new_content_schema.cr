@@ -121,9 +121,9 @@ module Hwaro
         dialect, block = detected || {default_dialect(config), ""}
         body = detected ? body_after_front_matter(clean, dialect) : clean
         document = case dialect
-                   when :toml then Utils::FrontmatterWriter.toml_to_yaml_any(TOML::Any.new(TOML.parse(block)), preserve_times: true)
+                   when :toml then Utils::FrontmatterWriter.toml_to_yaml_any(TOML::Any.new(TOML.parse_for_frontmatter_edit(block)), preserve_times: true)
                    when :json then YAML.parse(block.empty? ? "{}" : JSON.parse(block).to_yaml)
-                   else            YAML.parse(block)
+                   else            YAML.parse_for_frontmatter_edit(block)
                    end
         root = document.as_h? || {} of YAML::Any => YAML::Any
         edits.each { |field, value| set_field(root, field, value, path, taxonomy_names) }

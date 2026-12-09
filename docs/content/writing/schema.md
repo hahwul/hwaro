@@ -106,6 +106,8 @@ hwaro new posts/hello --field author="Mina Kim" --field status=review --field ex
 
 Use the field name as declared, including `extra.` when present. Use `true` or `false` for booleans, plain text for strings and dates, and JSON for arrays and tables (for example, `--field 'tags=["release","docs"]'` for a declared `tags` field). An explicit `--field` value overrides the same field supplied by the archetype. For a configured taxonomy, an explicit array field also overrides any existing entry for that taxonomy under `[taxonomies]` in the archetype.
 
+When `hwaro new` writes schema fields into TOML or YAML front matter, it preserves date-only values, local date-times, and explicit offsets from the archetype.
+
 ## Doctor and Validate
 
 [`hwaro doctor`](/start/tools/doctor/) and [`hwaro tool validate`](/start/tools/validate/) run the same check over the pages a default build publishes and report the same violations as `content-schema-violation` errors. `tool validate` reads the `config.toml` next to the content directory (`-c site/content` → `site/config.toml`), and only when it declares `[[content.schema]]`. `tool validate --json` also lists the defaults each page takes:

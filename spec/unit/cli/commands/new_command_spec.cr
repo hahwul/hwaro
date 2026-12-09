@@ -601,6 +601,35 @@ describe "schema-aware creation metadata preservation" do
     end
   end
 
+  it "keeps YAML date keys with different instants during a schema edit" do
+    previous = Time::Location.local
+    Time::Location.local = Time::Location.fixed(9 * 3600)
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields.editor]
+          type = "string"
+          TOML
+        Dir.mkdir("archetypes")
+        File.write("archetypes/posts.md", <<-MD)
+          ---
+          dates:
+            2030-01-01: local
+            2030-01-01T00:00:00Z: utc
+          ---
+          MD
+        Hwaro::CLI::Commands::NewCommand.new.run(%w[posts/entry --field editor=Mina])
+        source = File.read("content/posts/entry.md")
+        source.should contain("2030-01-01: local")
+        source.should contain("2030-01-01T00:00:00Z: utc")
+      end
+    end
+  ensure
+    Time::Location.local = previous if previous
+  end
+
   it "uses schema defaults instead of generated placeholders" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

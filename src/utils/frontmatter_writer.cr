@@ -56,13 +56,14 @@ module Hwaro
         end
       end
 
-      # Same-dialect edits must retain the authored offset even at midnight.
-      # Preserve local dates and datetimes when the parser can distinguish
-      # their location from UTC.
+      # The editing parsers mark local literals before they lose their
+      # distinction from explicit offsets or from midnight timestamps.
       def self.serialize_edited_time(time : Time) : String
         location = time.location
-        if location.same?(Time::Location.local) && !location.same?(Time::Location::UTC)
-          serialize_time(time)
+        if location.name == DateUtils::LOCAL_DATE_LITERAL.name
+          time.to_s("%Y-%m-%d")
+        elsif location.name == DateUtils::LOCAL_DATETIME_LITERAL.name
+          DateUtils.format_local_timestamp(time)
         else
           DateUtils.format_zoned_timestamp(time)
         end
