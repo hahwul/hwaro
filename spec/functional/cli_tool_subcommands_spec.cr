@@ -1580,6 +1580,42 @@ describe "hwaro tool explain-template" do
     end
   end
 
+  it "reports an authored page replaced by another writer as unpublished" do
+    with_initialized_project do |project_dir|
+      File.write(File.join(project_dir, "config.toml"), <<-TOML)
+        title = "Test"
+        base_url = "https://example.org"
+        [[taxonomies]]
+        name = "tags"
+        TOML
+      content = File.join(project_dir, "content")
+      Dir.mkdir(File.join(content, "tags"))
+      File.write(File.join(content, "tags/_index.md"), %(+++\ntitle = "Tags"\ntemplate = "section"\n+++\n))
+      File.write(File.join(content, "article.md"), %(+++\ntitle = "Article"\npath = "tags/%63rystal"\ntags = ["crystal"]\n+++\n))
+      File.write(File.join(project_dir, "templates/taxonomy.html"), "<main>Taxonomy layout</main>")
+      File.write(File.join(project_dir, "templates/taxonomy_term.html"), "<main>Term layout</main>")
+
+      status, _, _ = run_hwaro(%w[build], chdir: project_dir)
+      status.success?.should be_true
+      File.read(File.join(project_dir, "public/tags/index.html")).should contain("Taxonomy layout")
+      File.read(File.join(project_dir, "public/tags/crystal/index.html")).should contain("Term layout")
+
+      {
+        "content/tags/_index.md" => "/tags/",
+        "content/article.md"     => "/tags/%63rystal/",
+        "/tags/%63rystal/"       => "/tags/%63rystal/",
+      }.each do |target, url|
+        status, output, _ = run_hwaro(["tool", "explain-template", target, "--json"], chdir: project_dir)
+        status.success?.should be_true
+        report = JSON.parse(output)
+        report["url"].as_s.should eq(url)
+        report["status"].as_s.should eq("unpublished")
+        report["candidates"].as_a.should be_empty
+        report["selected"]?.try(&.raw).should be_nil
+      end
+    end
+  end
+
   it "finds a page generated from local data by its public URL" do
     with_initialized_project do |project_dir|
       File.open(File.join(project_dir, "config.toml"), "a") do |io|
@@ -1594,11 +1630,13 @@ describe "hwaro tool explain-template" do
       end
       FileUtils.mkdir_p(File.join(project_dir, "data"))
       File.write(File.join(project_dir, "data/products.json"), %([{"sku":"widget","name":"Widget"}]))
-      status, output, _ = run_hwaro(%w[tool explain-template /products/widget/ --json], chdir: project_dir)
-      status.success?.should be_true
-      report = JSON.parse(output)
-      report["source"].as_s.should eq("data.products")
-      report["selected"]["file"].as_s.should eq("templates/page.html")
+      %w[/products/widget/ content/products/widget.md].each do |target|
+        status, output, _ = run_hwaro(["tool", "explain-template", target, "--json"], chdir: project_dir)
+        status.success?.should be_true
+        report = JSON.parse(output)
+        report["source"].as_s.should eq("data.products")
+        report["selected"]["file"].as_s.should eq("templates/page.html")
+      end
     end
   end
 

@@ -37,5 +37,5 @@ did not match a content page or section in the selected build.
 
 The command explains authored pages, sections, aliases, and section pagination
 URLs. It also recognizes single-page reading views and pages generated from local data. Use the content path to
-examine a headless page. Draft or future content is available when the
+examine a headless page. A content path whose URL is published by another writer, such as a taxonomy index, reports `unpublished`. Draft or future content is available when the
 selected build configuration includes it.

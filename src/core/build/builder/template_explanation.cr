@@ -38,12 +38,20 @@ module Hwaro::Core::Build
       end
 
       path = page.synthesis.try(&.origin) || File.join("content", page.path)
-      url = config.with_base_path(route.try(&.url) || "/#{page.url.lchop('/')}")
+      page_url = "/#{page.url.lchop('/')}"
+      url = config.with_base_path(route.try(&.url) || page_url)
       if route.try(&.kind) == "alias"
         return TemplateExplanation.new(path, url, "redirect", candidates)
       end
-      if !page.render || page.output_suppressed || get_output_path(page, options.output_dir).nil?
+      destination = get_output_path(page, options.output_dir)
+      if !page.render || page.output_suppressed || destination.nil?
         return TemplateExplanation.new(path, url, "unpublished", candidates)
+      end
+      if route.nil? || route.kind.in?("page", "section")
+        planned_source = page.synthesized? ? nil : path
+        unless template_owns_output?(routes, destination, options.output_dir, planned_source)
+          return TemplateExplanation.new(path, url, "unpublished", candidates)
+        end
       end
       if page.has_redirect?
         return TemplateExplanation.new(path, url, "redirect", candidates)
@@ -61,6 +69,24 @@ module Hwaro::Core::Build
       end
       selected = candidates.find(&.available)
       TemplateExplanation.new(path, url, selected ? "template" : "raw-content", candidates, selected)
+    end
+
+    # Distinct URL spellings can publish the same file. The last writer in
+    # the URL plan owns that file, even if its URL has different escaping.
+    private def template_owns_output?(routes : Array(PlannedUrl), destination : String, output_dir : String, source : String?) : Bool
+      root = File.expand_path(output_dir, output_cwd)
+      return false unless expected = Utils::PathUtils.relative_path(destination, root)
+      folds_case = Utils::PathUtils.case_folding_fs?(Dir.exists?(root) ? root : output_cwd)
+      expected = Utils::PathUtils.output_fold_key(expected) if folds_case
+      owner = routes.reverse_each.find do |entry|
+        next false unless key = Utils::PathUtils.output_file_key(entry.url)
+        if entry.url.ends_with?('/') || entry.kind.in?("page", "section", "taxonomy", "term", "pagination")
+          key = Path.posix(key, "index.html").to_s
+        end
+        key = Utils::PathUtils.output_fold_key(key) if folds_case
+        key == expected
+      end
+      !!owner && owner.kind.in?("page", "section") && owner.source == source
     end
 
     private def template_explanation_route(target : String, routes : Array(PlannedUrl), config : Models::Config) : PlannedUrl?
