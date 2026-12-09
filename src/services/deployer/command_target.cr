@@ -48,8 +48,9 @@ module Hwaro
           return true
         end
 
-        # Always show the command that will be executed
-        Logger.info "  Command: #{expanded}"
+        # Always show the command that will be executed (unless pre-build
+        # confirmation already printed it for this target).
+        Logger.info "  Command: #{expanded}" unless confirmed
 
         # Warn and require confirmation for commands with shell
         # metacharacters. Judge the *template* the author wrote: placeholder
@@ -63,11 +64,7 @@ module Hwaro
         #
         # cmd.exe (Windows) expands `%NAME%` even inside the double quotes a
         # bare placeholder gets, so a `%` a value brought in is judged too.
-        risky = DANGEROUS_SHELL_PATTERNS.matches?(command) ||
-                (quoted_placeholder?(command) && DANGEROUS_SHELL_PATTERNS.matches?(expanded)) ||
-                quoted_value_breakout?(command, source_dir, target) ||
-                ({{ flag?(:windows) }} && expanded.count('%') > command.count('%'))
-        if !effective.force && risky
+        if !confirmed && !effective.force && risky_deploy_command?(command, expanded, source_dir, target)
           Logger.warn "Deploy command contains shell metacharacters (pipes, redirects, subshells, etc.)."
           needs_confirm = true
         end
@@ -88,6 +85,18 @@ module Hwaro
         Logger.info "" if Logger.color_enabled?
         Logger.outcome("deployed", target.name)
         true
+      end
+
+      private def risky_deploy_command?(
+        command : String,
+        expanded : String,
+        source_dir : String,
+        target : Models::DeploymentTarget,
+      ) : Bool
+        DANGEROUS_SHELL_PATTERNS.matches?(command) ||
+          (quoted_placeholder?(command) && DANGEROUS_SHELL_PATTERNS.matches?(expanded)) ||
+          quoted_value_breakout?(command, source_dir, target) ||
+          ({{ flag?(:windows) }} && expanded.count('%') > command.count('%'))
       end
 
       private def raise_command_failed!(status : Process::Status, stderr : String, command : String) : NoReturn

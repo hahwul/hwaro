@@ -84,9 +84,9 @@ module Hwaro
 
       # Build a list of planned operations across all configured (or explicitly
       # requested) targets without building, writing files or contacting a
-      # remote. GitHub Pages plans show the steps; local sync plans can also
-      # report individual file changes and check the delete cap.
-      def plan(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Array(PlannedOp)
+      # remote. Git branch and build-enabled plans show the steps; local sync
+      # plans can also report individual file changes and check the delete cap.
+      def plan(options : Config::Options::DeployOptions, config : Models::Config? = nil, *, check : Bool = options.check) : Array(PlannedOp)
         ops = [] of PlannedOp
         config, target_names = load_deploy_inputs(options, config)
         deployment = config.deployment
@@ -99,14 +99,15 @@ module Hwaro
           build_dir = deploy_build_dir(target, effective)
           source_dir = build_dir || resolve_source_dir(effective.source)
           if pages = target.git_branch
-            ops.concat(classify_io_errors(target) { plan_git_branch(target, pages, source_dir, build_dir, effective, deployment, check: options.check) })
+            ops.concat(classify_io_errors(target) { plan_git_branch(target, pages, source_dir, build_dir, effective, deployment, check: check) })
             next
           end
 
-          if build_dir || options.check
-            destination = preflight_destination!(target, source_dir, check_tools: options.check)
+          if build_dir || check
+            preflight = preflight_destination!(target, source_dir, check_tools: check)
             if build_dir
-              ops.concat(build_publish_plan(target, build_dir, destination))
+              warn_preflight_target(target, preflight, deployment)
+              ops.concat(build_publish_plan(target, build_dir, preflight.destination, preflight_publish_description(preflight)))
               next
             end
           end
@@ -185,8 +186,7 @@ module Hwaro
 
       def check(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Array(String)
         config ||= Models::Config.load(env: options.env)
-        options.check = true
-        plan(options, config)
+        plan(options, config, check: true)
         resolve_target_names(options, config.deployment)
       end
 
@@ -325,25 +325,37 @@ module Hwaro
         build_dir = deploy_build_dir(target, effective)
         source_dir = build_dir || resolve_source_dir(effective.source)
         if pages = target.git_branch
-          classify_io_errors(target) { deploy_git_branch(target, pages, source_dir, build_dir, effective, deployment, counts) }
+          classify_io_errors(target) do
+            deploy_git_branch(target, pages, source_dir, build_dir, effective, deployment, counts, structured: structured)
+          end
           return {true, counts}
         end
 
-        destination = preflight_destination!(target, source_dir, check_tools: !effective.dry_run)
+        preflight = preflight_destination!(target, source_dir, check_tools: !effective.dry_run)
         confirmed = false
         if build_dir
           if effective.dry_run
-            log_deploy_plan(target, build_publish_plan(target, build_dir, destination))
+            unless structured
+              warn_preflight_target(target, preflight, deployment)
+              ops = build_publish_plan(
+                target,
+                build_dir,
+                preflight.destination,
+                preflight_publish_description(preflight),
+                include_build: effective.planned_builds.add?(build_dir),
+              )
+              log_deploy_plan(target, ops)
+            end
             return {true, counts}
           end
-          if effective.confirm
-            unless confirm?("Build and deploy '#{target.name}' to #{destination}?")
-              Logger.warn "Cancelled."
-              return {true, counts}
-            end
-            confirmed = true
+          if error = effective.build_error
+            raise error
           end
-          build_deploy_site(source_dir, effective)
+          unless effective.built
+            proceed, confirmed = pre_build_confirmation(target, preflight, source_dir, effective)
+            return {true, counts} unless proceed
+            build_deploy_site(source_dir, effective)
+          end
         end
 
         require_source_dir!(source_dir)
@@ -381,19 +393,9 @@ module Hwaro
         config, target_names = load_deploy_inputs(options, config)
         deployment = config.deployment
         targets = resolve_targets!(target_names, deployment)
+        warn_deployment_config(deployment)
 
         effective = EffectiveOptions.new(config, options)
-        if effective.dry_run && targets.any? { |target| deploy_build_dir(target, effective) }
-          by_target = plan(options, config).group_by(&.target)
-          targets.each do |target|
-            if ops = by_target[target.name]?
-              log_deploy_plan(target, ops)
-            end
-          end
-          return true
-        end
-
-        warn_deployment_config(deployment)
         # All failure paths inside a target deploy raise HwaroError, so the
         # loop body either completes or the error propagates up to the
         # Runner which renders the classified error + exit code. The Bool
@@ -417,6 +419,7 @@ module Hwaro
         getter config : Models::Config
         getter source : String
         getter build_dir : String?
+        getter planned_builds : Set(String) = Set(String).new
         property built : Bool = false
         property build_error : Exception? = nil
 

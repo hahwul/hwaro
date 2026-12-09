@@ -86,7 +86,9 @@ describe "hwaro deploy with a GitHub Pages branch target" do
       code.should eq(0)
       targets = JSON.parse(output).as_a
       targets.first["url"].as_s.should eq("unused")
+      targets.first["build"].as_bool.should be_false
       targets.last["branch"].as_s.should eq("site/releases")
+      targets.last["build"].as_bool.should be_true
 
       code, output, _ = pages_spec_deploy(site, "--dry-run", "--env", "production")
       code.should eq(0)
@@ -302,6 +304,113 @@ describe "hwaro deploy with a GitHub Pages branch target" do
       err.should contain("requires 'az' on PATH")
       pages_spec_deploy(site, env: env)[0].should eq(Hwaro::Errors::EXIT_CONFIG)
       Dir.exists?(File.join(site, "public")).should be_false
+    end
+  end
+
+  it "validates local globs and risky command confirmations before building and exposes commands in dry-run" do
+    with_pages_repo do |site, _, _|
+      File.write(File.join(site, "config.toml"), <<-TOML)
+        title = "Deploy"
+        base_url = "https://example.test"
+
+        [build]
+        output_dir = "dist"
+        hooks.pre = ["echo build >> build-count"]
+
+        [deployment]
+        build = true
+
+        [[deployment.targets]]
+        name = "bad-glob"
+        path = "published-bad"
+        include = "[unclosed"
+
+        [[deployment.targets]]
+        name = "risky"
+        url = "https://example.test"
+        command = "echo {source} | cat"
+        TOML
+      count = File.join(site, "build-count")
+
+      code, _, err = pages_spec_deploy(site, "bad-glob", "--check")
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      err.should contain("Invalid include glob")
+
+      code, _, err = pages_spec_deploy(site, "bad-glob", "--dry-run")
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      err.should contain("Invalid include glob")
+
+      code, _, err = pages_spec_deploy(site, "bad-glob")
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      err.should contain("Invalid include glob")
+      File.exists?(count).should be_false
+      Dir.exists?(File.join(site, "dist")).should be_false
+
+      code, output, _ = pages_spec_deploy(site, "risky", "--dry-run", "--json")
+      code.should eq(0)
+      plan = JSON.parse(output).as_a
+      plan.map(&.["action"].as_s).should eq(["build", "publish"])
+      plan.last["path"].as_s.should contain("Run command: echo ")
+      plan.last["path"].as_s.should contain("| cat")
+
+      code, output, _ = pages_spec_deploy(site, "risky", "--json")
+      code.should eq(Hwaro::Errors::EXIT_USAGE)
+      JSON.parse(output)["targets"][0]["error"]["message"].as_s.should contain("Cannot prompt")
+      File.exists?(count).should be_false
+      Dir.exists?(File.join(site, "dist")).should be_false
+    end
+  end
+
+  it "preserves per-target dry-run formatting when mixing build and prebuilt targets" do
+    with_pages_repo do |site, _, _|
+      prebuilt = File.join(site, "prebuilt")
+      dest_old = File.join(site, "published-old")
+      Dir.mkdir(prebuilt)
+      Dir.mkdir(dest_old)
+      File.write(File.join(prebuilt, "index.html"), "prebuilt")
+      File.write(File.join(dest_old, "stale.html"), "stale")
+
+      File.write(File.join(site, "config.toml"), <<-TOML)
+        title = "Deploy"
+        base_url = "https://example.test"
+
+        [build]
+        output_dir = "dist"
+
+        [deployment]
+        build = true
+        source_dir = "prebuilt"
+
+        [[deployment.targets]]
+        name = "one"
+        path = "published-one"
+
+        [[deployment.targets]]
+        name = "two"
+        path = "published-two"
+
+        [[deployment.targets]]
+        name = "old"
+        path = "published-old"
+        build = false
+        TOML
+
+      code, output, _ = pages_spec_deploy(site, "one", "two", "old", "--dry-run")
+      code.should eq(0)
+      output.scan("Build site").size.should eq(1)
+      output.should contain("dry run · one")
+      output.should contain("dry run · two")
+      output.should contain("copy 1, delete 1, skip 0")
+      output.should contain("+ index.html")
+      output.should contain("- stale.html")
+      output.should_not contain("stale.html →")
+
+      # Up-to-date prebuilt target still renders its receipt in a mixed dry-run.
+      File.delete(File.join(dest_old, "stale.html"))
+      File.write(File.join(dest_old, "index.html"), "prebuilt")
+      code, output, _ = pages_spec_deploy(site, "one", "old", "--dry-run")
+      code.should eq(0)
+      output.should contain("copy 0, delete 0, skip 1")
     end
   end
 

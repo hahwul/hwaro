@@ -52,11 +52,12 @@ describe Hwaro::CLI::Commands::DeployCommand do
 
     it "parses boolean flags" do
       cmd = Hwaro::CLI::Commands::DeployCommand.new
-      options, _, _ = cmd.parse_options(["--dry-run", "--confirm", "--force"])
+      options, _, _ = cmd.parse_options(["--dry-run", "--confirm", "--force", "--check"])
 
       options.dry_run.should be_true
       options.confirm.should be_true
       options.force.should be_true
+      options.check.should be_true
     end
 
     it "parses max deletes" do

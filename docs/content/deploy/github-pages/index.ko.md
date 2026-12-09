@@ -35,9 +35,18 @@ GitHub Pages에 Hwaro 사이트를 배포해 무료로 호스팅합니다.
 
 | 입력 | 설명 | 기본값 |
 |-------|-------------|---------|
-| `build_dir` | 사이트가 `docs/` 같은 하위 디렉터리에 있으면 빌드 단계에
-`build_dir: docs`를 설정하고 업로드 단계의 `path`를 `docs/public`으로
-바꾸세요. 출력 디렉터리를 바꿨다면 같은 경로를 두 단계에 맞춰 지정합니다.
+| `build_dir` | Hwaro 사이트가 있는 디렉터리 | `.` (저장소 루트) |
+| `build_only` | 배포 없이 빌드만 수행 | `false` |
+| `pages_branch` | 빌드된 사이트를 푸시할 브랜치 | `gh-pages` |
+| `output_dir` | 액션이 빌드하고 배포할 출력 디렉터리 | `public` |
+| `build_flags` | `hwaro build`에 추가로 넘길 플래그 | — |
+| `repository` | 배포할 저장소 | 현재 저장소 |
+| `github_hostname` | GitHub 호스트 이름 (GitHub Enterprise용) | `github.com` |
+| `token` | 배포에 사용할 GitHub 토큰 | 배포 시 워크플로 토큰, `build_only` 실행에서는 없음 |
+
+사이트가 `docs/` 같은 하위 디렉터리에 있으면 빌드 단계에 `build_dir: docs`를
+설정하고 업로드 단계의 `path`를 `docs/public`으로 바꾸세요. 출력 디렉터리를
+바꿨다면 같은 경로를 두 단계에 맞춰 지정합니다.
 
 ### 버전 고정
 
