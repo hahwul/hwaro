@@ -35,18 +35,30 @@ module Hwaro
         effective : EffectiveOptions,
         deployment : Models::DeploymentConfig,
         counts : TargetCounts,
+        *,
+        structured : Bool = true,
       ) : Nil
         if effective.dry_run
-          log_deploy_plan(target, plan_git_branch(target, pages, source_dir, build_dir, effective, deployment))
+          ops = plan_git_branch(target, pages, source_dir, build_dir, effective, deployment)
+          unless structured
+            ops.reject! { |op| op.action == "build" && (dest = op.destination) && !effective.planned_builds.add?(dest) }
+            log_deploy_plan(target, ops)
+          end
           return
         end
 
         validate_pages_branch!(pages)
         warn_pages_matchers(target, pages, deployment)
         url = pages_push_url(pages)
-        if effective.confirm && !confirm?("Deploy '#{target.name}' to #{pages.destination}?")
-          Logger.warn "Cancelled."
-          return
+        if build_dir && (error = effective.build_error)
+          raise error
+        end
+        if effective.confirm
+          prompt = build_dir && !effective.built ? "Build and deploy '#{target.name}' to #{pages.destination}?" : "Deploy '#{target.name}' to #{pages.destination}?"
+          unless confirm?(prompt)
+            Logger.warn "Cancelled."
+            return
+          end
         end
 
         files = pages_files(source_dir, pages, effective) unless build_dir

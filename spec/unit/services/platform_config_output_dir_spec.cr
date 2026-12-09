@@ -106,4 +106,15 @@ describe "PlatformConfig normalizes [build] output_dir" do
     log.should contain("absolute")
     generator.generate("gitlab-ci").should_not contain("/tmp/hwaro-abs-out")
   end
+
+  it "rejects output_dir values with Actions expressions or control characters in Pages workflows" do
+    ["dist/${{ forge.token }}", "dist\nrun: id"].each do |bad|
+      generator = platform_config_with(bad)
+      %w[github-pages codeberg-pages].each do |platform|
+        err = expect_raises(Hwaro::HwaroError) { generator.generate(platform) }
+        err.code.should eq(Hwaro::Errors::HWARO_E_CONFIG)
+        err.message.to_s.should contain("output_dir")
+      end
+    end
+  end
 end

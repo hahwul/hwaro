@@ -1,8 +1,22 @@
+require "../utils/errors"
+require "../utils/frontmatter_writer"
+
 module Hwaro
   module Services
     # The GitHub Actions workflow written by `hwaro tool platform github-pages`.
     module GithubActionsWorkflow
+      def self.validate_workflow_output_dir!(output_dir : String) : Nil
+        if output_dir.includes?("${{") || output_dir.each_char.any?(&.control?)
+          raise Hwaro::HwaroError.new(
+            code: Hwaro::Errors::HWARO_E_CONFIG,
+            message: "[build] output_dir #{output_dir.inspect} cannot be used in a CI workflow.",
+            hint: "Remove Actions expression markers ('${{') and control characters from [build] output_dir.",
+          )
+        end
+      end
+
       def self.content(output_dir : String = "public") : String
+        validate_workflow_output_dir!(output_dir)
         artifact_path = Utils::FrontmatterWriter.yaml_scalar(output_dir)
         <<-YAML
           ---

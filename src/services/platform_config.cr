@@ -295,6 +295,7 @@ module Hwaro
 
       # Forgejo Actions publishes the build directly with the git-pages action.
       private def generate_codeberg_pages : String
+        GithubActionsWorkflow.validate_workflow_output_dir!(output_dir)
         source = Utils::FrontmatterWriter.yaml_scalar(output_dir)
         <<-YAML
           ---

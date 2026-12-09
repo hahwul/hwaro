@@ -235,6 +235,9 @@ module Hwaro
         rescue ex : Hwaro::HwaroError
           Runner.exit_with_error_payload(ex) if json
           raise ex
+        rescue ex
+          Runner.exit_with_error_payload(unexpected_error(ex, "deploy check failed")) if json
+          raise ex
         end
 
         private def print_targets(env : String? = nil, json : Bool = false)
@@ -249,12 +252,16 @@ module Hwaro
 
           if json
             mapped = deployment.targets.map do |t|
-              item = {"name" => t.name, "url" => t.url, "command" => t.command} of String => String | Bool?
+              item = {
+                "name"    => t.name,
+                "url"     => t.url,
+                "command" => t.command,
+                "build"   => t.build.nil? ? deployment.build : t.build,
+              } of String => String | Bool?
               if pages = t.git_branch
                 item["type"] = pages.type
                 item["remote"] = pages.remote
                 item["branch"] = pages.branch
-                item["build"] = t.build.nil? ? deployment.build : t.build
               end
               item
             end
