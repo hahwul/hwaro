@@ -124,11 +124,11 @@ module Hwaro::Core::Build::Phases::Write
   # generated feed — the opposite of `static/`, which they beat — and serve,
   # re-rendering the page on an edit, disagreed with the build. They lose
   # now, as a static file does (see `copy_changed_static`).
-  def content_copy_shadowed_outputs(output_dir : String, *, include_recorded_outputs : Bool = true) : Set(String)
+  def content_copy_shadowed_outputs(output_dir : String, *, include_recorded_outputs : Bool = true, current_derived_only : Bool = false) : Set(String)
     cwd = Dir.current
     shadowed = owned_output_paths(output_dir).map { |path| File.expand_path(path, cwd) }.to_set
     copies = @generated_claims_mutex.synchronize { @content_copy_claims.map { |path| File.expand_path(path, cwd) }.to_set }
-    generated_output_paths(output_dir, include_recorded_outputs: include_recorded_outputs).each do |path|
+    generated_output_paths(output_dir, include_recorded_outputs: include_recorded_outputs, current_derived_only: current_derived_only).each do |path|
       full = File.expand_path(path, cwd)
       shadowed << full unless copies.includes?(full)
     end
@@ -138,6 +138,7 @@ module Hwaro::Core::Build::Phases::Write
       rendered = @page_derived_mutex.synchronize { @derived_outputs_this_pass.keys.to_set }
       (site.pages + site.sections).each do |page|
         next if rendered.includes?(page.path)
+        next if current_derived_only && (!page.render || page.output_suppressed)
         cache.derived_paths_for(cache_paths_for(page, output_dir)[0]).each { |path| shadowed << File.expand_path(path, cwd) }
       end
     end
@@ -309,8 +310,8 @@ module Hwaro::Core::Build::Phases::Write
     end
   end
 
-  private def live_generated_replacement_paths(output_dir : String, *, include_recorded_outputs : Bool = true) : Set(String)
-    live = content_copy_shadowed_outputs(output_dir, include_recorded_outputs: include_recorded_outputs)
+  private def live_generated_replacement_paths(output_dir : String, *, include_recorded_outputs : Bool = true, current_derived_only : Bool = false) : Set(String)
+    live = content_copy_shadowed_outputs(output_dir, include_recorded_outputs: include_recorded_outputs, current_derived_only: current_derived_only)
     live.concat(bundle_asset_outputs(output_dir))
     live.concat(planned_raw_output_paths(output_dir))
     live

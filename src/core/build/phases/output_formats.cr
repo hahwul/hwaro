@@ -229,13 +229,12 @@ module Hwaro::Core::Build::Phases::OutputFormats
   private def render_reading_views(site : Models::Site, templates : Hash(String, String), output_dir : String, minify : Bool, verbose : Bool) : Nil
     return if site.config.outputs.print_sections.empty?
 
-    occupied = live_generated_replacement_paths(output_dir)
+    occupied = live_generated_replacement_paths(output_dir, current_derived_only: true)
     root = Path[output_dir].expand(output_cwd)
     name = Content::ReadingView::TEMPLATE
     template = templates[name]? || Content::ReadingView::DEFAULT_TEMPLATE
     each_reading_view(site, output_dir, occupied) do |section, path|
-      reclaim_generated_output_directories([path], output_dir)
-      if Dir.exists?(path)
+      if Dir.exists?(path) && !reclaim_output_directory(path, output_dir, occupied)
         Logger.warn "Skipping reading view for #{section.path}: #{Content::ReadingView.url(section)} is a directory."
         next
       end

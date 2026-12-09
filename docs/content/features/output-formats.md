@@ -58,7 +58,7 @@ The view starts with the section introduction and includes published chapters an
 
 Open the reading page to print or save it as a PDF in the browser. To link to it from a section index, add `<a href="print.html">Read on one page</a>` to the template. To override the default layout, create `templates/section.print.html` and render `{{ content }}`. The `page` variable represents the original section.
 
-If a page or alias already uses `print.html`, it takes priority. A directory containing published static files also takes priority. With reading views enabled, `hwaro serve` uses a full rebuild on changes to keep the combined chapters current.
+A page or alias that uses `print.html` takes priority. Removing that route restores the reading view on the next build. A directory containing published static files also takes priority. With reading views enabled, `hwaro serve` uses a full rebuild on changes to keep the combined chapters current.
 
 ## Front Matter Override
 
