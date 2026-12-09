@@ -98,7 +98,10 @@ module Hwaro::Core::Build::Phases::Render
       record_markdown_source_directory(File.dirname(relative), seen)
     end
 
-    if site.config.taxonomies.any? { |taxonomy| markdown_source_directory_key(taxonomy.name).split('/').includes?("index.md") }
+    # A taxonomy directory combines its language prefix with its URL name.
+    # Test their decoded spelling before asking the writer for live paths.
+    taxonomy_paths = site.config.taxonomies.map(&.name) + site.config.languages.keys
+    if taxonomy_paths.any? { |name| (path = url_output_path(name)) && markdown_source_directory_key(path).split('/').includes?("index.md") }
       Content::Taxonomies.planned_urls(site, output_dir).each do |route|
         next if route.kind == "feed"
         next unless dir = Utils::PathUtils.output_file_key(route.url)

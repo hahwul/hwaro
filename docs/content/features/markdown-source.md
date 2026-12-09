@@ -44,7 +44,7 @@ These do not get a source URL:
 
 This is the source of a page, not a copy of every file in the project. Static files, page-bundle assets, and data files stay where they are.
 
-In copy mode, the page has an empty `source_url` when a page, alias, pager, or published asset needs `index.md` as a directory. A generator such as a feed, search index, or asset bundle also takes priority if it publishes a file at `index.md`. The development server checks these paths across the site when Markdown content, a template, or an affected asset bundle changes.
+In copy mode, the page has an empty `source_url` when a page, alias, pager, or published asset needs `index.md` as a directory. A generator such as a feed, search index, or asset bundle also takes priority if it publishes a file at `index.md`. A taxonomy directory also takes priority when its URL, including any language prefix, decodes to this path. The development server checks these paths across the site when Markdown content, a template, or an affected asset bundle changes.
 
 ## Template Variable
 
