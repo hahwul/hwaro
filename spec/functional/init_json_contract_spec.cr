@@ -115,10 +115,30 @@ describe "hwaro init --json" do
       end
     end
 
-    it "encodes non-UTF-8 paths in both success and error payloads" do
+    it "encodes non-UTF-8 paths on filesystems that accept or reject them" do
       Dir.mktmpdir do |dir|
+        probe = File.join(dir, "probe-\xE9")
+        supports_path = begin
+          Dir.mkdir(probe)
+          Dir.delete(probe)
+          true
+        rescue ex : File::Error
+          raise ex unless ex.os_error.in?(Errno::EILSEQ, Errno::EINVAL)
+          false
+        end
+
         path = "site-\xE9"
         code, doc, _ = init_run(dir, ["init", path, "-j"])
+
+        unless supports_path
+          code.should eq(Hwaro::Errors::EXIT_IO)
+          doc.valid_encoding?.should be_true
+          payload = JSON.parse(doc)
+          payload["error"]["code"].as_s.should eq("HWARO_E_IO")
+          payload["error"]["message"].as_s.should contain("site-\uFFFD")
+          Dir.children(dir).should be_empty
+          next
+        end
 
         code.should eq(Hwaro::Errors::EXIT_SUCCESS)
         doc.valid_encoding?.should be_true
