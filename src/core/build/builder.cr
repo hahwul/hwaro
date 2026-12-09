@@ -432,6 +432,9 @@ module Hwaro
         # writers (paginator, taxonomy pages) consult it so they never
         # overwrite an authored page — see `page_output_owner`.
         @page_output_files : Hash(String, String) = {} of String => String
+        # Directories claimed by other outputs that block a copied index.md.
+        @markdown_source_directories : Set(String) = Set(String).new
+        @markdown_source_fold_case : Bool = false
         # Directories holding a published file under `static/`, relative to
         # it, as the last walk saw them (see `warn_static_dir_case`).
         @static_dirs : Set(String) = Set(String).new

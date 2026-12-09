@@ -307,6 +307,13 @@ module Hwaro
         # A reading view joins bodies from multiple pages in the Write phase.
         return :full if @builder.config.try { |config| !config.outputs.print_sections.empty? }
 
+        # Route and pagination changes can change another page's copied source URL.
+        unless changeset.modified_content.empty? && changeset.modified_templates.empty?
+          if source = @builder.config.try(&.markdown_source)
+            return :full if source.enabled && !source.repository_mode?
+          end
+        end
+
         unless Dir.exists?(output_dir)
           Logger.info "  Output directory was missing — running a full rebuild to recover."
           return :full

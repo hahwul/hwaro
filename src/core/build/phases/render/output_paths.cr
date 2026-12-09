@@ -208,6 +208,7 @@ module Hwaro::Core::Build::Phases::Render
       end
     end
 
+    record_markdown_source_directories(by_file)
     winners
   end
 

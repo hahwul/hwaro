@@ -59,6 +59,12 @@ module Hwaro::Core::Build::Phases::Render
       Utils::DigestUtils.update_length_prefixed(digest, lang)
       Utils::DigestUtils.update_length_prefixed(digest, tags)
     end
+    if markdown_source_copy?
+      Utils::DigestUtils.update_length_prefixed(digest, "markdown-source-directories")
+      @markdown_source_directories.to_a.sort!.each do |directory|
+        Utils::DigestUtils.update_length_prefixed(digest, directory)
+      end
+    end
     digest.hexfinal
   end
 
