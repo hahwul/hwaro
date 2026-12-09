@@ -35,7 +35,7 @@ module Hwaro
         # sitemap/robots/llms/search index, `[outputs]` formats, AMP mirrors.
         # `[markdown_source]` mode `copy` is listed as kind `source` (the
         # same path the render would write). Repository mode adds no row.
-        def plan_urls(options : Config::Options::BuildOptions, *, cascade_sections : Array(Models::Section)? = nil) : Array(PlannedUrl)
+        def plan_urls(options : Config::Options::BuildOptions, *, cascade_sections : Array(Models::Section)? = nil, resolve_redirects : Bool = false) : Array(PlannedUrl)
           config = Models::Config.load(env: options.env)
           @config = config
           options.apply_build_config!(config.build)
@@ -95,10 +95,11 @@ module Hwaro
           @output_url_winners = compute_output_url_winners(all_pages)
           validate_pagination_output_directories(site, templates, output_dir)
 
+          @pages_by_path = build_pages_by_path(site) if resolve_redirects
           planned = [] of PlannedUrl
           output_writers(all_pages).each do |page|
             source = page.synthesized? ? nil : File.join("content", page.path)
-            plan_page(page, site, templates, output_dir, source, planned)
+            plan_page(page, site, templates, output_dir, source, planned, resolve_redirects)
             each_alias_output(page, output_dir) do |url, dest|
               planned << PlannedUrl.new(alias_stub_url(url, dest, output_dir), "alias", source, page.url)
             end
@@ -133,16 +134,35 @@ module Hwaro
           by_url.values
         end
 
+        # Non-route destinations a redirect check can verify from the same
+        # source trees that build copies. This only plans paths.
+        def redirect_file_targets(output_dir : String) : Set(String)
+          config = @config || raise "Config not initialized"
+          paths = live_generated_replacement_paths(output_dir)
+          if Dir.exists?("static")
+            collect_static_files("static", output_dir, config.static, incremental: false).each do |_, destination, _|
+              paths << destination
+            end
+          end
+          root = File.expand_path(output_dir, output_cwd)
+          paths.compact_map do |path|
+            Utils::PathUtils.relative_path(File.expand_path(path, output_cwd), root)
+          end.to_set
+        end
+
         # `page`'s own URL and, for a paginated section, its pager pages —
         # the gates of `write_output` and `write_paginated_output`.
-        private def plan_page(page : Models::Page, site : Models::Site, templates : Hash(String, String), output_dir : String, source : String?, planned : Array(PlannedUrl)) : Nil
+        private def plan_page(page : Models::Page, site : Models::Site, templates : Hash(String, String), output_dir : String, source : String?, planned : Array(PlannedUrl), resolve_redirects : Bool) : Nil
           return if collision_suppressed?(page, page.url)
           unless get_output_path(page, output_dir)
             warn_unpublishable(page)
             return
           end
           url = page.url.starts_with?('/') ? page.url : "/#{page.url}"
-          planned << PlannedUrl.new(url, page.is_a?(Models::Section) ? "section" : "page", source)
+          redirect_target = if resolve_redirects && (target = page.redirect_to)
+                              site.config.with_base_path(resolve_redirect_target(page, site, target, warn: false))
+                            end
+          planned << PlannedUrl.new(url, page.is_a?(Models::Section) ? "section" : "page", source, redirect_target)
           source_plan = markdown_source_for(page, output_dir)
           planned << PlannedUrl.new(source_plan[:url], "source", source) if source_plan[:dest]
 

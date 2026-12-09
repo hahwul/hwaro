@@ -51,6 +51,8 @@ URL은 사이트 루트 기준 경로(`/posts/hello/`)이며 빌드가 링크하
 | --include-future | 미래 날짜 콘텐츠 포함 |
 | --diff FILE | 이전 `--json` 스냅샷과 현재 URL 계획 비교 |
 | --fail-on-removal | `--diff`에서 삭제된 URL이 있으면 실패로 종료 |
+| --check-redirects | 리다이렉트의 목적지 누락, 연쇄 이동, 순환 검사 |
+| --strict | `--check-redirects`에서 연쇄 이동 경고도 실패로 처리 |
 | -j, --json | 결과를 JSON으로 출력 |
 | -h, --help | 도움말 표시 |
 
@@ -97,3 +99,18 @@ hwaro tool urls --diff before.json --json --fail-on-removal
 비교 결과에는 `added`, `removed`, `redirected` 목록이 들어갑니다. 기준 스냅샷의 URL이 [별칭](/ko/writing/pages/)으로 유지되면 `redirected`에 표시됩니다. 동일한 소스 파일에서 만든 신규 페이지나 섹션이 하나로 좁혀지면 `removed` 항목의 `target`에 별칭을 추가할 후보를 표시합니다. `--fail-on-removal`을 지정하면 `removed`에 항목이 있을 때 코드 1로 종료하며, 결과는 그대로 출력합니다.
 
 기준 파일의 상대 경로는 `--input`이 가리키는 프로젝트가 아닌 명령을 실행한 디렉터리에서 해석합니다. 두 스냅샷에서 같은 환경, 게시 옵션, 공개 사이트 경로를 사용하세요. 비교에는 URL 계획에 포함된 라우트만 사용합니다.
+
+## 리다이렉트 검사
+
+```bash
+hwaro tool urls --check-redirects
+hwaro tool urls --check-redirects --strict --json
+```
+
+`aliases`와 `redirect_to`로 이어지는 사이트 내부 경로를 검사합니다. 상대 주소, `@/` 콘텐츠 링크, 사이트와 같은 오리진 및 배포 경로의 절대 URL을 확인합니다. 외부 사이트에는 요청하지 않습니다. 쿼리와 앵커는 페이지 경로 비교에서 제외합니다. 빌드 결과는 URL 계획에 포함되지 않은 비HTML 파일에 한해 참고하고, 오래된 출력은 제외합니다.
+
+- `redirect-target-missing`은 목적지가 게시 예정 URL에 없고 정적 파일이나 빌드 결과로도 찾을 수 없을 때 표시합니다.
+- `redirect-cycle`은 독자가 같은 경로로 돌아오는 순환을 한 번씩 표시합니다.
+- `redirect-chain`은 목적지까지 여러 내부 리다이렉트를 거치는 경로를 표시합니다.
+
+JSON의 각 항목에는 규칙 ID, 심각도, 처음 경로, 원본 콘텐츠 파일(있을 경우), 이동 경로가 들어갑니다. 누락과 순환은 코드 1로 종료합니다. 연쇄 이동 경고도 CI에서 실패로 처리하려면 `--strict`를 사용합니다.

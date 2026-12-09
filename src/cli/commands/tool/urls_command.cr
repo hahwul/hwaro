@@ -9,6 +9,7 @@ require "option_parser"
 require "../../metadata"
 require "../../../core/build/builder"
 require "../../../services/url_diff"
+require "../../../services/redirect_diagnostics"
 require "../../../utils/text_utils"
 require "../../../utils/errors"
 require "../../../utils/logger"
@@ -27,6 +28,9 @@ module Hwaro
           DIFF_FLAG            = FlagInfo.new(short: nil, long: "--diff", description: "Compare planned URLs with a previous --json snapshot", takes_value: true, value_hint: "FILE")
           FAIL_ON_REMOVAL_FLAG = FlagInfo.new(short: nil, long: "--fail-on-removal", description: "Exit non-zero if --diff finds removed URLs")
 
+          CHECK_REDIRECTS_FLAG = FlagInfo.new(short: nil, long: "--check-redirects", description: "Report missing redirect targets, chains, and cycles")
+          STRICT_FLAG          = FlagInfo.new(short: nil, long: "--strict", description: "Fail on redirect chains as well as errors")
+
           # Flags defined here are used both for OptionParser and completion generation
           FLAGS = [
             INPUT_DIR_FLAG,
@@ -36,6 +40,8 @@ module Hwaro
             INCLUDE_FUTURE_FLAG,
             DIFF_FLAG,
             FAIL_ON_REMOVAL_FLAG,
+            CHECK_REDIRECTS_FLAG,
+            STRICT_FLAG,
             JSON_FLAG,
             QUIET_FLAG,
             HELP_FLAG,
@@ -59,6 +65,8 @@ module Hwaro
             json_output = false
             diff_path : String? = nil
             fail_on_removal = false
+            check_redirects = false
+            strict = false
 
             OptionParser.parse(args) do |parser|
               parser.banner = "Usage: hwaro tool urls [options]"
@@ -69,6 +77,8 @@ module Hwaro
               CLI.register_flag(parser, INCLUDE_FUTURE_FLAG) { |_| options.include_future = true }
               CLI.register_flag(parser, DIFF_FLAG) { |v| diff_path = v }
               CLI.register_flag(parser, FAIL_ON_REMOVAL_FLAG) { |_| fail_on_removal = true }
+              CLI.register_flag(parser, CHECK_REDIRECTS_FLAG) { |_| check_redirects = true }
+              CLI.register_flag(parser, STRICT_FLAG) { |_| strict = true }
               CLI.register_flag(parser, JSON_FLAG) { |_| json_output = true }
               CLI.register_flag(parser, QUIET_FLAG) { |_| Logger.quiet = true }
               CLI.register_flag(parser, HELP_FLAG) { |_| Logger.result parser.to_s; exit }
@@ -93,6 +103,10 @@ module Hwaro
                 raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
                   message: "--fail-on-removal requires --diff FILE.")
               end
+              if (check_redirects && diff_path) || (strict && !check_redirects)
+                raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
+                  message: "Use --check-redirects separately from --diff. The --strict flag applies to --check-redirects.")
+              end
               baseline = diff_path.try { |path| Services::UrlDiff.read_baseline(path) }
               if dir = input_dir
                 unless Dir.exists?(dir)
@@ -103,7 +117,13 @@ module Hwaro
                 end
                 Dir.cd(dir)
               end
-              urls = Core::Build::Builder.new.plan_urls(options).sort_by!(&.url)
+              builder = Core::Build::Builder.new
+              urls = builder.plan_urls(options, resolve_redirects: check_redirects).sort_by!(&.url)
+              if check_redirects
+                config = builder.config || raise "Config not initialized"
+                files = builder.redirect_file_targets(options.output_dir)
+                return print_redirects(Services::RedirectDiagnostics.new(urls, config, options.output_dir, files).run, json_output, strict)
+              end
             rescue ex : Hwaro::HwaroError
               Runner.exit_with_error_payload(ex) if json_output
               raise ex
@@ -125,6 +145,22 @@ module Hwaro
             else
               # One URL per line, whatever a file name or alias holds.
               urls.each { |entry| Logger.result entry.url.gsub('\n', "%0A").gsub('\r', "%0D") }
+            end
+          end
+
+          private def print_redirects(findings : Array(Services::RedirectDiagnostics::Finding), json_output : Bool, strict : Bool) : Nil
+            if json_output
+              puts({"findings" => findings}.to_json)
+            else
+              findings.each do |item|
+                file = item.source ? "#{display_url(item.source.to_s)} · " : ""
+                trace = item.path.map { |url| display_url(url) }.join(" → ")
+                Logger.result "#{item.severity} [#{item.rule}] #{file}#{trace}"
+              end
+              Logger.result "#{findings.size} redirect findings"
+            end
+            if findings.any? { |item| item.severity == "error" || strict }
+              exit(Hwaro::Errors::EXIT_GENERIC)
             end
           end
 
