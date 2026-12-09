@@ -304,6 +304,9 @@ module Hwaro
         strategy = changeset.rebuild_strategy
         return strategy if strategy == :full
 
+        # A reading view joins bodies from multiple pages in the Write phase.
+        return :full if @builder.config.try { |config| !config.outputs.print_sections.empty? }
+
         unless Dir.exists?(output_dir)
           Logger.info "  Output directory was missing — running a full rebuild to recover."
           return :full

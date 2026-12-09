@@ -14,7 +14,7 @@ module Hwaro::Core::Build::Phases::Render
   private def cached_content_needed?(ctx : Lifecycle::BuildContext, site : Models::Site) : Bool
     return true unless site.config.links.broken_anchors == "ignore"
     return true unless generate_outputs_unchanged?(ctx)
-    return true if ctx.options.serve_mode
+    return true if ctx.options.serve_mode || !site.config.outputs.print_sections.empty?
     return true if feeds_need_regeneration?
     return true if site.config.taxonomies.any?(&.feed)
 
@@ -44,7 +44,7 @@ module Hwaro::Core::Build::Phases::Render
   # `[feeds] enabled` and need no extra test.
   private def generated_outputs_read_content?(site : Models::Site) : Bool
     config = site.config
-    return true if config.search.enabled
+    return true if config.search.enabled || !config.outputs.print_sections.empty?
     return true if config.feeds.enabled
     return true if config.taxonomies.any?(&.feed)
     site.sections.any?(&.generate_feeds)

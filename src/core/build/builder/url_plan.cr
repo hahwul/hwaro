@@ -8,7 +8,7 @@ module Hwaro
     module Build
       class Builder
         # One URL a build publishes. `kind` is "page", "section", "alias",
-        # "pagination", "taxonomy", "term" or "feed"; `source` is the content
+        # "pagination", "taxonomy", "term", "feed" or "reading"; `source` is the content
         # file behind it, nil for a URL no authored file owns (taxonomy
         # pages, feeds, `[[content.generate]]` pages).
         record PlannedUrl, url : String, kind : String, source : String?, redirect_target : String? = nil
@@ -101,6 +101,18 @@ module Hwaro
           Content::Seo::Feeds.published_outputs(all_pages, config, output_dir).each do |path|
             next unless file = Utils::PathUtils.relative_path(path, output_dir)
             planned << PlannedUrl.new(output_file_url(file), "feed", nil)
+          end
+
+          unless config.outputs.print_sections.empty?
+            occupied = planned.compact_map do |entry|
+              next unless key = Utils::PathUtils.output_file_key(entry.url)
+              file = entry.kind == "feed" || (entry.kind == "alias" && !entry.url.ends_with?('/'))
+              Path[output_dir, key, file ? "" : "index.html"].expand(output_cwd).to_s.rstrip('/')
+            end.to_set
+            occupied.concat(live_generated_replacement_paths(output_dir))
+            each_reading_view(site, output_dir, occupied) do |section, _|
+              planned << PlannedUrl.new(Content::ReadingView.url(section), "reading", File.join("content", section.path))
+            end
           end
 
           # A later writer replaces an earlier one's file (a taxonomy page

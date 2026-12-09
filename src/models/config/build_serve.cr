@@ -199,11 +199,13 @@ module Hwaro
       # sections. Matches a section name or any of its descendants, mirroring
       # `FeedConfig#sections`.
       property sections : Array(String)
+      property print_sections : Array(String)
 
       def initialize
         @page = [] of String
         @section = [] of String
         @sections = [] of String
+        @print_sections = [] of String
       end
 
       # Whether any format is configured at all (page or section).
@@ -348,6 +350,9 @@ module Hwaro
         end
         if sections = string_list?(s["sections"]?, "[outputs] sections")
           config.outputs.sections = sections
+        end
+        if sections = string_list?(s["print_sections"]?, "[outputs] print_sections")
+          config.outputs.print_sections = sections.map(&.strip.strip('/')).uniq!
         end
       end
 
