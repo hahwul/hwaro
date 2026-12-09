@@ -17,6 +17,7 @@ module Hwaro
         property drafts : Bool
         property include_expired : Bool
         property include_future : Bool
+        property publication_at : Time?
         property minify : Bool
         # Concurrent render workers (0 = auto). See BuildOptions#workers.
         property workers : Int32
@@ -70,6 +71,7 @@ module Hwaro
           @fast_start_count : Int32 = 20,
           @headers : Hash(String, String) = {} of String => String,
           @allow_hosts : Array(String) = [] of String,
+          @publication_at : Time? = nil,
         )
         end
 
@@ -124,6 +126,7 @@ module Hwaro
             drafts: @drafts,
             include_expired: @include_expired,
             include_future: @include_future,
+            publication_at: @publication_at,
             minify: @minify,
             parallel: true,
             workers: @workers,

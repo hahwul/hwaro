@@ -1195,6 +1195,13 @@ module Hwaro
             Utils::DigestUtils.update_length_prefixed(digest, name)
             Utils::DigestUtils.update_length_prefixed(digest, value.to_s)
           end
+          # A dated preview can change the discovery artifacts and the
+          # listings embedded in cached HTML. Same instant, same cache key.
+          if at = options.publication_at
+            Utils::DigestUtils.update_length_prefixed(digest, "publication_at")
+            Utils::DigestUtils.update_length_prefixed(digest, at.to_unix.to_s)
+            Utils::DigestUtils.update_length_prefixed(digest, at.nanosecond.to_s)
+          end
           digest.final.hexstring
         end
 

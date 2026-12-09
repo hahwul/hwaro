@@ -302,6 +302,7 @@ hwaro build -i /path/to/my-site -o ./dist
 | -d, --drafts | 초안 콘텐츠 포함 |
 | --include-expired | 만료된 콘텐츠 포함 |
 | --include-future | 미래 날짜 콘텐츠 포함 |
+| --at TIME | 시간대가 있는 ISO 8601 시각을 기준으로 발행 미리보기 |
 | --minify | 출력 파일 압축(minify) (아래 참고) |
 | --no-parallel | 병렬 처리 끄기 |
 | --jobs N | 동시 렌더 워커 수. 기본값은 자동이며 사이트의 리스팅 fan-out에서 산정 (아래 참고) |
@@ -317,6 +318,8 @@ hwaro build -i /path/to/my-site -o ./dist
 | --profile | 단계별·템플릿별 빌드 시간 출력 |
 | --debug | 빌드 후 디버그 정보 출력 |
 | -j, --json | 로그 대신 JSON 요약 하나(`{"status","pages_generated","duration_ms","cache_hits","raw_files_processed","pages_not_published"}`)를 stdout에 출력. `--quiet` 포함 |
+
+`--at`을 지정하면 선택한 시각을 표시합니다. JSON 결과 또는 준비 이벤트에는 `publication_at` 필드가 추가됩니다. 예제는 [예약 발행 미리보기](/ko/writing/pages/#preview-scheduled-content)를 참고하세요.
 
 **출력 디렉터리에 대해:** 전체 빌드는 빈 출력 디렉터리에서 시작하지만, hwaro는
 자신이 책임질 수 있는 디렉터리만 비웁니다. 프로젝트 옆의 관례적인 `public/`,
@@ -433,6 +436,7 @@ hwaro serve -i /path/to/my-site -p 8080
 | -d, --drafts | 초안 콘텐츠 포함 |
 | --include-expired | 만료된 콘텐츠 포함 |
 | --include-future | 미래 날짜 콘텐츠 포함 |
+| --at TIME | 시간대가 있는 ISO 8601 시각을 기준으로 발행 미리보기 |
 | -v, --verbose | 상세 출력 |
 | --debug | 재빌드마다 디버그 정보 출력 |
 | --access-log | HTTP 접근 로그를 stdout에 표시합니다. `--json`과 함께 쓰면 stderr에 표시합니다. 각 줄에는 쿼리 문자열을 포함한 원래 요청 경로가 기록됩니다 |
@@ -451,6 +455,8 @@ hwaro serve -i /path/to/my-site -p 8080
 | --profile | 단계별·템플릿별 빌드 시간 출력 |
 | --fast | 빠른 개발 모드: OG 이미지 생성과 이미지 처리를 생략(`--skip-og-image --skip-image-processing`와 동일. `[serve] fast = true`로 기본 적용) |
 | -j, --json | 준비 이벤트를 `hwaro serve: ready url=… pid=…` 대신 JSON 한 줄(`{"event":"ready","url",…,"pid"}`)로 출력. `--quiet` 포함 |
+
+`--at`을 지정하면 선택한 시각을 표시합니다. JSON 결과 또는 준비 이벤트에는 `publication_at` 필드가 추가됩니다. 예제는 [예약 발행 미리보기](/ko/writing/pages/#preview-scheduled-content)를 참고하세요.
 
 > **대규모 사이트의 빠른 개발 서버:** `config.toml`에 `[og.auto_image] lazy_generate = true`를 설정하면 `hwaro serve` 중 일괄 OG 생성을 생략합니다. 이미지는 첫 요청 시 생성됩니다. 전체 설명과 `--fast-start`를 곁들인 권장 워크플로는 [개발 서버 속도 개선](/ko/features/og-images/#개발-서버-속도-개선) 절을 참고합니다.
 

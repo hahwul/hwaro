@@ -296,6 +296,7 @@ hwaro build -i /path/to/my-site -o ./dist
 | -d, --drafts | Include draft content |
 | --include-expired | Include expired content |
 | --include-future | Include future-dated content |
+| --at TIME | Preview publication at an ISO 8601 timestamp with a timezone |
 | --minify | Minify output files (see below) |
 | --no-parallel | Disable parallel processing |
 | --jobs N | Concurrent render workers. Default: auto, derived from the site listing fan-out (see below) |
@@ -311,6 +312,8 @@ hwaro build -i /path/to/my-site -o ./dist
 | --profile | Print phase-by-phase and per-template build timing |
 | --debug | Print debug information after build |
 | -j, --json | Print one JSON summary (`{"status","pages_generated","duration_ms","cache_hits","raw_files_processed","pages_not_published"}`) on stdout instead of the log; implies `--quiet` |
+
+When `--at` is set, the command reports the selected timestamp. The JSON result or ready event adds a `publication_at` field. See [Preview scheduled content](/writing/pages/#preview-scheduled-content) for examples.
 
 **About the output directory:** a full build starts from an empty output
 directory, but hwaro only clears a directory it can vouch for: the
@@ -428,6 +431,7 @@ hwaro serve -i /path/to/my-site -p 8080
 | -d, --drafts | Include draft content |
 | --include-expired | Include expired content |
 | --include-future | Include future-dated content |
+| --at TIME | Preview publication at an ISO 8601 timestamp with a timezone |
 | -v, --verbose | Show detailed output |
 | --debug | Print debug information after each rebuild |
 | --access-log | Show HTTP access logs on stdout (stderr with `--json`). Each line records the original request path, including queries |
@@ -446,6 +450,8 @@ hwaro serve -i /path/to/my-site -p 8080
 | --profile | Print phase-by-phase and per-template build timing |
 | --fast | Fast dev mode: skip OG image generation and image processing (same as `--skip-og-image --skip-image-processing`; `[serve] fast = true` sets it by default) |
 | -j, --json | Print the ready event as one JSON line (`{"event":"ready","url",…,"pid"}`) instead of `hwaro serve: ready url=… pid=…`; implies `--quiet` |
+
+When `--at` is set, the command reports the selected timestamp. The JSON result or ready event adds a `publication_at` field. See [Preview scheduled content](/writing/pages/#preview-scheduled-content) for examples.
 
 > **Fast dev server on large sites:** Set `[og.auto_image] lazy_generate = true` in `config.toml` to skip bulk OG generation during `hwaro serve`. Images are created on first request instead. See the [Faster Dev Server section](/features/og-images/#faster-dev-server) for the full explanation and recommended workflow with `--fast-start`.
 

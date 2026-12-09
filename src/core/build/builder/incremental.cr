@@ -1105,7 +1105,7 @@ module Hwaro
           options : Config::Options::BuildOptions,
         ) : Array(Models::Page)
           excluded_pages = [] of Models::Page
-          now = Time.utc
+          now = options.publication_time
           changed_pages.each(&.refresh_unpublished!(now))
           unless options.drafts
             excluded_pages.concat(changed_pages.select(&.draft))

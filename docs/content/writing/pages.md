@@ -152,6 +152,17 @@ Published only after the date arrives.
 
 Build with future content: `hwaro build --include-future`
 
+### Preview scheduled content {#preview-scheduled-content}
+
+Use `--at` to see what the site would publish at a chosen instant. Supply an ISO 8601 timestamp with `Z` or a numeric offset.
+
+```bash
+hwaro build --at 2030-06-15T09:00:00+09:00 -o preview
+hwaro serve --at 2030-06-15T09:00:00+09:00
+```
+
+At that instant, pages with `date` at or before it are eligible to publish, and pages whose `expires` equals or precedes it are excluded. Navigation, feeds, and search use the same publication window. The development server keeps the chosen instant across rebuilds. Leave out `--at` to use the current time.
+
 ### Series Post
 
 ```markdown

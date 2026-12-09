@@ -349,6 +349,8 @@ module Hwaro
         serve_receipt = Logger::Receipt.new("serve")
         serve_receipt.row("url", url, Logger::Role::Accent)
         serve_receipt.row("reload", live_reload ? "enabled" : "disabled")
+        publication_timestamp = build_options.publication_timestamp
+        serve_receipt.row("preview at", publication_timestamp) if publication_timestamp
         watched = WATCH_ROOTS + @extra_watch_roots + ["config"]
         serve_receipt.row("watch", watched.join(" · "))
         serve_receipt.outcome("ready", "Ctrl+C to stop")
@@ -460,7 +462,7 @@ module Hwaro
           Logger.debug "[Watch] Backtrace: #{error.backtrace?.try(&.first(5).join("\n    ")) || "unavailable"}"
         end
 
-        emit_ready_signal(host, port, json_output, base_path)
+        emit_ready_signal(host, port, json_output, base_path, publication_timestamp)
         # Block the main fiber on the listen fiber's completion so the
         # process stays alive for the lifetime of the server.
         listen_done.receive?
@@ -753,8 +755,8 @@ module Hwaro
       #   {"event":"ready","url":"...","host":"...","port":N,"pid":P}
       # Otherwise the human-readable `hwaro serve: ready url=... pid=...`
       # line from issue #360 is emitted.
-      private def emit_ready_signal(host : String, port : Int32, json : Bool = false, base_path : String = "")
-        line = json ? ready_signal_json(host, port, base_path) : ready_signal_line(host, port, base_path)
+      private def emit_ready_signal(host : String, port : Int32, json : Bool = false, base_path : String = "", publication_timestamp : String? = nil)
+        line = json ? ready_signal_json(host, port, base_path, publication_timestamp) : ready_signal_line(host, port, base_path)
         # On an interactive colored TTY the machine line is dimmed so it reads
         # as a footnote under the serve receipt; the bytes inside the escapes
         # are unchanged. Pipes and CI (non-TTY) get the raw line exactly as
@@ -783,14 +785,16 @@ module Hwaro
 
       # JSON variant of the ready signal — single-line document on stdout so
       # CI scripts and agents can parse it with `jq` / `JSON.parse`.
-      protected def ready_signal_json(host : String, port : Int32, base_path : String = "") : String
-        {
+      protected def ready_signal_json(host : String, port : Int32, base_path : String = "", publication_timestamp : String? = nil) : String
+        payload = {
           "event" => "ready",
           "url"   => serve_url(host, port, base_path),
           "host"  => host,
           "port"  => port,
           "pid"   => Process.pid,
-        }.to_json
+        }
+        payload["publication_at"] = publication_timestamp if publication_timestamp
+        payload.to_json
       end
 
       # An absolute path is allowed: `hwaro build -o /srv/site` and

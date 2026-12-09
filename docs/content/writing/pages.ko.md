@@ -152,6 +152,17 @@ Published only after the date arrives.
 
 미래 콘텐츠 포함 빌드: `hwaro build --include-future`
 
+### 예약 발행 미리보기 {#preview-scheduled-content}
+
+`--at`을 사용하면 지정한 시각에 사이트에 발행될 콘텐츠를 확인할 수 있습니다. `Z` 또는 숫자 오프셋을 포함한 ISO 8601 시각을 지정하세요.
+
+```bash
+hwaro build --at 2030-06-15T09:00:00+09:00 -o preview
+hwaro serve --at 2030-06-15T09:00:00+09:00
+```
+
+`date`가 해당 시각 이전이거나 같으면 발행 대상이 되고, `expires`가 해당 시각 이전이거나 같으면 제외됩니다. 탐색 메뉴와 피드, 검색에도 같은 발행 기준을 적용합니다. 개발 서버는 콘텐츠를 다시 빌드할 때도 선택한 시각을 유지합니다. `--at`을 생략하면 현재 시각을 사용합니다.
+
 ### 시리즈 글
 
 ```markdown
