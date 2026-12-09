@@ -55,7 +55,10 @@ module Hwaro
       # the same true would invert into "clearable".
       def present?(output_dir : String, *, fail_closed : Bool = true) : Bool
         marker = path(output_dir)
-        return false unless File.exists?(marker)
+        info = File.info?(marker)
+        return false unless info
+        # Opening a FIFO or a device can block instead of raising an IO error.
+        return fail_closed unless info.file?
 
         # Bounded read: a file under this name can be arbitrarily large and a
         # single line of it just as large, so never slurp it to compare one

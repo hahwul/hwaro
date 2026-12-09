@@ -47,6 +47,8 @@ Files that are not routes of their own are left out: static and page-bundle file
 | -d, --drafts | Include draft content |
 | --include-expired | Include expired content |
 | --include-future | Include future-dated content |
+| --diff FILE | Compare the current URL plan with a previous `--json` snapshot |
+| --fail-on-removal | Exit non-zero if `--diff` finds a removed URL |
 | -j, --json | Output result as JSON |
 | -h, --help | Show help |
 
@@ -85,10 +87,11 @@ Files that are not routes of their own are left out: static and page-bundle file
 ## Comparing Routes in CI
 
 ```bash
-# main is checked out beside the pull request, e.g. `git worktree add ../base origin/main`
-hwaro tool urls -i ../base > before.txt
-hwaro tool urls > after.txt
-diff before.txt after.txt
+# Check out main beside the pull request, for example with a Git worktree.
+hwaro tool urls -i ../base --json > before.json
+hwaro tool urls --diff before.json --json --fail-on-removal
 ```
 
-A removed line is a URL that stops resolving after the deploy. Add an [alias](/writing/pages/) on the page that moved to keep it alive.
+The report contains `added`, `removed`, and `redirected` lists. A baseline URL now served by an [alias](/writing/pages/) appears under `redirected`. If exactly one new page or section of the same kind has the same source file, the removed entry also names a possible destination under `target`. With `--fail-on-removal`, a nonempty `removed` list exits with code 1 and still emits the report.
+
+Relative baseline paths resolve from the directory where you run the command, before applying `--input`. Use the same environment, publish flags, and site base path on both sides. The comparison covers the routes included in the URL plan.

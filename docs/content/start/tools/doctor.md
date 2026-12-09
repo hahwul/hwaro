@@ -54,6 +54,7 @@ brackets, so corrections stay within their intended tables.
 **Config diagnostics:**
 
 - `base_url` is not set, or has a trailing slash
+- A default GitHub Pages or Codeberg Pages deployment uses its standard host without the project path, when the local Git push remote identifies the repository
 - `title` is not set, or is still a scaffold placeholder (`Hwaro Site`,
   `My Hwaro Site`, `My Blog`, `My Docs`, …)
 - `sitemap.changefreq` has an invalid value
@@ -274,6 +275,7 @@ Rows marked ✗ are error level and **cannot** be ignored.
 | `pwa-display-invalid` | config | Unsupported pwa.display |
 | `image-processing-widths-empty` | config | image_processing enabled but widths is empty (silent no-op) |
 | `deployment-target-undefined` | config | deployment.target names no `[[deployment.targets]]` |
+| `pages-base-url-project-path-missing` | config | Project Pages site is missing the repository path in `base_url` |
 | `related-taxonomy-undefined` | config | `[related]` references an undefined taxonomy |
 | `menu-parent-undefined` | config | Menu entry's `parent` matches no identifier in that menu |
 | `version-path-missing` | config | A `[[versions.list]]` path does not exist under `content/`, or `[content] ignore` hides it |

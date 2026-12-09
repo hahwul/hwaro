@@ -26,10 +26,36 @@ hwaro tool validate --json
 | Flag | Description |
 |------|-------------|
 | -c, --content-dir DIR | Content directory (default: content) |
+| --html | Check accessibility in built HTML |
+| -o, --output DIR | Build output directory to check with `--html` |
 | --strict | Treat warnings as errors when computing the exit code |
 | --max-warnings N | Exit non-zero when warning count exceeds N (default: unlimited) |
 | -j, --json | Output result as JSON |
 | -h, --help | Show help |
+
+## Built HTML Accessibility
+
+Run `--html` after `hwaro build` to inspect the HTML that templates and shortcodes produce.
+
+```bash
+hwaro build
+hwaro tool validate --html --strict --json
+hwaro tool validate --html --output dist
+```
+
+The mode reads `[build].output_dir` (`public/` by default) and honors `HWARO_ENV` when loading the project config. Use `--output DIR` for an explicit build destination or when running outside the project. It checks regular `.html` and `.htm` files and skips immediate redirect pages. An empty tree or a dev-server output tree returns an error.
+
+| Rule ID | Warns when |
+|---------|------------|
+| `html-lang-missing` | The `<html>` element has no language |
+| `html-img-alt-missing` | An image has no `alt` attribute. A decorative image with `alt=""` passes |
+| `html-link-name-missing` | The check finds no name for a link |
+| `html-button-name-missing` | The check finds no name for a button |
+| `html-heading-level-skipped` | Consecutive headings skip a level |
+| `html-main-missing` | The page has no main landmark |
+| `html-main-duplicate` | The page has more than one main landmark |
+
+Findings include the file, rule ID, and line when the parser supplies one. The usual exit codes apply to `--strict` and `--max-warnings`. This mode checks a subset of accessibility rules in static markup. CSS, JavaScript, and WCAG conformance require separate testing.
 
 ## What It Checks
 

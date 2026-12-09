@@ -10,6 +10,7 @@ require "option_parser"
 require "toml"
 require "../../metadata"
 require "../../../services/content_validator"
+require "../../../services/html_validator"
 require "../../../content/front_matter_schema"
 require "../../../utils/errors"
 require "../../../utils/logger"
@@ -25,11 +26,15 @@ module Hwaro
           POSITIONAL_ARGS    = [] of String
           POSITIONAL_CHOICES = [] of String
 
+          HTML_FLAG         = FlagInfo.new(short: nil, long: "--html", description: "Check accessibility in built HTML")
+          OUTPUT_FLAG       = FlagInfo.new(short: "-o", long: "--output", description: "Build output directory (with --html)", takes_value: true, value_hint: "DIR")
           STRICT_FLAG       = FlagInfo.new(short: nil, long: "--strict", description: "Treat warnings as errors when computing the exit code")
           MAX_WARNINGS_FLAG = FlagInfo.new(short: nil, long: "--max-warnings", description: "Exit non-zero when warning count exceeds N (default: unlimited)", takes_value: true, value_hint: "N")
 
           FLAGS = [
             CONTENT_DIR_FLAG,
+            HTML_FLAG,
+            OUTPUT_FLAG,
             STRICT_FLAG,
             MAX_WARNINGS_FLAG,
             JSON_FLAG,
@@ -48,7 +53,9 @@ module Hwaro
           end
 
           def run(args : Array(String))
-            content_dir = "content"
+            content_dir : String? = nil
+            html = false
+            output_dir : String? = nil
             json_output = false
             strict_mode = false
             max_warnings = -1 # < 0 means "unlimited"
@@ -56,6 +63,8 @@ module Hwaro
             OptionParser.parse(args) do |parser|
               parser.banner = "Usage: hwaro tool validate [options]"
               CLI.register_flag(parser, CONTENT_DIR_FLAG) { |v| content_dir = v }
+              CLI.register_flag(parser, HTML_FLAG) { |_| html = true }
+              CLI.register_flag(parser, OUTPUT_FLAG) { |v| output_dir = v }
               CLI.register_flag(parser, STRICT_FLAG) { |_| strict_mode = true }
               CLI.register_flag(parser, MAX_WARNINGS_FLAG) do |v|
                 parsed = v.to_i?
@@ -84,16 +93,27 @@ module Hwaro
 
             Runner.enable_json_mode! if json_output
 
-            validator = Services::ContentValidator.new(content_dir: content_dir)
+            requested_content_dir = content_dir
+            requested_output = output_dir
+            directory = requested_content_dir || "content"
             schema_results = [] of {String, Content::FrontMatterSchema::Result}
             begin
-              issues = validator.run
-              # `[[content.schema]]`: the build's own check (see
-              # Doctor.content_schema_results), so validate and build agree.
-              if config = load_schema_config(content_dir)
-                schema_results = Services::Doctor.content_schema_results(content_dir, config)
-                schema_results.each do |_, result|
-                  issues.concat(result.violations.map { |v| Services::Doctor.schema_issue(v) })
+              if (html && content_dir) || (!html && output_dir)
+                raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
+                  message: "Use --output with --html and --content-dir for source validation.")
+              end
+
+              if html
+                directory = requested_output || configured_output_dir
+                issues = Services::HtmlValidator.new(directory).run
+              else
+                issues = Services::ContentValidator.new(directory).run
+                # Use the build's own schema check so both commands agree.
+                if config = load_schema_config(directory)
+                  schema_results = Services::Doctor.content_schema_results(directory, config)
+                  schema_results.each do |_, result|
+                    issues.concat(result.violations.map { |v| Services::Doctor.schema_issue(v) })
+                  end
                 end
               end
             rescue ex
@@ -133,7 +153,7 @@ module Hwaro
               exit(exit_code_for(issues, strict: strict_mode, max_warnings: max_warnings))
             end
 
-            Logger.heading("validate", content_dir)
+            Logger.heading("validate", directory)
 
             if Logger.quiet?
               # `Logger.item` is silenced by --quiet, which left a failing run
@@ -141,7 +161,7 @@ module Hwaro
               # reach stderr under --quiet: one line per finding.
               issues.each do |issue|
                 line = "#{Utils::TextUtils.strip_control(issue.file || "(unknown)")}: " \
-                       "#{Utils::TextUtils.strip_control(issue.message)}"
+                       "#{issue_message(issue)}"
                 case issue.level
                 when :error   then Logger.error line
                 when :warning then Logger.warn line
@@ -153,7 +173,7 @@ module Hwaro
             end
 
             if issues.empty?
-              Logger.outcome("checked", "no issues found — content looks great")
+              Logger.outcome("checked", html ? "no HTML findings" : "no issues found — content looks great")
               return
             end
 
@@ -186,6 +206,14 @@ module Hwaro
             # Gate CI on hard errors (matches `hwaro doctor`).
             code = exit_code_for(issues, strict: strict_mode, max_warnings: max_warnings)
             exit(code) if code != Hwaro::Errors::EXIT_SUCCESS
+          end
+
+          private def configured_output_dir : String
+            if File.file?("config.toml")
+              Models::Config.load(env: ENV["HWARO_ENV"]?.presence).build.output_dir || "public"
+            else
+              "public"
+            end
           end
 
           # The config of the project `content_dir` belongs to (the
@@ -237,7 +265,14 @@ module Hwaro
                     when :warning then :warn
                     else               :info
                     end
-            Logger.item(Utils::TextUtils.strip_control(issue.message), glyph: glyph, indent: 4)
+            Logger.item(issue_message(issue), glyph: glyph, indent: 4)
+          end
+
+          private def issue_message(issue : Services::Issue) : String
+            message = Utils::TextUtils.strip_control(issue.message)
+            return message unless issue.category == "html"
+            line = issue.line
+            line ? "line #{line} [#{issue.id}] #{message}" : "[#{issue.id}] #{message}"
           end
         end
       end

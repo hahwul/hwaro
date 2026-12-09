@@ -47,6 +47,8 @@ URL은 사이트 루트 기준 경로(`/posts/hello/`)이며 빌드가 링크하
 | -d, --drafts | 초안 콘텐츠 포함 |
 | --include-expired | 만료된 콘텐츠 포함 |
 | --include-future | 미래 날짜 콘텐츠 포함 |
+| --diff FILE | 이전 `--json` 스냅샷과 현재 URL 계획 비교 |
+| --fail-on-removal | `--diff`에서 삭제된 URL이 있으면 실패로 종료 |
 | -j, --json | 결과를 JSON으로 출력 |
 | -h, --help | 도움말 표시 |
 
@@ -85,10 +87,11 @@ URL은 사이트 루트 기준 경로(`/posts/hello/`)이며 빌드가 링크하
 ## CI에서 라우트 비교
 
 ```bash
-# main을 풀 리퀘스트 옆에 체크아웃한 상태, 예: `git worktree add ../base origin/main`
-hwaro tool urls -i ../base > before.txt
-hwaro tool urls > after.txt
-diff before.txt after.txt
+# main을 풀 리퀘스트 옆에 체크아웃한 상태에서 실행
+hwaro tool urls -i ../base --json > before.json
+hwaro tool urls --diff before.json --json --fail-on-removal
 ```
 
-사라진 줄은 배포 후 더 이상 열리지 않는 URL입니다. 이동한 페이지에 [alias](/ko/writing/pages/)를 추가하면 유지할 수 있습니다.
+비교 결과에는 `added`, `removed`, `redirected` 목록이 들어갑니다. 기준 스냅샷의 URL이 [별칭](/ko/writing/pages/)으로 유지되면 `redirected`에 표시됩니다. 동일한 소스 파일에서 만든 신규 페이지나 섹션이 하나로 좁혀지면 `removed` 항목의 `target`에 별칭을 추가할 후보를 표시합니다. `--fail-on-removal`을 지정하면 `removed`에 항목이 있을 때 코드 1로 종료하며, 결과는 그대로 출력합니다.
+
+기준 파일의 상대 경로는 `--input`이 가리키는 프로젝트가 아닌 명령을 실행한 디렉터리에서 해석합니다. 두 스냅샷에서 같은 환경, 게시 옵션, 공개 사이트 경로를 사용하세요. 비교에는 URL 계획에 포함된 라우트만 사용합니다.

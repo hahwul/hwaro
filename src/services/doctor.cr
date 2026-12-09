@@ -6,6 +6,7 @@
 require "json"
 require "yaml"
 require "toml"
+require "uri"
 require "crinja"
 require "../models/config"
 require "../utils/errors"

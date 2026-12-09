@@ -166,6 +166,68 @@ describe "hwaro tool validate" do
   end
 end
 
+describe "hwaro tool validate --html" do
+  it "checks built HTML and preserves the normal warning policy" do
+    with_initialized_project do |project_dir|
+      File.write(File.join(project_dir, "config.toml"), %(title = "Example"\nbase_url = "https://example.org"\n[build]\noutput_dir = "dist"\n))
+      Dir.mkdir(File.join(project_dir, "dist"))
+      File.write(File.join(project_dir, "dist", "index.html"), <<-HTML)
+        <!doctype html><html><body>
+        <main>
+          <h1>Welcome</h1><h3>Details</h3>
+          <img src="missing.png"><img src="decorative.png" alt="">
+          <a href="/named"><img src="icon.png" alt="Named link"></a>
+          <a href="/unnamed"><span aria-hidden="true">Icon</span></a>
+          <button aria-labelledby="label"></button><span id="label" hidden>Close</span>
+          <button><svg><title>Play</title></svg></button>
+          <label for="publish">Publish</label><button id="publish"></button>
+          <label>Search <button></button></label>
+          <input type="submit"><input type="button" value="Open">
+          <input type="reset" value="">
+          <button><svg aria-hidden="true"><title>Muted</title></svg></button>
+        </main><div role="main"></div><main hidden></main>
+        </body></html>
+        HTML
+
+      status, output, _ = run_hwaro(%w[tool validate --html --json], chdir: project_dir)
+      status.success?.should be_true
+      findings = JSON.parse(output)["findings"].as_a
+      findings.map(&.["rule"].as_s).sort!.should eq(%w[
+        html-button-name-missing html-button-name-missing html-heading-level-skipped html-img-alt-missing
+        html-lang-missing html-link-name-missing html-main-duplicate
+      ])
+      findings.all? { |item| item["file"] == "dist/index.html" }.should be_true
+      status, output, error = run_hwaro(%w[tool validate --html --strict --quiet], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      output.should be_empty
+      error.should contain("html-img-alt-missing")
+    end
+  end
+
+  it "requires a build tree and skips production redirect stubs" do
+    Dir.mktmpdir do |dir|
+      status, output, _ = run_hwaro(%w[tool validate --html --json], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      JSON.parse(output)["error"]["code"].as_s.should eq("HWARO_E_CONTENT")
+
+      Dir.mkdir(File.join(dir, "example"))
+      File.write(File.join(dir, "example", "index.htm"), "<html lang='ko'><body><h1>문서</h1></body></html>")
+      File.write(File.join(dir, "example", "alias.html"), Hwaro::Utils::RedirectHtml.simple_redirect("/index.htm"))
+      status, output, _ = run_hwaro(%w[tool validate --html -o example --max-warnings 0 --json], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      findings = JSON.parse(output)["findings"].as_a
+      findings.size.should eq(1)
+      findings.first["file"].as_s.should eq("example/index.htm")
+      findings.first["rule"].as_s.should eq("html-main-missing")
+
+      Hwaro::Utils::DevMarker.write(File.join(dir, "example"))
+      status, output, _ = run_hwaro(%w[tool validate --html -o example --json], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      JSON.parse(output)["error"]["message"].as_s.should contain("hwaro serve")
+    end
+  end
+end
+
 describe "hwaro tool unused-assets" do
   it "scans an initialized project without errors" do
     with_initialized_project do |project_dir|
@@ -1251,6 +1313,40 @@ describe "hwaro tool urls" do
       tags = urls.find! { |entry| entry["url"] == "/tags/" }
       tags["kind"].as_s.should eq("taxonomy")
       tags["source"].raw.should be_nil
+    end
+  end
+
+  it "reports moved, removed, and alias-covered URLs against a previous snapshot" do
+    with_initialized_project do |project_dir|
+      content = File.join(project_dir, "content")
+      File.write(File.join(content, "about.md"), %(+++\ntitle = "About"\n+++\n))
+      File.write(File.join(content, "first.md"), %(+++\ntitle = "First"\n+++\n))
+      status, output, _ = run_hwaro(%w[tool urls --json], chdir: project_dir)
+      status.success?.should be_true
+      outside = File.dirname(project_dir)
+      File.write(File.join(outside, "before.json"), output)
+
+      File.write(File.join(content, "about.md"), %(+++\ntitle = "About"\nslug = "company"\naliases = ["/about/"]\n+++\n))
+      first = File.join(content, "first.md")
+      File.write(first, %(+++\ntitle = "First"\nslug = "second"\n+++\n))
+      args = ["tool", "urls", "-i", project_dir, "--diff", "before.json", "--json", "--fail-on-removal"]
+      status, output, _ = run_hwaro(args, chdir: outside)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      changes = JSON.parse(output)
+      changes["added"].as_a.map(&.["url"].as_s).should eq(%w[/company/ /second/])
+      changes["removed"].as_a.map { |item| {item["url"].as_s, item["target"].as_s} }.should eq([{"/first/", "/second/"}])
+      changes["redirected"].as_a.map { |item| {item["url"].as_s, item["target"].as_s} }.should eq([{"/about/", "/company/"}])
+
+      File.write(first, %(+++\ntitle = "First"\nslug = "second"\naliases = ["/first/"]\n+++\n))
+      status, output, _ = run_hwaro(args, chdir: outside)
+      status.success?.should be_true
+      JSON.parse(output)["removed"].as_a.should be_empty
+      Dir.exists?(File.join(project_dir, "public")).should be_false
+
+      File.write(File.join(outside, "before.json"), %({"count": 3, "urls": []}))
+      status, output, _ = run_hwaro(args, chdir: outside)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_USAGE)
+      JSON.parse(output)["error"]["message"].as_s.should contain("Invalid URL baseline")
     end
   end
 

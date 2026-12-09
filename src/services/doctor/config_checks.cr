@@ -41,6 +41,7 @@ module Hwaro
         check_image_processing_widths(issues, config)
         check_pwa_enums(issues, config)
         check_deployment_target(issues, config)
+        check_pages_base_url(issues, config)
         check_related_taxonomies(issues, config)
         check_menu_parents(issues, config)
         check_missing_config_sections(issues)
@@ -246,6 +247,58 @@ module Hwaro
               message: "deployment.target \"#{selected}\" has no matching [[deployment.targets]] block (#{known_hint})")
           end
         end
+      end
+
+      private def check_pages_base_url(issues : Array(Issue), config : Models::Config) : Nil
+        return if config.base_url.empty? || !config.base_path.empty?
+        deployment = config.deployment
+        name = deployment.target || deployment.targets.first?.try(&.name)
+        return unless name && (pages = deployment.target_named(name).try(&.git_branch))
+
+        uri = URI.parse(config.base_url)
+        return if uri.port || uri.user || uri.password
+        host = uri.host.try(&.downcase)
+        suffix = pages.github_pages? ? "github.io" : "codeberg.page"
+        return unless host && host.ends_with?(".#{suffix}")
+
+        remote_url = pages_remote_url(pages.remote)
+        return unless remote_url
+        forge = pages.github_pages? ? "github.com" : "codeberg.org"
+        path = pages_repository_path(remote_url, forge)
+        return unless path
+        repo_path = /\A\/([a-z0-9_.-]+)\/([a-z0-9_.-]+)\/?\z/i.match(path)
+        return unless repo_path
+        owner, repo = repo_path[1], repo_path[2].rchop(".git")
+        return if repo.empty? || host != "#{owner.downcase}.#{suffix}"
+        root_repo = pages.github_pages? ? "#{owner}.github.io" : "pages"
+        return if repo.downcase == root_repo.downcase
+
+        issues << Issue.new(id: "pages-base-url-project-path-missing", level: :warning, category: "config",
+          file: @config_path,
+          message: "Pages target #{name.inspect} publishes a project site. Set base_url to \"https://#{host}/#{repo}\" to include the repository path.")
+      end
+
+      # git remote get-url resolves URL rewrites without contacting the
+      # server. Match deploy's push remote and never report its credentials.
+      private def pages_remote_url(remote : String) : String?
+        output = IO::Memory.new
+        status = Process.run("git", ["remote", "get-url", "--push", "--all", "--", remote],
+          chdir: File.dirname(File.expand_path(@config_path)), output: output, error: Process::Redirect::Close)
+        urls = output.to_s.lines.map(&.strip).reject(&.empty?)
+        urls.first if status.success? && urls.size == 1
+      rescue File::Error | IO::Error
+        nil
+      end
+
+      private def pages_repository_path(url : String, forge : String) : String?
+        if url.includes?("://")
+          uri = URI.parse(url)
+          uri.path if uri.scheme.in?("http", "https", "ssh", "git") && uri.host.try(&.downcase) == forge
+        elsif match = /\A(?:[^@:\/]+@)?([^:\/]+):([^:]+)\z/.match(url)
+          "/#{match[2].lchop('/')}" if match[1].downcase == forge
+        end
+      rescue URI::Error | OverflowError
+        nil
       end
 
       private def check_related_taxonomies(issues : Array(Issue), config : Models::Config) : Nil

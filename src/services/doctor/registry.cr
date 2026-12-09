@@ -89,7 +89,7 @@ module Hwaro
           CheckSpec.new("image processing (widths set)",
             ["image-processing-widths-empty"]),
           CheckSpec.new("deployment / related (refs resolve)",
-            ["deployment-target-undefined", "related-taxonomy-undefined"]),
+            ["deployment-target-undefined", "pages-base-url-project-path-missing", "related-taxonomy-undefined"]),
           CheckSpec.new("menus (parent references)",
             ["menu-parent-undefined"]),
           CheckSpec.new("referenced files & dirs",

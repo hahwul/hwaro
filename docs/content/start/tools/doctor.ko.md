@@ -54,6 +54,7 @@ hwaro doctor --json
 **설정 진단:**
 
 - `base_url`이 설정되지 않았거나 끝 슬래시가 있음
+- 기본 배포 대상이 GitHub Pages 또는 Codeberg Pages이고, Git 푸시 리모트와 기본 Pages 도메인을 일치시킬 수 있는데 `base_url`에서 프로젝트 경로가 빠진 경우
 - `title`이 설정되지 않았거나 아직 스캐폴드 자리표시자(`Hwaro Site`,
   `My Hwaro Site`, `My Blog`, `My Docs` 등)임
 - `sitemap.changefreq` 값이 유효하지 않음
@@ -265,6 +266,7 @@ ignore = [
 | `pwa-display-invalid` | config | 지원하지 않는 pwa.display |
 | `image-processing-widths-empty` | config | image_processing이 켜져 있으나 widths가 비어 있음 (무음 no-op) |
 | `deployment-target-undefined` | config | deployment.target에 대응하는 `[[deployment.targets]]` 없음 |
+| `pages-base-url-project-path-missing` | config | 프로젝트 Pages 사이트의 `base_url`에 저장소 경로가 없음 |
 | `related-taxonomy-undefined` | config | `[related]`가 정의되지 않은 택소노미를 참조 |
 | `menu-parent-undefined` | config | 메뉴 항목의 `parent`가 같은 메뉴의 identifier와 맞지 않음 |
 | `version-path-missing` | config | `[[versions.list]]` 경로가 `content/` 아래에 없거나 `[content] ignore`로 제외됨 |
