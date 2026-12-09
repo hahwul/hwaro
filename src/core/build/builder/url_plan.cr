@@ -134,7 +134,10 @@ module Hwaro
           # over the content page at its URL): one row per URL, the last
           # writer's.
           by_url = {} of String => PlannedUrl
-          planned.each { |entry| by_url[entry.url] = entry }
+          planned.each do |entry|
+            by_url.delete(entry.url)
+            by_url[entry.url] = entry
+          end
           by_url.values
         end
 
