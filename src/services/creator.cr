@@ -11,6 +11,7 @@ require "../utils/frontmatter_writer"
 require "../utils/logger"
 require "../utils/path_utils"
 require "../utils/text_utils"
+require "./new_content_schema"
 
 module Hwaro
   module Services
@@ -227,7 +228,7 @@ module Hwaro
         Utils::TextUtils.word_mark?(char) && (prev.alphanumeric? || Utils::TextUtils.word_mark?(prev))
       end
 
-      def run(options : Config::Options::NewOptions, config : Models::Config? = nil)
+      def run(options : Config::Options::NewOptions, config : Models::Config? = nil, schema_prompt : NewContentSchema::Prompt? = nil)
         path = options.path
         @language_codes = language_codes(config)
         # Strip so a whitespace-only `--title "   "` falls back to deriving
@@ -474,6 +475,7 @@ module Hwaro
           base_dir = File.dirname(full_path)
         end
 
+        schema = NewContentSchema.rule_for(config, full_path, page_name(full_path))
         content = if archetype_content
                     # An archetype supplies its own front matter verbatim, so
                     # `[content.new]`'s format/default_fields do not apply
@@ -482,11 +484,16 @@ module Hwaro
                     # `front_matter_format = "yaml"` would otherwise appear to
                     # do nothing at all with no explanation.
                     warn_archetype_overrides_content_new(content_new)
-                    process_archetype(archetype_content, title, date, is_draft, tags, description)
+                    process_archetype(archetype_content, title, date, is_draft, tags, description, schema)
                   else
-                    generate_default_content(title, date, is_draft, tags, content_new, description)
+                    generate_default_content(title, date, is_draft, tags, content_new, description, schema)
                   end
 
+        if schema || !options.fields.empty?
+          content = NewContentSchema.apply(config, schema, full_path, page_language(full_path), content, options.fields, schema_prompt)
+        end
+
+        # Prompts can wait indefinitely, so check the destination after input.
         if File.exists?(full_path)
           raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_IO,
@@ -792,7 +799,7 @@ module Hwaro
         Logger.warn "  archetype front matter is used as-is; [content.new] front_matter_format/default_fields are not applied. Remove archetypes/default.md (or the matching archetype) to use the built-in template."
       end
 
-      private def process_archetype(archetype_content : String, title : String, date : String, is_draft : Bool, tags : Array(String), description : String? = nil) : String
+      private def process_archetype(archetype_content : String, title : String, date : String, is_draft : Bool, tags : Array(String), description : String? = nil, schema : Models::ContentSchemaConfig? = nil) : String
         # Archetypes wrap these placeholders in quoted TOML fields
         # (`title = "{{ title }}"`), so the substituted values must be escaped
         # the same way `tags` already is — otherwise a title/date containing a
@@ -817,7 +824,28 @@ module Hwaro
         })
         body = Utils::FrontmatterScanner.strip_frontmatter(archetype_content)
         front = archetype_content.byte_slice(0, archetype_content.bytesize - body.bytesize)
+        if schema && front.starts_with?("+++")
+          front = omit_empty_archetype_fields(front, schema, description.nil?, tags.empty?)
+        end
         fill_placeholders(front, front_values) + fill_placeholders(body, body_values)
+      end
+
+      # The shipped TOML archetypes contain optional template fields.
+      # Omit their empty substitutions where the schema defines the field.
+      # Limit the edit to root assignments before any TOML table, and leave
+      # multiline templates to the regular interpolation path.
+      private def omit_empty_archetype_fields(front, schema, no_description, no_tags) : String
+        return front if Content::FrontMatterSchema::TOML_MULTILINE_DELIMITERS.any? { |marker| front.includes?(marker) }
+
+        root_end = front.index(/^[ \t]*\[/m) || front.size
+        root = front[0, root_end]
+        if no_description && schema.fields.any? { |field| field.name == "description" }
+          root = root.gsub(/^[ \t]*description[ \t]*=[ \t]*"\{\{(?: description |description)\}\}"[ \t]*\r?\n/m, "")
+        end
+        if no_tags && schema.fields.any? { |field| field.name == "tags" }
+          root = root.gsub(/^[ \t]*tags[ \t]*=[ \t]*\{\{(?: tags |tags)\}\}[ \t]*\r?\n/m, "")
+        end
+        root + front[root_end..]
       end
 
       # One pass over the text: chained `.gsub`s rescanned text an earlier one
@@ -841,6 +869,7 @@ module Hwaro
         tags : Array(String),
         content_new : Models::ContentNewConfig,
         description : String? = nil,
+        schema : Models::ContentSchemaConfig? = nil,
       ) : String
         # Map of extra-field name → value. Today only `description` carries a
         # value (supplied by the interactive `new` wizard); every other extra
@@ -849,6 +878,10 @@ module Hwaro
         # the entered value is never silently dropped.
         field_values = {} of String => String
         extra_fields = content_new.extra_fields
+        if schema
+          declared = schema.fields.map { |field| field.extra_key || field.name }.to_set
+          extra_fields = extra_fields.reject { |field| declared.includes?(field) }
+        end
         if d = description
           field_values["description"] = d
           extra_fields = ["description"] + extra_fields unless extra_fields.includes?("description")

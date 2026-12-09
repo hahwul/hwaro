@@ -18,6 +18,8 @@ module Hwaro
 
       KNOWN_KEYS = Processors::Markdown::KNOWN_FRONT_MATTER_KEYS
 
+      MISSING_REQUIRED = "required but missing"
+
       TOML_MULTILINE_DELIMITERS = {"\"" * 3, "'" * 3}
 
       # One problem with one field of one page. `line` is the key's line in
@@ -72,7 +74,7 @@ module Hwaro
           if value.nil?
             # `nil`, not truthiness: a `false` default is a value too.
             if (default = field.default).nil?
-              violations << Violation.new(file, nil, field.name, "required but missing") if field.required
+              violations << Violation.new(file, nil, field.name, MISSING_REQUIRED) if field.required
             else
               defaults[field.name] = default
             end
@@ -117,14 +119,14 @@ module Hwaro
       end
 
       # Fail the build (HWARO_E_CONTENT) with every violation, sorted by file.
-      def raise_if_any!(violations : Array(Violation)) : Nil
+      def raise_if_any!(violations : Array(Violation), hint : String = "Fix the front matter above, or adjust [[content.schema]] in config.toml.") : Nil
         return if violations.empty?
         lines = violations.sort_by { |v| {v.file, v.line || 0, v.field} }.map(&.to_s)
         label = lines.size == 1 ? "1 front-matter schema violation" : "#{lines.size} front-matter schema violations"
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONTENT,
           message: "#{label}:\n  #{lines.join("\n  ")}",
-          hint: "Fix the front matter above, or adjust [[content.schema]] in config.toml.",
+          hint: hint,
         )
       end
 

@@ -94,6 +94,18 @@ Error [HWARO_E_CONTENT]: 4 front-matter schema violations:
 
 `hwaro serve`에서는 다른 콘텐츠 오류처럼 위반이 브라우저 오류 오버레이에 표시되고, 고친 파일을 저장하면 다시 빌드되며 사라집니다.
 
+## `hwaro new`로 페이지 만들기
+
+`hwaro new`는 리프 번들이나 초안을 만들 때도 처음으로 일치하는 스키마로 페이지를 검사합니다. 아키타입과 플래그가 채운 프런트 매터 및 상위 섹션의 캐스케이드를 적용하고, 값이 없는 필드에는 스키마 기본값을 기록합니다.
+
+대화형 터미널에서는 빠진 필수 필드를 물어보고, 열거형은 목록으로 표시합니다. Ctrl-D를 누르면 취소됩니다. 스크립트에서 실행하거나 `--json`, `--quiet`를 사용할 때는 `--field KEY=VALUE`를 반복해 필요한 값을 넘깁니다. 값이 없거나 유효하지 않으면 파일을 쓰기 전에 오류를 표시합니다.
+
+```bash
+hwaro new posts/hello --field author="Mina Kim" --field status=review --field extra.rating=4
+```
+
+`extra.` 접두사를 포함해 스키마에 선언한 필드 이름을 그대로 사용합니다. 불리언은 `true` 또는 `false`, 문자열과 날짜는 일반 텍스트, 배열과 테이블은 JSON으로 입력합니다. 예를 들어 `tags`가 스키마에 선언돼 있다면 `--field 'tags=["release","docs"]'`를 사용할 수 있습니다. `--field`로 명시한 값은 같은 필드에 아키타입이 제공한 값보다 우선합니다.
+
 ## Doctor와 Validate
 
 [`hwaro doctor`](/ko/start/tools/doctor/)와 [`hwaro tool validate`](/ko/start/tools/validate/)는 기본 빌드가 게시하는 페이지에 같은 검사를 실행하고, 빌드와 같은 위반을 `content-schema-violation` 오류로 보고합니다. `tool validate`는 콘텐츠 디렉터리 옆의 `config.toml`(`-c site/content` → `site/config.toml`)을, 그것이 `[[content.schema]]`를 선언할 때만 읽습니다. `tool validate --json`은 각 페이지가 받는 기본값도 나열합니다:

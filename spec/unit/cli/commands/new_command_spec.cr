@@ -343,3 +343,281 @@ describe Hwaro::CLI::Commands::NewCommand do
     end
   end
 end
+
+describe "hwaro new with a content schema" do
+  it "combines archetype values, explicit fields and defaults in each front-matter dialect" do
+    {
+      "+++\nauthor = \"Mina\"\nstatus = \"draft\"\n+++",
+      "---\nauthor: Mina\nstatus: draft\n---",
+      %({"author":"Mina","status":"draft"}),
+    }.each do |header|
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          File.write("config.toml", <<-TOML)
+            [[content.schema]]
+            sections = ["posts"]
+            strict = true
+
+            [content.schema.fields.author]
+            type = "string"
+            required = true
+
+            [content.schema.fields.status]
+            type = "string"
+            enum = ["draft", "ready"]
+
+            [content.schema.fields."extra.featured"]
+            type = "bool"
+            default = false
+
+            [content.schema.fields."extra.rating"]
+            type = "int"
+            min = 1
+            max = 5
+            required = true
+
+            [content.schema.fields.metadata]
+            type = "table"
+            TOML
+          Dir.mkdir("archetypes")
+          body = "\n\n본문 {example}\n"
+          File.write("archetypes/posts.md", header + "\n" + body)
+
+          Hwaro::CLI::Commands::NewCommand.new.run([
+            "posts/note", "--bundle", "--field", "status=ready",
+            "--field", "extra.rating=3", "--field", %q(metadata={"key":"null","items":["a","b"]}),
+          ])
+
+          source = File.read("content/posts/note/index.md")
+          source.ends_with?(body).should be_true
+          Hwaro::Utils::FrontmatterScanner.detect(source).not_nil![0].should eq(
+            Hwaro::Utils::FrontmatterScanner.detect(header + "\n").not_nil![0]
+          )
+          parsed = Hwaro::Processor::Markdown.parse(source)
+          parsed[:extra]["author"].should eq("Mina")
+          parsed[:extra]["status"].should eq("ready")
+          parsed[:extra]["featured"].should be_false
+          parsed[:extra]["rating"].should eq(3_i64)
+          metadata = parsed[:extra]["metadata"].as(Hash(String, Hwaro::Models::ExtraValue))
+          metadata["key"].should eq("null")
+          metadata["items"].should eq(["a", "b"])
+        end
+      end
+    end
+  end
+
+  it "accepts cascaded required fields from the translation's ancestors" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          default_language = "en"
+          [languages.en]
+          language_name = "English"
+          [languages.ko]
+          language_name = "한국어"
+
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields."extra.editor"]
+          type = "string"
+          enum = ["한국어"]
+          required = true
+          TOML
+        FileUtils.mkdir_p("content/posts")
+        File.write("content/posts/_index.md", "+++\n[cascade.extra]\neditor = \"English\"\n+++\n")
+        File.write("content/posts/_index.ko.markdown", "+++\n[cascade.extra]\neditor = \"한국어\"\n+++\n")
+        Hwaro::CLI::Commands::NewCommand.new.run(["posts/note.ko.md", "--bundle"])
+        File.exists?("content/posts/note/index.ko.md").should be_true
+      end
+    end
+  end
+
+  it "reports missing or invalid fields before creating a directory" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields.rating]
+          type = "int"
+          required = true
+          min = 1
+          TOML
+
+        error = expect_raises(Hwaro::HwaroError, /rating.*required but missing/) do
+          Hwaro::CLI::Commands::NewCommand.new.run(["posts/note", "--bundle"])
+        end
+        error.hint.to_s.should contain("--field KEY=VALUE")
+        expect_raises(Hwaro::HwaroError, /rating.*less than the minimum/) do
+          Hwaro::CLI::Commands::NewCommand.new.run(["posts/note", "--bundle", "--field", "rating=0"])
+        end
+
+        Dir.mkdir("archetypes")
+        File.write("archetypes/posts.md", %(+++\nrating = "three"\n+++\n))
+        expect_raises(Hwaro::HwaroError, /rating.*expected int/) do
+          Hwaro::CLI::Commands::NewCommand.new.run(["posts/note", "--bundle"])
+        end
+        Dir.exists?("content").should be_false
+      end
+    end
+  end
+
+  it "prompts for an enum and retries invalid typed input, with no write on EOF" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields.status]
+          type = "string"
+          enum = ["review", "ready"]
+          required = true
+          [content.schema.fields.rating]
+          type = "int"
+          min = 1
+          required = true
+          TOML
+        saved_input = Hwaro::CLI::Prompt.input
+        Hwaro::CLI::Prompt.interactive = true
+        begin
+          Hwaro::CLI::Prompt.input = IO::Memory.new("2\n")
+          log = with_captured_log { Hwaro::CLI::Commands::NewCommand.new.run(["posts/cancelled"]) }
+          log.should contain("Cancelled.")
+          Dir.exists?("content").should be_false
+
+          Hwaro::CLI::Prompt.input = IO::Memory.new("2\n0\n5\n")
+          log = with_captured_log { Hwaro::CLI::Commands::NewCommand.new.run(["posts/note"]) }
+          log.should contain("rating: 0 is less than the minimum 1")
+          parsed = Hwaro::Processor::Markdown.parse(File.read("content/posts/note.md"))
+          parsed[:extra]["status"].should eq("ready")
+          parsed[:extra]["rating"].should eq(5_i64)
+        ensure
+          Hwaro::CLI::Prompt.input = saved_input
+          Hwaro::CLI::Prompt.interactive = nil
+        end
+      end
+    end
+  end
+end
+
+describe "schema-aware creation metadata preservation" do
+  it "keeps TOML timestamps and the effective order of extra values" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields."extra.author"]
+          type = "string"
+          enum = ["outer"]
+          [content.schema.fields."extra.enabled"]
+          type = "bool"
+          default = false
+          TOML
+        Dir.mkdir("archetypes")
+        File.write("archetypes/posts.md", <<-MD)
+          +++
+          date = 2030-01-01T00:00:00Z
+          extra = {author = "inner"}
+          author = "outer"
+          +++
+
+          Body
+          MD
+        Hwaro::CLI::Commands::NewCommand.new.run(["posts/note"])
+        path = "content/posts/note.md"
+        source = File.read(path)
+        parsed = Hwaro::Processor::Markdown.parse(source, path)
+        parsed[:date].should eq(Time.utc(2030, 1, 1))
+        parsed[:extra]["author"].should eq("outer")
+        parsed[:extra]["enabled"].should be_false
+        data = TOML.parse(Hwaro::Utils::FrontmatterScanner.detect(source).not_nil![1])
+        data["date"].raw.should be_a(Time)
+      end
+    end
+  end
+
+  it "preserves aliased YAML and times when updating an effective extra value" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields."extra.author"]
+          type = "string"
+          TOML
+        Dir.mkdir("archetypes")
+        File.write("archetypes/posts.md", <<-MD)
+          ---
+          date: 2030-01-01T00:00:00+09:00
+          settings: &common
+            author: original
+          extra: *common
+          author: shadow
+          ---
+
+          Body
+          MD
+        Hwaro::CLI::Commands::NewCommand.new.run(["posts/note", "--field", "extra.author=updated"])
+        path = "content/posts/note.md"
+        parsed = Hwaro::Processor::Markdown.parse(File.read(path), path)
+        parsed[:extra]["author"].should eq("updated")
+        parsed[:extra]["settings"].as(Hash(String, Hwaro::Models::ExtraValue))["author"].should eq("original")
+        parsed[:date].should eq(Time.utc(2029, 12, 31, 15))
+      end
+    end
+  end
+
+  it "uses schema defaults instead of generated placeholders" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [content.new]
+          default_fields = ["description", "rating"]
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields.description]
+          type = "string"
+          min = 4
+          default = "A description"
+          [content.schema.fields.rating]
+          type = "int"
+          default = 5
+          TOML
+        Hwaro::CLI::Commands::NewCommand.new.run(["posts/note"])
+        parsed = Hwaro::Processor::Markdown.parse(File.read("content/posts/note.md"))
+        parsed[:description].should eq("A description")
+        parsed[:extra]["rating"].should eq(5_i64)
+        Dir.mkdir("archetypes")
+        File.write("archetypes/posts.md", %(+++\ndescription = "{{ description }}"\n+++\n))
+        Hwaro::CLI::Commands::NewCommand.new.run(["posts/from-archetype"])
+        from_archetype = Hwaro::Processor::Markdown.parse(File.read("content/posts/from-archetype.md"))
+        from_archetype[:description].should eq("A description")
+      end
+    end
+  end
+
+  it "preserves a file created while waiting for a schema answer" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields.author]
+          type = "string"
+          required = true
+          TOML
+        prompt = ->(_field : Hwaro::Models::ContentSchemaField) do
+          FileUtils.mkdir_p("content/posts")
+          File.write("content/posts/note.md", "other author's work")
+          "Mina".as(String?)
+        end
+        options = Hwaro::Config::Options::NewOptions.new(path: "posts/note")
+        expect_raises(Hwaro::HwaroError, /File already exists/) do
+          Hwaro::Services::Creator.new.run(options, Hwaro::Models::Config.load, schema_prompt: prompt)
+        end
+        File.read("content/posts/note.md").should eq("other author's work")
+      end
+    end
+  end
+end

@@ -220,7 +220,9 @@ prompt to cancel without creating anything.
 
 The wizard never runs in non-interactive contexts (pipes, CI, agents, `--json`, or
 `--quiet`), which instead print the classified `HWARO_E_USAGE` error, so scripted callers
-stay predictable. Pass a `<path>` (and any flags) to skip the prompts entirely.
+stay predictable. Passing a `<path>` skips the wizard. In an interactive terminal, a
+matching [content schema](/writing/schema/) can still prompt for missing required fields.
+Supply those fields with `--field` to create the page without prompting.
 
 **Options:**
 
@@ -230,6 +232,7 @@ stay predictable. Pass a `<path>` (and any flags) to skip the prompts entirely.
 | --date DATE | Content date (default: now, e.g. `2026-03-22`) |
 | --draft | Mark as draft |
 | --tags TAGS | Comma-separated tags |
+| --field KEY=VALUE | Set a field from the matching content schema (repeatable) |
 | -s, --section NAME | Section directory (e.g. `blog`, `docs`) |
 | -a, --archetype NAME | Archetype to use |
 | --bundle | Create a leaf-bundle directory (`foo/index.md`) instead of a single file |

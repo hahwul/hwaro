@@ -12,6 +12,7 @@ module Hwaro
         property date : String?
         property draft : Bool?
         property tags : Array(String)
+        property fields : Hash(String, String)
         property section : String?
         # `--bundle` / `--no-bundle`. `nil` means "user didn't specify";
         # Creator then consults the archetype directive and the config
@@ -35,6 +36,7 @@ module Hwaro
           @section : String? = nil,
           @bundle : Bool? = nil,
           @path_is_dir : Bool = false,
+          @fields : Hash(String, String) = {} of String => String,
         )
         end
       end
