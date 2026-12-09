@@ -115,6 +115,8 @@ module Hwaro
           end
 
           unless config.outputs.print_sections.empty?
+            # Populate the same published static directory claims as a build.
+            collect_static_files("static", output_dir, config.static, incremental: false)
             occupied = planned.compact_map do |entry|
               next unless key = Utils::PathUtils.output_file_key(entry.url)
               file = entry.kind == "feed" || (entry.kind == "alias" && !entry.url.ends_with?('/'))

@@ -105,6 +105,25 @@ describe "section reading views" do
     end
   end
 
+  it "reserves directories only for static files that the build publishes" do
+    config = BASIC_CONFIG + "\n[outputs]\nprint_sections = [\"guide\"]\n"
+    pages = {"guide/_index.md" => %(+++\ntitle = "Guide"\n+++\nSection introduction.)}
+    asset = "guide/print.html/assets/manual.txt"
+    exclusions = "\n[static]\nexclude = [\"guide/print.html/**\"]\n"
+
+    build_site(config + exclusions, pages, static_files: {asset => "Manual"}) do |_, builder|
+      File.read("public/guide/print.html").should contain("Section introduction.")
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      routes.any? { |route| route.url == "/guide/print.html" && route.kind == "reading" }.should be_true
+
+      File.write("config.toml", config)
+      builder.run(Hwaro::Config::Options::BuildOptions.new).should be_true
+      File.read(File.join("public", asset)).should eq("Manual")
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      routes.none?(&.kind.==("reading")).should be_true
+    end
+  end
+
   it "allows a dedicated template and preserves a route claimed by a page alias" do
     config = BASIC_CONFIG + "\n[outputs]\nprint_sections = [\"guide\"]\n"
     pages = {
