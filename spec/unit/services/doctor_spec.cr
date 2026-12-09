@@ -249,6 +249,50 @@ describe Hwaro::Services::Doctor do
         issues.any?(&.id.==("deployment-target-undefined")).should be_false
       end
 
+      it "warns on inferred project Pages roots, with exceptions for user sites and custom domains" do
+        Dir.mktmpdir do |dir|
+          Process.run("git", %w[init --quiet], chdir: dir).success?.should be_true
+          Process.run("git", %w[remote add publish https://example.net/example/docs.git], chdir: dir).success?.should be_true
+          config_path = File.join(dir, "config.toml")
+          doctor = Hwaro::Services::Doctor.new(config_path: config_path, content_dir: File.join(dir, "content"),
+            templates_dir: File.join(dir, "templates"))
+          cases = [
+            {"github-pages", "git@github.com:Example/Docs.git", "https://example.github.io", "https://example.github.io/Docs"},
+            {"codeberg-pages", "ssh://git@codeberg.org/example/notes.git", "https://example.codeberg.page", "https://example.codeberg.page/notes"},
+            {"github-pages", "https://github.com/example/example.github.io.git", "https://example.github.io", nil},
+            {"codeberg-pages", "git@codeberg.org:example/pages.git", "https://example.codeberg.page", nil},
+            {"github-pages", "https://github.com/example/docs.git", "https://example.org", nil},
+            {"github-pages", "https://github.com/example/docs.git", "https://other.github.io", nil},
+            {"github-pages", "https://github.com/example/docs.git", "https://example.github.io/docs", nil},
+            {"github-pages", "ssh://git@github.com:9999999999999999/example/docs.git", "https://example.github.io", nil},
+            {"github-pages", "https://github.com/example/docs.git", "https://example:placeholder@example.github.io", nil},
+          ]
+          cases.each do |kind, remote, base_url, expected|
+            Process.run("git", ["remote", "set-url", "--push", "publish", remote], chdir: dir).success?.should be_true
+            File.write(config_path, <<-TOML)
+              title = "Example"
+              base_url = "#{base_url}"
+              [deployment]
+              target = "production"
+              [[deployment.targets]]
+              name = "local"
+              url = "file://exported"
+              [[deployment.targets]]
+              name = "production"
+              type = "#{kind}"
+              remote = "publish"
+              TOML
+            issue = doctor.run.find { |finding| finding.id == "pages-base-url-project-path-missing" }
+            if expected
+              issue.not_nil!.message.should contain(expected)
+              issue.not_nil!.level.should eq(:warning)
+            else
+              issue.should be_nil
+            end
+          end
+        end
+      end
+
       # `[related].taxonomies` referencing an undefined `[[taxonomies]]`
       # name makes the related-posts feature silently produce zero
       # matches — there's no other surface that flags this.

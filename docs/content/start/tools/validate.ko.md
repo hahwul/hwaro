@@ -26,10 +26,36 @@ hwaro tool validate --json
 | 플래그 | 설명 |
 |------|-------------|
 | -c, --content-dir DIR | 콘텐츠 디렉터리 (기본값: content) |
+| --html | 빌드된 HTML의 접근성 검사 |
+| -o, --output DIR | `--html`로 검사할 빌드 출력 디렉터리 |
 | --strict | 종료 코드 계산 시 경고를 오류로 취급 |
 | --max-warnings N | 경고 수가 N을 넘으면 0이 아닌 코드로 종료 (기본값: 무제한) |
 | -j, --json | 결과를 JSON으로 출력 |
 | -h, --help | 도움말 표시 |
+
+## 빌드된 HTML의 접근성 검사
+
+`hwaro build` 후 `--html`을 실행하면 템플릿과 쇼트코드가 렌더링한 결과까지 검사합니다.
+
+```bash
+hwaro build
+hwaro tool validate --html --strict --json
+hwaro tool validate --html --output dist
+```
+
+기본적으로 `[build].output_dir`(미설정 시 `public/`)을 사용하며, `HWARO_ENV`에 지정된 설정도 읽습니다. 프로젝트 밖에서 실행하거나 빌드의 `--output` 옵션을 사용했다면 `--output DIR`을 지정합니다. 일반 파일인 `.html`과 `.htm`을 검사하며, 즉시 이동하는 리다이렉트 페이지는 건너뜁니다. 출력이 비어 있거나 개발 서버가 만든 출력이면 오류를 반환합니다.
+
+| 규칙 ID | 경고가 발생하는 조건 |
+|---------|-------------------|
+| `html-lang-missing` | `<html>`에 언어가 없음 |
+| `html-img-alt-missing` | 이미지에 `alt` 속성이 없음. 장식용 이미지의 `alt=""`는 허용 |
+| `html-link-name-missing` | 링크의 이름을 확인할 수 없음 |
+| `html-button-name-missing` | 버튼의 이름을 확인할 수 없음 |
+| `html-heading-level-skipped` | 연속된 제목 요소에서 단계가 빠짐 |
+| `html-main-missing` | 본문 랜드마크가 없음 |
+| `html-main-duplicate` | 본문 랜드마크가 둘 이상임 |
+
+각 결과에 파일과 규칙 ID를 표시하고, 파서에서 제공하는 경우 줄 번호도 표시합니다. `--strict`와 `--max-warnings`에는 기존 종료 코드 정책을 적용합니다. 이 모드는 정적 HTML에서 일부 접근성 규칙을 검사합니다. CSS나 JavaScript로 달라지는 접근성 트리와 WCAG 준수 여부는 별도의 검증이 필요합니다.
 
 ## 검사 항목
 

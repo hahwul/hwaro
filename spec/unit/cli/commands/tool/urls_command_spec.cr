@@ -10,7 +10,7 @@ describe Hwaro::CLI::Commands::Tool::UrlsCommand do
       meta.name.should eq("urls")
       meta.description.should_not be_empty
       meta.flags.map(&.long).should eq(
-        ["--input", "--env", "--drafts", "--include-expired", "--include-future", "--json", "--quiet", "--help"]
+        ["--input", "--env", "--drafts", "--include-expired", "--include-future", "--diff", "--fail-on-removal", "--json", "--quiet", "--help"]
       )
     end
   end
