@@ -31,7 +31,7 @@ module Hwaro
         # page set before Render) and everything from Render on. Not listed:
         # files that are not routes of their own — static and bundle files,
         # sitemap/robots/llms/search index, `[outputs]` formats, AMP mirrors.
-        def plan_urls(options : Config::Options::BuildOptions) : Array(PlannedUrl)
+        def plan_urls(options : Config::Options::BuildOptions, *, cascade_sections : Array(Models::Section)? = nil) : Array(PlannedUrl)
           config = Models::Config.load(env: options.env)
           @config = config
           options.apply_build_config!(config.build)
@@ -64,7 +64,13 @@ module Hwaro
           ctx.config = config
 
           phases = [
-            -> { execute_read_content_phase(ctx, profiler) },
+            -> do
+              result = execute_read_content_phase(ctx, profiler)
+              # Parse mutates the section objects, but later filters the
+              # array. Keep their references only when diagnostics need them.
+              cascade_sections.try &.concat(ctx.sections).concat(ctx.excluded_cascade_sections)
+              result
+            end,
             -> { execute_parse_content_phase(ctx, profiler) },
             -> { execute_transform_phase(ctx, profiler) },
           ]

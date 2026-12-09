@@ -505,12 +505,13 @@ module Hwaro::Core::Build::Phases::Render
   # (worker sizing, incremental selection, cache fingerprints) and several
   # run before the render, which clears `build_warnings` first, so a warning
   # logged there would be printed a second time by the render itself.
-  private def determine_template(page : Models::Page, templates : Hash(String, String), site : Models::Site, warn : Bool = false) : String
+  private def determine_template(
+    page : Models::Page, templates : Hash(String, String), site : Models::Site, warn : Bool = false,
+    trace : Array(TemplateCandidate)? = nil, template_source : String? = nil,
+  ) : String
     if custom = page.template
-      return custom if templates.has_key?(custom)
+      return custom if template_candidate?(custom, "template", templates, trace, template_source)
       msg = "Custom template '#{custom}' not found for #{page.path}. Falling back to default."
-      # determine_template runs again after render for profiler bookkeeping;
-      # only log/record the first time so the warning isn't printed twice.
       if warn && !page.build_warnings.includes?(msg)
         Logger.warn "#{msg}"
         page.build_warnings << msg
@@ -518,32 +519,36 @@ module Hwaro::Core::Build::Phases::Render
     end
 
     if page.is_a?(Models::Section)
-      return "section" if templates.has_key?("section")
+      return "section" if template_candidate?("section", "section", templates, trace)
     end
 
-    # Only the site (or per-language) homepage renders with the `index`
-    # template — see `home?`. The older test here (`page.is_index &&
-    # page.section.empty?`) also matched one-level page bundles like
-    # `content/about/index.md`, whose section resolves to "" as well: those
-    # pages were rendered with the homepage template, silently discarding
-    # their own title and body (the gh#601 fix landed on `home?` but never
-    # reached this call site).
-    if page.home? && templates.has_key?("index")
+    # A one-level page bundle can also have an empty section; only home?
+    # identifies the site or language homepage.
+    if page.home? && template_candidate?("index", "homepage", templates, trace)
       return "index"
     end
 
-    # Inherit the parent section's default template (`page_template`) for regular
-    # child pages that did not set an explicit `template`. Sections render with
-    # their own "section" template (handled above), so they are excluded here.
     unless page.is_a?(Models::Section)
-      if section = site.section_for(page.section, page.language)
-        if pt = section.page_template
-          return pt if templates.has_key?(pt)
-        end
+      if (section = site.section_for(page.section, page.language)) && (name = section.page_template)
+        source = File.join("content", section.path) if trace
+        return name if template_candidate?(name, "page_template", templates, trace, source)
       end
     end
 
+    template_candidate?("page", "fallback", templates, trace) if trace
     "page"
+  end
+
+  private def template_candidate?(
+    name : String, reason : String, templates : Hash(String, String), trace : Array(TemplateCandidate)?,
+    source : String? = nil,
+  ) : Bool
+    available = templates.has_key?(name)
+    if trace
+      path = @template_paths[name]? || File.join("templates", "#{name}.html")
+      trace << TemplateCandidate.new(name, reason, path, available, source)
+    end
+    available
   end
 
   # Hugo-style `{{< name >}}` shortcodes aren't a Hwaro syntax — they'd

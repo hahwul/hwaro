@@ -21,6 +21,10 @@ require "./render/template_variables"
 require "./render/seo_vars"
 
 module Hwaro::Core::Build::Phases::Render
+  record TemplateCandidate, name : String, reason : String, file : String?, available : Bool, source : String? = nil do
+    include JSON::Serializable
+  end
+
   # In streaming mode, we release per-page rendered content every batch,
   # but do the more expensive Crinja cache invalidation + GC.collect
   # only every N batches. This is the main D5 tuning knob for
