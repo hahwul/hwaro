@@ -399,8 +399,11 @@ module Hwaro
 
         # Keep the built-in glossary literal in raw HTML examples as well as
         # Markdown code spans. Other shortcodes can still populate raw HTML.
+        # A call that never closes its argument list stays literal too:
+        # requiring `)` let `{{ glossary("term" }}` inside `<code>` consume
+        # the next well-formed call on the same line.
         GLOSSARY_CODE_RE = /<(?<tag>pre|code)(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>.*?<\/\k<tag>[ \t]*>/im
-        GLOSSARY_CALL_RE = /\{\{\s*(?:glossary\s*\(|shortcode\s*\(\s*["']glossary["'](?=[\s,)])).*?\)\s*\}\}/
+        GLOSSARY_CALL_RE = /\{\{\s*(?:glossary\b|shortcode\s*\(\s*["']glossary["']).*?\}\}/
 
         private def mask_glossary_code_examples(content : String, spans : Array(String)) : String
           return content unless content.includes?("glossary") && content.includes?('<')
@@ -1344,7 +1347,8 @@ module Hwaro
         GLOSSARY_LABEL_RE   = /\A<(?:button type="button" class="sc-glossary-term" [^>]+|span class="sc-glossary-label")>([^<]*)</
         GLOSSARY_RESTORE_RE = Regex.new(SHORTCODE_PLACEHOLDER_RESTORE_RE.source + "|<(/?)(?i:a|button)(?=[\\s>])")
 
-        private GLOSSARY_TAG_RE = /<\/?([a-zA-Z][^\s\/<>]*+)#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
+        private GLOSSARY_TAG_RE             = /<\/?([a-zA-Z][^\s\/<>]*+)#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
+        private GLOSSARY_ATTRIBUTE_VALUE_RE = /=\s*(?:"([^"]*)"|'([^']*)')/
 
         private def glossary_interactive_tags(html : String) : Set(Int32)
           opaque = Content::Processors::MarkdownExtensions.raw_text_spans(html, comments: true)
@@ -1367,6 +1371,35 @@ module Hwaro
           offsets
         end
 
+        # Quoted attribute values that still hold a raw placeholder comment.
+        # Markdown escapes a placeholder it wrote into a title or alt, but an
+        # author-written tag keeps the comment. The button markup's quotes
+        # would end that attribute.
+        private def glossary_attribute_ranges(html : String) : Array({Int32, Int32})
+          ranges = [] of {Int32, Int32}
+          return ranges unless html.includes?('<') && html.includes?('=')
+          opaque = Content::Processors::MarkdownExtensions.raw_text_spans(html, comments: true)
+          options = utf_checked_once(html)
+          pos = 0
+          while tag = GLOSSARY_TAG_RE.match_at_byte_index(html, pos, options)
+            start = tag.byte_begin(0)
+            span = opaque.bsearch { |candidate| candidate.end > start }
+            pos = if span && span.begin <= start
+                    span.end
+                  else
+                    body = tag[0]
+                    attr_pos = 0
+                    while value = GLOSSARY_ATTRIBUTE_VALUE_RE.match_at_byte_index(body, attr_pos, options)
+                      group = value[1]? ? 1 : 2
+                      ranges << {start + value.byte_begin(group), start + value.byte_end(group)}
+                      attr_pos = value.byte_end(0)
+                    end
+                    tag.byte_end(0)
+                  end
+          end
+          ranges
+        end
+
         private def replace_shortcode_placeholders(html : String, shortcode_results : Hash(String, String), *, text_only : Bool = false) : String
           return html if shortcode_results.empty?
           glossary = shortcode_results.any? { |_, value| glossary_markup?(value) }
@@ -1380,11 +1413,16 @@ module Hwaro
             code_depth = 0
             interactive_depth = 0
             interactive_tags = glossary_interactive_tags(result) if glossary && !text_only
+            attribute_ranges = glossary && !text_only ? glossary_attribute_ranges(result) : nil
             replaced = result.gsub(pattern) do |match, m|
               if m[1]?
                 output = shortcode_results[match]? || match
-                if glossary && (text_only || interactive_depth > 0)
-                  output.match(GLOSSARY_LABEL_RE).try(&.[1]) || output
+                at = m.byte_begin(0)
+                in_attribute = attribute_ranges.try(&.any? { |first, last| at >= first && at < last }) || false
+                # Other shortcodes on a glossary page keep their markup.
+                # Only a glossary reference collapses to its label here.
+                if glossary && glossary_markup?(output) && (text_only || interactive_depth > 0 || in_attribute)
+                  output.match(GLOSSARY_LABEL_RE).try(&.[1]) || (in_attribute ? "" : output)
                 else
                   output
                 end

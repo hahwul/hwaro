@@ -173,6 +173,39 @@ describe "glossary definitions in Markdown" do
     end
   end
 
+  it "keeps a call inside an attribute or a broken code example from emitting popover markup" do
+    source = <<-MD
+      <img alt="{{ glossary("quoted") }}" src="photo.jpg">
+      <div title='{{ glossary("slug") }}'>Text</div>
+
+      <code>{{ glossary("permalink" }}</code> means {{ glossary("permalink") }}.
+      MD
+    glossary = <<-YAML
+      slug: A page URL segment.
+      permalink:
+        term: Permalink
+        definition: The permanent URL for a page.
+      quoted:
+        term: say "A & B"
+        definition: A quoted term.
+      YAML
+    build_site(
+      BASIC_CONFIG,
+      content_files: {"notes.md" => source},
+      template_files: {"page.html" => "{{ content }}"},
+      data_files: {"glossary.yml" => glossary},
+    ) do |_dir, _builder|
+      html = File.read("public/notes/index.html")
+      html.should contain(%(alt="say &quot;A &amp; B&quot;"))
+      html.should contain(%(title='slug'))
+      html.should contain("<code>{{ glossary(&quot;permalink&quot; }}</code>")
+      html.should contain("The permanent URL for a page.")
+      html.should_not contain(%(alt="say &quot;A &amp; B&quot;"><))
+      html.scan("popovertarget").size.should eq(1)
+      html.scan(/<button/).size.should eq(1)
+    end
+  end
+
   it "ignores tag-like text when choosing whether to show a popover" do
     source = <<-MD
       <!-- An example of an opening <a> tag. -->

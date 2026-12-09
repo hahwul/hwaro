@@ -179,8 +179,9 @@ module Hwaro::Core::Build::Phases::Initialize
         # templates' reads (Builder#record_taxonomy_render_reads) before a
         # warm build may keep the term pages they render.
         config_hash = "#{config_hash}-taxonomy-reads:1"
-        # Refresh cached glossary heading IDs and popover markup once.
-        config_hash = "#{config_hash}-glossary-render:2"
+        # Refresh cached glossary heading IDs, popover markup, and calls
+        # restored inside author-written HTML attributes.
+        config_hash = "#{config_hash}-glossary-render:3"
         # Rebuild sites using schemas once to publish their taxonomy defaults.
         config_hash = "#{config_hash}-schema-taxonomy-defaults:1" unless config.content_schema.empty?
         # Privacy-enabled sites rebuild once so a warm page does not keep a
