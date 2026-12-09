@@ -13,7 +13,16 @@ module Hwaro
         # `source` is the content file behind it, nil for a URL no authored
         # file owns (taxonomy pages, feeds, `[[content.generate]]` pages).
         # Repository mode adds no file and no row.
-        record PlannedUrl, url : String, kind : String, source : String?, redirect_target : String? = nil
+        record PlannedUrl, url : String, kind : String, source : String?, redirect_target : String? = nil do
+          def output_file_key : String?
+            return unless key = Utils::PathUtils.output_file_key(url)
+            if url.ends_with?('/') || kind.in?("page", "section", "taxonomy", "term", "pagination")
+              Path.posix(key, "index.html").to_s
+            else
+              key
+            end
+          end
+        end
 
         # The URLs `run(options)` would publish, in write order, with no
         # template rendered, nothing written and no network request.
@@ -120,9 +129,8 @@ module Hwaro
 
           unless config.outputs.print_sections.empty?
             occupied = planned.compact_map do |entry|
-              next unless key = Utils::PathUtils.output_file_key(entry.url)
-              file = entry.kind == "feed" || (entry.kind == "alias" && !entry.url.ends_with?('/'))
-              Path[output_dir, key, file ? "" : "index.html"].expand(output_cwd).to_s.rstrip('/')
+              next unless key = entry.output_file_key
+              File.expand_path(File.join(output_dir, key), output_cwd)
             end.to_set
             occupied.concat(owned_output_paths(output_dir))
             occupied.concat(bundle_asset_outputs(output_dir))
@@ -149,20 +157,30 @@ module Hwaro
           by_url.values
         end
 
-        # Non-route destinations a redirect check can verify from the same
-        # source trees that build copies. This only plans paths.
-        def redirect_file_targets(output_dir : String) : Set(String)
+        # Files a redirect can target, including the later generators
+        # whose files can replace a planned redirect at the same path.
+        def redirect_file_targets(output_dir : String) : NamedTuple(destinations: Set(String), replacements: Set(String))
           config = @config || raise "Config not initialized"
-          paths = live_generated_replacement_paths(output_dir)
+          later = planned_auxiliary_outputs(config, output_dir, plan_assets: false) { true }
+          later.concat(Content::Seo::Pwa.published_outputs(config, output_dir))
+          if config.search.enabled && config.search.sharded?
+            later << Content::Search.manifest_path(output_dir)
+          end
+          later << File.join(output_dir, "404.html") if @context.try(&.templates.has_key?("404"))
+
+          paths = owned_output_paths(output_dir)
+          paths.concat(bundle_asset_outputs(output_dir))
+          paths.concat(planned_raw_output_paths(output_dir))
+          paths.concat(sass_entry_outputs(output_dir))
           if Dir.exists?("static")
             collect_static_files("static", output_dir, config.static, incremental: false, claim_outputs: false).each do |_, destination, _|
               paths << destination
             end
           end
           root = File.expand_path(output_dir, output_cwd)
-          paths.compact_map do |path|
-            Utils::PathUtils.relative_path(File.expand_path(path, output_cwd), root)
-          end.to_set
+          relative = ->(path : String) { Utils::PathUtils.relative_path(File.expand_path(path, output_cwd), root) }
+          replacements = later.compact_map(&relative).to_set
+          {destinations: paths.compact_map(&relative).to_set | replacements, replacements: replacements}
         end
 
         # `page`'s own URL and, for a paginated section, its pager pages —

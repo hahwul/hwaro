@@ -107,7 +107,7 @@ hwaro tool urls --check-redirects
 hwaro tool urls --check-redirects --strict --json
 ```
 
-Check local destinations from `aliases` and `redirect_to`. This covers relative links, `@/` content links, and absolute URLs within the site's origin and deployment path. The check makes no external requests and compares route paths without queries or fragments. It consults build output only for non-HTML assets that the plan omits and discards stale output evidence.
+Check local destinations from `aliases` and `redirect_to`. This covers relative links, `@/` content links, and absolute URLs within the site's origin and deployment path. The check makes no external requests and compares route paths without queries or fragments. It consults build output only for non-HTML assets that the plan omits and discards stale output evidence. The check follows the final writer when several planned URLs share one output file. It also recognizes planned files such as a custom 404 page and only expects a classic search index when the build has entries to index.
 
 - `redirect-target-missing` means a destination is absent from the URL plan, static files, and available build output.
 - `redirect-cycle` reports each loop once, including a redirect back to itself.

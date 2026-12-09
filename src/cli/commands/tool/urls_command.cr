@@ -118,17 +118,18 @@ module Hwaro
                 Dir.cd(dir)
               end
               builder = Core::Build::Builder.new
-              urls = builder.plan_urls(options, resolve_redirects: check_redirects).sort_by!(&.url)
+              urls = builder.plan_urls(options, resolve_redirects: check_redirects)
               if check_redirects
                 config = builder.config || raise "Config not initialized"
                 files = builder.redirect_file_targets(options.output_dir)
-                return print_redirects(Services::RedirectDiagnostics.new(urls, config, options.output_dir, files).run, json_output, strict)
+                return print_redirects(Services::RedirectDiagnostics.new(urls, config, options.output_dir, files[:destinations], files[:replacements]).run, json_output, strict)
               end
             rescue ex : Hwaro::HwaroError
               Runner.exit_with_error_payload(ex) if json_output
               raise ex
             end
 
+            urls.sort_by!(&.url)
             if baseline
               report = Services::UrlDiff.compare(baseline, urls)
               if json_output

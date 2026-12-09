@@ -1423,6 +1423,68 @@ describe "hwaro tool urls --check-redirects" do
     end
   end
 
+  it "checks redirects from the final owner of each output file" do
+    with_initialized_project do |project_dir|
+      File.write(File.join(project_dir, "config.toml"), <<-TOML)
+        title = "Test"
+        base_url = "https://example.org"
+        [[taxonomies]]
+        name = "tags"
+        TOML
+      content = File.join(project_dir, "content")
+      File.write(File.join(content, "article.md"), %(+++\ntitle = "Article"\ntags = ["crystal"]\n+++\n))
+      File.write(File.join(content, "overwritten.md"), %(+++\ntitle = "Moved"\npath = "tags/%63rystal"\nredirect_to = "/gone/"\n+++\n))
+      File.write(File.join(content, "old.md"), %(+++\ntitle = "Old term URL"\nredirect_to = "/tags/%63rystal/"\n+++\n))
+      File.write(File.join(project_dir, "templates/taxonomy_term.html"), "<main>Term layout</main>")
+
+      status, _, _ = run_hwaro(%w[build], chdir: project_dir)
+      status.success?.should be_true
+      File.read(File.join(project_dir, "public/tags/crystal/index.html")).should contain("Term layout")
+
+      status, output, _ = run_hwaro(%w[tool urls --check-redirects --strict --json], chdir: project_dir)
+      status.success?.should be_true
+      JSON.parse(output)["findings"].as_a.should be_empty
+    end
+  end
+
+  it "checks generated destinations against what the writers will emit" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "config.toml"), <<-TOML)
+        title = "Test"
+        base_url = "https://example.org"
+        [search]
+        enabled = true
+        [robots]
+        enabled = true
+        filename = "rules.txt"
+        TOML
+      Dir.mkdir(File.join(dir, "content"))
+      Dir.mkdir(File.join(dir, "templates"))
+      File.write(File.join(dir, "templates/404.html"), "Custom error")
+      {
+        "to-search" => "/search.json",
+        "to-error"  => "/404.html",
+        "to-rules"  => "/rules.txt",
+      }.each do |page, target|
+        alias_line = page == "to-error" ? %(aliases = ["/404.html"]\n) : ""
+        File.write(File.join(dir, "content", "#{page}.md"), %(+++\ntitle = "#{page}"\nredirect_to = "#{target}"\n#{alias_line}+++\n))
+      end
+
+      args = %w[tool urls --check-redirects --json]
+      status, output, _ = run_hwaro(args, chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      findings = JSON.parse(output)["findings"].as_a
+      findings.map(&.["url"].as_s).should eq(["/to-search/"])
+      findings.first["path"].as_a.map(&.as_s).should eq(%w[/to-search/ /search.json])
+
+      status, _, _ = run_hwaro(%w[build], chdir: dir)
+      status.success?.should be_true
+      File.read(File.join(dir, "public/404.html")).should contain("Custom error")
+      File.file?(File.join(dir, "public/rules.txt")).should be_true
+      File.exists?(File.join(dir, "public/search.json")).should be_false
+    end
+  end
+
   it "reports aliases in chains and can fail CI for warnings" do
     with_initialized_project do |project_dir|
       File.write(File.join(project_dir, "config.toml"), %(title = "Test"\nbase_url = "https://example.org/repo"\n))

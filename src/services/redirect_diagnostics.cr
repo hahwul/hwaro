@@ -16,25 +16,39 @@ module Hwaro
 
       @base : URI
       @output : Utils::BuildOutput::Oracle
+      @folds_case : Bool
 
-      def initialize(@routes : Array(Route), @config : Models::Config, output_dir : String, @planned_files : Set(String))
+      def initialize(@routes : Array(Route), @config : Models::Config, output_dir : String, @planned_files : Set(String), @replacements : Set(String))
         # A hostless site still has a root against which to resolve relative
         # redirects. Only a configured origin can identify absolute local URLs.
         @base = URI.parse(@config.base_url.presence || "https://hwaro.invalid")
         @output = Utils::BuildOutput.oracle(output_dir, tool: "urls --check-redirects")
+        @folds_case = Utils::PathUtils.case_folding_fs?(Dir.exists?(output_dir) ? output_dir : Dir.current)
       end
 
       def run : Array(Finding)
-        routes = Set(String).new
+        # The plan is in write order. Group alternate URLs for the same
+        # file so a later non-redirect writer can replace a redirect.
+        owners = {} of String => Route
+        route_keys = {} of String => String
         @routes.each do |route|
-          if key = published_file(route)
-            routes << key
-          end
+          next unless file = route.output_file_key
+          key = @folds_case ? Utils::PathUtils.output_fold_key(file) : file
+          route_keys[file] = key
+          owners[key] = route
+        end
+        @replacements.each do |file|
+          key = @folds_case ? Utils::PathUtils.output_fold_key(file) : file
+          owners.delete(key)
         end
         edges = {} of String => Edge
-        @routes.sort_by(&.url).each do |route|
-          next unless (source = published_file(route)) && (target = local_target(route))
-          destination = file_candidates(target).find(&.in?(routes))
+        owners.each do |source, route|
+          next unless target = local_target(route)
+          destination = nil
+          file_candidates(target).each do |file|
+            destination = route_keys[file]?
+            break if destination || @planned_files.includes?(file)
+          end
           edges[source] = Edge.new(route, target, destination)
         end
 
@@ -89,15 +103,6 @@ module Hwaro
       private def origin(uri : URI)
         scheme = uri.scheme.try(&.downcase)
         {scheme, uri.host.try(&.downcase), uri.port || (scheme == "https" ? 443 : 80)}
-      end
-
-      private def published_file(route : Route) : String?
-        return unless key = file_key(route.url)
-        if route.url.ends_with?('/') || route.kind.in?("page", "section", "taxonomy", "term", "pagination")
-          Path.posix(key, "index.html").to_s
-        else
-          key
-        end
       end
 
       private def file_key(path : String) : String?

@@ -79,10 +79,7 @@ module Hwaro::Core::Build
       folds_case = Utils::PathUtils.case_folding_fs?(Dir.exists?(root) ? root : output_cwd)
       expected = Utils::PathUtils.output_fold_key(expected) if folds_case
       owner = routes.reverse_each.find do |entry|
-        next false unless key = Utils::PathUtils.output_file_key(entry.url)
-        if entry.url.ends_with?('/') || entry.kind.in?("page", "section", "taxonomy", "term", "pagination")
-          key = Path.posix(key, "index.html").to_s
-        end
+        next false unless key = entry.output_file_key
         key = Utils::PathUtils.output_fold_key(key) if folds_case
         key == expected
       end
