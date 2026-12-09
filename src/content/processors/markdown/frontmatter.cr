@@ -613,7 +613,7 @@ module Hwaro
           val = fm[key]?
           return [] of String unless val
           if arr = val.as_a?
-            return fm_terms(arr, key, file_path)
+            return taxonomy_terms(arr, key, file_path)
           end
           Logger.warn "#{file_path}: `#{key}` must be a list of strings — ignored." unless file_path.empty? || val.raw.nil?
           [] of String
@@ -626,15 +626,20 @@ module Hwaro
         # else is skipped — a float cannot round-trip (`3.10` parses as 3.1),
         # so it is named in a warning (quote it to keep it) instead of
         # vanishing silently.
-        private def fm_terms(arr : Array(TOML::Any) | Array(YAML::Any) | Array(JSON::Any), key : String, file_path : String = "") : Array(String)
+        def taxonomy_terms(arr : Array(TOML::Any) | Array(YAML::Any) | Array(JSON::Any) | Array(String) | Array(Models::ExtraValue), key : String, file_path : String = "") : Array(String)
           terms = [] of String
           arr.each do |item|
-            if str = item.as_s?
-              terms << str
-            elsif int = item.as_i64?
-              terms << int.to_s
-            elsif !file_path.empty? && !item.raw.nil?
-              Logger.warn "#{file_path}: `#{key}` has a non-string value (#{item.raw.inspect}) — ignored; quote it to keep it as a term."
+            raw = case item
+                  when TOML::Any, YAML::Any, JSON::Any then item.raw
+                  else                                      item
+                  end
+            case raw
+            when String then terms << raw
+            when Int64  then terms << raw.to_s
+            else
+              unless file_path.empty? || raw.nil?
+                Logger.warn "#{file_path}: `#{key}` has a non-string value (#{raw.inspect}) — ignored; quote it to keep it as a term."
+              end
             end
           end
           # `uniq`: `tags = ["a", "a"]` is one term — a repeat must not list

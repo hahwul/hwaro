@@ -149,7 +149,7 @@ module Hwaro
 
           # Iterate all keys: TOML::Table yields {String, TOML::Any},
           # YAML::Any#as_h yields {YAML::Any, YAML::Any}. Unify via keys list.
-          # Terms go through `fm_terms` — stripped, NFC-normalised and
+          # Terms go through `taxonomy_terms` — stripped, NFC-normalised and
           # blank-dropped for the same reasons as `fm_string_array`:
           # whitespace-padded terms must not become distinct taxonomy terms or
           # leak padded strings into term-page titles and feeds, and a term
@@ -160,7 +160,7 @@ module Hwaro
             next unless val = front_matter[key]?
             if arr = val.as_a?
               taxonomy = key == "categories" || taxonomy_names.try(&.includes?(key))
-              taxonomies[key] = fm_terms(arr, key, taxonomy ? file_path : "")
+              taxonomies[key] = taxonomy_terms(arr, key, taxonomy ? file_path : "")
             elsif key == "categories"
               # The one taxonomy name that is also a KNOWN key (so it never
               # reaches `extra` or the typo hint): a bare value vanished
@@ -180,7 +180,7 @@ module Hwaro
             when TOML::Any, JSON::Any
               table.as_h?.try &.each do |k, v|
                 if arr = v.as_a?
-                  taxonomies[k] = fm_terms(arr, k, file_path)
+                  taxonomies[k] = taxonomy_terms(arr, k, file_path)
                 else
                   warn_bare_taxonomy("taxonomies.#{k}", v, file_path)
                 end
@@ -189,7 +189,7 @@ module Hwaro
               table.as_h?.try &.each do |k, v|
                 key_str = Utils::FrontmatterWriter.key_string(k)
                 if arr = v.as_a?
-                  taxonomies[key_str] = fm_terms(arr, key_str, file_path)
+                  taxonomies[key_str] = taxonomy_terms(arr, key_str, file_path)
                 else
                   warn_bare_taxonomy("taxonomies.#{key_str}", v, file_path)
                 end

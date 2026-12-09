@@ -1297,15 +1297,16 @@ module Hwaro::Core::Build::Phases::ParseContent
     end
     checked.each do |page, result|
       raise result if result.is_a?(Exception)
-      violations.concat(apply_schema_result(page, result)) if result
+      violations.concat(apply_schema_result(page, result, taxonomies)) if result
     end
     violations
   end
 
   # Check one page and apply its defaults (the serve incremental path).
   protected def apply_content_schema(page : Models::Page, config : Models::Config, cascade_map : Hash(Tuple(String, String), Hash(String, Models::ExtraValue))) : Array(Content::FrontMatterSchema::Violation)
-    result = content_schema_result(page, config, cascade_map, Content::FrontMatterSchema.taxonomy_names(config))
-    result ? apply_schema_result(page, result) : [] of Content::FrontMatterSchema::Violation
+    taxonomies = Content::FrontMatterSchema.taxonomy_names(config)
+    result = content_schema_result(page, config, cascade_map, taxonomies)
+    result ? apply_schema_result(page, result, taxonomies) : [] of Content::FrontMatterSchema::Violation
   end
 
   # nil when the page is a section or matches no schema.
@@ -1318,17 +1319,23 @@ module Hwaro::Core::Build::Phases::ParseContent
       locate: !page.synthesized?, taxonomies: taxonomies)
   end
 
-  private def apply_schema_result(page : Models::Page, result : Content::FrontMatterSchema::Result) : Array(Content::FrontMatterSchema::Violation)
-    result.defaults.each { |name, value| apply_schema_default(page, name, value) }
+  private def apply_schema_result(page : Models::Page, result : Content::FrontMatterSchema::Result, taxonomies : Array(String)) : Array(Content::FrontMatterSchema::Violation)
+    result.defaults.each { |name, value| apply_schema_default(page, name, value, taxonomies) }
     result.violations
   end
 
   # The typed property for a known field (the set
   # `ContentSchemaField::DEFAULTABLE_KNOWN` allows), else `page.extra`.
-  private def apply_schema_default(page : Models::Page, name : String, value : Models::SchemaValue)
+  private def apply_schema_default(page : Models::Page, name : String, value : Models::SchemaValue, taxonomies : Array(String))
     extra_value = value.is_a?(Time) ? value.to_s : value
     if name.starts_with?("extra.") || !Content::FrontMatterSchema::KNOWN_KEYS.includes?(name)
-      page.extra[name.lchop("extra.")] = extra_value
+      key = name.lchop("extra.")
+      page.extra[key] = extra_value
+      # hwaro new writes a bare default array as top-level front matter.
+      # A build applies the same terms to a page missing that field.
+      if key == name && taxonomies.includes?(name) && (terms = extra_value.as?(Array(String) | Array(Models::ExtraValue)))
+        page.taxonomies.put_if_absent(name, Processor::Markdown.taxonomy_terms(terms, name))
+      end
       return
     end
 

@@ -181,6 +181,8 @@ module Hwaro::Core::Build::Phases::Initialize
         config_hash = "#{config_hash}-taxonomy-reads:1"
         # Refresh cached glossary heading IDs and popover markup once.
         config_hash = "#{config_hash}-glossary-render:2"
+        # Rebuild sites using schemas once to publish their taxonomy defaults.
+        config_hash = "#{config_hash}-schema-taxonomy-defaults:1" unless config.content_schema.empty?
         # Privacy-enabled sites rebuild once so a warm page does not keep a
         # download that embedded an internal address in a transition prefix.
         # Sites with privacy off keep the previous checksum.

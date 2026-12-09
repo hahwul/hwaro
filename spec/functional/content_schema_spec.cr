@@ -63,6 +63,39 @@ describe "[[content.schema]] build" do
     end
   end
 
+  it "publishes a bare custom taxonomy default while keeping extra defaults as metadata" do
+    config = BASIC_CONFIG + <<-TOML
+
+      [[taxonomies]]
+      name = "genres"
+      [[taxonomies]]
+      name = "labels"
+
+      [[content.schema]]
+      sections = ["**"]
+      [content.schema.fields.genres]
+      type = "array"
+      default = [2024, " Reference ", "Reference"]
+      [content.schema.fields."extra.labels"]
+      type = "array"
+      default = ["metadata"]
+      TOML
+    pages = {
+      "guide.md" => %(+++\ntitle = "Guide"\n+++\n),
+      "own.md"   => %(+++\ntitle = "Own"\n[taxonomies]\ngenres = ["Special"]\n+++\n),
+    }
+    build_site(config, content_files: pages, template_files: {"page.html" => "{{ page.extra.genres | join(',') }}|{{ page.taxonomies.genres | join(',') }}"}, cache: true) do |_, builder|
+      File.file?("public/genres/reference/index.html").should be_true
+      File.file?("public/genres/special/index.html").should be_true
+      File.exists?("public/labels/metadata/index.html").should be_false
+      File.file?("public/genres/2024/index.html").should be_true
+      File.read("public/guide/index.html").should eq("2024, Reference ,Reference|2024,Reference")
+      builder.run(Hwaro::Config::Options::BuildOptions.new(cache: true, highlight: false)).should be_true
+      builder.context.not_nil!.stats.cache_hits.should be > 0
+      File.file?("public/genres/reference/index.html").should be_true
+    end
+  end
+
   it "fails once with every violation across pages (HWARO_E_CONTENT), sorted by file" do
     err = expect_raises(Hwaro::HwaroError) do
       build_site(SCHEMA_CONFIG,
