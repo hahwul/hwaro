@@ -60,6 +60,30 @@ module Hwaro
         Oracle.new(dir, root: root, sources: sources, tool: tool)
       end
 
+      # A published tree can contain symlinks or special files. Report
+      # sizes and inspect contents only for regular files in the tree.
+      def each_regular_file(dir : String, & : String, File::Info ->) : Nil
+        directories = [dir]
+        while directory = directories.pop?
+          real_parent = {{ flag?(:win32) }} ? File.realpath(directory) : directory
+          Dir.each_child(directory) do |entry|
+            path = File.join(directory, entry)
+            info = File.info(path, follow_symlinks: false)
+            if info.directory?
+              {% if flag?(:win32) %}
+                # Directory junctions can look like plain directories to
+                # lstat. Compare the resolved child with its expected path.
+                expected = File.join(real_parent, entry)
+                next unless PathUtils.output_fold_key(File.realpath(path)) == PathUtils.output_fold_key(expected)
+              {% end %}
+              directories << path
+            elsif info.file?
+              yield path, info
+            end
+          end
+        end
+      end
+
       # One build-output tree, examined as an acceptance oracle.
       #
       # `dir` is the configured `[build] output_dir` (used verbatim in hints);

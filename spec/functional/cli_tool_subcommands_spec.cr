@@ -1364,6 +1364,78 @@ describe "hwaro tool urls" do
   end
 end
 
+describe "hwaro tool stats --budgets" do
+  it "checks built bytes, applies specific overrides, and reports all violations in JSON" do
+    with_initialized_project do |project_dir|
+      File.write(File.join(project_dir, "config.toml"), <<-TOML)
+        title = "Budget test"
+        base_url = "https://example.org"
+        [build]
+        output_dir = "dist"
+
+        [[build.budgets]]
+        pattern = "assets/vendor.js"
+        max_bytes = 20
+
+        [[build.budgets]]
+        pattern = "**/*.js"
+        max_bytes = 5
+
+        [[build.budgets]]
+        pattern = "search.json"
+        max_bytes = 4
+        TOML
+      dist = File.join(project_dir, "dist")
+      FileUtils.mkdir_p(File.join(dist, "assets"))
+      File.write(File.join(dist, "assets/vendor.js"), "x" * 20)
+      File.write(File.join(dist, "assets/app.js"), "x" * 13)
+      File.write(File.join(dist, "other.js"), "x" * 5)
+      File.write(File.join(dist, "search.json"), "x" * 7)
+      File.write(File.join(dist, "index.html"), "unmatched")
+      args = %w[tool stats --budgets --top 1]
+      status, output, _ = run_hwaro(args + ["--json"], chdir: project_dir)
+      status.success?.should be_true
+      report = JSON.parse(output)
+      report["output_dir"].as_s.should eq("dist")
+      report["checked_files"].as_i.should eq(5)
+      report["matched_files"].as_i.should eq(4)
+      violations = report["violations"].as_a
+      violations.map(&.["path"].as_s).should eq(%w[assets/app.js search.json])
+      violations.map(&.["over_bytes"].as_i).should eq([8, 3])
+
+      status, output, error = run_hwaro(args + %w[--strict --quiet], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      output.should be_empty
+      error.should contain("assets/app.js")
+      error.should contain("1 more budget violations")
+      error.should_not contain("search.json")
+
+      status, output, _ = run_hwaro(args + %w[--strict --json], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      JSON.parse(output)["violations"].as_a.size.should eq(2)
+    end
+  end
+
+  it "rejects malformed budget rules and dev-server output" do
+    with_initialized_project do |project_dir|
+      config_path = File.join(project_dir, "config.toml")
+      config = File.read(config_path)
+      File.write(config_path, config + "\n[[build.budgets]]\npattern = \"[\"\nmax_bytes = 128\n")
+      args = %w[tool stats --budgets --json]
+      status, output, _ = run_hwaro(args, chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      JSON.parse(output)["error"]["message"].as_s.should contain("invalid pattern")
+
+      File.write(config_path, config + "\n[[build.budgets]]\npattern = \"*.html\"\nmax_bytes = 128\n")
+      Dir.mkdir(File.join(project_dir, "dev"))
+      Hwaro::Utils::DevMarker.write(File.join(project_dir, "dev"))
+      status, output, _ = run_hwaro(args + %w[--output dev], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      JSON.parse(output)["error"]["message"].as_s.should contain("hwaro serve")
+    end
+  end
+end
+
 describe "hwaro tool explain-template" do
   it "uses the render resolver for a cascade, explicit template, and section fallback" do
     with_initialized_project do |project_dir|

@@ -34,17 +34,8 @@ module Hwaro
 
       private def html_files : Array(String)
         files = [] of String
-        directories = [@output_dir]
-        while directory = directories.pop?
-          Dir.each_child(directory) do |entry|
-            path = File.join(directory, entry)
-            info = File.info(path, follow_symlinks: false)
-            if info.directory?
-              directories << path
-            elsif info.file? && File.extname(entry).downcase.in?(".html", ".htm")
-              files << path
-            end
-          end
+        Utils::BuildOutput.each_regular_file(@output_dir) do |path, _|
+          files << path if File.extname(path).downcase.in?(".html", ".htm")
         end
         files
       end

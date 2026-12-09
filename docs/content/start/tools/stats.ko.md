@@ -33,7 +33,11 @@ hwaro tool stats --json
 | 플래그 | 설명 |
 |------|-------------|
 | -c, --content-dir DIR | 콘텐츠 디렉터리 (기본값: content) |
-| --top N | 차트에 상위 N개 태그 표시 (기본값: 15) |
+| --top N | 태그 또는 한도 초과 파일을 상위 N개까지 표시 (기본값 15) |
+| --budgets | 빌드 산출물 파일의 바이트 제한 검사 |
+| --strict | `--budgets`에서 한도 초과 시 코드 1로 종료 |
+| -o, --output DIR | `--budgets`로 검사할 출력 디렉터리 |
+| -e, --env ENV | `--budgets`에서 사용할 설정 오버레이 |
 | -j, --json | 결과를 JSON으로 출력 |
 | -h, --help | 도움말 표시 |
 
@@ -90,3 +94,37 @@ counted: 42 files, 37 published, 4 drafts, 1 future
   }
 }
 ```
+
+## 산출물 크기 제한
+
+`[[build.budgets]]`에 출력 디렉터리 기준의 파일 경로나 글로브와 파일당 최대 바이트를 지정합니다. 여러 규칙이 한 파일과 일치하면 첫 번째 규칙을 적용하므로, 경로별 예외를 더 넓은 글로브보다 앞에 두세요.
+
+```toml
+[[build.budgets]]
+pattern = "search.json"
+max_bytes = 204800
+
+[[build.budgets]]
+pattern = "**/*.{css,js}"
+max_bytes = 102400
+
+[[build.budgets]]
+pattern = "**/*.html"
+max_bytes = 51200
+
+[[build.budgets]]
+pattern = "**/*.{png,jpg,webp}"
+max_bytes = 307200
+```
+
+```bash
+hwaro build
+hwaro tool stats --budgets
+hwaro tool stats --budgets --strict --json
+```
+
+빌드 파일의 디스크상 바이트를 읽습니다. 예를 들어 빌드가 만든 축소 파일은 축소된 크기로 검사합니다. 전송 압축 크기나 페이지가 요청하는 파일의 합계는 계산하지 않습니다. 심볼릭 링크는 따라가지 않으며, 개발 서버 출력은 검사할 수 없습니다.
+
+출력 위치는 `[build].output_dir` 또는 기본 `public/`입니다. 빌드할 때 `--output`을 사용했다면 검사에도 같은 값을 지정하세요. `--env`와 `HWARO_ENV`로 빌드와 같은 설정을 선택할 수 있습니다.
+
+한도를 가장 많이 초과한 파일부터 표시합니다. `--top N`으로 텍스트 출력 개수를 지정할 수 있고, JSON은 모든 위반을 포함합니다. `--strict`를 지정하면 위반이 있을 때 결과를 출력하고 코드 1로 종료합니다.
