@@ -161,8 +161,8 @@ module Hwaro
         search_data = groups.flat_map(&.itself)
 
         if search_path
-          # Both libraries use the same array for now, so Hwaro generates a common format and lets the client build the index.
-          # We've kept the names distinct to respect user intent and stay ready for library-specific optimizations later.
+          # Fuse and Elasticlunr take the same records. The format picks
+          # JSON or a JavaScript wrapper.
           content = case config.search.format.downcase
                     when "fuse_javascript"
                       generate_javascript(search_data)
@@ -177,7 +177,6 @@ module Hwaro
                       search_data.to_json
                     end
 
-          # Write search file
           builder.try(&.reclaim_generated_output_directories([search_path], output_dir))
           Hwaro::Utils::FileSafe.atomic_write(search_path, content)
           Logger.action :create, search_path if verbose

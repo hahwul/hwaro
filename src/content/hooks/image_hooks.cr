@@ -46,9 +46,7 @@ module Hwaro
         # or not resizing is enabled: intrinsic sizes for content `<img>`
         # (`[image_processing] dimensions`) and the `fill`/`crop` variants
         # `resize_image(op=…)` writes while pages render. One lock for all of
-        # it — render is fiber-parallel.
-        # ponytail: global lock held across a fill/crop decode; per-path locks
-        # if a site ever renders many distinct op variants concurrently.
+        # it, held across a fill/crop decode. Render is fiber-parallel.
         @@lookup_mutex = Mutex.new
         @@lookup_pages = [] of Models::Page
         @@lookup_config : Models::Config? = nil

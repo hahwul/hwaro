@@ -168,9 +168,8 @@ module Hwaro
 
       # The `[content] ignore` rules of `content_dir`'s project (see
       # `project_config_path`) for a walk of `content_dir`; none when there
-      # is no loadable config.
-      # ponytail: base config only — like every other tool without --env,
-      # an overlay's ignore list is not read; doctor passes its own.
+      # is no loadable config. Base config only: an `--env` overlay's ignore
+      # list is not read. Doctor passes its own rules.
       def ignore_rules(content_dir : String) : Ignore
         path = project_config_path(content_dir) || return Ignore.none
         config = load_quietly(path) || return Ignore.none

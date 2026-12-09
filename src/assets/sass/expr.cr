@@ -1835,9 +1835,8 @@ module Hwaro
           # spellings compare equal.
           # Every reference to a map variable re-reads the literal, and
           # comparing each key with all earlier ones made an 800-key icon
-          # map cost 320k comparisons per `map-get`.
-          # ponytail: number/color/list keys are still compared pairwise;
-          # bucket them too if a large map keyed by those shows up.
+          # map cost 320k comparisons per `map-get`. Number, color and list
+          # keys are still compared pairwise.
           private def eval_map(node : MapE) : Value
             entries = Array(MapEntry).new
             strings = Set(String).new

@@ -974,9 +974,9 @@ module Hwaro::Core::Build::Phases::Transform
   # O(pages²) site-wide. Only the other terms are walked now. Pages that walk
   # misses share nothing but broad terms with this one, so all those carrying
   # the same broad terms score alike and the first `limit` of each such class
-  # are the only ones that can rank.
-  # ponytail: the broadest RELATED_BROAD_TERMS terms only; a site with more
-  # terms that size still walks the rest pair by pair, as before.
+  # are the only ones that can rank. Only the broadest `RELATED_BROAD_TERMS`
+  # are skipped this way. Further terms of that size are still walked pair
+  # by pair.
   private def top_related_posts(
     i : Int32,
     pages : Array(Models::Page),
@@ -1131,10 +1131,8 @@ module Hwaro::Core::Build::Phases::Transform
   # wikilinks`) or a Markdown/HTML link whose URL is a page's URL. Links a
   # shortcode or template produces are not seen, nor links written inside a
   # shortcode call or body (the wikilink rewrite never reaches those either).
-  # Sorted by date (newest first, undated last), then path.
-  #
-  # ponytail: rescans every page's raw content on each call (serve calls it
-  # per content save); memoize per-page targets by raw_content if it shows.
+  # Sorted by date (newest first, undated last), then path. Rescans every
+  # page's raw content on each call. Serve calls this once per content save.
   private def compute_backlinks(site : Models::Site) : Nil
     pages = (site.pages + site.sections).as(Array(Models::Page))
     pages_by_path = build_pages_by_path(site)

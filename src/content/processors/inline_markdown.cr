@@ -57,9 +57,8 @@ module Hwaro
         ESCAPE_TOKEN_RE = /\x00ESC(\d{1,9})\x00/
         # CommonMark allows 32 levels of balanced parentheses in a destination.
         MAX_DEST_PAREN_DEPTH = 32
-        # ponytail: a title longer than this is not read (keeps a run of
-        # unterminated `[a](x "` openers linear); such a link keeps the
-        # first-`)` fallback.
+        # A longer title is not read, so a run of unterminated `[a](x "`
+        # openers stays linear. The link keeps the first-`)` fallback.
         MAX_TITLE_BYTES = 2000
         # `{width=300}` / `{width=300 height=200}` right after an image is its
         # size, the attribute block `![[pic.png|300]]` is rewritten to.
@@ -254,11 +253,9 @@ module Hwaro
         # so what is a tag in a paragraph is a tag here and `1 < 2`, `<3` or
         # `<a b=>` stay text. Comments, processing instructions, declarations
         # and CDATA are not matched and stay escaped: a comment is also how
-        # the engine's own markers travel.
-        # ponytail: a quoted value holding a NUL token (a code span, backslash
-        # escape, link, math or shortcode stashed inside an attribute) fails
-        # the match and the tag stays escaped text; restore those tokens to
-        # their source text here if such a tag has to work.
+        # the engine's own markers travel. A quoted value holding a NUL token
+        # (a code span, backslash escape, link, math or shortcode stashed
+        # inside an attribute) fails the match, and the tag stays escaped text.
         ESCAPED_HTML_TAG_RE = /&lt;[A-Za-z][A-Za-z0-9-]*+(?:\s++[a-zA-Z_:][a-zA-Z0-9:._-]*+(?:\s*+=\s*+(?:(?:[^&=`\x00-\x20]|&amp;)++|&#39;(?:[^&\x00]++|&(?!#39;))*+&#39;|&quot;(?:[^&\x00]++|&(?!quot;))*+&quot;))?+)*+\s*+\/?&gt;|&lt;\/[A-Za-z][A-Za-z0-9-]*+\s*+&gt;/
 
         # Render a small inline-markdown subset over already-HTML-escaped or

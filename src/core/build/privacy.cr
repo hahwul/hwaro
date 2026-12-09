@@ -288,11 +288,11 @@ module Hwaro
         # URLs whose download failed this build (not refused): see `Pass`.
         @network_failed = Set(String).new
         @index : Hash(String, IndexEntry)
-        # ponytail: one lock around memo + fetch + index, so concurrent render
-        # fibers never fetch the same URL twice; fetches serialize. Reentrant
-        # because a stylesheet localizes its own references while holding it.
-        # Per-URL locks would deadlock on an import cycle reached from two
-        # pages at once.
+        # One lock around the memo, the fetch and the index, so concurrent
+        # render fibers never fetch the same URL twice; fetches serialize.
+        # Reentrant because a stylesheet localizes its own references while
+        # holding it. Per-URL locks would deadlock on an import cycle reached
+        # from two pages at once.
         @mutex = Mutex.new(:reentrant)
 
         # `output_dir` is the build output root; `sri_root` is it again when

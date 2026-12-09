@@ -862,8 +862,8 @@ module Hwaro
           lookup_changed = !before.lookup_targets.empty? &&
                            compute_get_page_lookup_fingerprint(site, before.lookup_targets, before.lookup_fields) != before.lookup
 
-          # ponytail: any moved bundle asset re-renders every get_url reader
-          # (most layouts); per-path targets if bundle slug edits get common.
+          # A moved bundle asset re-renders every `get_url` reader. Most
+          # layouts call it.
           asset_urls_changed = (old_asset_urls = before.asset_urls) && bundle_asset_urls(site) != old_asset_urls
 
           return [] of Models::Page unless page_changed || section_changed || menu_changed || taxonomy_changed || lookup_changed || asset_urls_changed

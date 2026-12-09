@@ -274,8 +274,7 @@ module Hwaro
         # languages are declared in a site config this importer does not read,
         # so the shape decides: two or three letters with optional region
         # subtags (`ko`, `zh-tw`). `release.notes` is not a translation.
-        # ponytail: `setup.mac.md` with a front matter slug reads as language
-        # "mac"; parse the site's declared languages if that ever bites.
+        # `setup.mac.md` with a front matter slug is written as language `mac`.
         private def split_language_suffix(name : String) : {String, String?}
           if match = /\A(.+)\.([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*)\z/.match(name)
             {match[1], match[2]}
