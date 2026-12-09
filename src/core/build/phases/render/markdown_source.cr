@@ -104,17 +104,26 @@ module Hwaro::Core::Build::Phases::Render
     @markdown_source_fold_case ? Utils::PathUtils.output_fold_key(path) : path
   end
 
-  # In a kept build, a removed page or alias may have previously used this
-  # destination as a directory. Reclaim only directories of retired outputs.
+  # A kept tree can still hold a source file at a newly claimed
+  # directory, or a retired route directory where the copy now belongs.
   private def reclaim_markdown_source_destinations(pages : Array(Models::Page), output_dir : String) : Nil
     return unless @kept_output_dir && markdown_source_copy?
-    blocked = pages.compact_map do |page|
+
+    files = @markdown_source_directories.compact_map do |dir|
+      path = File.join(output_dir, dir)
+      path if File.info?(path, follow_symlinks: false).try(&.file?)
+    end
+    directories = pages.compact_map do |page|
       dest = markdown_source_for(page, output_dir, plan_only: true)[:dest]
       dest if dest && Dir.exists?(dest)
     end
-    # The route plan already ruled out live alias and pagination paths.
-    # Old recorded derived outputs are evidence of ownership, not liveness.
-    reclaim_generated_output_directories(blocked, output_dir, include_page_derived: false)
+    return if files.empty? && directories.empty?
+
+    # The current plan reserved live routes. Their prior files are
+    # evidence of ownership, not a reason to keep a now-retired output.
+    retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir, include_recorded_outputs: false))
+    files.each { |path| remove_stale_file_in_the_way(path, &retired) }
+    directories.each { |path| remove_stale_dir_in_the_way(path, &retired) }
   end
 
   # Sibling `index.md` of this page's HTML, or nil. `get_output_path` returns

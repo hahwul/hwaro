@@ -124,17 +124,17 @@ module Hwaro::Core::Build::Phases::Write
   # generated feed — the opposite of `static/`, which they beat — and serve,
   # re-rendering the page on an edit, disagreed with the build. They lose
   # now, as a static file does (see `copy_changed_static`).
-  def content_copy_shadowed_outputs(output_dir : String, *, include_page_derived : Bool = true) : Set(String)
+  def content_copy_shadowed_outputs(output_dir : String, *, include_recorded_outputs : Bool = true) : Set(String)
     cwd = Dir.current
     shadowed = owned_output_paths(output_dir).map { |path| File.expand_path(path, cwd) }.to_set
     copies = @generated_claims_mutex.synchronize { @content_copy_claims.map { |path| File.expand_path(path, cwd) }.to_set }
-    generated_output_paths(output_dir, include_page_derived: include_page_derived).each do |path|
+    generated_output_paths(output_dir, include_recorded_outputs: include_recorded_outputs).each do |path|
       full = File.expand_path(path, cwd)
       shadowed << full unless copies.includes?(full)
     end
     # A `--cache` hit renders nothing, so its alias stubs and `/page/N/`
     # pages are on record only in its cache entry.
-    if include_page_derived && (cache = @cache) && cache.enabled? && (site = @site)
+    if include_recorded_outputs && (cache = @cache) && cache.enabled? && (site = @site)
       rendered = @page_derived_mutex.synchronize { @derived_outputs_this_pass.keys.to_set }
       (site.pages + site.sections).each do |page|
         next if rendered.includes?(page.path)
@@ -273,12 +273,12 @@ module Hwaro::Core::Build::Phases::Write
 
   # A generator can reclaim a directory before publishing a file at its
   # place. Dynamic writers such as search pass their newly planned paths.
-  def reclaim_generated_output_directories(paths : Array(String), output_dir : String, *, include_page_derived : Bool = true) : Nil
+  def reclaim_generated_output_directories(paths : Array(String), output_dir : String) : Nil
     return unless @kept_output_dir
     directories = paths.select { |path| Dir.exists?(path) }
     return if directories.empty?
 
-    retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir, include_page_derived: include_page_derived))
+    retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir))
     directories.each { |path| remove_stale_dir_in_the_way(path, &retired) }
   end
 
@@ -309,8 +309,8 @@ module Hwaro::Core::Build::Phases::Write
     end
   end
 
-  private def live_generated_replacement_paths(output_dir : String, *, include_page_derived : Bool = true) : Set(String)
-    live = content_copy_shadowed_outputs(output_dir, include_page_derived: include_page_derived)
+  private def live_generated_replacement_paths(output_dir : String, *, include_recorded_outputs : Bool = true) : Set(String)
+    live = content_copy_shadowed_outputs(output_dir, include_recorded_outputs: include_recorded_outputs)
     live.concat(bundle_asset_outputs(output_dir))
     live.concat(planned_raw_output_paths(output_dir))
     live

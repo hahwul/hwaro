@@ -125,14 +125,24 @@ describe "[markdown_source] build" do
     end
   end
 
-  it "reserves a directory used by a custom taxonomy" do
+  it "handles a custom taxonomy taking and releasing the copy's path" do
     config = COPY_CONFIG + %Q(\n[[taxonomies]]\nname = "guide/index.md"\n)
-    pages = {"guide.md" => %(+++\ntitle = "Guide"\n"guide/index.md" = ["Spring"]\n+++\n)}
-    build_site(config, content_files: pages, template_files: source_templates, data_files: source_data) do
-      File.file?("public/guide/index.md/spring/index.html").should be_true
+    page = %(+++\ntitle = "Guide"\n"guide/index.md" = ["Spring"]\n+++\n)
+    build_site(COPY_CONFIG, content_files: {"guide.md" => page}, template_files: source_templates, data_files: source_data) do |_, builder|
+      source = "public/guide/index.md"
+      File.read(source).should eq(page)
+      File.write("config.toml", config)
+      options = Hwaro::Config::Options::BuildOptions.new(preserve_output: true)
+      builder.run(options).should be_true
+      File.file?(File.join(source, "spring/index.html")).should be_true
       File.read("public/guide/index.html").should contain("[guide.md|]")
       urls = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
       urls.none? { |route| route.kind == "source" && route.url == "/guide/index.md" }.should be_true
+
+      File.write("config.toml", COPY_CONFIG)
+      builder.run(options).should be_true
+      File.read(source).should eq(page)
+      File.read("public/guide/index.html").should contain("[guide.md|/guide/index.md]")
     end
   end
 
