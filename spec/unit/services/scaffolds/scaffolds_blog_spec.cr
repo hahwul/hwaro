@@ -226,7 +226,7 @@ describe Hwaro::Services::Scaffolds::Blog do
   describe "home template" do
     it "renders the post feed as date-rail entries inside the hero'd landing" do
       tpl = Hwaro::Services::Scaffolds::Blog.new.template_files["index.html"].not_nil!
-      tpl.should contain(%(<time class="post-date"))
+      tpl.should contain(%(<time class="post-date dt-published"))
       tpl.should contain(%(class="post-item-body"))
       # The intro copy lives inside the hero, not stranded below it.
       tpl.index!("home-intro").should be < tpl.index!("</header>")

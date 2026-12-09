@@ -974,9 +974,9 @@ module Hwaro
         # Blog header navigation HTML
         private def blog_nav_html : String
           <<-HTML
-            <header class="blog-header">
+            <header class="blog-header h-card">
               <div class="blog-header-inner">
-                <a href="{{ base_url }}{{ lang_prefix }}/" class="logo">{{ site.title | e }}</a>
+                <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">{{ site.title | e }}</a>
                 <nav>
                   <!-- Add/reorder links via [[menus.main]] in config.toml, or
                        register a page/section into "main" from its own front
@@ -1020,21 +1020,21 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main">
+              <main id="main" class="blog-main h-entry">
                 <header class="home-hero">
-                  <h1 class="home-title">{{ site.title | e }}</h1>
+                  <h1 class="home-title p-name">{{ site.title | e }}</h1>
                   {% if site.description %}<p class="home-tagline">{{ site.description | e }}</p>{% endif %}
-                  {% if content %}<div class="home-intro">{{ content }}</div>{% endif %}
+                  {% if content %}<div class="home-intro e-content">{{ content }}</div>{% endif %}
                 </header>
                 <section class="home-latest" aria-labelledby="home-latest-title">
                   <h2 id="home-latest-title" class="home-section-title">Latest posts</h2>
-                  <ul class="post-list">
+                  <ul class="post-list h-feed">
                     {% for p in site.pages | selectattr("date") | rejectattr("draft") | selectattr("language", "equalto", page_language) | sort(attribute="date", reverse=true) %}
                     {% if loop.index <= 5 %}
-                      <li class="post-item">
-                        <time class="post-date" datetime="{{ p.date }}">{{ p.date }}</time>
+                      <li class="post-item h-entry">
+                        <time class="post-date dt-published" datetime="{{ p.date }}">{{ p.date }}</time>
                         <div class="post-item-body">
-                          <h3 class="post-title"><a href="{{ base_url }}{{ p.url }}">{{ p.title | e }}</a></h3>
+                          <h3 class="post-title"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | e }}</a></h3>
                           {% if p.description %}<p class="post-excerpt">{{ p.description | e }}</p>{% endif %}
                         </div>
                       </li>
@@ -1053,8 +1053,8 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
+              <main id="main" class="blog-main h-entry e-content">
+                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                 {{ content }}
             {% include "footer.html" %}
             HTML
@@ -1067,12 +1067,14 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
+              <main id="main" class="blog-main h-entry e-content">
+                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                 {{ content }}
 
-                <ul class="section-list">
-                  {{ section.list }}
+                <ul class="section-list h-feed">
+                  {% for p in section.pages %}
+                  <li class="h-entry"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | default(site.title, true) | e }}</a></li>
+                  {% endfor %}
                 </ul>
                 {{ pagination }}
             {% include "footer.html" %}
@@ -1089,7 +1091,7 @@ module Hwaro
 
             {% if page.tags %}
             <div class="post-tags">
-              {% for t in page.tags %}<a class="tag" href="{{ get_taxonomy_url(kind='tags', term=t) }}">{{ t | e }}</a>{% endfor %}
+              {% for t in page.tags %}<a class="tag p-category" href="{{ get_taxonomy_url(kind='tags', term=t) }}">{{ t | e }}</a>{% endfor %}
             </div>
             {% endif %}
             TAGS
@@ -1100,15 +1102,15 @@ module Hwaro
             <div class="reading-progress" aria-hidden="true"></div>
             <div class="blog-container">
               <main id="main" class="blog-main">
-                <article class="post">
+                <article class="post h-entry">
                   <header class="post-header">
-                    <h1>{{ page.title | e }}</h1>
+                    <h1 class="p-name">{{ page.title | e }}</h1>
                     <div class="post-meta">
-                      {% if page.date %}<time datetime="{{ page.date }}">{{ page.date }}</time>{% endif %}
+                      {% if page.date %}<time class="dt-published" datetime="{{ page.date }}">{{ page.date }}</time>{% endif %}
                       {% if page.reading_time %}{% if page.date %}<span class="post-meta-sep">·</span> {% endif %}<span class="post-reading-time">{{ page.reading_time }} min read</span>{% endif %}
                     </div>#{tags_block}
                   </header>
-                  <div class="post-content">
+                  <div class="post-content e-content">
                     {{ content }}
                   </div>
 
@@ -1199,8 +1201,8 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main">
-                <h1>{{ page.title | e }}</h1>
+              <main id="main" class="blog-main h-entry h-feed e-content">
+                <h1 class="p-name">{{ page.title | e }}</h1>
                 <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
                 {{ content }}
             {% include "footer.html" %}
@@ -1213,8 +1215,8 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main">
-                <h1>{{ page.title | e }}</h1>
+              <main id="main" class="blog-main h-entry h-feed e-content">
+                <h1 class="p-name">{{ page.title | e }}</h1>
                 <p class="taxonomy-desc">Posts tagged with this term:</p>
                 {{ content }}
             {% include "footer.html" %}
@@ -1494,15 +1496,15 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
+              <main id="main" class="blog-main h-entry e-content">
+                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                 {{ content }}
 
-                <ul class="archive-list">
+                <ul class="archive-list h-feed">
                 {% for p in site.pages | selectattr("date") | rejectattr("draft") | selectattr("language", "equalto", page_language) | sort(attribute="date", reverse=true) %}
-                  <li class="archive-entry">
-                    <time datetime="{{ p.date }}">{{ p.date }}</time>
-                    <a href="{{ base_url }}{{ p.url }}">{{ p.title | e }}</a>
+                  <li class="archive-entry h-entry">
+                    <time class="dt-published" datetime="{{ p.date }}">{{ p.date }}</time>
+                    <a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | e }}</a>
                   </li>
                 {% endfor %}
                 </ul>

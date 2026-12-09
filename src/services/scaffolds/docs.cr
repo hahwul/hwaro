@@ -1096,8 +1096,8 @@ module Hwaro
         # bounced back to `/getting-started/` (English).
         private def docs_nav_html : String
           <<-HTML
-            <header class="docs-header">
-              <a href="{{ base_url }}{{ lang_prefix }}/" class="logo">{{ site.title | e }} <span>Documentation</span></a>
+            <header class="docs-header h-card">
+              <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">{{ site.title | e }} <span>Documentation</span></a>
               <nav>
                 <a href="{{ base_url }}{{ lang_prefix }}/getting-started/">Getting Started</a>
                 <a href="{{ base_url }}{{ lang_prefix }}/guide/">Guide</a>
@@ -1167,8 +1167,8 @@ module Hwaro
             {% include "partials/search.html" %}
             <div class="docs-container">
             {% include "partials/sidebar.html" %}
-              <main id="main" class="docs-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
+              <main id="main" class="docs-main h-entry e-content">
+                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                 {% if toc %}<nav class="docs-toc" aria-label="On this page"><p class="docs-toc-title">On this page</p>{{ toc }}</nav>{% endif %}
                 {{ content }}
 
@@ -1203,13 +1203,15 @@ module Hwaro
             {% include "partials/search.html" %}
             <div class="docs-container">
             {% include "partials/sidebar.html" %}
-              <main id="main" class="docs-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
+              <main id="main" class="docs-main h-entry e-content">
+                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                 {{ content }}
 
                 <h2>In This Section</h2>
-                <ul class="section-list">
-                  {{ section.list }}
+                <ul class="section-list h-feed">
+                  {% for p in section.pages %}
+                  <li class="h-entry"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | default(site.title, true) | e }}</a></li>
+                  {% endfor %}
                 </ul>
                 {{ pagination }}
             {% include "footer.html" %}
@@ -1244,8 +1246,8 @@ module Hwaro
             {% include "partials/search.html" %}
             <div class="docs-container">
             {% include "partials/sidebar.html" %}
-              <main id="main" class="docs-main">
-                <h1>{{ page.title | e }}</h1>
+              <main id="main" class="docs-main h-entry h-feed e-content">
+                <h1 class="p-name">{{ page.title | e }}</h1>
                 <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
                 {{ content }}
             {% include "footer.html" %}
@@ -1259,8 +1261,8 @@ module Hwaro
             {% include "partials/search.html" %}
             <div class="docs-container">
             {% include "partials/sidebar.html" %}
-              <main id="main" class="docs-main">
-                <h1>{{ page.title | e }}</h1>
+              <main id="main" class="docs-main h-entry h-feed e-content">
+                <h1 class="p-name">{{ page.title | e }}</h1>
                 <p class="taxonomy-desc">Pages tagged with this term:</p>
                 {{ content }}
             {% include "footer.html" %}

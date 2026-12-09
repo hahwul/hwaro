@@ -779,9 +779,9 @@ module Hwaro
             </head>
             <body data-section="{{ page.section | e }}">
               <a class="skip-link" href="#main">Skip to content</a>
-              <header class="site-header">
+              <header class="site-header h-card">
                 <div class="site-header-inner">
-                  <a href="{{ base_url }}{{ lang_prefix }}/" class="site-logo">{{ site.title | e }}</a>
+                  <a href="{{ base_url }}{{ lang_prefix }}/" class="site-logo u-url p-name">{{ site.title | e }}</a>
                   <div class="site-header-right">
                     #{navigation}
                     #{lang_switcher_html}
@@ -831,11 +831,13 @@ module Hwaro
         protected def section_template : String
           <<-HTML
             {% include "header.html" %}
-              <main id="main" class="site-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
+              <main id="main" class="site-main h-entry e-content">
+                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                 {{ content }}
-                <ul class="section-list">
-                  {{ section.list }}
+                <ul class="section-list h-feed">
+                  {% for p in section.pages %}
+                  <li class="h-entry"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | default(site.title, true) | e }}</a></li>
+                  {% endfor %}
                 </ul>
                 {{ pagination }}
               </main>
@@ -860,8 +862,8 @@ module Hwaro
         protected def taxonomy_template : String
           <<-HTML
             {% include "header.html" %}
-              <main id="main" class="site-main">
-                <h1>{{ page.title | e }}</h1>
+              <main id="main" class="site-main h-entry h-feed e-content">
+                <h1 class="p-name">{{ page.title | e }}</h1>
                 <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
                 {{ content }}
               </main>
@@ -873,8 +875,8 @@ module Hwaro
         protected def taxonomy_term_template : String
           <<-HTML
             {% include "header.html" %}
-              <main id="main" class="site-main">
-                <h1>{{ page.title | e }}</h1>
+              <main id="main" class="site-main h-entry h-feed e-content">
+                <h1 class="p-name">{{ page.title | e }}</h1>
                 <p class="taxonomy-desc">Posts tagged with this term:</p>
                 {{ content }}
               </main>
