@@ -7,10 +7,13 @@ module Hwaro
         expanded_command : String? = nil,
         custom_command : Bool = false
 
-      private def deploy_build_dir(target : Models::DeploymentTarget, effective : EffectiveOptions) : String?
+      private def configured_deploy_build_dir(target : Models::DeploymentTarget, effective : EffectiveOptions) : String?
         build = target.build.nil? ? effective.config.deployment.build : target.build
-        return unless build
-        return unless dir = effective.build_dir
+        effective.build_dir if build
+      end
+
+      private def deploy_build_dir(target : Models::DeploymentTarget, effective : EffectiveOptions) : String?
+        return unless dir = configured_deploy_build_dir(target, effective)
         if dir.blank?
           raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_CONFIG, message: "[build] output_dir must not be empty.")
         end

@@ -62,6 +62,8 @@ camelCase 표기인 `dryRun`, `maxDeletes`, `source`(`source_dir` 대신)도
 `[deployment] source_dir`의 기존 결과를 배포합니다. `--source DIR`을
 지정하면 모든 대상이 해당 경로의 결과물을 사용합니다.
 
+실제 배포에 `--json`을 사용하면 빌드 설정 오류는 해당 대상의 결과에 표시됩니다. 기존 빌드 결과를 사용하는 대상은 계속 배포됩니다.
+
 ## 타깃
 
 배포 타깃을 하나 이상 정의합니다:

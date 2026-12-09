@@ -438,4 +438,41 @@ describe "hwaro deploy with a GitHub Pages branch target" do
       end
     end
   {% end %}
+  it "publishes prebuilt targets when a build target fails base URL validation" do
+    with_pages_repo do |site, _, _|
+      Dir.mkdir(File.join(site, "prebuilt"))
+      File.write(File.join(site, "prebuilt/index.html"), "prebuilt")
+      File.write(File.join(site, "config.toml"), <<-TOML)
+        title = "Deploy"
+        base_url = "https://${HWARO_TEST_DEPLOY_MISSING_HOST}"
+
+        [build]
+        hooks.pre = ["echo build >> build-count"]
+
+        [deployment]
+        build = true
+        source_dir = "prebuilt"
+
+        [[deployment.targets]]
+        name = "building"
+        path = "built"
+
+        [[deployment.targets]]
+        name = "prebuilt"
+        path = "published"
+        build = false
+        TOML
+
+      code, output, _ = pages_spec_deploy(site, "building", "prebuilt", "--json",
+        env: PAGES_ENV.merge({"HWARO_TEST_DEPLOY_MISSING_HOST" => nil}))
+      code.should eq(Hwaro::Errors::EXIT_CONFIG)
+      results = JSON.parse(output)["targets"].as_a
+      results.map { |result| {result["name"].as_s, result["status"].as_s} }.should eq([
+        {"building", "error"}, {"prebuilt", "ok"},
+      ])
+      results.first["error"]["message"].as_s.should contain("base_url")
+      File.exists?(File.join(site, "build-count")).should be_false
+      File.read(File.join(site, "published/index.html")).should eq("prebuilt")
+    end
+  end
 end

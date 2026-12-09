@@ -220,8 +220,9 @@ module Hwaro
 
         effective = EffectiveOptions.new(config, options)
         # Retain the top-level error for a missing source shared by all
-        # selected targets. In a mixed run, building targets can still deploy.
-        if results.empty? && targets.none? { |target| deploy_build_dir(target, effective) }
+        # selected targets. In a mixed run, validate build settings inside
+        # each target's error boundary so prebuilt targets can still deploy.
+        if results.empty? && targets.none? { |target| configured_deploy_build_dir(target, effective) }
           require_source_dir!(resolve_source_dir(effective.source))
         end
 

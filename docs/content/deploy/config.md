@@ -63,6 +63,8 @@ that request a build share one run. Targets with builds disabled use
 `[deployment] source_dir` and its usual fallback. Use `--source DIR` to
 publish an existing directory to all selected targets.
 
+In a live `--json` run, a build configuration error is reported against the affected targets. Targets using prebuilt output can still deploy.
+
 ## Targets
 
 Define one or more deployment targets:
