@@ -10,6 +10,7 @@ require "yaml"
 require "json"
 require "toml"
 require "time"
+require "./date_utils"
 
 module Hwaro
   module Utils
@@ -52,6 +53,18 @@ module Hwaro
           time.to_rfc3339(fraction_digits: rfc3339_fraction_digits(time.nanosecond))
         else
           "#{time.to_s("%Y-%m-%dT%H:%M:%S")}#{second_fraction(time.nanosecond)}#{time.to_s("%:z")}"
+        end
+      end
+
+      # Same-dialect edits must retain the authored offset even at midnight.
+      # Preserve local dates and datetimes when the parser can distinguish
+      # their location from UTC.
+      def self.serialize_edited_time(time : Time) : String
+        location = time.location
+        if location.same?(Time::Location.local) && !location.same?(Time::Location::UTC)
+          serialize_time(time)
+        else
+          DateUtils.format_zoned_timestamp(time)
         end
       end
 
@@ -335,7 +348,7 @@ module Hwaro
               raw.to_s
             end
           when Time
-            @preserve_times ? raw.to_rfc3339(fraction_digits: 9) : FrontmatterWriter.serialize_time(raw)
+            @preserve_times ? FrontmatterWriter.serialize_edited_time(raw) : FrontmatterWriter.serialize_time(raw)
           when Bytes
             "\"#{Base64.strict_encode(raw)}\""
           when Array

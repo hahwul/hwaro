@@ -518,6 +518,7 @@ describe "schema-aware creation metadata preservation" do
         File.write("archetypes/posts.md", <<-MD)
           +++
           date = 2030-01-01T00:00:00Z
+          updated = 2030-01-01T00:00:00+09:00
           extra = {author = "inner"}
           author = "outer"
           +++
@@ -529,6 +530,7 @@ describe "schema-aware creation metadata preservation" do
         source = File.read(path)
         parsed = Hwaro::Processor::Markdown.parse(source, path)
         parsed[:date].should eq(Time.utc(2030, 1, 1))
+        parsed[:updated].not_nil!.to_s("%Y-%m-%dT%H:%M:%S%:z").should eq("2030-01-01T00:00:00+09:00")
         parsed[:extra]["author"].should eq("outer")
         parsed[:extra]["enabled"].should be_false
         data = TOML.parse(Hwaro::Utils::FrontmatterScanner.detect(source).not_nil![1])
@@ -564,6 +566,7 @@ describe "schema-aware creation metadata preservation" do
         parsed[:extra]["author"].should eq("updated")
         parsed[:extra]["settings"].as(Hash(String, Hwaro::Models::ExtraValue))["author"].should eq("original")
         parsed[:date].should eq(Time.utc(2029, 12, 31, 15))
+        parsed[:date].not_nil!.to_s("%Y-%m-%dT%H:%M:%S%:z").should eq("2030-01-01T00:00:00+09:00")
       end
     end
   end
