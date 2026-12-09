@@ -307,11 +307,11 @@ module Hwaro
         # A reading view joins bodies from multiple pages in the Write phase.
         return :full if @builder.config.try { |config| !config.outputs.print_sections.empty? }
 
-        # Route and pagination changes can change another page's copied source URL.
-        unless changeset.modified_content.empty? && changeset.modified_templates.empty?
-          if source = @builder.config.try(&.markdown_source)
-            return :full if source.enabled && !source.repository_mode?
-          end
+        # Routes, pagination and bundle outputs can claim copied source paths.
+        if (source = @builder.config.try(&.markdown_source)) && source.enabled && !source.repository_mode?
+          return :full unless changeset.modified_content.empty? && changeset.modified_templates.empty?
+          asset_changes = changeset.modified_static + changeset.modified_content_files
+          return :full if asset_changes.any? { |path| @builder.asset_bundle_source?(path, output_component: "index.md") }
         end
 
         unless Dir.exists?(output_dir)

@@ -286,11 +286,11 @@ module Hwaro::Core::Build::Phases::Write
   # Before a generator creates a directory, clear a blocking regular file
   # only when the previous build owned it and the current build has no use
   # for it.
-  def reclaim_generated_output_file(path : String, output_dir : String) : Nil
+  def reclaim_generated_output_file(path : String, output_dir : String, *, include_recorded_outputs : Bool = true) : Nil
     return unless @kept_output_dir && File.info?(path, follow_symlinks: false).try(&.file?)
 
-    retired = retired_output_check(output_dir, live_generated_replacement_paths(output_dir))
-    remove_stale_file_in_the_way(path, &retired)
+    live = live_generated_replacement_paths(output_dir, include_recorded_outputs: include_recorded_outputs)
+    remove_stale_file_in_the_way(path, &retired_output_check(output_dir, live))
   end
 
   # Prepare planned files and their parent directories before a generator
@@ -304,7 +304,12 @@ module Hwaro::Core::Build::Phases::Write
     paths.each do |path|
       parent = File.dirname(File.expand_path(path))
       while parent != root && !Dir.exists?(parent)
-        reclaim_generated_output_file(parent, output_dir)
+        # A current bundle can reserve an index.md directory before
+        # Render has replaced the last pass's Markdown source record.
+        name = File.basename(parent)
+        copied_source = markdown_source_copy? &&
+                        (name == "index.md" || (name.compare("index.md", case_insensitive: true) == 0 && Utils::PathUtils.case_folding_fs?(root)))
+        reclaim_generated_output_file(parent, output_dir, include_recorded_outputs: !copied_source)
         parent = File.dirname(parent)
       end
     end

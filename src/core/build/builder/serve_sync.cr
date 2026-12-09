@@ -182,7 +182,7 @@ module Hwaro
         # this to know a plain (non-Sass) static save must re-run the bundle
         # pipeline — bundle inputs are `source_dir`-joined `bundle.files`,
         # exactly how Assets::Pipeline reads them.
-        def asset_bundle_source?(path : String) : Bool
+        def asset_bundle_source?(path : String, *, output_component : String? = nil) : Bool
           config = @config
           return false unless config && config.assets.enabled
 
@@ -191,6 +191,10 @@ module Hwaro
           # An absolute source dir can still sit under a watched root.
           normalized = source_dir.absolute? ? source.expand : source.normalize
           config.assets.bundles.any? do |bundle|
+            if output_component
+              output = Path.posix(config.assets.output_dir, bundle.name).normalize
+              next false unless output.parts.any? { |part| part.compare(output_component, case_insensitive: true) == 0 }
+            end
             bundle.files.any? do |file|
               source_dir.join(file).normalize == normalized
             end

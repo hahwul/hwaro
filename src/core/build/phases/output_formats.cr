@@ -197,6 +197,30 @@ module Hwaro::Core::Build::Phases::OutputFormats
     Logger.action :create, output_path if verbose
   end
 
+  # The URL planner runs without generators. Probe only configured names
+  # that could claim a requested output file or one of its parents.
+  private def planned_auxiliary_outputs(config : Models::Config, output_dir : String, *, plan_assets : Bool, &blocks_output : String -> Bool) : Array(String)
+    pages = @context.try(&.all_pages) || [] of Models::Page
+    root = File.expand_path(output_dir, output_cwd)
+    candidate = ->(path : String) do
+      relative = Utils::PathUtils.relative_path(File.expand_path(path, output_cwd), root)
+      !!relative && blocks_output.call(relative)
+    end
+    paths = Content::Seo::Sitemap.published_outputs(config, output_dir, include_parts: false)
+    paths.concat(Content::Seo::Feeds.published_outputs(pages, config, output_dir, warn_on_collision: false))
+    paths.concat(Content::Seo::Llms.published_outputs(config, output_dir))
+    paths << File.join(output_dir, File.basename(config.robots.filename)) if config.robots.enabled
+    if search = Content::Search.planned_classic_index(pages, config, output_dir, &candidate)
+      paths << search
+    end
+    paths.concat(sass_entry_outputs(output_dir)) if plan_assets
+    if plan_assets && config.assets.enabled
+      pipeline = Assets::Pipeline.new(config.assets, config.sass.enabled)
+      paths.concat(pipeline.outputs_needing_validation(output_dir, &candidate))
+    end
+    paths.select!(&candidate)
+  end
+
   private def each_reading_view(site : Models::Site, output_dir : String, occupied : Set(String), & : Models::Section, String ->) : Nil
     sections = Content::ReadingView.sections(site)
     return if sections.empty?

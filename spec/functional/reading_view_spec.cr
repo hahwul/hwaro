@@ -70,6 +70,46 @@ describe "section reading views" do
     end
   end
 
+  it "omits a reading route claimed by a configured asset bundle" do
+    config = BASIC_CONFIG + <<-TOML
+
+      [outputs]
+      print_sections = ["guide"]
+
+      [assets]
+      enabled = true
+      output_dir = "guide"
+      fingerprint = false
+      [[assets.bundles]]
+      name = "print.html"
+      files = ["manual.txt"]
+      TOML
+    pages = {"guide/_index.md" => %(+++\ntitle = "Guide"\n+++\nIntroduction.)}
+    build_site(config, pages, static_files: {"manual.txt" => "Bundle bytes"}) do |_, _|
+      File.read("public/guide/print.html").should eq("Bundle bytes")
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      routes.none?(&.kind.==("reading")).should be_true
+    end
+  end
+
+  it "keeps a reading route when an index with the same filename has no entries" do
+    config = BASIC_CONFIG + <<-TOML
+
+      [outputs]
+      print_sections = [""]
+
+      [search]
+      enabled = true
+      filename = "print.html"
+      TOML
+    pages = {"_index.md" => %(+++\ntitle = "Guide"\nin_search_index = false\n+++\nIntroduction.)}
+    build_site(config, pages) do |_, _|
+      File.read("public/print.html").should contain("Introduction.")
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      routes.any? { |route| route.url == "/print.html" && route.kind == "reading" }.should be_true
+    end
+  end
+
   it "keeps the latest and archived version at their own public reading URLs" do
     config = BASIC_CONFIG + <<-TOML
 

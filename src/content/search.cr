@@ -89,25 +89,14 @@ module Hwaro
         end
       end
 
-      private def self.classic_index_path(config : Models::Config, output_dir : String) : String?
-        # `single_file` only applies when shards are enabled.
-        return if config.search.sharded? && !config.search.single_file
-        File.join(output_dir, File.basename(config.search.filename))
+      # Check the selected filename before walking pages to see whether
+      # the classic index will be emitted.
+      def self.planned_classic_index(pages : Array(Models::Page), config : Models::Config, output_dir : String, & : String -> Bool) : String?
+        return unless config.search.enabled && (path = classic_index_path(config, output_dir)) && yield path
+        path unless indexable_pages(pages, config).empty?
       end
 
-      private def self.shard_output_path(shards_dir : String, name : String) : String?
-        path = File.join(shards_dir, name)
-        path if Utils::OutputGuard.within_output_dir?(path, shards_dir)
-      end
-
-      # Returns the paths the search generator publishes, including reused
-      # outputs. Full builds defer removal of an old classic index to Finalize.
-      def self.generate(pages : Array(Models::Page), config : Models::Config, output_dir : String, verbose : Bool = false, skip_if_unchanged : Bool = false, *, builder : Core::Build::Builder? = nil, defer_classic_prune : Bool = false) : Array(String)
-        return [] of String unless config.search.enabled
-
-        sharded = config.search.sharded?
-        search_path = classic_index_path(config, output_dir)
-
+      private def self.indexable_pages(pages : Array(Models::Page), config : Models::Config) : Array(Models::Page)
         # Filter out drafts, pages opted out of the index, `render = false`
         # pages, and auto-generated pages (e.g. taxonomy index/term listings).
         # The `render` check keeps the index in lockstep with the pages that
@@ -133,6 +122,30 @@ module Hwaro
             lang_config ? !lang_config.build_search_index : false
           end
         end
+
+        search_pages
+      end
+
+      private def self.classic_index_path(config : Models::Config, output_dir : String) : String?
+        # `single_file` only applies when shards are enabled.
+        return if config.search.sharded? && !config.search.single_file
+        File.join(output_dir, File.basename(config.search.filename))
+      end
+
+      private def self.shard_output_path(shards_dir : String, name : String) : String?
+        path = File.join(shards_dir, name)
+        path if Utils::OutputGuard.within_output_dir?(path, shards_dir)
+      end
+
+      # Returns the paths the search generator publishes, including reused
+      # outputs. Full builds defer removal of an old classic index to Finalize.
+      def self.generate(pages : Array(Models::Page), config : Models::Config, output_dir : String, verbose : Bool = false, skip_if_unchanged : Bool = false, *, builder : Core::Build::Builder? = nil, defer_classic_prune : Bool = false) : Array(String)
+        return [] of String unless config.search.enabled
+
+        sharded = config.search.sharded?
+        search_path = classic_index_path(config, output_dir)
+
+        search_pages = indexable_pages(pages, config)
 
         include_classic = !search_pages.empty?
         if skip_if_unchanged && (include_classic || search_path.nil? || defer_classic_prune) &&
