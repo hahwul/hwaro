@@ -493,12 +493,14 @@ module Hwaro
 
             /* Page title gets a short ember rule — the one mark every
                hwaro scaffold shares. */
-            .book-content > h1:first-child {
+            .book-content > h1:first-child,
+            .book-content > .h-entry > h1:first-child {
               position: relative;
               padding-bottom: 0.9rem;
             }
 
-            .book-content > h1:first-child::after {
+            .book-content > h1:first-child::after,
+            .book-content > .h-entry > h1:first-child::after {
               content: "";
               position: absolute;
               left: 0;
@@ -1390,10 +1392,13 @@ module Hwaro
             <div class="book-container">
             {% include "partials/sidebar.html" %}
               <main id="main" class="book-main">
-                <div class="book-content h-entry e-content">
+                <div class="book-content">
+                  <article class="h-entry">
                   {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                   {% if toc %}<nav class="book-toc" aria-label="On this page"><p class="book-toc-title">On this page</p>{{ toc }}</nav>{% endif %}
-                  {{ content }}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                  </article>
                 </div>
             {% include "footer.html" %}
             HTML
@@ -1409,9 +1414,12 @@ module Hwaro
             <div class="book-container">
             {% include "partials/sidebar.html" %}
               <main id="main" class="book-main">
-                <div class="book-content h-entry e-content">
+                <div class="book-content">
+                  <article class="h-entry">
                   {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
-                  {{ content }}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                  </article>
 
                   {# Only render the chapter listing when the section has at
                      least one non-index child page — an empty chapter would

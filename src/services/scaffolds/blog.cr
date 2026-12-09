@@ -354,12 +354,14 @@ module Hwaro
             /* Page title gets a short ember rule — the one mark every
                hwaro scaffold shares. */
             .blog-main > h1:first-child,
+            .blog-main > .h-entry > h1:first-child,
             .post-header h1 {
               position: relative;
               padding-bottom: 0.9rem;
             }
 
             .blog-main > h1:first-child::after,
+            .blog-main > .h-entry > h1:first-child::after,
             .post-header h1::after {
               content: "";
               position: absolute;
@@ -1020,11 +1022,12 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main h-entry">
-                <header class="home-hero">
+              <main id="main" class="blog-main">
+                <header class="home-hero h-entry">
                   <h1 class="home-title p-name">{{ site.title | e }}</h1>
                   {% if site.description %}<p class="home-tagline">{{ site.description | e }}</p>{% endif %}
                   {% if content %}<div class="home-intro e-content">{{ content }}</div>{% endif %}
+                  #{entry_url}
                 </header>
                 <section class="home-latest" aria-labelledby="home-latest-title">
                   <h2 id="home-latest-title" class="home-section-title">Latest posts</h2>
@@ -1053,9 +1056,12 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main h-entry e-content">
-                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
-                {{ content }}
+              <main id="main" class="blog-main">
+                <article class="h-entry">
+                  {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
             {% include "footer.html" %}
             HTML
         end
@@ -1067,9 +1073,12 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main h-entry e-content">
-                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
-                {{ content }}
+              <main id="main" class="blog-main">
+                <article class="h-entry">
+                  {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
 
                 <ul class="section-list h-feed">
                   {% for p in section.pages %}
@@ -1168,6 +1177,7 @@ module Hwaro
                     {% endif %}
                   </nav>
                   {% endif %}
+                  #{entry_url}
                 </article>
             {% include "footer.html" %}
             HTML
@@ -1201,10 +1211,13 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main h-entry h-feed e-content">
-                <h1 class="p-name">{{ page.title | e }}</h1>
-                <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
-                {{ content }}
+              <main id="main" class="blog-main">
+                <article class="h-entry">
+                  <h1 class="p-name">{{ page.title | e }}</h1>
+                  <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
             {% include "footer.html" %}
             HTML
         end
@@ -1215,10 +1228,13 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main h-entry h-feed e-content">
-                <h1 class="p-name">{{ page.title | e }}</h1>
-                <p class="taxonomy-desc">Posts tagged with this term:</p>
-                {{ content }}
+              <main id="main" class="blog-main">
+                <article class="h-entry">
+                  <h1 class="p-name">{{ page.title | e }}</h1>
+                  <p class="taxonomy-desc">Posts tagged with this term:</p>
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
             {% include "footer.html" %}
             HTML
         end
@@ -1496,9 +1512,12 @@ module Hwaro
             {% include "partials/nav.html" %}
             {% include "partials/search.html" %}
             <div class="blog-container">
-              <main id="main" class="blog-main h-entry e-content">
-                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
-                {{ content }}
+              <main id="main" class="blog-main">
+                <article class="h-entry">
+                  {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
 
                 <ul class="archive-list h-feed">
                 {% for p in site.pages | selectattr("date") | rejectattr("draft") | selectattr("language", "equalto", page_language) | sort(attribute="date", reverse=true) %}

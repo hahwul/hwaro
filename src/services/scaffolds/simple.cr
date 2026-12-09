@@ -57,9 +57,12 @@ module Hwaro
         protected def page_template : String
           <<-HTML
             {% include "header.html" %}
-              <main id="main" class="site-main h-entry e-content">
-                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
-                {{ content }}
+              <main id="main" class="site-main">
+                <article class="h-entry">
+                  {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
               </main>
             {% include "footer.html" %}
             HTML

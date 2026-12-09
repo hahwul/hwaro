@@ -851,13 +851,13 @@ The blog, docs, book, and simple scaffolds add [microformats2](https://microform
 
 `bare` does not include them. A site that already has its own templates is unchanged. `hwaro init` writes the classes into a new blog, docs, book, or simple site.
 
-A post or a page carries `h-entry`. Its title carries `p-name`. A publication `<time>` the template already prints carries `dt-published`. A modified time the template already prints carries `dt-updated`. These scaffolds do not print an updated time, so they do not emit `dt-updated`. The element around the body carries `e-content`. A term link the template already prints carries `p-category`. The blog scaffold does this on post tags. Docs, book, and simple do not print a term list.
+A post or a page carries `h-entry` on its own element. Its title carries `p-name`. A publication `<time>` the template already prints carries `dt-published`. A modified time the template already prints carries `dt-updated`. These scaffolds do not print an updated time, so they do not emit `dt-updated`. The body sits in a child element with `e-content`. A child link carries `u-url` and points at the page. A term link the template already prints carries `p-category`. The blog scaffold does this on post tags. Docs, book, and simple do not print a term list.
 
-A listing carries `h-feed` on the list. That is the blog home, the blog archives, and the section index on blog, docs, book, and simple. Each item the template renders carries `h-entry`. Its title link carries `u-url` and `p-name`. An existing `<time>` on that item carries `dt-published`.
+A listing is its own `h-feed`, outside the page `h-entry`. That is the blog home, the blog archives, and the section index on blog, docs, book, and simple. Each item the template renders carries `h-entry`. Its title link carries `u-url` and `p-name`. An existing `<time>` on that item carries `dt-published`.
 
 The site title block the scaffold already prints carries `h-card`. The name carries `p-name`. The home link carries `u-url`.
 
-A taxonomy index or term page is an `h-entry`, and the region that prints `content` carries `h-feed`. The links inside `content` are generated HTML, not template markup, so those links do not carry `h-entry`.
+A taxonomy index or term page is an `h-entry`. The links inside `content` are generated HTML, not template markup, so those pages are not an `h-feed`.
 
 ## See Also
 
