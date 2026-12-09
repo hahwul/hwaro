@@ -51,6 +51,8 @@ Files that are not routes of their own are left out: static and page-bundle file
 | --include-future | Include future-dated content |
 | --diff FILE | Compare the current URL plan with a previous `--json` snapshot |
 | --fail-on-removal | Exit non-zero if `--diff` finds a removed URL |
+| --check-redirects | Detect missing redirect targets, chains, and cycles |
+| --strict | Treat chain warnings as failures with `--check-redirects` |
 | -j, --json | Output result as JSON |
 | -h, --help | Show help |
 
@@ -97,3 +99,18 @@ hwaro tool urls --diff before.json --json --fail-on-removal
 The report contains `added`, `removed`, and `redirected` lists. A baseline URL now served by an [alias](/writing/pages/) appears under `redirected`. If exactly one new page or section of the same kind has the same source file, the removed entry also names a possible destination under `target`. With `--fail-on-removal`, a nonempty `removed` list exits with code 1 and still emits the report.
 
 Relative baseline paths resolve from the directory where you run the command, before applying `--input`. Use the same environment, publish flags, and site base path on both sides. The comparison covers the routes included in the URL plan.
+
+## Checking Redirects
+
+```bash
+hwaro tool urls --check-redirects
+hwaro tool urls --check-redirects --strict --json
+```
+
+Check local destinations from `aliases` and `redirect_to`. This covers relative links, `@/` content links, and absolute URLs within the site's origin and deployment path. The check makes no external requests and compares route paths without queries or fragments. It consults build output only for non-HTML assets that the plan omits and discards stale output evidence.
+
+- `redirect-target-missing` means a destination is absent from the URL plan, static files, and available build output.
+- `redirect-cycle` reports each loop once, including a redirect back to itself.
+- `redirect-chain` reports a path that follows multiple redirects with local destinations.
+
+JSON findings name the rule, severity, starting URL, source file when available, and redirect path. Missing destinations and cycles exit with code 1. Add `--strict` to fail CI on chains too.

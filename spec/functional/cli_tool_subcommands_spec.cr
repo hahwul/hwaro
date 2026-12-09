@@ -1364,6 +1364,86 @@ describe "hwaro tool urls" do
   end
 end
 
+describe "hwaro tool urls --check-redirects" do
+  it "finds missing destinations and reports each local cycle once" do
+    with_initialized_project do |project_dir|
+      File.write(File.join(project_dir, "config.toml"), %(title = "Redirect tests"\nbase_url = "https://example.org/repo"\n))
+      content = File.join(project_dir, "content")
+      redirects = {
+        "a"        => "/b/",
+        "b"        => "/a/",
+        "into"     => "/a/",
+        "broken"   => "../missing/",
+        "source"   => "@/not-found.md",
+        "external" => "https://example.org:8443/repo/unknown/",
+        "asset"    => "/letter.pdf",
+      }
+      redirects.each do |page, target|
+        File.write(File.join(content, "#{page}.md"), %(+++\ntitle = "#{page}"\nredirect_to = "#{target}"\n+++\n))
+      end
+      File.write(File.join(project_dir, "static", "letter.pdf"), "local document")
+      args = %w[tool urls --check-redirects --json]
+      status, output, _ = run_hwaro(args, chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      findings = JSON.parse(output)["findings"].as_a
+      findings.map(&.["rule"].as_s).should eq(%w[redirect-cycle redirect-target-missing redirect-target-missing])
+      findings.first["path"].as_a.map(&.as_s).should eq(%w[/a/ /b/ /a/])
+      findings[1]["path"].as_a.map(&.as_s).should eq(%w[/broken/ /missing/])
+      findings[2]["source"].as_s.should eq("content/source.md")
+      Dir.exists?(File.join(project_dir, "public")).should be_false
+    end
+  end
+
+  it "rejects encoded separators, a file with a trailing slash, and retired routes" do
+    with_initialized_project do |project_dir|
+      content = File.join(project_dir, "content")
+      guide = File.join(content, "guide")
+      Dir.mkdir(guide)
+      File.write(File.join(guide, "setup.md"), %(+++\ntitle = "Setup"\naliases = ["/legacy.html"]\n+++\n))
+      File.write(File.join(guide, "obsolete.md"), %(+++\ntitle = "Obsolete"\n+++\n))
+      status, _, _ = run_hwaro(%w[build], chdir: project_dir)
+      status.success?.should be_true
+      File.delete(File.join(guide, "obsolete.md"))
+
+      redirects = {
+        "encoded" => "/guide%2Fsetup/",
+        "file"    => "/legacy.html/",
+        "retired" => "/guide/obsolete/",
+        "valid"   => "/guide/setup/index.html",
+      }
+      redirects.each do |page, target|
+        File.write(File.join(content, "#{page}.md"), %(+++\ntitle = "#{page}"\nredirect_to = "#{target}"\n+++\n))
+      end
+
+      status, output, _ = run_hwaro(%w[tool urls --check-redirects --strict --json], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      findings = JSON.parse(output)["findings"].as_a
+      findings.map(&.["url"].as_s).should eq(%w[/encoded/ /file/ /retired/])
+      findings.all? { |item| item["rule"] == "redirect-target-missing" }.should be_true
+    end
+  end
+
+  it "reports aliases in chains and can fail CI for warnings" do
+    with_initialized_project do |project_dir|
+      File.write(File.join(project_dir, "config.toml"), %(title = "Test"\nbase_url = "https://example.org/repo"\n))
+      path = File.join(project_dir, "content", "moved.md")
+      File.write(path, %(+++\ntitle = "Moved"\naliases = ["/legacy.html"]\nredirect_to = "@/about.md#details"\n+++\n))
+      args = %w[tool urls --check-redirects --json]
+      status, output, _ = run_hwaro(args, chdir: project_dir)
+      status.success?.should be_true
+      findings = JSON.parse(output)["findings"].as_a
+      findings.size.should eq(1)
+      findings.first["rule"].as_s.should eq("redirect-chain")
+      findings.first["severity"].as_s.should eq("warning")
+      findings.first["path"].as_a.map(&.as_s).should eq(%w[/legacy.html /moved/ /about/])
+
+      status, output, _ = run_hwaro(args + ["--strict"], chdir: project_dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      JSON.parse(output)["findings"].as_a.size.should eq(1)
+    end
+  end
+end
+
 describe "hwaro tool stats --budgets" do
   it "checks built bytes, applies specific overrides, and reports all violations in JSON" do
     with_initialized_project do |project_dir|

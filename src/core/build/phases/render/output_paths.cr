@@ -475,7 +475,7 @@ module Hwaro::Core::Build::Phases::Render
   # body link does, and resolves the same way (query/fragment kept); it was
   # emitted literally as `url=@/blog/post.md`. An unresolved target is kept
   # as written and reported like an unresolved body link.
-  private def resolve_redirect_target(page : Models::Page, site : Models::Site, target : String) : String
+  private def resolve_redirect_target(page : Models::Page, site : Models::Site, target : String, *, warn : Bool = true) : String
     return target unless target.starts_with?("@/")
     rest = target.lchop("@/")
     split = rest.index(/[?#]/) || rest.size
@@ -484,6 +484,7 @@ module Hwaro::Core::Build::Phases::Render
       url = dest.url.starts_with?('/') ? dest.url : "/#{dest.url}"
       return "#{url}#{rest[split..]}"
     end
+    return target unless warn
     Logger.warn "`redirect_to` #{target.inspect} in '#{page.path}' could not be resolved: page not found."
     if site.config.links.broken_internal == "error"
       @broken_links_mutex.synchronize { @broken_internal_links << "#{page.path} → #{target} (page not found)" }
