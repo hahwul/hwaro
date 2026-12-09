@@ -878,7 +878,8 @@ module Hwaro
         @used_heading_ids = Set(String).new
         @heading_id_counters = Hash(String, Int32).new(0)
 
-        def initialize(options : Markd::Options, highlight_enabled : Bool, server_mode : Bool, @hooks : Content::Processors::RenderHooks::HookRenderContext)
+        def initialize(options : Markd::Options, highlight_enabled : Bool, server_mode : Bool,
+                       @hooks : Content::Processors::RenderHooks::HookRenderContext, @heading_labels : Hash(String, String)? = nil)
           super(options, highlight_enabled, server_mode)
         end
 
@@ -967,7 +968,7 @@ module Hwaro
               end
             end
 
-            title_text = strip_tags(inner)
+            title_text = Hwaro::Processor::Markdown.heading_text(inner, @heading_labels)
             id = HeadingIds.assign(title_text, custom_id, @used_heading_ids, @heading_id_counters)
             level = node.data["level"].as(Int32)
             literal(@hooks.render_heading(level: level, text: inner, id: id))
@@ -1057,34 +1058,6 @@ module Hwaro
           ))
           newline
         end
-
-        # Plain-text extraction mirroring `Markdown#post_process_html`'s
-        # inline char-level tag strip (including its quote-awareness: a `>`
-        # inside a quoted attribute value must not end the tag), so a
-        # heading's title text is normalized identically on both the hook
-        # path and the stock `post_process_html` path (see
-        # `HeadingIds.assign`).
-        private def strip_tags(html : String) : String
-          String.build(html.bytesize) do |io|
-            in_tag = false
-            quote = nil.as(Char?)
-            html.each_char do |c|
-              if in_tag
-                if quote
-                  quote = nil if c == quote
-                elsif c == '"' || c == '\''
-                  quote = c
-                elsif c == '>'
-                  in_tag = false
-                end
-              elsif c == '<'
-                in_tag = true
-              else
-                io << c
-              end
-            end
-          end.strip
-        end
       end
 
       # Syntax highlighter module for rendering markdown with highlighting support
@@ -1147,13 +1120,13 @@ module Hwaro
         #   template is configured); when nil the renderer construction below is
         #   byte-identical to the pre-hooks code path.
         def render(content : String, highlight : Bool = true, safe : Bool = false, *, smart : Bool = false,
-                   hooks : Content::Processors::RenderHooks::HookRenderContext? = nil) : String
+                   hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, heading_labels : Hash(String, String)? = nil) : String
           # GFM tables are NOT converted here (markd has no table support):
           # Markdown#render runs TableParser before the extension passes.
           options = Markd::Options.new(safe: safe, smart: smart)
           document = Markd::Parser.parse(content, options)
           renderer = if hooks
-                       HookedRenderer.new(options, highlight, @@server_mode, hooks)
+                       HookedRenderer.new(options, highlight, @@server_mode, hooks, heading_labels)
                      else
                        HighlightingRenderer.new(options, highlight, @@server_mode)
                      end

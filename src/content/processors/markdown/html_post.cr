@@ -42,8 +42,8 @@ module Hwaro
 
         # Render with anchor links inserted into headings
         def render_with_anchors(content : String, highlight : Bool = true, safe : Bool = false, anchor_style : String = "heading", lazy_loading : Bool = false, emoji : Bool = false, markdown_config : Models::MarkdownConfig? = nil,
-                                hooks : Content::Processors::RenderHooks::HookRenderContext? = nil) : Tuple(String, Array(Models::TocHeader))
-          html, toc = render(content, highlight, safe, lazy_loading, emoji, markdown_config, hooks: hooks)
+                                hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, *, heading_labels : Hash(String, String)? = nil) : Tuple(String, Array(Models::TocHeader))
+          html, toc = render(content, highlight, safe, lazy_loading, emoji, markdown_config, hooks: hooks, heading_labels: heading_labels)
           html_with_anchors = insert_anchor_links_to_html(html, anchor_style)
           {html_with_anchors, toc}
         end
@@ -123,7 +123,7 @@ module Hwaro
         # Lightweight regex-based post-processing.
         # Replaces the previous XML.parse_html approach which constructed a full
         # DOM tree for every page — very expensive for large sites.
-        private def post_process_html(html : String, generate_toc : Bool, process_images : Bool, emoji : Bool = false) : Tuple(String, Array(Models::TocHeader))
+        private def post_process_html(html : String, generate_toc : Bool, process_images : Bool, emoji : Bool, heading_labels : Hash(String, String)?) : Tuple(String, Array(Models::TocHeader))
           result = html
 
           # 1. Lazy-load images: add loading="lazy" to <img> tags missing it
@@ -159,7 +159,7 @@ module Hwaro
               attrs = $3? || "" # existing attributes (may be empty)
               inner_html = $4   # inner content (may contain inline HTML)
 
-              title = heading_text(inner_html)
+              title = heading_text(inner_html, heading_labels)
 
               # Use existing id or generate one
               existing_id = if id_match = attrs.match(ID_ATTR_REGEX)
@@ -241,7 +241,14 @@ module Hwaro
         # Plain text of a heading's inner HTML (tags stripped). Quote-aware:
         # a `>` inside a quoted attribute value must not end the tag, or the
         # value's tail leaks into the title.
-        def heading_text(inner_html : String) : String
+        def heading_text(inner_html : String, shortcode_labels : Hash(String, String)? = nil) : String
+          if shortcode_labels && Utils::ByteScan.includes?(inner_html, "<!--HWARO-SHORTCODE-PLACEHOLDER-")
+            # Glossary output is restored after Markdown. Use the escaped
+            # label for the slug without including the hidden definition.
+            inner_html = inner_html.gsub(InlineMarkdown::SHORTCODE_PLACEHOLDER_RE) do |placeholder|
+              shortcode_labels[placeholder]? || placeholder
+            end
+          end
           String.build(inner_html.bytesize) do |io|
             in_tag = false
             quote = nil.as(Char?)
