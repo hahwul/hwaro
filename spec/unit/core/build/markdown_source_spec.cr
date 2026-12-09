@@ -254,6 +254,49 @@ describe "[markdown_source] build" do
     end
   end
 
+  it "reserves a decoded taxonomy directory on cold and cached builds" do
+    name = "guide/%69ndex.md"
+    config = COPY_CONFIG + "\n[[taxonomies]]\nname = \"#{name}\"\n"
+    page = %(+++\ntitle = "Guide"\n"#{name}" = ["Spring"]\n+++\n)
+    path = "public/guide/index.md"
+    build_site(config, content_files: {"guide.md" => page}, template_files: source_templates,
+      data_files: source_data, cache: true) do |_, builder|
+      options = Hwaro::Config::Options::BuildOptions.new(cache: true)
+      File.file?(File.join(path, "index.html")).should be_true
+      File.read("public/guide/index.html").should contain("[guide.md|]")
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(options)
+      routes.none? { |route| route.kind == "source" && route.url == "/guide/index.md" }.should be_true
+
+      File.write("config.toml", COPY_CONFIG)
+      builder.run(options).should be_true
+      File.read(path).should eq(page)
+
+      File.write("config.toml", config)
+      builder.run(options).should be_true
+      File.file?(File.join(path, "index.html")).should be_true
+      File.read("public/guide/index.html").should contain("[guide.md|]")
+    end
+  end
+
+  it "reserves the language directory of a published taxonomy" do
+    config = BASIC_CONFIG + <<-TOML
+
+      default_language = "en"
+      [languages.en]
+      [languages."index.md"]
+      [[taxonomies]]
+      name = "tags"
+      [markdown_source]
+      enabled = true
+      TOML
+    build_site(config, content_files: {"index.md" => HELLO}, template_files: source_templates) do
+      File.file?("public/index.md/tags/index.html").should be_true
+      File.read("public/index.html").should contain("[index.md|]")
+      routes = Hwaro::Core::Build::Builder.new.plan_urls(Hwaro::Config::Options::BuildOptions.new)
+      routes.none? { |route| route.kind == "source" && route.url == "/index.md" }.should be_true
+    end
+  end
+
   it "exposes the same source URL to summary shortcodes as to the page layout" do
     pages = {
       "blog/hello.md" => HELLO + %(\n{{ source_link() }}\n\n<!-- more -->\n\nRemainder.),
