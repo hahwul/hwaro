@@ -14,6 +14,7 @@ module Hwaro
         if dir.blank?
           raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_CONFIG, message: "[build] output_dir must not be empty.")
         end
+        effective.config.require_resolved_base_url!(nil)
         expand_local_path(dir)
       end
 
