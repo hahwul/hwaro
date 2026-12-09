@@ -43,6 +43,47 @@ describe Hwaro::CLI::Commands::Tool::UrlsCommand do
       end
     end
 
+    it "lists a copied Markdown source and omits it in repository mode" do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(File.join(dir, "content", "posts"))
+        File.write(File.join(dir, "content", "index.md"), "+++\ntitle = \"Home\"\n+++\n")
+        File.write(File.join(dir, "content", "posts", "b.md"), "+++\ntitle = \"B\"\n+++\n")
+
+        original = Dir.current
+        begin
+          File.write(File.join(dir, "config.toml"), <<-TOML)
+            title = "T"
+            base_url = "http://localhost"
+
+            [markdown_source]
+            enabled = true
+            mode = "copy"
+            TOML
+          output = with_captured_log do
+            Hwaro::CLI::Commands::Tool::UrlsCommand.new.run(["-i", dir])
+          end
+          output.should eq("/\n/index.md\n/posts/b/\n/posts/b/index.md\n")
+
+          Dir.cd(original)
+          File.write(File.join(dir, "config.toml"), <<-TOML)
+            title = "T"
+            base_url = "http://localhost"
+
+            [markdown_source]
+            enabled = true
+            mode = "repository"
+            repository = "https://github.com/user/repo/blob/main/content"
+            TOML
+          output = with_captured_log do
+            Hwaro::CLI::Commands::Tool::UrlsCommand.new.run(["-i", dir])
+          end
+          output.should eq("/\n/posts/b/\n")
+        ensure
+          Dir.cd(original)
+        end
+      end
+    end
+
     it "reads the config overlay named by HWARO_ENV, as the build does" do
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "config.toml"), "title = \"T\"\nbase_url = \"http://localhost\"\n")

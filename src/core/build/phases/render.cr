@@ -8,6 +8,7 @@
 require "./render/orchestration"
 require "./render/fingerprints"
 require "./render/output_paths"
+require "./render/markdown_source"
 require "./render/fanout"
 require "./render/page_pipeline"
 require "./render/pagination"

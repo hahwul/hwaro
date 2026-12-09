@@ -401,6 +401,7 @@ Each feature has its own documentation with full configuration details. Below is
 | `[series]` | [Series](/features/series/) | Group posts into ordered series |
 | `[related]` | [Related Posts](/features/related-posts/) | Related content recommendations |
 | `[git]` | [Git Metadata](/features/git-info/) | `page.git` commit info and `updated`/`date` fallbacks from history |
+| `[markdown_source]` | [Markdown Source](/features/markdown-source/) | Copy a page's Markdown next to its HTML, or link `page.source_url` at a repository |
 | `[llms]` | [LLMs.txt](/features/llms-txt/) | AI/LLM crawler instructions |
 | `[pwa]` | [PWA](/features/pwa/) | Progressive Web App support |
 | `[amp]` | [AMP](/features/amp/) | Accelerated Mobile Pages |

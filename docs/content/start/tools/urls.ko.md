@@ -34,10 +34,11 @@ hwaro tool urls --json
 | `term` | 택소노미 term 페이지 (`/tags/crystal/`) |
 | `feed` | 사이트, 섹션, 언어, 택소노미 피드 (`/rss.xml`) |
 | `reading` | [한 페이지 읽기 보기](/ko/features/output-formats/)의 `print.html` |
+| `source` | `[markdown_source]` mode가 `copy`일 때 복사된 마크다운 (`/posts/hello/index.md`). repository 모드는 행을 추가하지 않음 |
 
 URL은 사이트 루트 기준 경로(`/posts/hello/`)이며 빌드가 링크하는 표기 그대로입니다(파일 이름의 공백은 `%20`). `base_url`과 그 하위 경로는 포함되지 않으므로, 같은 콘텐츠를 쓰는 환경이라면 목록이 동일합니다.
 
-그 자체로 라우트가 아닌 파일은 제외됩니다. 정적 파일과 페이지 번들 파일, `sitemap.xml`, `robots.txt`, `llms.txt`, 검색 인덱스, `404.html`, `[outputs]` 형식, AMP 미러가 해당합니다. `[build] hooks`는 실행되지 않으므로, `hooks.pre` 명령이 생성하는 콘텐츠는 디스크에 존재할 때만 나열됩니다. 다른 `hwaro tool` 명령과 마찬가지로 네트워크 요청을 하지 않습니다. `[[content.generate]]` 규칙이 [원격 데이터 소스](/ko/features/remote-data/)로 만드는 페이지는 나열되지 않으며, 해당 규칙을 알리는 경고가 출력됩니다.
+그 자체로 라우트가 아닌 파일은 제외됩니다. 정적 파일과 페이지 번들 파일, `sitemap.xml`, `robots.txt`, `llms.txt`, 검색 인덱스, `404.html`, `[outputs]` 형식, AMP 미러가 해당합니다. 복사된 페이지 원문은 라우트이므로 `source`로 나열됩니다. `[markdown_source]` mode `repository`는 파일을 쓰지 않으므로 행을 추가하지 않습니다. `[build] hooks`는 실행되지 않으므로, `hooks.pre` 명령이 생성하는 콘텐츠는 디스크에 존재할 때만 나열됩니다. 다른 `hwaro tool` 명령과 마찬가지로 네트워크 요청을 하지 않습니다. `[[content.generate]]` 규칙이 [원격 데이터 소스](/ko/features/remote-data/)로 만드는 페이지는 나열되지 않으며, 해당 규칙을 알리는 경고가 출력됩니다.
 
 ## 옵션
 

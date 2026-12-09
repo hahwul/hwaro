@@ -34,10 +34,11 @@ hwaro tool urls --json
 | `term` | Taxonomy term pages (`/tags/crystal/`) |
 | `feed` | Site, section, language and taxonomy feeds (`/rss.xml`) |
 | `reading` | `print.html` for a [single-page reading view](/features/output-formats/) |
+| `source` | The copied Markdown (`/posts/hello/index.md`) when `[markdown_source]` mode is `copy`. Repository mode adds no row |
 
 URLs are site-root paths (`/posts/hello/`), spelled as the build links to them (a space in a file name is `%20`): the `base_url` and its subpath are not part of them, so the list is the same for every environment that shares the content.
 
-Files that are not routes of their own are left out: static and page-bundle files, `sitemap.xml`, `robots.txt`, `llms.txt`, the search index, `404.html`, `[outputs]` formats and AMP mirrors. `[build] hooks` do not run, so content a `hooks.pre` command generates is only listed once it exists on disk. Like every `hwaro tool` command it makes no network request: pages a `[[content.generate]]` rule builds from a [remote data source](/features/remote-data/) are not listed, with a warning naming the rule.
+Files that are not routes of their own are left out: static and page-bundle files, `sitemap.xml`, `robots.txt`, `llms.txt`, the search index, `404.html`, `[outputs]` formats and AMP mirrors. A copied page source is a route and is listed as `source`. `[markdown_source]` mode `repository` writes no file, so it adds no row. `[build] hooks` do not run, so content a `hooks.pre` command generates is only listed once it exists on disk. Like every `hwaro tool` command it makes no network request: pages a `[[content.generate]]` rule builds from a [remote data source](/features/remote-data/) are not listed, with a warning naming the rule.
 
 ## Options
 

@@ -172,6 +172,7 @@ module Hwaro::Core::Build::Phases::Render
       "permalink"         => Crinja::Value.new(permalink),
       "weight"            => Crinja::Value.new(page.weight),
       "git"               => cached_raw["git"].as(Crinja::Value),
+      "source_url"        => cached_raw["source_url"].as(Crinja::Value),
       "in_search_index"   => Crinja::Value.new(page.in_search_index),
       "lower"             => lower_obj || Crinja::Value.new(nil),
       "higher"            => higher_obj || Crinja::Value.new(nil),

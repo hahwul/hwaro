@@ -17,6 +17,7 @@ require "./config/markdown"
 require "./config/versions"
 require "./config/data_remote"
 require "./config/privacy"
+require "./config/markdown_source"
 require "./config/csp"
 require "./config/content_generate"
 require "./config/content_schema"
@@ -83,6 +84,7 @@ module Hwaro
       property series : SeriesConfig
       property related : RelatedConfig
       property git : GitConfig
+      property markdown_source : MarkdownSourceConfig
       property deployment : DeploymentConfig
       property assets : AssetsConfig
       property sass : SassConfig
@@ -138,6 +140,7 @@ module Hwaro
         @series = SeriesConfig.new
         @related = RelatedConfig.new
         @git = GitConfig.new
+        @markdown_source = MarkdownSourceConfig.new
         @deployment = DeploymentConfig.new
         @assets = AssetsConfig.new
         @sass = SassConfig.new
@@ -475,6 +478,7 @@ module Hwaro
         SectionLoader.new(%w[series], ->(c : Config) { load_series(c) }),
         SectionLoader.new(%w[related], ->(c : Config) { load_related(c) }),
         SectionLoader.new(%w[git], ->(c : Config) { load_git(c) }),
+        SectionLoader.new(%w[markdown_source], ->(c : Config) { load_markdown_source(c) }),
         SectionLoader.new(%w[permalinks], ->(c : Config) { load_permalinks(c) }),
         SectionLoader.new(%w[assets], ->(c : Config) { load_assets(c) }),
         SectionLoader.new(%w[sass], ->(c : Config) { load_sass(c) }),

@@ -11,7 +11,7 @@ Hwaro ships with a broad set of built-in features, and no plugins are required. 
 
 **SEO & Discovery** — Sitemap, RSS/Atom feeds, robots.txt, OpenGraph, Twitter Cards, structured data (JSON-LD), auto-generated OG images, and llms.txt.
 
-**Content** — Syntax highlighting, search index generation, pagination, markdown extensions (footnotes, task lists, math, mermaid), series, related posts, named navigation menus, extra output formats, pages generated from data, and git metadata.
+**Content** — Syntax highlighting, search index generation, pagination, markdown extensions (footnotes, task lists, math, mermaid), series, related posts, named navigation menus, extra output formats, pages generated from data, git metadata, and the Markdown source of a page.
 
 **Performance** — Incremental builds, streaming builds for large sites, asset pipeline with minification and fingerprinting, a built-in Sass compiler, image processing with responsive variants, WebP output and LQIP placeholders, and cache busting.
 
