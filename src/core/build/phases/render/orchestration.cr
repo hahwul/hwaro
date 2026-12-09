@@ -187,8 +187,6 @@ module Hwaro::Core::Build::Phases::Render
         # would be pointless — so gate on the same predicate instead of on
         # the mode. A `[links] broken_anchors` check reads them too: anchor
         # links are collected by this content pass.
-        # ponytail: keeps cached bodies under --stream when anchors are checked;
-        # release them after collection if that memory ever matters.
         if cache_enabled && pages_to_build.size < all_pages.size &&
            (!ctx.options.streaming? || generated_outputs_read_content?(site) || site.config.links.broken_anchors != "ignore") &&
            cached_content_needed?(ctx, site)

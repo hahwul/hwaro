@@ -949,8 +949,8 @@ module Hwaro::Core::Build::Phases::ParseContent
     matches = {} of String => Content::Taxonomies::TermFile
     candidates, others = sections.partition { |s| Content::Taxonomies.term_metadata_path?(s.path, config) }
     return matches if candidates.empty?
-    # ponytail: fixed-point loop, capped; a site needs chained collisions
-    # between term files and pages to take more than two rounds.
+    # Capped at four rounds. Chained collisions between term files and
+    # pages are what take more than two.
     4.times do
       writers = (pages + others + candidates.reject { |s| matches.has_key?(s.path) }).as(Array(Models::Page))
       losers = output_losers(writers)

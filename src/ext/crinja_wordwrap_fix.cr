@@ -7,8 +7,8 @@
 # is set, whitespace at wrapped line edges is dropped, and a width below 1
 # is an error, as in Jinja2.
 #
-# ponytail: no break_on_hyphens splitting (accepted, ignored); a hyphenated
-# word straddling the width moves whole to the next line instead.
+# `break_on_hyphens` is accepted and ignored. A hyphenated word that
+# straddles the width moves whole to the next line.
 Crinja.filter({width: 79, break_long_words: true, wrapstring: nil, break_on_hyphens: true}, :wordwrap) do
   width = arguments["width"].to_i
   raise ArgumentError.new("wordwrap() width must be > 0, got #{width}") if width <= 0

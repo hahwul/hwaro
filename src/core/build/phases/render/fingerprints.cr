@@ -582,8 +582,8 @@ module Hwaro::Core::Build::Phases::Render
   # assign an auto OG image. A serve pass sees the assigned URL (the hooks
   # ran, the re-parse keeps it), so what it recorded never matched the next
   # start's value, and every listing it had re-rendered rendered again. The
-  # URL follows the page URL, which is folded already. (ponytail: a front
-  # matter `image` pointing into the auto-OG directory is ignored too.)
+  # URL follows the page URL, which is folded already. A front matter
+  # `image` pointing into the auto-OG directory is ignored too.
   private def fp_image(p : Models::Page) : String
     image = p.image
     return "" unless image

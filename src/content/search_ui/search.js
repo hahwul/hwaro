@@ -22,8 +22,8 @@
 
   // Display text for an index string stored as `tokenize_cjk` bigrams:
   // "검색 색엔 엔진" reads back as "검색엔진". Matching still runs on the
-  // stored form. ponytail: two real words where the second starts with the
-  // first's last CJK character also merge; display only.
+  // stored form. Two real words where the second starts with the first's
+  // last CJK character also merge, and only on display.
   var CJK_CLASS = "[\u1100-\u11ff\u3040-\u30ff\u3300-\u4dbf\u4e00-\u9fff\uac00-\ud7af\ufe30-\ufe4f]";
   var BIGRAM_SEAM = new RegExp("(" + CJK_CLASS + ") \\1(?=" + CJK_CLASS + ")", "g");
   function untokenize(text) {
@@ -122,8 +122,8 @@
   }
 
   // Split `text` into [string, isMatch] pieces at token matches.
-  // ponytail: index math assumes toLowerCase() keeps string length, which
-  // a handful of characters (U+0130) break; it only shifts the <mark>.
+  // Index math assumes `toLowerCase()` keeps string length. A handful of
+  // characters (U+0130) break that, and only the `<mark>` shifts.
   function highlight(text, tokens) {
     var low = text.toLowerCase();
     var marks = [];
@@ -277,8 +277,8 @@
     root.appendChild(chips);
     root.appendChild(status);
     root.appendChild(list);
-    // ponytail: a short debounce instead of incremental matching; enough for
-    // tens of thousands of records.
+    // Debounced 80ms. One match of the full index per pause covers tens
+    // of thousands of records.
     input.addEventListener("input", function () {
       clearTimeout(pending);
       pending = setTimeout(render, 80);
