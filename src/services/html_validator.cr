@@ -189,8 +189,11 @@ module Hwaro
       end
 
       private def finding(file : String, id : String, message : String, node : XML::Node? = nil) : Issue
-        Issue.new(id: id, level: :warning, category: "html", file: file, message: message,
-          line: node.try(&.line_number).try { |line| line.to_i if line.in?(1..Int32::MAX) })
+        line : Int32? = nil
+        {% if XML::Node.has_method?(:line_number) %}
+          line = node.try(&.line_number).try { |number| number.to_i if number.in?(1..Int32::MAX) }
+        {% end %}
+        Issue.new(id: id, level: :warning, category: "html", file: file, message: message, line: line)
       end
     end
   end
