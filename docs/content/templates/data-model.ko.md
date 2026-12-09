@@ -842,6 +842,20 @@ pros = ["Fast", "Reliable"]
 
 ---
 
+## IndieWeb
+
+blog, docs, book, simple 스캐폴드는 이미 렌더하는 HTML에 [microformats2](https://microformats.org/wiki/microformats2) 클래스를 붙입니다. 이 클래스는 일반 HTML 클래스입니다. 켜는 설정 플래그는 없습니다. JSON-LD 출력은 바뀌지 않습니다. [구조화 데이터](/ko/features/structured-data/)를 참고합니다.
+
+`bare`에는 이 클래스가 없습니다. 이미 자기 템플릿을 가진 사이트는 바뀌지 않습니다. `hwaro init`으로 새로 만든 blog, docs, book, simple 사이트에 클래스가 들어갑니다.
+
+글이나 페이지는 자기 요소에 `h-entry`를 답니다. 제목은 `p-name`입니다. 템플릿이 이미 출력하는 발행 `<time>`은 `dt-published`입니다. 템플릿이 이미 출력하는 수정 시각은 `dt-updated`입니다. 이 스캐폴드들은 수정 시각을 출력하지 않으므로 `dt-updated`를 내지 않습니다. 본문은 `e-content`를 단 자식 요소에 있습니다. 페이지 주소를 가리키는 자식 링크는 `u-url`입니다. 템플릿이 이미 출력하는 용어 링크는 `p-category`입니다. blog 스캐폴드는 글의 태그에 이 클래스를 붙입니다. docs, book, simple은 용어 목록을 출력하지 않습니다.
+
+목록은 페이지 `h-entry` 바깥의 별도 `h-feed`입니다. blog 홈, blog 아카이브, 그리고 blog, docs, book, simple의 섹션 인덱스가 해당합니다. 템플릿이 직접 렌더하는 각 항목은 `h-entry`입니다. 그 제목 링크는 `u-url`과 `p-name`입니다. 항목에 이미 있는 `<time>`은 `dt-published`입니다.
+
+스캐폴드가 이미 출력하는 사이트 제목 블록은 `h-card`입니다. 이름은 `p-name`이고, 홈 링크는 `u-url`입니다.
+
+택소노미 인덱스와 용어 페이지는 `h-entry`입니다. `content` 안의 링크는 템플릿 마크업이 아니라 생성된 HTML이므로 이 페이지는 `h-feed`가 아닙니다.
+
 ## 함께 보기
 
 - [문법](/ko/templates/syntax/) — Jinja2 기본

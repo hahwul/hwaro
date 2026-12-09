@@ -779,9 +779,9 @@ module Hwaro
             </head>
             <body data-section="{{ page.section | e }}">
               <a class="skip-link" href="#main">Skip to content</a>
-              <header class="site-header">
+              <header class="site-header h-card">
                 <div class="site-header-inner">
-                  <a href="{{ base_url }}{{ lang_prefix }}/" class="site-logo">{{ site.title | e }}</a>
+                  <a href="{{ base_url }}{{ lang_prefix }}/" class="site-logo u-url p-name">{{ site.title | e }}</a>
                   <div class="site-header-right">
                     #{navigation}
                     #{lang_switcher_html}
@@ -810,6 +810,13 @@ module Hwaro
             HTML
         end
 
+        # Permalink of an `h-entry`. `u-url` is read only from a child, and
+        # the anchor is hidden so the title stays the first child the
+        # scaffold CSS underlines.
+        protected def entry_url : String
+          %(<a class="u-url" href="{{ base_url }}{{ page.url }}" hidden>{% if page.title is present %}{{ page.title | e }}{% else %}{{ site.title | e }}{% endif %}</a>)
+        end
+
         # Common template: page (Jinja2 syntax). Renders the title as
         # `<h1>` so content authors don't need to repeat it in every
         # markdown body — and so `hwaro new` can ship an empty body
@@ -832,10 +839,15 @@ module Hwaro
           <<-HTML
             {% include "header.html" %}
               <main id="main" class="site-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
-                {{ content }}
-                <ul class="section-list">
-                  {{ section.list }}
+                <article class="h-entry">
+                  {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
+                <ul class="section-list h-feed">
+                  {% for p in section.pages %}
+                  <li class="h-entry"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | default(site.title, true) | e }}</a></li>
+                  {% endfor %}
                 </ul>
                 {{ pagination }}
               </main>
@@ -861,9 +873,12 @@ module Hwaro
           <<-HTML
             {% include "header.html" %}
               <main id="main" class="site-main">
-                <h1>{{ page.title | e }}</h1>
-                <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
-                {{ content }}
+                <article class="h-entry">
+                  <h1 class="p-name">{{ page.title | e }}</h1>
+                  <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
               </main>
             {% include "footer.html" %}
             HTML
@@ -874,9 +889,12 @@ module Hwaro
           <<-HTML
             {% include "header.html" %}
               <main id="main" class="site-main">
-                <h1>{{ page.title | e }}</h1>
-                <p class="taxonomy-desc">Posts tagged with this term:</p>
-                {{ content }}
+                <article class="h-entry">
+                  <h1 class="p-name">{{ page.title | e }}</h1>
+                  <p class="taxonomy-desc">Posts tagged with this term:</p>
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
               </main>
             {% include "footer.html" %}
             HTML
@@ -958,9 +976,13 @@ module Hwaro
               /* Page title gets a short ember rule — the one mark every
                  hwaro scaffold shares — and its first paragraph reads as a
                  serif lede, giving the page a real focal point. */
-              .site-main > h1:first-child { position: relative; padding-bottom: 1rem; margin-bottom: 1.1rem; }
-              .site-main > h1:first-child::after { content: ""; position: absolute; left: 0; bottom: 0; width: 2.75rem; height: 4px; border-radius: 999px; background: linear-gradient(90deg, var(--rule-from), var(--rule-to)); }
-              .site-main > h1:first-child + p { font-family: var(--font-serif); font-size: var(--step-1); line-height: 1.55; color: var(--text-secondary); }
+              .site-main > h1:first-child,
+              .site-main > .h-entry > h1:first-child { position: relative; padding-bottom: 1rem; margin-bottom: 1.1rem; }
+              .site-main > h1:first-child::after,
+              .site-main > .h-entry > h1:first-child::after { content: ""; position: absolute; left: 0; bottom: 0; width: 2.75rem; height: 4px; border-radius: 999px; background: linear-gradient(90deg, var(--rule-from), var(--rule-to)); }
+              .site-main > h1:first-child + p,
+              .site-main > .h-entry > h1:first-child + p,
+              .site-main > .h-entry > h1:first-child + .e-content > p:first-child { font-family: var(--font-serif); font-size: var(--step-1); line-height: 1.55; color: var(--text-secondary); }
 
               /* Links: ember, with an underline that warms up on hover. */
               a { color: var(--primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--primary) 35%, transparent); text-underline-offset: 3px; transition: color var(--transition), text-decoration-color var(--transition); }
@@ -976,10 +998,14 @@ module Hwaro
               /* Top-level ordered lists read as a designed step sequence:
                  serif numerals in ember-tinted coins over hairline rows.
                  Nested lists keep the plain serif markers above. */
-              .site-main > ol { list-style: none; counter-reset: step; padding-left: 0; max-width: var(--measure); }
-              .site-main > ol > li { position: relative; padding: 0.7rem 0 0.7rem 3.1rem; margin-bottom: 0; border-bottom: 1px solid var(--border-subtle); }
-              .site-main > ol > li:first-child { border-top: 1px solid var(--border-subtle); }
-              .site-main > ol > li::before { counter-increment: step; content: counter(step); position: absolute; left: 0; top: 0.62rem; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; font-family: var(--font-serif); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--primary); background: var(--primary-tint); border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); border-radius: 50%; }
+              .site-main > ol,
+              .site-main > .h-entry > .e-content > ol { list-style: none; counter-reset: step; padding-left: 0; max-width: var(--measure); }
+              .site-main > ol > li,
+              .site-main > .h-entry > .e-content > ol > li { position: relative; padding: 0.7rem 0 0.7rem 3.1rem; margin-bottom: 0; border-bottom: 1px solid var(--border-subtle); }
+              .site-main > ol > li:first-child,
+              .site-main > .h-entry > .e-content > ol > li:first-child { border-top: 1px solid var(--border-subtle); }
+              .site-main > ol > li::before,
+              .site-main > .h-entry > .e-content > ol > li::before { counter-increment: step; content: counter(step); position: absolute; left: 0; top: 0.62rem; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; font-family: var(--font-serif); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--primary); background: var(--primary-tint); border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); border-radius: 50%; }
 
               code { background: var(--bg-code); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.85em; font-family: var(--font-mono); overflow-wrap: break-word; }
               kbd { font-family: var(--font-mono); font-size: 0.78em; padding: 0.15rem 0.45rem; background: var(--bg-raised); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); color: var(--text-secondary); }

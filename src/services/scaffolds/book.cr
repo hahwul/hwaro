@@ -493,12 +493,14 @@ module Hwaro
 
             /* Page title gets a short ember rule — the one mark every
                hwaro scaffold shares. */
-            .book-content > h1:first-child {
+            .book-content > h1:first-child,
+            .book-content > .h-entry > h1:first-child {
               position: relative;
               padding-bottom: 0.9rem;
             }
 
-            .book-content > h1:first-child::after {
+            .book-content > h1:first-child::after,
+            .book-content > .h-entry > h1:first-child::after {
               content: "";
               position: absolute;
               left: 0;
@@ -1285,8 +1287,8 @@ module Hwaro
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
                 </button>
               </div>
-              <div class="header-center">
-                <a href="{{ base_url }}{{ lang_prefix }}/" class="logo">{{ site.title | e }}</a>
+              <div class="header-center h-card">
+                <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">{{ site.title | e }}</a>
               </div>
               <div class="header-right">
                 #{lang_switcher_html}
@@ -1391,9 +1393,12 @@ module Hwaro
             {% include "partials/sidebar.html" %}
               <main id="main" class="book-main">
                 <div class="book-content">
-                  {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
+                  <article class="h-entry">
+                  {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                   {% if toc %}<nav class="book-toc" aria-label="On this page"><p class="book-toc-title">On this page</p>{{ toc }}</nav>{% endif %}
-                  {{ content }}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                  </article>
                 </div>
             {% include "footer.html" %}
             HTML
@@ -1410,16 +1415,21 @@ module Hwaro
             {% include "partials/sidebar.html" %}
               <main id="main" class="book-main">
                 <div class="book-content">
-                  {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
-                  {{ content }}
+                  <article class="h-entry">
+                  {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                  </article>
 
                   {# Only render the chapter listing when the section has at
                      least one non-index child page — an empty chapter would
                      otherwise show an orphan heading over an empty list. #}
                   {% if section.pages | rejectattr("is_section") | length %}
                   <h2>In This Chapter</h2>
-                  <ul class="section-list">
-                    {{ section.list }}
+                  <ul class="section-list h-feed">
+                    {% for p in section.pages %}
+                    <li class="h-entry"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | default(site.title, true) | e }}</a></li>
+                    {% endfor %}
                   </ul>
                   {% endif %}
                   {{ pagination }}

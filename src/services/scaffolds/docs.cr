@@ -383,12 +383,14 @@ module Hwaro
 
             /* Page title gets a short ember rule — the one mark every
                hwaro scaffold shares. */
-            .docs-main > h1:first-child {
+            .docs-main > h1:first-child,
+            .docs-main > .h-entry > h1:first-child {
               position: relative;
               padding-bottom: 0.9rem;
             }
 
-            .docs-main > h1:first-child::after {
+            .docs-main > h1:first-child::after,
+            .docs-main > .h-entry > h1:first-child::after {
               content: "";
               position: absolute;
               left: 0;
@@ -401,7 +403,9 @@ module Hwaro
 
             /* The first paragraph under the page title reads as a serif
                lede — the same focal move simple and blog make. */
-            .docs-main > h1:first-child + p {
+            .docs-main > h1:first-child + p,
+            .docs-main > .h-entry > h1:first-child + p,
+            .docs-main > .h-entry > h1:first-child + .e-content > p:first-child {
               font-family: var(--font-serif);
               font-size: var(--step-1);
               line-height: 1.55;
@@ -558,7 +562,9 @@ module Hwaro
 
             /* The first h2 after the title/TOC doesn't need the divider. */
             .docs-main > h1:first-child + h2,
-            .docs-toc + h2 {
+            .docs-main > .h-entry > h1:first-child + .e-content > h2:first-child,
+            .docs-toc + h2,
+            .docs-main > .h-entry > .docs-toc + .e-content > h2:first-child {
               margin-top: var(--space-6);
               padding-top: 0;
               border-top: none;
@@ -1096,8 +1102,8 @@ module Hwaro
         # bounced back to `/getting-started/` (English).
         private def docs_nav_html : String
           <<-HTML
-            <header class="docs-header">
-              <a href="{{ base_url }}{{ lang_prefix }}/" class="logo">{{ site.title | e }} <span>Documentation</span></a>
+            <header class="docs-header h-card">
+              <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">{{ site.title | e }} <span>Documentation</span></a>
               <nav>
                 <a href="{{ base_url }}{{ lang_prefix }}/getting-started/">Getting Started</a>
                 <a href="{{ base_url }}{{ lang_prefix }}/guide/">Guide</a>
@@ -1168,9 +1174,12 @@ module Hwaro
             <div class="docs-container">
             {% include "partials/sidebar.html" %}
               <main id="main" class="docs-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
+                <article class="h-entry">
+                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
                 {% if toc %}<nav class="docs-toc" aria-label="On this page"><p class="docs-toc-title">On this page</p>{{ toc }}</nav>{% endif %}
+                <div class="e-content">
                 {{ content }}
+                </div>
 
                 {# Reading-order neighbours (page.lower/page.higher). Docs
                    deliberately cross section boundaries: Quick Start flows
@@ -1191,6 +1200,8 @@ module Hwaro
                   {% endif %}
                 </nav>
                 {% endif %}
+                #{entry_url}
+                </article>
             {% include "footer.html" %}
             HTML
         end
@@ -1204,12 +1215,17 @@ module Hwaro
             <div class="docs-container">
             {% include "partials/sidebar.html" %}
               <main id="main" class="docs-main">
-                {% if page.title is present %}<h1>{{ page.title | e }}</h1>{% endif %}
-                {{ content }}
+                <article class="h-entry">
+                {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
+                <div class="e-content">{{ content }}</div>
+                #{entry_url}
+                </article>
 
                 <h2>In This Section</h2>
-                <ul class="section-list">
-                  {{ section.list }}
+                <ul class="section-list h-feed">
+                  {% for p in section.pages %}
+                  <li class="h-entry"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | default(site.title, true) | e }}</a></li>
+                  {% endfor %}
                 </ul>
                 {{ pagination }}
             {% include "footer.html" %}
@@ -1245,9 +1261,12 @@ module Hwaro
             <div class="docs-container">
             {% include "partials/sidebar.html" %}
               <main id="main" class="docs-main">
-                <h1>{{ page.title | e }}</h1>
-                <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
-                {{ content }}
+                <article class="h-entry">
+                  <h1 class="p-name">{{ page.title | e }}</h1>
+                  <p class="taxonomy-desc">Browse all terms in this taxonomy:</p>
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
             {% include "footer.html" %}
             HTML
         end
@@ -1260,9 +1279,12 @@ module Hwaro
             <div class="docs-container">
             {% include "partials/sidebar.html" %}
               <main id="main" class="docs-main">
-                <h1>{{ page.title | e }}</h1>
-                <p class="taxonomy-desc">Pages tagged with this term:</p>
-                {{ content }}
+                <article class="h-entry">
+                  <h1 class="p-name">{{ page.title | e }}</h1>
+                  <p class="taxonomy-desc">Pages tagged with this term:</p>
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
             {% include "footer.html" %}
             HTML
         end

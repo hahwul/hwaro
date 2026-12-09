@@ -53,6 +53,21 @@ module Hwaro
           files
         end
 
+        # `bare` calls `Base#page_template`, so that copy stays unmarked.
+        protected def page_template : String
+          <<-HTML
+            {% include "header.html" %}
+              <main id="main" class="site-main">
+                <article class="h-entry">
+                  {% if page.title is present %}<h1 class="p-name">{{ page.title | e }}</h1>{% endif %}
+                  <div class="e-content">{{ content }}</div>
+                  #{entry_url}
+                </article>
+              </main>
+            {% include "footer.html" %}
+            HTML
+        end
+
         # `[[menus.main]]` entries backing `Base#navigation`
         # (`{% for item in get_menu(name="main") %}`) — matches the two
         # links the scaffold's own content creates (index.md, about.md).
