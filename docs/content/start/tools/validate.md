@@ -43,7 +43,7 @@ hwaro tool validate --html --strict --json
 hwaro tool validate --html --output dist
 ```
 
-The mode reads `[build].output_dir` (`public/` by default) and honors `HWARO_ENV` when loading the project config. Use `--output DIR` for an explicit build destination or when running outside the project. It checks regular `.html` and `.htm` files and skips immediate redirect pages. An empty tree or a dev-server output tree returns an error.
+The mode reads `[build].output_dir` (`public/` by default) and honors `HWARO_ENV` when loading the project config. Use `--output DIR` for an explicit build destination or when running outside the project. It checks regular `.html` and `.htm` files and skips immediate redirect pages. An empty tree or a dev-server output tree returns an error. A `role` attribute uses its first supported ARIA token, so `role="main button"` is a main landmark and `role="button link"` is a button. A start tag written as `image` outside SVG is checked as `<img>`.
 
 | Rule ID | Warns when |
 |---------|------------|
