@@ -219,6 +219,42 @@ describe "[[content.schema]] CLI" do
     end
   end
 
+  it "validates the authored custom taxonomy entry that the build publishes" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "config.toml"), <<-TOML)
+        title = "Test"
+        base_url = "https://example.org"
+
+        [[taxonomies]]
+        name = "genres"
+
+        [[content.schema]]
+        sections = ["**"]
+        [content.schema.fields.genres]
+        type = "array"
+        min = 2
+        [content.schema.fields."extra.genres"]
+        type = "array"
+        min = 1
+        TOML
+      Dir.mkdir(File.join(dir, "content"))
+      path = File.join(dir, "content", "article.md")
+      File.write(path, %(+++\ntitle = "Article"\ngenres = ["fiction", "memoir"]\n[taxonomies]\ngenres = ["history"]\n+++\n))
+      run_schema_cli(%w[build], dir)[0].should eq(Hwaro::Errors::EXIT_CONTENT)
+      code, report = run_schema_cli(%w[tool validate --json], dir)
+      code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      findings = JSON.parse(report)["findings"].as_a.select { |f| f["rule"] == "content-schema-violation" }
+      findings.map(&.["line"].as_i?).should eq([5])
+
+      File.write(path, %(+++\ntitle = "Article"\ngenres = ["fiction"]\n[taxonomies]\ngenres = ["history", "culture"]\n+++\n))
+      run_schema_cli(%w[tool validate --json], dir)[0].should eq(0)
+      run_schema_cli(%w[build], dir)[0].should eq(0)
+      File.file?(File.join(dir, "public/genres/history/index.html")).should be_true
+      File.file?(File.join(dir, "public/genres/culture/index.html")).should be_true
+      File.exists?(File.join(dir, "public/genres/fiction/index.html")).should be_false
+    end
+  end
+
   it "validate reads config only when it declares a schema, from the content dir's project" do
     pending!("bin/hwaro missing (run shards build)") unless File.exists?(hwaro_binary)
     Dir.mktmpdir do |dir|
