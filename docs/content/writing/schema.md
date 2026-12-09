@@ -96,7 +96,7 @@ In `hwaro serve`, a violation shows in the browser error overlay like other cont
 
 ## Create a page with `hwaro new`
 
-`hwaro new` checks the new page against the first matching schema, including when it creates a leaf bundle or a draft. It uses the front matter produced by the archetype and flags, honours section cascades, and writes schema defaults for fields that still have no value.
+`hwaro new` checks the new page against the first matching schema, including when it creates a leaf bundle or a draft. It uses the front matter produced by the archetype and flags, honours section cascades, and writes schema defaults for fields that still have no value. Optional `description` and `tags` placeholders are treated as missing when their inputs are omitted, across TOML, YAML, and JSON archetypes.
 
 In an interactive terminal, the command asks for missing required fields and offers a picker for enums. Press Ctrl-D to cancel. In scripts or with `--json` or `--quiet`, supply any missing fields with repeatable `--field KEY=VALUE` options. The command reports missing or invalid values before writing the file.
 

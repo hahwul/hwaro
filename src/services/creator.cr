@@ -1,3 +1,4 @@
+require "random/secure"
 require "file_utils"
 require "json"
 require "time"
@@ -822,27 +823,41 @@ module Hwaro
           "date"        => date,
           "description" => (description || "").gsub("\n", " "),
         })
-        body = Utils::FrontmatterScanner.strip_frontmatter(archetype_content)
-        front = archetype_content.byte_slice(0, archetype_content.bytesize - body.bytesize)
-        if schema && front.starts_with?("+++")
-          front = omit_empty_archetype_fields(front, schema, description.nil?, tags.empty?)
+        bom = archetype_content.starts_with?('\uFEFF') ? "\uFEFF" : ""
+        clean = Utils::TextUtils.strip_bom(archetype_content)
+        body = Utils::FrontmatterScanner.strip_frontmatter(clean)
+        front = clean.byte_slice(0, clean.bytesize - body.bytesize)
+        omit_description = description.nil? && schema.try(&.fields.any?(&.name.==("description")))
+        omit_tags = tags.empty? && schema.try(&.fields.any?(&.name.==("tags")))
+        if front.starts_with?("+++")
+          front = omit_empty_archetype_fields(front, !!omit_description, !!omit_tags) if omit_description || omit_tags
         end
-        fill_placeholders(front, front_values) + fill_placeholders(body, body_values)
+        rendered = bom + fill_placeholders(front, front_values) + fill_placeholders(body, body_values)
+        return rendered unless (omit_description || omit_tags) && (front.starts_with?("---") || front.starts_with?('{'))
+        return rendered unless (omit_description && front.includes?("description")) || (omit_tags && front.includes?("tags"))
+
+        # Resolve the template once with distinct values to identify whole
+        # root fields. Literal empty values and nested metadata are authored.
+        marker = "hwaro-option-#{Random::Secure.hex(16)}"
+        probe = front_values.dup
+        probe["description"] = marker if omit_description
+        probe["tags"] = %(["#{marker}"]) if omit_tags
+        NewContentSchema.omit_archetype_option_placeholders(rendered, fill_placeholders(front, probe), marker)
       end
 
       # The shipped TOML archetypes contain optional template fields.
       # Omit their empty substitutions where the schema defines the field.
       # Limit the edit to root assignments before any TOML table, and leave
       # multiline templates to the regular interpolation path.
-      private def omit_empty_archetype_fields(front, schema, no_description, no_tags) : String
+      private def omit_empty_archetype_fields(front : String, omit_description : Bool, omit_tags : Bool) : String
         return front if Content::FrontMatterSchema::TOML_MULTILINE_DELIMITERS.any? { |marker| front.includes?(marker) }
 
         root_end = front.index(/^[ \t]*\[/m) || front.size
         root = front[0, root_end]
-        if no_description && schema.fields.any? { |field| field.name == "description" }
+        if omit_description
           root = root.gsub(/^[ \t]*description[ \t]*=[ \t]*"\{\{(?: description |description)\}\}"[ \t]*\r?\n/m, "")
         end
-        if no_tags && schema.fields.any? { |field| field.name == "tags" }
+        if omit_tags
           root = root.gsub(/^[ \t]*tags[ \t]*=[ \t]*\{\{(?: tags |tags)\}\}[ \t]*\r?\n/m, "")
         end
         root + front[root_end..]

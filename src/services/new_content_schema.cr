@@ -36,6 +36,29 @@ module Hwaro
         end
       end
 
+      def omit_archetype_option_placeholders(source : String, marked_front : String, marker : String) : String
+        return source unless detected = Utils::FrontmatterScanner.detect(marked_front)
+        dialect, block = detected
+        marked = case dialect
+                 when :yaml then YAML.parse(block)
+                 when :json then JSON.parse(block)
+                 else            return source
+                 end
+        return source unless marked.as_h?
+        keys = [] of String
+        keys << "description" if marked["description"]?.try(&.as_s?) == marker
+        tags = marked["tags"]?.try(&.as_a?)
+        keys << "tags" if tags && tags.size == 1 && tags.first.as_s? == marker
+        return source if keys.empty?
+
+        edit_front_matter(source, "archetype", dialect) do |root|
+          keys.each { |key| root.delete(YAML::Any.new(key)) }
+        end
+      rescue YAML::ParseException | JSON::ParseException
+        # The normal parser reports errors using the actual rendered source.
+        source
+      end
+
       private def apply_rule(config, rule, path, relative, language, source, raw_fields, prompt) : String
         fields = rule.fields.to_h { |field| {field.name, field} }
         declared = Content::FrontMatterSchema.declared_keys(config)
@@ -113,12 +136,18 @@ module Hwaro
       end
 
       private def write_fields(source, edits, config, path, taxonomy_names) : String
+        edit_front_matter(source, path, default_dialect(config)) do |root|
+          edits.each { |field, value| set_field(root, field, value, path, taxonomy_names) }
+        end
+      end
+
+      private def edit_front_matter(source : String, path : String, fallback : Symbol, & : Hash(YAML::Any, YAML::Any) ->) : String
         clean = Utils::TextUtils.strip_bom(source)
         bom = source.starts_with?('\uFEFF') ? "\uFEFF" : ""
         scanner = Utils::FrontmatterScanner
         detected = scanner.detect(clean)
         detected = nil if detected && detected[0] == :yaml && !scanner.yaml_front_matter?(detected[1])
-        dialect, block = detected || {default_dialect(config), ""}
+        dialect, block = detected || {fallback, ""}
         body = detected ? body_after_front_matter(clean, dialect) : clean
         document = case dialect
                    when :toml then Utils::FrontmatterWriter.toml_to_yaml_any(TOML::Any.new(TOML.parse_for_frontmatter_edit(block)), preserve_times: true)
@@ -126,12 +155,14 @@ module Hwaro
                    else            YAML.parse_for_frontmatter_edit(block)
                    end
         root = document.as_h? || {} of YAML::Any => YAML::Any
-        edits.each { |field, value| set_field(root, field, value, path, taxonomy_names) }
+        yield root
         document = YAML::Any.new(root)
         bom + case dialect
         when :toml then "+++\n#{Utils::FrontmatterWriter::TomlBuilder.new(preserve_times: true).build_inline(document)}+++\n#{body}"
         when :json then "#{document.to_json}\n#{body}"
-        else            "#{serialize_yaml(document)}---\n#{body}"
+        else
+          front = root.empty? ? "---\n" : serialize_yaml(document)
+          "#{front}---\n#{body}"
         end
       rescue ex : JSON::Error
         raise field_error("#{path}: cannot write JSON front matter: #{ex.message}")

@@ -659,6 +659,59 @@ describe "schema-aware creation metadata preservation" do
     end
   end
 
+  it "uses schema defaults for option placeholders in YAML and JSON archetypes" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", <<-TOML)
+          [[content.schema]]
+          sections = ["posts"]
+          [content.schema.fields.description]
+          type = "string"
+          min = 4
+          default = "Default description"
+          [content.schema.fields.tags]
+          type = "array"
+          default = ["notes"]
+          TOML
+        Dir.mkdir("archetypes")
+        {
+          "yaml" => %(---\ndescription: "{{ description }}"\ntags: {{ tags }}\nextra:\n  description: "{{ description }}"\n---\n),
+          "json" => %({"description":"{{ description }}","tags":{{ tags }},"extra":{"description":"{{ description }}"}}\n),
+        }.each do |format, template|
+          File.write("archetypes/posts.md", template + "\n# {{ title }}\n")
+          Hwaro::CLI::Commands::NewCommand.new.run(["posts/#{format}"])
+          source = File.read("content/posts/#{format}.md")
+          parsed = Hwaro::Processor::Markdown.parse(source)
+          parsed[:description].should eq("Default description")
+          parsed[:tags].should eq(["notes"])
+          parsed[:extra]["description"].should eq("")
+          source.should contain("# #{format.capitalize}")
+          Hwaro::Utils::FrontmatterScanner.detect(source).not_nil![0].to_s.should eq(format)
+        end
+
+        yaml_fields = %(---\ndescription: "{{ description }}"\ntags: {{ tags }}\n---\n)
+        File.write("archetypes/posts.md", yaml_fields + "\nBlank header body.\n")
+        Hwaro::CLI::Commands::NewCommand.new.run(["posts/blank-header"])
+        blank_header = File.read("content/posts/blank-header.md")
+        Hwaro::Utils::FrontmatterScanner.detect(blank_header).not_nil![0].should eq(:yaml)
+        Hwaro::Processor::Markdown.parse(blank_header)[:description].should eq("Default description")
+        Hwaro::Utils::FrontmatterScanner.strip_frontmatter(blank_header).strip.should eq("Blank header body.")
+
+        File.write("archetypes/posts.md", "\uFEFF" + yaml_fields + "\nBOM body.\n")
+        Hwaro::CLI::Commands::NewCommand.new.run(["posts/bom-header"])
+        bom_header = File.read("content/posts/bom-header.md")
+        bom_header.starts_with?('\uFEFF').should be_true
+        Hwaro::Processor::Markdown.parse(bom_header)[:description].should eq("Default description")
+
+        File.write("archetypes/posts.md", %({"description":"","tags":[]}\n))
+        expect_raises(Hwaro::HwaroError, /length 0 is less than the minimum 4/) do
+          Hwaro::CLI::Commands::NewCommand.new.run(["posts/empty-description"])
+        end
+        File.exists?("content/posts/empty-description.md").should be_false
+      end
+    end
+  end
+
   it "preserves a file created while waiting for a schema answer" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
