@@ -286,6 +286,15 @@ module Hwaro
         end
       end
 
+      # A directory component named index.md is where copy mode would have
+      # written a page's Markdown. Publishing a file underneath it has to
+      # replace that file with a directory.
+      private def copied_markdown_source_directory?(path : String) : Bool
+        parts = Path[path].parts
+        return false if parts.size < 2
+        parts[0..-2].any? { |part| part.compare("index.md", case_insensitive: true) == 0 }
+      end
+
       # The strategy the watcher will actually run: the changeset's own choice,
       # escalated to a full rebuild when the cheap paths can't be trusted.
       #
@@ -308,10 +317,13 @@ module Hwaro
         return :full if @builder.config.try { |config| !config.outputs.print_sections.empty? }
 
         # Routes, pagination and bundle outputs can claim copied source paths.
+        # A new file published under that copy (static/blog/index.md/note.txt
+        # while public/blog/index.md is still the copied source) has to take
+        # the full build too: the cheap copy mkdirs through the file and fails.
         if (source = @builder.config.try(&.markdown_source)) && source.enabled && !source.repository_mode?
           return :full unless changeset.modified_content.empty? && changeset.modified_templates.empty?
           asset_changes = changeset.modified_static + changeset.modified_content_files
-          return :full if asset_changes.any? { |path| @builder.asset_bundle_source?(path, output_component: "index.md") }
+          return :full if asset_changes.any? { |path| copied_markdown_source_directory?(path) || @builder.asset_bundle_source?(path, output_component: "index.md") }
         end
 
         unless Dir.exists?(output_dir)
