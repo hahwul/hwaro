@@ -104,7 +104,7 @@ In an interactive terminal, the command asks for missing required fields and off
 hwaro new posts/hello --field author="Mina Kim" --field status=review --field extra.rating=4
 ```
 
-Use the field name as declared, including `extra.` when present. Use `true` or `false` for booleans, plain text for strings and dates, and JSON for arrays and tables (for example, `--field 'tags=["release","docs"]'` for a declared `tags` field). An explicit `--field` value overrides the same field supplied by the archetype. For a configured taxonomy, an explicit array field also overrides any existing entry for that taxonomy under `[taxonomies]` in the archetype.
+Use the field name as declared, including `extra.` when present. Use `true` or `false` for booleans, plain text for strings and dates, and JSON for arrays and tables (for example, `--field 'tags=["release","docs"]'` for a declared `tags` field). An explicit `--field` value overrides the same field supplied by the archetype. For `categories` and configured taxonomies, an explicit array field also overrides any existing entry for that taxonomy under `[taxonomies]` in the archetype.
 
 When `hwaro new` writes schema fields into TOML or YAML front matter, it preserves date-only values, local date-times, and explicit offsets from the archetype.
 
