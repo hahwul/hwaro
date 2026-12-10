@@ -241,9 +241,9 @@ module Hwaro
           root[key] = encoded
         end
 
-        # Build gives nested taxonomy arrays precedence over bare arrays.
-        # Keep existing declarations in sync so the edit reaches the page.
-        if field.extra_key.nil? && field.type == "array" && taxonomy_names.includes?(name)
+        # Nested taxonomy arrays win over bare arrays for categories even
+        # when the site doesn't generate category pages.
+        if field.extra_key.nil? && field.type == "array" && (name == "categories" || taxonomy_names.includes?(name))
           taxonomy_key = YAML::Any.new("taxonomies")
           if (taxonomies = root[taxonomy_key]?.try(&.as_h?)) && taxonomies.has_key?(key)
             updated = taxonomies.dup

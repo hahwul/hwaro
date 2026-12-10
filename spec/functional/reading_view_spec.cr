@@ -70,6 +70,31 @@ describe "section reading views" do
     end
   end
 
+  it "keeps form and datalist references within their own chapter" do
+    config = BASIC_CONFIG + "\n[outputs]\nprint_sections = [\"guide\"]\n"
+    body = <<-HTML
+      <form id="settings"></form>
+      <datalist id="sizes"><option value="Small"></datalist>
+      <input form="settings" list="sizes">
+      <input form="layout-form" list="layout-sizes">
+      HTML
+    pages = {
+      "guide/_index.md" => %(+++\ntitle = "Guide"\n+++\nIntro.),
+      "guide/first.md"  => %(+++\ntitle = "First"\n+++\n#{body}),
+      "guide/second.md" => %(+++\ntitle = "Second"\n+++\n#{body}),
+    }
+    build_site(config, pages) do |_, _|
+      reading = File.read("public/guide/print.html")
+      (2..3).each do |chapter|
+        reading.should contain(%(id="chapter-#{chapter}-settings"))
+        reading.should contain(%(id="chapter-#{chapter}-sizes"))
+        reading.should contain(%(<input form="chapter-#{chapter}-settings" list="chapter-#{chapter}-sizes">))
+      end
+      reading.should contain(%(<input form="layout-form" list="layout-sizes">))
+      File.read("public/guide/first/index.html").should contain(%(<input form="settings" list="sizes">))
+    end
+  end
+
   it "omits a reading route claimed by a configured asset bundle" do
     config = BASIC_CONFIG + <<-TOML
 

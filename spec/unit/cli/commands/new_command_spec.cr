@@ -417,20 +417,28 @@ describe "hwaro new with a content schema" do
           sections = ["posts"]
           [content.schema.fields.genres]
           type = "array"
+          [content.schema.fields.categories]
+          type = "array"
           TOML
         Dir.mkdir("archetypes")
         File.write("archetypes/posts.md", <<-MD)
           +++
           [taxonomies]
           genres = ["fiction"]
+          categories = ["original"]
           topics = ["books"]
           +++
           MD
 
-        Hwaro::CLI::Commands::NewCommand.new.run(["posts/note", "--field", %q(genres=["history"])])
+        Hwaro::CLI::Commands::NewCommand.new.run([
+          "posts/note",
+          "--field", %q(genres=["history"]),
+          "--field", %q(categories=["updated"]),
+        ])
 
         parsed = Hwaro::Processor::Markdown.parse(File.read("content/posts/note.md"))
         parsed[:taxonomies]["genres"].should eq(["history"])
+        parsed[:taxonomies]["categories"].should eq(["updated"])
         parsed[:taxonomies]["topics"].should eq(["books"])
       end
     end
