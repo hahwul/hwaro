@@ -6,7 +6,7 @@ shards:
 
   baked_file_system:
     git: https://github.com/ralsina/baked_file_system.git
-    version: 0.10.0+git.commit.beb373124c7a235cfb9cd94e36849d8168eaa04b
+    version: 0.11.2+git.commit.11e3ec9fb7c4472e2edfb6a22d4fd3cfd5dc19d5
 
   base58:
     git: https://github.com/crystal-china/base58.cr.git
@@ -22,7 +22,7 @@ shards:
 
   docopt:
     git: https://github.com/ralsina/docopt.cr.git
-    version: 0.3.1
+    version: 1.5.0
 
   emoji:
     git: https://github.com/veelenga/emoji.cr.git

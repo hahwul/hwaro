@@ -6,8 +6,8 @@
   };
   "baked_file_system" = {
     url = "https://github.com/ralsina/baked_file_system.git";
-    rev = "beb373124c7a235cfb9cd94e36849d8168eaa04b";
-    sha256 = "1vlh7fm8kadk601yynayrmkbi5bgnh7d7jmzh5c0gql3ygq0za3r";
+    rev = "11e3ec9fb7c4472e2edfb6a22d4fd3cfd5dc19d5";
+    sha256 = "0dwi8dxwqxqr909s6c1d0qp3ia4842pg8w3930vgrl1wqink7mj9";
   };
   "base58" = {
     url = "https://github.com/crystal-china/base58.cr.git";
@@ -26,8 +26,8 @@
   };
   "docopt" = {
     url = "https://github.com/ralsina/docopt.cr.git";
-    rev = "v0.3.1";
-    sha256 = "01kxavr5i6f4xvxhi4kxq8cn0ilq47hz2rybiqx2p20qani31gag";
+    rev = "v1.5.0";
+    sha256 = "15vbwz7zckd6nh4n9scnlj286h97dvhji1np7wmys649cjh5gdm3";
   };
   "emoji" = {
     url = "https://github.com/veelenga/emoji.cr.git";
