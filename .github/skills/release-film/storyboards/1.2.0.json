@@ -1,0 +1,60 @@
+{
+  "version": "v1.2.0",
+  "url": "hwaro.hahwul.com",
+  "tempo": 100,
+  "scenes": [
+    {
+      "start": 0,
+      "kind": "intro",
+      "title": ["From preview", "to publish."],
+      "detail": "What’s new in Hwaro",
+      "cues": [0.12, 0.48, 1.2]
+    },
+    {
+      "start": 3,
+      "kind": "preview",
+      "title": ["Preview a scheduled release."],
+      "frames": [
+        {"id": "before", "label": "Before publication", "at": "2030-06-14T09:00:00Z"},
+        {"id": "after", "label": "At publication", "at": "2030-06-15T09:00:00Z"}
+      ],
+      "reveal": 2.4,
+      "cues": [0, 0.6, 2.4]
+    },
+    {
+      "start": 9,
+      "kind": "redirects",
+      "title": ["Catch broken", "redirects."],
+      "terminals": ["redirectMissing", "redirectFixed"],
+      "reveal": 2.4,
+      "cues": [0, 0.6, 2.4]
+    },
+    {
+      "start": 15,
+      "kind": "deploy",
+      "title": ["Build, then publish."],
+      "caption": "Preview both steps with --dry-run",
+      "targets": [
+        {"label": "GitHub Pages", "terminal": "github"},
+        {"label": "Codeberg Pages", "terminal": "codeberg"}
+      ],
+      "reveal": 2.4,
+      "cues": [0, 0.6, 2.4]
+    },
+    {
+      "start": 21.6,
+      "kind": "also",
+      "title": ["Also in v1.2.0"],
+      "items": ["HTML accessibility checks", "Single-page print views", "Markdown source links"],
+      "cues": [0, 0.36, 0.72]
+    },
+    {
+      "start": 24.6,
+      "kind": "end",
+      "title": ["Hwaro", "v1.2.0"],
+      "detail": "Docs and installation",
+      "cues": [0, 0.36]
+    }
+  ],
+  "duration": 27.6
+}

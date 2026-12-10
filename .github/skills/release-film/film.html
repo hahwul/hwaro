@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Hwaro release film</title>
+<style>
+@font-face{font-family:Geist;src:url(/brand/fonts/GeistVF.woff2);font-weight:100 900}
+@font-face{font-family:Mono;src:url(/brand/fonts/GeistMonoVF.woff2);font-weight:100 900}
+@font-face{font-family:Silkscreen;src:url(/brand/fonts/Silkscreen-Regular.woff2)}
+:root{--base:#08080b;--ink:#f7eeec;--muted:#b5a5a7;--ember:#ffa28f;--edge:#544048;--ok:#b8dfb0}
+*{box-sizing:border-box}
+html,body{margin:0;overflow:hidden;background:var(--base);color:var(--ink);font-family:Geist,sans-serif}
+#frame{position:relative;width:100vw;height:100vh;overflow:hidden}
+#hearth,#veil{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated}
+#veil{z-index:4}
+.furniture{position:absolute;z-index:3;inset:53px 98px auto;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:13px;font-size:36px;font-weight:650;letter-spacing:-.055em}
+.brand img{width:49px;image-rendering:pixelated;filter:brightness(1.28)}
+.version{font:24px/1 Mono,monospace;color:var(--ember)}
+#story-progress{position:absolute;left:98px;right:98px;bottom:54px;height:2px;background:#443037;z-index:3}
+#story-progress b{width:100%;height:100%;display:block;transform-origin:left;background:var(--ember)}
+.scene{position:absolute;z-index:1;inset:151px 98px 105px;display:none}
+.scene.on{display:block}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{letter-spacing:-.067em;line-height:.99}
+h1{font-size:162px;font-weight:720}
+h2{font-size:87px;font-weight:690}
+h1 span,h2 span{display:block}
+h1 span+span,h2 span+span{color:var(--ember)}
+.pixel{font:25px/1.1 Silkscreen,monospace;letter-spacing:.07em;color:var(--ember)}
+.detail{font-size:35px;line-height:1.25;color:var(--muted)}
+.open .copy{position:absolute;left:0;top:170px}
+.open .pixel,.end .pixel{margin-bottom:24px}
+.open h1{margin-left:-8px}
+.open .mark,.end .mark{position:absolute;image-rendering:pixelated;filter:brightness(1.44)}
+.open .mark{width:604px;right:74px;top:76px}
+.hero-rule{height:7px;background:var(--ember);width:190px;margin-top:49px;transform-origin:left}
+.preview .compare{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:33px;margin-top:33px}
+.elapsed{position:absolute;left:calc(50% + 18px);right:0;top:91px;padding-left:86px;pointer-events:none;transform-origin:left}
+.elapsed b{display:block;font:640 148px/.95 Mono,monospace;letter-spacing:-.085em;color:var(--ember)}
+.elapsed p{font:25px/1.2 Silkscreen,monospace;color:var(--muted);margin-top:23px}
+.panel{border:1px solid var(--edge);background:#120e13;overflow:hidden}
+.panel-label{height:57px;padding:0 25px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--edge);color:var(--muted);font:23px/1 Mono,monospace}
+.panel-label b{color:var(--ink);font-weight:610}
+.panel-label .dot{display:inline-block;width:10px;height:10px;margin-right:14px;background:var(--ember)}
+.preview img{display:block;width:100%;height:auto}
+.preview .panel{position:relative}
+.preview .panel:last-child{border-color:#975a50}
+.panel .readline{position:absolute;pointer-events:none;left:37px;right:37px;height:52px;border:2px solid #b25445;top:319px;background:#ea7f621c}
+.command{font:27px/1.25 Mono,monospace;color:var(--ink)}
+.command b{color:var(--ember);margin-right:13px}
+.preview-bar{display:flex;justify-content:space-between;align-items:center;gap:24px;margin-top:22px}
+.preview-bar .detail{font-size:29px}
+.redirects .copy{position:absolute;left:0;top:41px}
+.redirects h2{font-size:105px}
+.counter{position:absolute;left:0;top:320px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:27px;color:var(--ember)}
+.counter.clean{color:var(--ok)}
+.counter b{font:640 204px/.94 Mono,monospace;letter-spacing:-.09em;margin-left:-10px}
+.counter p{color:inherit;font:25px/1.25 Silkscreen,monospace;max-width:200px}
+.audit{position:absolute;right:0;top:113px;width:59%}
+.audit .panel-label,.target .panel-label{justify-content:flex-start;gap:13px}
+.audit .panel-label{font-size:22px}
+.audit .terminal{min-height:325px}
+.terminal{padding:30px 30px 24px;white-space:pre-wrap;overflow-wrap:anywhere;font:27px/1.46 Mono,monospace;color:#e1ccce}
+.terminal .command{margin-bottom:19px;font-weight:630}
+.terminal .line{margin:0 0 4px}
+.terminal .finding{color:var(--ember)}
+.terminal .clean{color:var(--ok)}
+.audit .explain{margin-top:24px;font-size:30px}
+.stack{position:relative}
+.stack .outcome{position:absolute;inset:0}
+.deploy .header-row{display:flex;justify-content:space-between;align-items:end;gap:30px}
+.deploy .caption{font-size:28px;color:var(--muted)}
+.flow{display:grid;grid-template-columns:1fr 80px 1fr;align-items:center;gap:18px;margin:37px 0}
+.flow span{display:flex;align-items:center;justify-content:center;color:var(--ember);font-size:44px}
+.flow div{border:1px solid #8b564b;padding:21px 27px;background:#1b1217;}
+.flow strong{font-size:39px;font-weight:630;letter-spacing:-.05em}
+.targets{display:grid;grid-template-columns:1fr 1fr;gap:33px}
+.target .panel-label{padding:0 24px}
+.target .terminal{min-height:277px;padding:23px 24px}
+.target .command{font-size:26px}
+.target .line{font-size:24px}
+.also{inset-inline:185px}
+.also h2{margin-top:115px}
+.list{margin-top:36px}
+.list p{display:flex;align-items:center;gap:22px;border-top:1px solid #6c4547;padding:25px 0;font-size:44px;font-weight:630;letter-spacing:-.05em}
+.list b{width:11px;height:11px;background:var(--ember)}
+.end .copy{position:absolute;left:0;top:105px}
+.end h1{font-size:185px}
+.end .mark{width:542px;right:117px;top:68px}
+.end .detail{margin-top:30px}
+.link{display:inline-block;border:1px solid #885750;margin-top:20px;padding:14px 22px;font:29px/1.15 Mono,monospace;background:#22171a}
+</style>
+<div id="frame">
+  <canvas id="hearth" width="1920" height="1080"></canvas>
+  <header class="furniture"><div class="brand"><img src="/brand/hwaro.png" alt="">Hwaro</div><div class="version"></div></header>
+  <main id="scenes"></main>
+  <div id="story-progress"><b></b></div>
+  <canvas id="veil" width="1920" height="1080"></canvas>
+</div>
+<script>
+const add = (host, tag, cls, value) => {
+  const el = document.createElement(tag);
+  el.className = cls;
+  if (value != null) el.textContent = value;
+  host.append(el);
+  return el;
+};
+const title = (host, tag, lines) => {
+  const head = add(host, tag, '');
+  return lines.map(line => add(head, 'span', '', line));
+};
+const chrome = (host, label, detail) => {
+  const panel = add(host, 'div', 'panel');
+  const bar = add(panel, 'div', 'panel-label');
+  const name = add(bar, 'b', '');
+  add(name, 'i', 'dot');
+  name.append(label);
+  if (detail) add(bar, 'span', '', detail);
+  return panel;
+};
+const command = (host, text) => {
+  const el = add(host, 'p', 'command');
+  add(el, 'b', '', '$');
+  el.append(text);
+  return el;
+};
+const terminal = (host, record) => {
+  const box = add(host, 'div', 'terminal');
+  command(box, record.command);
+  for (const line of record.output.split('\n')) {
+    const tone = line.startsWith('error') ? ' finding' : line === '0 redirect findings' ? ' clean' : '';
+    add(box, 'p', 'line' + tone, line);
+  }
+  return box;
+};
+const clamp = value => Math.max(0, Math.min(1, value));
+const ease = t => 1 - (1 - clamp(t)) ** 3;
+const progress = (t, from, duration) => ease((t - from) / duration);
+const move = (node, p, dx = 0, dy = 0, scale = 1) => {
+  node.style.opacity = p;
+  node.style.transform = `translate(${dx * (1 - p)}px, ${dy * (1 - p)}px) scale(${1 - (1 - p) * (1 - scale)})`;
+};
+const cut = (t, cue, a, b) => {
+  const swap = cue + .13;
+  const out = progress(t, cue, .13);
+  a.style.opacity = 1 - out;
+  a.style.transform = `translateY(${-20 * out}px)`;
+  move(b, progress(t, swap, .34), 0, 29);
+  a.style.visibility = t >= swap ? 'hidden' : 'visible';
+  b.style.visibility = t < swap ? 'hidden' : 'visible';
+};
+function hero(section, scene, end, url) {
+  const copy = add(section, 'div', 'copy');
+  const label = add(copy, 'p', 'pixel', scene.detail);
+  const lines = title(copy, 'h1', scene.title);
+  const rule = end ? add(copy, 'p', 'link', url) : add(copy, 'div', 'hero-rule');
+  const mark = add(section, 'img', 'mark');
+  mark.src = '/brand/hwaro.png';
+  mark.alt = '';
+  return t => {
+    move(mark, progress(t, .05, .75), 110, 0, .72);
+    move(label, progress(t, .08, .45), 0, 24);
+    lines.forEach((line, index) => move(line, progress(t, .1 + index * .26, .53), 0, 70));
+    const p = progress(t, .53, .58);
+    if (end) move(rule, p, 0, 43);
+    else rule.style.transform = `scaleX(${p})`;
+  };
+}
+function preview(section, scene) {
+  const heading = title(section, 'h2', scene.title)[0];
+  const compare = add(section, 'div', 'compare');
+  const panels = [];
+  const highlights = [];
+  for (const frame of scene.frames) {
+    const panel = chrome(compare, frame.label, frame.at.slice(5, 10) + ' · 09:00 UTC');
+    const img = add(panel, 'img', '');
+    img.src = '/capture/' + frame.id + '.png';
+    img.alt = '';
+    panels.push(panel);
+    highlights.push(add(panel, 'div', 'readline'));
+  }
+  const bar = add(section, 'div', 'preview-bar');
+  const cmd = command(bar, 'hwaro build --at ' + scene.frames[0].at);
+  const caption = add(bar, 'p', 'detail');
+  const elapsed = add(compare, 'div', 'elapsed');
+  const hours = (Date.parse(scene.frames[1].at) - Date.parse(scene.frames[0].at)) / 3_600_000;
+  add(elapsed, 'b', '', hours + 'h');
+  add(elapsed, 'p', '', 'Between the two builds');
+  return t => {
+    move(heading, progress(t, .04, .47), 0, 56);
+    move(panels[0], progress(t, .24, .48), -85, 0, .97);
+    move(panels[1], progress(t, scene.reveal, .58), 140, 0, .93);
+    move(bar, progress(t, .42, .45), 0, 20);
+    const elapsedOut = progress(t, scene.reveal - .24, .24);
+    move(elapsed, progress(t, .65, .45) * (1 - elapsedOut), 40, 0, .9);
+    const after = t >= scene.reveal;
+    const word = 'hwaro build --at ' + scene.frames[Number(after)].at;
+    if (cmd.lastChild.textContent !== word) cmd.lastChild.textContent = word;
+    caption.textContent = after ? 'The scheduled entry appears' : 'Preview the site at a specific time';
+    highlights[0].style.opacity = progress(t, .82, .38) * (after ? .4 : 1);
+    highlights[1].style.opacity = progress(t, scene.reveal + .35, .4);
+  };
+}
+function redirects(section, scene, captures) {
+  const copy = add(section, 'div', 'copy');
+  const lines = title(copy, 'h2', scene.title);
+  const counter = add(section, 'div', 'counter');
+  const count = add(counter, 'b', '');
+  add(counter, 'p', '', 'redirect findings');
+  const right = add(section, 'div', 'audit');
+  const box = chrome(right, 'Terminal');
+  const stack = add(box, 'div', 'stack');
+  const records = scene.terminals.map(key => captures[key]);
+  const counts = records.map(record => record.output.match(/(\d+) redirect findings/)[1]);
+  terminal(stack, records[0]);
+  terminal(add(stack, 'div', 'outcome'), records[1]);
+  const [first, second] = stack.children;
+  const explain = add(right, 'p', 'detail explain', '');
+  return t => {
+    lines.forEach((line, i) => move(line, progress(t, .06 + i * .13, .47), 0, 67));
+    move(right, progress(t, .11, .56), 110, 0, .92);
+    cut(t, scene.reveal, first, second);
+    const fixed = t >= scene.reveal + .16;
+    count.textContent = counts[Number(fixed)].padStart(2, '0');
+    counter.classList.toggle('clean', fixed);
+    move(counter, progress(t, fixed ? scene.reveal + .16 : .34, .45), 0, 40, .86);
+    explain.textContent = fixed ? 'Run the check again after fixing the target.' : 'The report names the missing target.';
+  };
+}
+function deploy(section, scene, captures) {
+  const heading = add(section, 'div', 'header-row');
+  title(heading, 'h2', scene.title);
+  add(heading, 'p', 'caption', scene.caption);
+  const flow = add(section, 'div', 'flow');
+  const build = add(flow, 'div', '');
+  add(build, 'strong', '', 'Build site');
+  const arrow = add(flow, 'span', '', '→');
+  const publish = add(flow, 'div', '');
+  add(publish, 'strong', '', 'Publish to a Pages branch');
+  const targets = add(section, 'div', 'targets');
+  const windows = [];
+  for (const item of scene.targets) {
+    const target = add(targets, 'div', 'target');
+    terminal(chrome(target, item.label), captures[item.terminal]);
+    windows.push(target);
+  }
+  return t => {
+    move(heading, progress(t, .04, .46), 0, 58);
+    move(build, progress(t, .18, .49), -100);
+    move(arrow, progress(t, .35, .34), -50);
+    move(publish, progress(t, .45, .44), -85);
+    move(windows[0], progress(t, .58, .5), -85, 32);
+    move(windows[1], progress(t, scene.reveal, .58), 120, 32);
+  };
+}
+function also(section, scene) {
+  const [heading] = title(section, 'h2', scene.title);
+  const list = add(section, 'div', 'list');
+  const rows = scene.items.map(text => {
+    const row = add(list, 'p', '');
+    add(row, 'b', '');
+    row.append(text);
+    return row;
+  });
+  return t => {
+    move(heading, progress(t, .05, .44), 0, 56);
+    rows.forEach((row, i) => move(row, progress(t, .19 + i * .24, .49), 105, 0));
+  };
+}
+
+const pixelColors = ['#0a090c', '#21111a', '#341922', '#56262e', '#853b40', '#ba554e', '#ef836b'];
+function hash(x, y) {
+  return ((Math.imul(x + 271, 1597334677) ^ Math.imul(y + 481, 3812015801)) >>> 0) / 4294967296;
+}
+function embers(context, warm, time) {
+  const size = 16;
+  context.clearRect(0, 0, 1920, 1080);
+  for (let x = 0; x < 120; x++) {
+    const offset = (x - (warm ? 88 : 121)) / 72;
+    const mound = Math.max(0, 1 - offset * offset);
+    const ridge = .49 + .18 * Math.sin(x * .22 + time * 2.4);
+    for (let y = 24; y < 68; y++) {
+      const noise = hash(x + Math.floor(time * 15), y);
+      const heat = (mound * (ridge + .31 * noise) - (68 - y) * .044) * (warm ? 1 : .53);
+      const ink = Math.floor(heat * 7.8 + (noise - .5) * 1.08);
+      if (ink < 1) continue;
+      context.fillStyle = pixelColors[Math.min(ink, pixelColors.length - 1)];
+      context.fillRect(x * size, y * size, size - 2, size - 2);
+    }
+  }
+}
+function wipe(context, t, into, out) {
+  context.clearRect(0, 0, 1920, 1080);
+  const amount = into ? 1 - t / .25 : out;
+  if (amount <= 0) return;
+  for (let y = 0; y < 45; y++) {
+    for (let x = 0; x < 80; x++) {
+      const rate = .7 * (x / 79) + .12 * (y / 44) + .12 * hash(x, y);
+      if ((into ? 1 - rate : rate) >= amount) continue;
+      context.fillStyle = (into ? 1 - rate : rate) + .085 > amount ? '#9a514d' : '#23131a';
+      context.fillRect(x * 24, y * 24, 24, 24);
+    }
+  }
+}
+
+window.ready = Promise.all([
+  fetch('/storyboard').then(response => response.json()),
+  fetch('/capture/terminal.json').then(response => response.json())
+]).then(async ([board, captures]) => {
+  document.querySelector('.version').textContent = board.version;
+  const bar = document.querySelector('#story-progress b');
+  const stage = document.getElementById('scenes');
+  const hearth = document.getElementById('hearth').getContext('2d');
+  const veil = document.getElementById('veil').getContext('2d');
+  const shots = board.scenes.map(scene => {
+    const node = add(stage, 'section', 'scene ' + (scene.kind === 'intro' ? 'open' : scene.kind));
+    const act = {
+      intro: () => hero(node, scene, false, board.url),
+      end: () => hero(node, scene, true, board.url),
+      preview: () => preview(node, scene),
+      redirects: () => redirects(node, scene, captures),
+      deploy: () => deploy(node, scene, captures),
+      also: () => also(node, scene),
+    }[scene.kind]();
+    return {node, act};
+  });
+  await Promise.all(Array.from(document.images, image => image.decode()));
+  await Promise.all([document.fonts.load('27px Mono'), document.fonts.load('25px Silkscreen'), document.fonts.load('690 100px Geist')]);
+
+  let previous = -1;
+  let fieldTick = -1;
+  window.seek = time => {
+    const index = board.scenes.findLastIndex(scene => scene.start <= time);
+    const scene = board.scenes[index];
+    const age = time - scene.start;
+    const until = (board.scenes[index + 1]?.start ?? Infinity) - time;
+    if (index !== previous) {
+      shots.forEach(({node}, i) => node.classList.toggle('on', index === i));
+      previous = index;
+    }
+    shots[index].act(age);
+    bar.style.transform = `scaleX(${time / board.duration})`;
+    const tick = Math.floor(time * 9);
+    if (tick !== fieldTick) {
+      embers(hearth, scene.kind === 'intro' || scene.kind === 'end', tick / 9);
+      fieldTick = tick;
+    }
+    wipe(veil, age, index > 0 && age < .25, Math.max(0, 1 - until / .22));
+  };
+  window.seek(0);
+});
+</script>
+</html>
