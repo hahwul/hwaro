@@ -2,7 +2,7 @@ require "../spec_helper"
 require "../../src/core/build/builder"
 
 describe "security policy cache migration" do
-  it "re-renders pages from a cache written before the privacy policy change" do
+  it "re-renders pages from a cache written under the previous security policy" do
     config = <<-TOML
       title = "Cache Policy"
       base_url = "https://example.com"
@@ -26,7 +26,7 @@ describe "security policy cache migration" do
 
           cache_path = ".hwaro_cache.json"
           cache = Hwaro::Core::Build::CacheData.from_json(File.read(cache_path))
-          cache.metadata.config_hash = cache.metadata.config_hash.sub(/-security-policy:1\z/, "")
+          cache.metadata.config_hash = cache.metadata.config_hash.sub("-security-policy:2", "-security-policy:1")
           File.write(cache_path, cache.to_json)
           File.write("public/index.html", "stale cached page")
         end

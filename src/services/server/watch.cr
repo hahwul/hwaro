@@ -760,7 +760,8 @@ module Hwaro
         end
         return unless racy_now || same || render_dependency || digest_watched?(file)
 
-        file_digest(file)
+        return if target && !Utils::PathUtils.publishable_project_path?(target, File.realpath(Dir.current))
+        file_digest(target || file)
       end
 
       # Streamed digest of a file's bytes, nil when it can't be read

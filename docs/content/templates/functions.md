@@ -246,7 +246,7 @@ Load external data files (JSON, TOML, YAML, CSV):
 
 **Supported Formats:**
 
-The extension in `path` selects the format, including when a symlink points to a file with a different extension.
+The extension in `path` selects the format, including when a symlink points to a file with a different extension. `load_data()` returns `none` for protected targets such as `.git/`, `.hwaro/`, and private dotenv files.
 
 | Extension | Format |
 |-----------|--------|

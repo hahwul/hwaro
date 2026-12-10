@@ -177,7 +177,8 @@ module Hwaro::Core::Build::Phases::Render
       path = key[Content::Processors::TemplateEngine::FILE_READ_PREFIX.size..]
       begin
         now = Time.utc.to_unix_ms
-        resolved = File.realpath(path)
+        resolved = Utils::PathUtils.publishable_project_source(path, Dir.current)
+        return "<absent>" unless resolved
         info = File.info?(resolved)
         return "<absent>" unless info && info.file?
         target_hash = Digest::MD5.hexdigest(resolved)

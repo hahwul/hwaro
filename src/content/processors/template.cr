@@ -753,9 +753,8 @@ module Hwaro
             format = TemplateEngine.data_format(path)
 
             begin
-              # Restrict file access to the project directory (cwd)
-              # to prevent reading arbitrary files via malicious templates.
-              # Resolve symlinks BEFORE boundary check to prevent TOCTOU attacks.
+              # Check the resolved target so the read never follows the
+              # project-relative symlink a second time.
               project_root = File.realpath(Dir.current)
               resolved = File.expand_path(path, project_root)
               # Recorded before the existence check: a page rendered while the
@@ -770,9 +769,8 @@ module Hwaro
                 nil
               end
 
-              is_file = resolved &&
-                        Hwaro::Utils::PathUtils.within?(resolved, project_root) &&
-                        (info = File.info?(resolved)) && info.file?
+              publishable = resolved && Hwaro::Utils::PathUtils.publishable_project_path?(resolved, project_root)
+              is_file = resolved && publishable && (info = File.info?(resolved)) && info.file?
               if is_file && format.nil?
                 warn_load_data_once(path, "has an unsupported file type (supported: .json, .toml, .yaml, .yml, .csv)")
               elsif resolved && format && is_file && info
@@ -796,8 +794,8 @@ module Hwaro
                     {parsed || Crinja::Value.new(nil), digest}
                   end
                 end
-              elsif resolved && !Hwaro::Utils::PathUtils.within?(resolved, project_root)
-                warn_load_data_once(path, "resolves outside the project directory and is refused")
+              elsif resolved && !publishable
+                warn_load_data_once(path, "resolves to a protected or out-of-project file and is refused")
               else
                 warn_load_data_once(path, "is not a file (paths resolve against the project root)")
               end

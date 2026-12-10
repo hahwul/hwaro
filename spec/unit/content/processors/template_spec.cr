@@ -411,6 +411,20 @@ describe Hwaro::Content::Processors::TemplateEngine do
       end
     end
 
+    it "load_data returns none for a protected project file" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p(".hwaro")
+          File.write(".hwaro/internal.json", %({"value":"internal fixture"}))
+          File.write("menu.json", %({"value":"ordinary fixture"}))
+          File.symlink(".hwaro/internal.json", "internal.json")
+
+          render_crinja(%({{ load_data("internal.json") | tojson }}|{{ load_data("menu.json").value }}))
+            .should eq("null|ordinary fixture")
+        end
+      end
+    end
+
     it "load_data reads a data file that starts with a UTF-8 BOM, like site.data" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do

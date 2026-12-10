@@ -4,6 +4,23 @@ require "../../../src/content/processors/filters/i18n_filter"
 
 describe Hwaro::Content::I18n do
   describe ".load_translations" do
+    it "filters protected files and loads ordinary project-local links" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p(["i18n", ".hwaro", "shared"])
+          File.write(".hwaro/internal.toml", %(label = "internal fixture"))
+          File.write("shared/messages.toml", %(label = "ordinary fixture"))
+          File.symlink("../.hwaro/internal.toml", "i18n/en.toml")
+          File.symlink("../shared/messages.toml", "i18n/ko.toml")
+          config = Hwaro::Models::Config.new
+          config.languages = {"ko" => Hwaro::Models::LanguageConfig.new("ko")}
+
+          translations = Hwaro::Content::I18n.load_translations("i18n", config)
+          translations.should eq({"ko" => {"label" => "ordinary fixture"}})
+        end
+      end
+    end
+
     it "does not read translation symlinks outside the project" do
       Dir.mktmpdir do |dir|
         Dir.mktmpdir do |outside|

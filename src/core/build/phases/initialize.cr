@@ -188,9 +188,9 @@ module Hwaro::Core::Build::Phases::Initialize
         # download that embedded an internal address in a transition prefix.
         # Sites with privacy off keep the previous checksum.
         config_hash = "#{config_hash}-privacy-tunnels:1" if config.privacy.enabled
-        # Rebuild once after the protected-source and SVG publishing defaults
-        # change, even when the source and Hwaro::VERSION have not moved.
-        config_hash = "#{config_hash}-security-policy:1"
+        # Rebuild once when the protected-source policy changes, even when
+        # the source and Hwaro::VERSION have not moved.
+        config_hash = "#{config_hash}-security-policy:2"
         # Refresh cached feed self links and sitemap indexes when the output
         # filename needs URL encoding. Other sites keep their warm cache.
         filenames = [config.feeds.filename, config.sitemap.filename]
@@ -1195,7 +1195,8 @@ module Hwaro::Core::Build::Phases::Initialize
   private def compute_disk_data_hash : String
     return "" unless Dir.exists?("data") || Dir.exists?("i18n")
 
-    paths = [] of String
+    paths = [] of {String, String}
+    project = Dir.current
     # i18n translations feed every localized string the same way data files
     # feed templates — an i18n edit must invalidate cached pages too, or
     # `build --cache` ships stale translations while `serve` (which watches
@@ -1205,19 +1206,22 @@ module Hwaro::Core::Build::Phases::Initialize
       # Regular files only: a FIFO would block `File.read` below forever.
       # `readable_file?` is not used because the loaders warn about the same
       # dangling links, and this digest runs only under `--cache`.
-      paths << path if (File.info?(path).try(&.file?) rescue false) && Utils::PathUtils.resolves_within?(path, Dir.current)
+      next unless (File.info?(path).try(&.file?) rescue false)
+      if resolved = Utils::PathUtils.publishable_project_source(path, project)
+        paths << {path, resolved}
+      end
     end
     return "" if paths.empty?
 
     digest = Digest::MD5.new
-    paths.sort!.each do |path|
+    paths.sort!.each do |path, resolved|
       # Length-prefixed (see DigestUtils) so adjacent path/content pairs
       # can't collide across boundaries.
       # An unreadable file is skipped with a warning by the data and i18n
       # loaders; leave it out of the digest the same way instead of aborting
       # `build --cache`. It re-enters the digest once it becomes readable.
       content = begin
-        File.read(path)
+        File.read(resolved)
       rescue IO::Error
         next
       end

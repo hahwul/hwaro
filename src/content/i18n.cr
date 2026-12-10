@@ -34,13 +34,14 @@ module Hwaro
             next
           end
           next unless is_file
-          unless Utils::PathUtils.resolves_within?(path, project_root)
-            Logger.warn "Skipping i18n file outside the project: #{path}"
+          resolved = Utils::PathUtils.publishable_project_source(path, project_root)
+          unless resolved
+            Logger.warn "Skipping i18n file with a protected or out-of-project target: #{path}"
             next
           end
 
           begin
-            data = TOML.parse(Utils::TextUtils.strip_bom(File.read(path)))
+            data = TOML.parse(Utils::TextUtils.strip_bom(File.read(resolved)))
             flat = {} of String => String
             flatten_toml(data, "", flat)
             translations[code] = flat
