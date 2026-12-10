@@ -7,9 +7,9 @@ sort_by = "weight"
 
 ## What is Hwaro?
 
-Hwaro is a lightweight and fast static site generator (SSG) written in [Crystal](https://crystal-lang.org). It processes Markdown content with TOML, YAML, or JSON front matter and Jinja2-compatible templates (Crinja) to build high-performance static sites.
+Hwaro is a static site generator written in [Crystal](https://crystal-lang.org). It builds HTML from Markdown with TOML, YAML, or JSON front matter and Jinja2-compatible templates rendered by Crinja.
 
-Hwaro is designed to help you **build your own website without relying on pre-made themes**. Instead of picking a theme and tweaking it, you craft your templates and styles from scratch, giving you full control over every aspect of your site. With parallel builds, incremental caching, and a dev server with live reload, Hwaro keeps the development experience fast and smooth.
+You can write your own templates and CSS or start from a scaffold. Hwaro supports parallel builds and incremental caching. The development server reloads the browser as you edit.
 
 ## Quick Start
 
@@ -29,6 +29,6 @@ Open `http://localhost:3000` to preview your site.
 
 ## Why "Hwaro"?
 
-Hwaro (화로) is the Korean word for **Furnace**, and the same name Minecraft uses in its Korean localization. In the game, the Furnace is an essential tool that transforms raw materials into useful items. Hwaro plays the same role for static sites: feed in your content, and it turns out a complete website.
+Hwaro (화로) means “furnace” in Korean. It is also the name of the Furnace block in the Korean version of Minecraft.
 
 ![Hwaro in Minecraft](/images/hwaro-minecraft.webp)

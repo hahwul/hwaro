@@ -5,7 +5,8 @@ weight = 2
 toc = true
 +++
 
-Hwaro's template system centers on three core types: **Site**, **Section**, and **Page**. This page is a **template-side reference** for all properties and variables you can use when building templates. For how to write content and set front matter fields, see [Writing](/writing/).
+Templates can read site, section, and page data through the properties
+listed here. For front matter fields and content files, see [Writing](/writing/).
 
 ## Hierarchy
 

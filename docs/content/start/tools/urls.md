@@ -6,7 +6,10 @@ weight = 9
 
 List every URL `hwaro build` would publish, without rendering a template or writing a file. Use it to review URL changes before a deploy, or to compare routes between two commits in CI.
 
-The list comes from the build itself: the command runs the build's read, parse and transform phases, then asks the same code that writes each file what it would write. Drafts, future-dated and expired pages, `slug` / `path`, `[permalinks]`, language prefixes, documentation versions, `[[content.generate]]` pages and output-path collisions are all resolved exactly as in a build, and the warnings a build prints about them (a duplicate output path, a refused alias) appear on stderr.
+The command uses the build’s rules for drafts, future-dated and expired
+pages, `slug` and `path`, `[permalinks]`, language prefixes, documentation
+versions, `[[content.generate]]` pages, and output path conflicts. Warnings
+such as duplicate output paths and rejected aliases go to stderr.
 
 ```bash
 # One URL per line, sorted

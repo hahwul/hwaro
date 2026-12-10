@@ -5,7 +5,7 @@ weight = 4
 sort_by = "weight"
 +++
 
-Hwaro ships with a broad set of built-in features, and no plugins are required. All features are configured through `config.toml` and work out of the box once enabled.
+Hwaro includes the features below. Their individual guides show how to configure them in `config.toml`.
 
 ## At a Glance
 

@@ -5,7 +5,7 @@ weight = 4
 toc = true
 +++
 
-Hwaro는 AI/LLM 크롤러에게 안내와 콘텐츠를 제공하는 `llms.txt`와 `llms-full.txt` 파일을 생성할 수 있습니다. 웹사이트를 대규모 언어 모델이 다루기 쉽게 만들기 위해 떠오르고 있는 [llms.txt 표준](https://llmstxt.org/)의 일부입니다.
+Hwaro는 [llms.txt 형식](https://llmstxt.org/)으로 대규모 언어 모델(LLM)이 읽을 파일을 생성할 수 있습니다. `llms.txt`에는 페이지 링크 목록을, `llms-full.txt`에는 페이지의 마크다운 본문을 담습니다.
 
 ## 설정
 

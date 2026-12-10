@@ -5,15 +5,14 @@ weight = 1
 toc = true
 +++
 
-Hwaro ships two [Agent Skills](https://github.com/hahwul/hwaro/tree/main/skills),
-self-contained `SKILL.md` files that teach a skill-aware AI agent how to work
-with Hwaro. Once installed, the agent loads the relevant skill automatically
-when it detects a Hwaro task.
+Hwaro provides two [agent skills](https://github.com/hahwul/hwaro/tree/main/skills).
+After installation, compatible agents use each skill’s `SKILL.md` when it
+matches the task.
 
-| Skill | What it teaches |
+| Skill | What it covers |
 |-------|-----------------|
 | **`hwaro`** | Operating the CLI: scaffolding (`init`), content (`new`), preview (`serve`), production builds (`build`), and the `doctor`/`tool`/`deploy` subcommands. Emphasizes the agent-safe output contract: `--json`, `--quiet`, `NO_COLOR`, and the classified `HWARO_E_*` error/exit codes, plus safe `config.toml` and Crinja template edits. |
-| **`hwaro-design`** | Designing and restyling a site. It **reads your brief, declares a one-line Design Read, and sets three design dials** (asking questions only when your intent is ambiguous), then produces distinctive, production-grade design within Hwaro's Crinja templates and CSS-variable token system, under a strict anti-slop discipline and a mechanical pre-flight check that filter out generic AI aesthetics. |
+| **`hwaro-design`** | Guides agents through a brief, a one-line design direction, and choices about layout variation, motion, and visual density. It covers Crinja templates, CSS variables, and checks for issues such as repeated layouts and overflowing headings. |
 
 ## Install with `npx skills`
 

@@ -230,12 +230,10 @@ Setting `[highlight] line_numbers = true` turns line numbers on for
 *every* fenced code block with a language; a per-block `{linenos=false}`
 opts back out.
 
-Hidden lines keep consuming their physical line numbers, so with
-`linenos=true` the gutter shows a **gap** where lines were elided,
-unlike Zola, which renumbers the remaining lines. This keeps the
-documented invariant that `hl_lines` and `linenostart` always target the
-block's physical lines, hidden or not (highlighting a hidden line is
-simply a no-op).
+Hidden lines still count toward line numbering. With `linenos=true`,
+visible line numbers skip the hidden lines. `hl_lines` counts from the
+first line in the original block, and `linenostart` only changes the
+displayed numbers. Highlighting a hidden line has no visible effect.
 
 Only `mode = "server"` actually removes hidden lines from the HTML. In
 client mode `hide_lines` is presentational-only metadata (an inert

@@ -1,11 +1,11 @@
 +++
 title = "첫 사이트 만들기"
-description = "5분 만에 첫 Hwaro 사이트 만들기"
+description = "Hwaro로 블로그를 만들고 미리 보기"
 weight = 2
 toc = true
 +++
 
-5분 만에 첫 Hwaro 사이트를 만듭니다.
+이 가이드에서는 블로그 스캐폴드로 사이트를 만들고 로컬에서 미리 봅니다.
 
 ## 1. 프로젝트 생성
 
@@ -24,17 +24,17 @@ cd my-site
 | `docs` | 사이드바와 이전/다음 페이지 이동이 있는 문서 |
 | `book` | 챕터, 이전/다음 이동, 키보드 단축키가 있는 책 |
 
-모든 스캐폴드는 CSS `light-dark()` 쌍 위에 만든 하나의 디자인 토큰 시스템을
-공유하므로, 별도 설정 없이 읽는 사람의 OS 색상 모드(라이트/다크)를 그대로 따라갑니다. 스타일이 있는 스캐폴드에는 헤더에 테마 전환
-버튼도 들어 있습니다. auto → light → dark 순으로 순환하고, 선택을
-`localStorage`에 저장하며, 첫 페인트 전에 적용하기 때문에 화면이 번쩍이지
-않습니다. 한 가지 모드로 고정하려면(다크 전용 사이트 등) 생성된
-`css/style.css` 끝에 `:root { color-scheme: dark; }`를 추가합니다.
+스캐폴드는 CSS `light-dark()`로 독자의 시스템 색상 모드를 따릅니다.
+스타일이 포함된 스캐폴드에서는 헤더 버튼으로 자동, 라이트, 다크 모드를
+차례로 선택할 수 있습니다. 브라우저는 선택한 모드를 `localStorage`에
+저장하고 화면을 그리기 전에 적용합니다. 사이트 전체를 다크 모드로
+고정하려면 생성된 `css/style.css` 끝에 `:root { color-scheme: dark; }`를
+추가합니다.
 
-스캐폴드에는 몇 가지 모던한 요소도 들어 있습니다. 반투명 고정 헤더, 페이지
-사이의 네이티브 크로스 문서 뷰 전환, 그리고 (블로그 글과 책 페이지의) CSS
-전용 읽기 진행 표시선입니다. 모두 구형 브라우저에서는 자연스럽게 꺼지고,
-모든 애니메이션은 `prefers-reduced-motion`을 존중합니다.
+스타일이 포함된 스캐폴드에는 반투명 고정 헤더가 있습니다. 지원하는
+브라우저에서는 페이지를 이동할 때 뷰 전환 효과가 적용됩니다. 블로그 글과
+책의 각 장에서는 CSS로 읽기 진행률을 표시합니다. 애니메이션에는 독자의
+`prefers-reduced-motion` 설정을 반영합니다.
 
 {% preview_gallery() %}
 <a class="preview-item" href="/images/scaffolds/scaffold-simple.png" target="_blank" rel="noopener"><img src="/images/scaffolds/scaffold-simple.png" alt="simple 스캐폴드" width="1280" height="800" loading="lazy"><div class="preview-label"><code>simple</code> — 랜딩 페이지, 소규모 사이트</div></a>
@@ -44,7 +44,7 @@ cd my-site
 <a class="preview-item" href="/images/scaffolds/scaffold-book.png" target="_blank" rel="noopener"><img src="/images/scaffolds/scaffold-book.png" alt="book 스캐폴드" width="1280" height="800" loading="lazy"><div class="preview-label"><code>book</code> — 챕터가 있는 책</div></a>
 {% end %}
 
-> **팁:** 더 완성된 출발점이 필요하면 바로 쓸 수 있는 보일러플레이트 모음인 [Hwaro Examples](https://examples.hwaro.hahwul.com/)를 살펴보세요.
+사이트 예제를 가져다 쓰려면 [Hwaro Examples](https://examples.hwaro.hahwul.com/)를 참고합니다.
 
 ## 2. 개발 서버 시작
 

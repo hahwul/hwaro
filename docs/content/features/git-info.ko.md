@@ -1,14 +1,17 @@
 +++
 title = "Git 메타데이터"
-description = "각 페이지의 커밋 이력을 page.git으로 노출하고 lastmod를 유도"
+description = "Git 커밋 정보를 템플릿과 페이지 날짜에 사용"
 weight = 12
 +++
 
-빌드마다 각 콘텐츠 파일의 커밋 이력을 한 번 읽어 템플릿과 SEO 출력에 노출합니다. Hugo의 `enableGitInfo`와 같은 기능입니다. `[git]`을 켜면 프론트 매터에 `updated`가 없는 페이지는 최신 커밋 시각을 받으므로 사이트맵 `<lastmod>`, 피드 `<updated>`, JSON-LD `dateModified`가 파일이 실제로 바뀐 시점을 반영합니다.
+Hwaro는 Hugo의 `enableGitInfo`처럼 빌드할 때 콘텐츠 파일의 Git 이력을 읽습니다.
+`[git]`과 `use_lastmod`를 켜면 프론트 매터에 `updated`가 없는 페이지에 최신
+커밋의 작성 시각을 사용합니다. 이 시각은 사이트맵의 `<lastmod>`, 피드의
+`<updated>`, JSON-LD의 `dateModified`에 반영됩니다.
 
 ## 설정
 
-`config.toml`에서 옵트인합니다.
+`config.toml`에서 Git 메타데이터 수집을 켭니다.
 
 ```toml
 [git]

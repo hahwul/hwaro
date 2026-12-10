@@ -19,11 +19,17 @@ This generates static files in `public/`. You can optionally minify output:
 hwaro build --minify
 ```
 
-This performs conservative optimization: HTML comments are removed, whitespace inside and between tags is collapsed, and JSON/XML whitespace is compacted. Whitespace-sensitive elements (`<pre>`, `<code>`, `<script>`, `<style>`, …) and content structure are preserved. See the [CLI Reference](/start/cli/#build) for details.
+`--minify` removes HTML comments and reduces whitespace in HTML, JSON, and XML.
+It preserves the content structure and whitespace in elements such as
+`<pre>`, `<code>`, `<script>`, and `<style>`. See the
+[CLI Reference](/start/cli/#build) for details.
 
 Everything in `static/` is copied into `public/` and deployed, including hidden dot-paths such as `.well-known/security.txt` and `.domains`, identically for cold and `--cache`/incremental builds. Common OS/editor/VCS cruft (`.DS_Store`, `.git/`, …) is filtered out automatically; see [Static Files](/start/config/#static-files) to tune it.
 
-> **Never deploy `hwaro serve` output.** The dev server builds into its own `.hwaro/serve/` directory (leaving `public/` untouched) with its dev `base_url` (e.g. `http://127.0.0.1:3000`) baked into every link, and stamps that directory with a `.hwaro-dev` marker. `hwaro deploy` refuses any source directory carrying the marker; if you hit that error, run `hwaro build` and deploy the freshly built output instead.
+> **Run `hwaro build` before deploying.** `hwaro serve` writes to `.hwaro/serve/`
+> using a development `base_url` such as `http://127.0.0.1:3000`.
+> `hwaro deploy` rejects directories with the `.hwaro-dev` marker that
+> `hwaro serve` creates. Deploy the files built by `hwaro build` in `public/`.
 
 ## General Steps
 

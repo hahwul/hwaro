@@ -5,9 +5,13 @@ weight = 5
 toc = true
 +++
 
-Archetypes are content templates that define default front matter and content structure for new pages. When you create content with `hwaro new`, archetypes provide consistent starting points.
+When you run `hwaro new`, an archetype supplies the new page’s front matter
+and starting content.
 
-`hwaro init` ships a starter `archetypes/default.md` (and scaffold-specific archetypes like `posts.md` for the blog scaffold) so `hwaro new` picks up front matter (TOML by default, with YAML and JSON also supported) with a `description` field out of the box. Edit or extend them to match your site's conventions.
+`hwaro init` creates `archetypes/default.md`. Some scaffolds add their own
+archetypes, such as the blog scaffold’s `posts.md`. The default front matter
+uses TOML and includes a `description` field. You can edit the templates
+and use YAML or JSON front matter as well.
 
 ## Overview
 

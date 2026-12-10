@@ -5,14 +5,12 @@ weight = 6
 sort_by = "weight"
 +++
 
-Hwaro is built to play well with the rest of your toolchain, especially AI
-coding agents. The classified error codes, `--json` output, and `AGENTS.md`
-generation all exist so an agent can drive Hwaro reliably.
-
-This section collects drop-in integrations.
+Coding agents can read structured output with `--json` and identify failures
+by their error codes. Run `hwaro tool agents-md` to generate an `AGENTS.md`
+with instructions for the project.
 
 ## In This Section
 
 - **[Agent Skills](/integrations/skills/)** — installable `SKILL.md` files that
-  teach Claude Code, Cursor, OpenCode, Codex, and other skill-aware agents how
-  to operate the Hwaro CLI and how to design great Hwaro sites.
+  give Claude Code, Cursor, OpenCode, Codex, and other compatible agents
+  instructions for using the Hwaro CLI and designing sites.

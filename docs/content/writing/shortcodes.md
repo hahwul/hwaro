@@ -36,7 +36,8 @@ Block shortcodes support two closer styles:
   {% alert(type="info") %}...{% endalert %}
   ```
 
-**We strongly recommend named closers** (`{% endNAME %}`) for any non-trivial content. They make your Markdown much easier to read and maintain, especially when mixing multiple shortcodes or using deep nesting.
+Use a named closer such as `{% endNAME %}` to show which shortcode ends
+where, especially when nesting several shortcodes.
 
 To keep shortcode syntax literal in a Markdown page outside a code fence, wrap
 it in a raw block. The `{% raw %}` and `{% endraw %}` markers remain visible in

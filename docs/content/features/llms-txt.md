@@ -5,7 +5,9 @@ weight = 4
 toc = true
 +++
 
-Hwaro can generate `llms.txt` and `llms-full.txt` files that provide instructions and content for AI/LLM crawlers. This is part of the emerging [llms.txt standard](https://llmstxt.org/) for making websites more accessible to large language models.
+Hwaro can generate files for large language models (LLMs) using the
+[llms.txt format](https://llmstxt.org/). `llms.txt` lists links to pages.
+`llms-full.txt` includes their Markdown content.
 
 ## Configuration
 

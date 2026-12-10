@@ -5,10 +5,10 @@ weight = 22
 toc = true
 +++
 
-`[[data.remote]]` fetches an HTTP(S) payload into `site.data` before templates
-render. It fits a JSON API, a small headless CMS endpoint, or another
-single-request source: templates stay offline and every network dependency is
-declared in `config.toml`.
+`[[data.remote]]` fetches data from an HTTP(S) endpoint before Hwaro
+renders templates. Declare each endpoint in `config.toml`, then read its
+response from `site.data` in a template. Use this for sources that can be
+fetched with a single GET request.
 
 For data committed with the site, use files in `data/` instead. Remote and
 local data have the same template interface, so moving a key between them does

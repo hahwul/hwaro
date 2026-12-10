@@ -1,14 +1,18 @@
 +++
 title = "Git Metadata"
-description = "Expose each page's commit history as page.git and derive lastmod from it"
+description = "Use Git commit metadata in templates and to set page dates"
 weight = 12
 +++
 
-Read each content file's commit history once per build and expose it to templates and SEO outputs, like Hugo's `enableGitInfo`. With `[git]` enabled, a page that has no `updated` in its front matter gets one from its latest commit, so sitemap `<lastmod>`, feed `<updated>`, and JSON-LD `dateModified` reflect when the file really changed.
+Hwaro reads the Git history of each content file at build time, much like
+Hugo’s `enableGitInfo`. When `[git]` and `use_lastmod` are enabled, Hwaro
+uses the latest commit’s author date for pages with no `updated` in front
+matter. That date appears in the sitemap’s `<lastmod>`, the feed’s
+`<updated>`, and JSON-LD’s `dateModified`.
 
 ## Configuration
 
-Opt in via `config.toml`:
+Enable Git metadata in `config.toml`.
 
 ```toml
 [git]

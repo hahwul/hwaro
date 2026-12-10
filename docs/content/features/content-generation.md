@@ -1,13 +1,13 @@
 +++
 title = "Content Generation"
-description = "Materialize site.data records into real pages with [[content.generate]]"
+description = "Generate pages from site.data records with [[content.generate]]"
 weight = 23
 toc = true
 +++
 
-`[[content.generate]]` turns each record of a `site.data` array (a local `data/` file or a [remote data source](/features/remote-data/)) into a real content page. Point a rule at an array of records, say which fields become the slug, title and body, and every record builds into a page.
+`[[content.generate]]` creates one page for each record in a `site.data` array. The array can come from a local `data/` file or a [remote data source](/features/remote-data/). In each rule, choose the array and map its fields to the page slug, title, and body.
 
-Generated pages are **first-class content**: they join the build at the same point authored files do, so section listings, `[permalinks]` patterns, taxonomies, feeds, the search index, the sitemap, OG images and output formats all apply to them exactly as they do to files in `content/`. Combined with `[[data.remote]]`, this builds an entire section from a headless CMS or any JSON API, with no files committed and no scripts.
+Section listings, `[permalinks]` patterns, taxonomies, feeds, search indexing, sitemaps, OG images, and output formats apply to generated pages just as they do to files in `content/`. With `[[data.remote]]`, you can build a section directly from a headless CMS or JSON API.
 
 ## Quick Start
 
