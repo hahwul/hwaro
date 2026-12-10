@@ -33,6 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: alpine:latest
+    env:
+      APK_REPO_DEST: /home/builder/packages
     steps:
       - name: Install build tools
         run: |
@@ -116,31 +118,27 @@ jobs:
       - name: Build .apk package
         run: |
           cd /home/builder/hwaro
-          sudo -u builder -H CARCH=${{ matrix.arch }} abuild -F checksum
-          sudo -u builder -H CARCH=${{ matrix.arch }} abuild -Fr
+          sudo -u builder -H CARCH=${{ matrix.arch }} abuild -F -P "$APK_REPO_DEST" checksum
+          sudo -u builder -H CARCH=${{ matrix.arch }} abuild -Fr -P "$APK_REPO_DEST"
 
       - name: Copy artifacts
         run: |
           mkdir -p output
-          # abuild emits hwaro-${VERSION}-r${pkgrel}.apk without arch in the
-          # filename, so rename it to include the arch and avoid x86_64 /
-          # aarch64 jobs overwriting each other on the GitHub Release.
-          for src in $(find /home/builder/packages -name "*.apk" ! -name "APKINDEX*"); do
-            cp "$src" "output/hwaro-${{ env.VERSION }}-${{ matrix.arch }}.apk"
-          done
-          ls -la output/
+          # Include the architecture in the release asset name so matrix jobs
+          # upload distinct files.
+          cp "$APK_REPO_DEST/builder/${{ matrix.arch }}/hwaro-${PKGVER}-r0.apk" \
+            "output/hwaro-${VERSION}-${{ matrix.arch }}.apk"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v6
         with:
           name: hwaro-${{ env.VERSION }}-${{ matrix.arch }}.apk
           path: output/*.apk
+          if-no-files-found: error
 
       - name: Upload .apk to Release
         if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.upload_to_release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for f in output/*.apk; do
-            gh release upload "v${{ env.VERSION }}" "$f" --clobber
-          done
+          gh release upload "v${VERSION}" "output/hwaro-${VERSION}-${{ matrix.arch }}.apk" --clobber
