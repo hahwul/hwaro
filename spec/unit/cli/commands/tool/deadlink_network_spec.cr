@@ -1,10 +1,8 @@
 require "../../../../spec_helper"
 
-# check-links against a misbehaving peer. The loopback host is whitelisted in
-# the SSRF cache so the in-process server can be reached.
 class Hwaro::CLI::Commands::Tool::DeadlinkCommand
   def network_check_for_test(url : String, timeout_seconds : Int32) : {Int32, String?}
-    @private_host_cache["127.0.0.1"] = false
+    @public_addresses["fixture.invalid"] = ["127.0.0.1"]
     check_external_url(url, timeout_seconds)
   end
 end
@@ -32,6 +30,20 @@ private def with_raw_peer(script : TCPSocket, String ->, & : Int32 ->)
 end
 
 describe "check-links external peers" do
+  it "connects to the checked address and sends the requested authority" do
+    requests = Channel(String).new(1)
+    peer = ->(client : TCPSocket, request : String) do
+      requests.send(request)
+      client << "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+      nil
+    end
+    with_raw_peer(peer) do |port|
+      command = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new
+      command.network_check_for_test("http://fixture.invalid:#{port}/", 1).should eq({200, nil})
+      requests.receive.should contain("Host: fixture.invalid:#{port}\r\n")
+    end
+  end
+
   it "bounds a peer that trickles response headers inside the read timeout" do
     peer = ->(client : TCPSocket, _request : String) do
       client << "HTTP/1.1 200 OK\r\n"
@@ -43,7 +55,7 @@ describe "check-links external peers" do
     end
     with_raw_peer(peer) do |port|
       started = Time.instant
-      status, error = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new.network_check_for_test("http://127.0.0.1:#{port}/", 1)
+      status, error = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new.network_check_for_test("http://fixture.invalid:#{port}/", 1)
       status.should eq(-1)
       error.to_s.should contain("timed out")
       (Time.instant - started).should be < 5.seconds
@@ -62,7 +74,7 @@ describe "check-links external peers" do
     end
     with_raw_peer(peer) do |port|
       started = Time.instant
-      status, _error = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new.network_check_for_test("http://127.0.0.1:#{port}/", 1)
+      status, _error = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new.network_check_for_test("http://fixture.invalid:#{port}/", 1)
       status.should eq(200)
       (Time.instant - started).should be < 5.seconds
     end

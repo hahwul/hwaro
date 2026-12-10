@@ -726,6 +726,29 @@ describe Hwaro::Core::Build::Phases::Initialize do
   end
 
   describe "#load_data_files" do
+    it "keeps protected project files out of site.data and the data digest" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p(["data", ".hwaro", "shared"])
+          File.write(".hwaro/internal.json", %({"value":"internal fixture"}))
+          File.write("shared/menu.json", %({"value":"ordinary fixture"}))
+          File.symlink("../.hwaro/internal.json", "data/internal.json")
+          File.symlink("../shared/menu.json", "data/menu.json")
+
+          builder = Hwaro::Core::Build::Builder.new
+          site = Hwaro::Models::Site.new(Hwaro::Models::Config.new)
+          builder.test_load_data_files(site)
+
+          site.data.keys.should eq(["menu"])
+          digest = builder.test_compute_disk_data_hash
+          File.write(".hwaro/internal.json", %({"value":"updated fixture"}))
+          builder.test_compute_disk_data_hash.should eq(digest)
+          File.write("shared/menu.json", %({"value":"updated menu"}))
+          builder.test_compute_disk_data_hash.should_not eq(digest)
+        end
+      end
+    end
+
     it "does not read data symlinks outside the project" do
       Dir.mktmpdir do |dir|
         Dir.mktmpdir do |outside|

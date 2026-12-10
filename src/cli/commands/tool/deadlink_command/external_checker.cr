@@ -93,32 +93,39 @@ module Hwaro
               # Int64 math: an absurd-but-accepted --timeout must not
               # overflow Int32 here and flip every link to "dead".
               deadline = Time.instant + (timeout_seconds.to_i64 * 3).seconds
+              request_timeout = timeout_seconds.seconds
 
               loop do
+                attempt_deadline = Math.min(deadline, Time.instant + request_timeout)
+                scheme = current_uri.scheme.try(&.downcase)
+                host = current_uri.hostname.presence
+                unless host && scheme.in?("http", "https")
+                  return {-1, "URL must be absolute HTTP(S)"}
+                end
+                if (port = current_uri.port) && !port.in?(1..65535)
+                  return {-1, "URL port out of range"}
+                end
+                remaining = attempt_deadline - Time.instant
+                raise IO::TimeoutError.new("timed out") unless remaining.positive?
+
                 # `hostname`, not `host`: an IPv6 literal's `host` keeps its
-                # brackets (`[::1]`), which no resolver accepts — the lookup
-                # failed, read as "not private", and the client then
-                # connected to the loopback address the guard exists to keep
-                # out of reach.
-                host = current_uri.hostname
-                # Non-ASCII (IDN) hosts are punycoded for DNS/connection;
-                # the original URL is kept for reporting.
-                connect_host = host ? ascii_host(host) : nil
-                if connect_host && private_host?(connect_host)
+                # brackets, which the resolver does not accept.
+                connect_host = ascii_host(host)
+                addresses = public_addresses(connect_host, remaining)
+                unless addresses
                   error_message = "Skipped: private/internal address"
                   response_status = -1
                   break
                 end
 
                 request_uri = current_uri
-                if host && connect_host && connect_host != host
+                if connect_host != host
                   request_uri = current_uri.dup
                   request_uri.host = connect_host
                 end
 
-                client = HTTP::Client.new(request_uri)
-                client.connect_timeout = timeout_seconds.seconds
-                client.read_timeout = timeout_seconds.seconds
+                client = Core::Build::RemoteFetch.pinned_client(request_uri, addresses, attempt_deadline - Time.instant,
+                  connect_timeout: request_timeout, read_timeout: request_timeout)
 
                 begin
                   headers = HTTP::Headers{"User-Agent" => "hwaro-link-checker/1.0"}
@@ -127,7 +134,7 @@ module Hwaro
                   # budget bounds a peer that trickles bytes inside the read
                   # timeout (which only bounds one read).
                   target = Core::Build::RemoteFetch.request_target(request_uri)
-                  status_code, location = Core::Build::RemoteFetch.with_deadline(client, timeout_seconds.seconds, "timed out") do
+                  status_code, location = Core::Build::RemoteFetch.with_deadline(client, attempt_deadline - Time.instant, "timed out") do
                     read = ->(res : HTTP::Client::Response) { {res.status_code, res.headers["Location"]?} }
                     method == "HEAD" ? client.head(target, headers: headers, &read) : client.get(target, headers: headers, &read)
                   end
@@ -195,27 +202,24 @@ module Hwaro
             host
           end
 
-          # Check if a hostname resolves to a private/internal IP address (SSRF protection).
-          private def private_host?(host : String) : Bool
-            @private_host_cache_mutex.synchronize do
-              if @private_host_cache.has_key?(host)
-                return @private_host_cache[host]
-              end
+          # Keep the vetted addresses themselves so the client never resolves
+          # the hostname a second time. A cached nil records a refused host.
+          private def public_addresses(host : String, timeout : Time::Span) : Array(String)?
+            host = host.downcase
+            @public_addresses_mutex.synchronize do
+              return @public_addresses[host] if @public_addresses.has_key?(host)
             end
-            result = resolve_private_host?(host)
-            @private_host_cache_mutex.synchronize { @private_host_cache[host] = result }
-            result
+            addresses = resolve_public_addresses(host, timeout)
+            @public_addresses_mutex.synchronize { @public_addresses[host] = addresses }
           end
 
-          private def resolve_private_host?(host : String) : Bool
-            return true if host == "localhost" || host.ends_with?(".local") || host.ends_with?(".internal")
+          private def resolve_public_addresses(host : String, timeout : Time::Span) : Array(String)?
+            name = host.rchop('.')
+            return if name == "localhost" || name.ends_with?(".local") || name.ends_with?(".internal")
 
-            begin
-              addrs = Socket::Addrinfo.resolve(host, 80, type: Socket::Type::STREAM)
-              addrs.any? { |addr| private_ip_address?(addr.ip_address) }
-            rescue Socket::Error
-              false
-            end
+            addresses = Socket::Addrinfo.tcp(host, 0, timeout: timeout).map(&.ip_address)
+            return if addresses.empty? || addresses.any? { |ip| private_ip_address?(ip) }
+            addresses.map(&.address).uniq!
           end
 
           # Same classifier as a privacy-mode fetch. The stdlib predicates miss

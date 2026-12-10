@@ -365,9 +365,22 @@ module Hwaro
       # Publishing follows symlinks, so check the resolved target as well as
       # the project boundary before exposing a source file in site output.
       def publishable_project_source?(path : String, root : String) : Bool
+        !publishable_project_source(path, root).nil?
+      end
+
+      # Return the checked path so callers can read it without following the
+      # original symlink again.
+      def publishable_project_source(path : String, root : String) : String?
         real_path = File.realpath(path)
         real_root = File.realpath(root)
-        relative = relative_path(real_path, real_root)
+        real_path if publishable_project_path?(real_path, real_root)
+      rescue File::Error
+        nil
+      end
+
+      # Both arguments are already resolved by the caller.
+      def publishable_project_path?(path : String, root : String) : Bool
+        relative = relative_path(path, root)
         return false unless relative
 
         relative.split(/[\/\\]/).none? do |part|
@@ -376,8 +389,6 @@ module Hwaro
             ((name == ".env" || name.starts_with?(".env.")) &&
               !name.in?(".env.example", ".env.sample", ".env.template"))
         end
-      rescue File::Error
-        false
       end
 
       # True when `path` is `root` or lies under it. Both must already be in

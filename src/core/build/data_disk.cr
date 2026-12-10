@@ -43,7 +43,8 @@ module Hwaro
           root = Node.new
           return root unless Dir.exists?("data")
 
-          entries = [] of {Array(String), String, String}
+          entries = [] of {Array(String), String, String, String}
+          project = Dir.current
           # Every file, the extension matched case-insensitively here: the
           # glob's `*.{json,…}` is case-sensitive, so `data/Team.JSON` was
           # dropped from site.data without a word.
@@ -51,21 +52,22 @@ module Hwaro
             next unless EXTENSIONS.includes?(File.extname(path).downcase)
             # Skips directories and FIFOs (a FIFO would block `File.read`).
             next unless Services::ContentWalk.readable_file?(path)
-            unless Utils::PathUtils.resolves_within?(path, Dir.current)
-              Logger.warn "Skipping data file outside the project: #{path}"
+            resolved = Utils::PathUtils.publishable_project_source(path, project)
+            unless resolved
+              Logger.warn "Skipping data file with a protected or out-of-project target: #{path}"
               next
             end
             rel = Path[path].relative_to("data")
             parts = rel.parts
             stem = Path[parts.last].stem
             dir_parts = parts[0...-1]
-            entries << {dir_parts, stem, path}
+            entries << {dir_parts, stem, path, resolved}
           end
           Utils::DeniedDirs.warn("data")
-          entries.sort_by! { |(dir_parts, _, path)| {-dir_parts.size, path} }
+          entries.sort_by! { |(dir_parts, _, path, _)| {-dir_parts.size, path} }
 
-          entries.each do |(dir_parts, stem, path)|
-            value = parse_file(path)
+          entries.each do |(dir_parts, stem, path, resolved)|
+            value = parse_file(path, resolved)
             next unless value
 
             node = root
@@ -122,11 +124,11 @@ module Hwaro
           data
         end
 
-        private def parse_file(path : String) : Crinja::Value?
+        private def parse_file(path : String, resolved : String) : Crinja::Value?
           # JSON and TOML both reject a leading BOM outright, so a data file
           # saved by a Windows editor would warn-and-skip and leave
           # `site.data.<key>` undefined — which then fails the whole render.
-          content = Utils::TextUtils.strip_bom(File.read(path))
+          content = Utils::TextUtils.strip_bom(File.read(resolved))
           # The glob feeding this method only matches .yml/.yaml/.json/.toml,
           # so the shared dispatcher's .csv branch is unreachable here —
           # `data/` has never read CSV, and this refactor does not change that.

@@ -295,7 +295,7 @@ This generates the configuration and sample content files for each specified lan
 ## i18n Translation Files
 
 Hwaro supports translation files for UI strings (navigation labels, button text, etc.) using TOML files in the `i18n/` directory.
-Symlinks to translation files outside the project are skipped during the build.
+During the build, Hwaro skips translation files that resolve outside the project or to protected paths such as `.git/`, `.hwaro/`, and private dotenv files.
 
 ### File Structure
 

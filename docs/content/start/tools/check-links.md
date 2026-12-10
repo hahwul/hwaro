@@ -73,10 +73,10 @@ In raw HTML, the checker reads `href` on `<a>` and `src` and `srcset` on
 `<img>` and `<source>`. Each `srcset` candidate is checked using its full URL,
 including any commas in the URL. HTTP and HTTPS schemes are case-insensitive.
 
-External links that resolve to private or internal addresses (localhost,
-RFC 1918 ranges, `.local`/`.internal` hosts) are never contacted. They are
-reported as skipped instead, both in the human output and under
-`skipped_external` in the JSON payload.
+The checker connects only to the public addresses it validated for each host,
+including redirect destinations. Links that resolve to private or internal
+addresses and hosts such as `localhost`, `.local`, and `.internal` are reported
+as skipped in the terminal and under `skipped_external` in JSON.
 
 ### Page links
 

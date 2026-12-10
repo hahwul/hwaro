@@ -73,7 +73,6 @@ module Hwaro
             remaining = deadline - (Time.instant - started)
             outcome = exchange(current, pinned, remaining, deadline) do |client|
               hop_headers = request_headers(headers, credentials, user_agent)
-              hop_headers["Host"] = host_header(current) if pinned
               client.get(request_target(current), headers: hop_headers) do |response|
                 if response.status.redirection?
                   location = response.headers["Location"]? ||
@@ -135,9 +134,10 @@ module Hwaro
         # malformed response ("Invalid HTTP response"), which no caller's
         # rescue list could name.
         private def exchange(uri : URI, pinned : Array(String)?, budget : Time::Span, deadline : Time::Span, & : HTTP::Client -> T) : T forall T
-          client = build_client(uri, pinned)
+          expires = Time.instant + budget
+          client = build_client(uri, pinned, budget)
           begin
-            with_deadline(client, budget, "exceeded the #{deadline.total_seconds.round.to_i}s fetch deadline") { yield client }
+            with_deadline(client, expires - Time.instant, "exceeded the #{deadline.total_seconds.round.to_i}s fetch deadline") { yield client }
           ensure
             client.close
           end
@@ -156,7 +156,8 @@ module Hwaro
         # timeout bounds one read; a peer trickling a header byte inside it
         # (or a body, in the link checker) never trips it. Closing the socket
         # wakes the blocked read, which is then reported as `IO::TimeoutError`.
-        def with_deadline(client : HTTP::Client, budget : Time::Span, message : String, & : -> T) : T forall T
+        def with_deadline(client : HTTP::Client | IO, budget : Time::Span, message : String, & : -> T) : T forall T
+          raise IO::TimeoutError.new(message) unless budget.positive?
           fired = false
           done = Channel(Nil).new(1)
           spawn do
@@ -177,8 +178,8 @@ module Hwaro
           end
         end
 
-        private def build_client(uri : URI, pinned : Array(String)?) : HTTP::Client
-          return pinned_client(uri, pinned) if pinned
+        private def build_client(uri : URI, pinned : Array(String)?, budget : Time::Span) : HTTP::Client
+          return pinned_client(uri, pinned, budget) if pinned
           client = HTTP::Client.new(uri)
           client.connect_timeout = CONNECT_TIMEOUT
           client.read_timeout = READ_TIMEOUT
@@ -188,17 +189,20 @@ module Hwaro
         # Connect to a vetted address (each in turn, as TCPSocket does for a
         # name) but speak to the URL's host: TLS SNI and certificate
         # verification use the name, as HTTP::Client itself does, and the
-        # Host header is set by `fetch` — the client below is built without a
-        # port, so it can't compute one.
-        private def pinned_client(uri : URI, ips : Array(String)) : HTTP::Client
-          host = uri.host.to_s.lchop('[').rchop(']')
-          port = effective_port(uri) || 80
-          tcp = connect_any(ips, port)
-          tcp.read_timeout = READ_TIMEOUT
+        # Host header also comes from the URI, including its non-default port.
+        def pinned_client(uri : URI, ips : Array(String), budget : Time::Span,
+                          connect_timeout : Time::Span = CONNECT_TIMEOUT, read_timeout : Time::Span = READ_TIMEOUT) : HTTP::Client
+          deadline = Time.instant + budget
+          host = uri.hostname.to_s
+          tcp = connect_any(ips, effective_port(uri), deadline, connect_timeout)
+          tcp.read_timeout = read_timeout
+          tcp.write_timeout = read_timeout
           tcp.sync = false
           io = if uri.scheme.try(&.downcase) == "https"
                  begin
-                   OpenSSL::SSL::Socket::Client.new(tcp, context: OpenSSL::SSL::Context::Client.new, sync_close: true, hostname: host.rchop('.'))
+                   with_deadline(tcp, deadline - Time.instant, "timed out establishing TLS") do
+                     OpenSSL::SSL::Socket::Client.new(tcp, context: OpenSSL::SSL::Context::Client.new, sync_close: true, hostname: host.rchop('.'))
+                   end
                  rescue ex
                    tcp.close
                    raise ex
@@ -206,15 +210,28 @@ module Hwaro
                else
                  tcp
                end
-          HTTP::Client.new(io, host)
+          client = HTTP::Client.new(io, host)
+          authority = host_header(uri)
+          client.before_request { |request| request.headers["Host"] = authority }
+          client
         end
 
-        private def connect_any(ips : Array(String), port : Int32) : TCPSocket
+        private def connect_any(ips : Array(String), port : Int32, deadline : Time::Instant, connect_timeout : Time::Span) : TCPSocket
           error = nil
           ips.each do |ip|
-            return TCPSocket.new(ip, port, connect_timeout: CONNECT_TIMEOUT)
-          rescue ex : Socket::Error | IO::TimeoutError
-            error = ex
+            remaining = deadline - Time.instant
+            raise IO::TimeoutError.new("timed out connecting") unless remaining.positive?
+
+            tcp : TCPSocket? = nil
+            begin
+              address = Socket::IPAddress.new(ip, port)
+              tcp = TCPSocket.new(address.family)
+              tcp.connect(address, timeout: Math.min(remaining, connect_timeout))
+              return tcp
+            rescue ex : Socket::Error | IO::TimeoutError
+              tcp.try(&.close)
+              error = ex
+            end
           end
           raise(error || FetchError.new("no address to connect to"))
         end
@@ -241,7 +258,7 @@ module Hwaro
             effective_port(a) == effective_port(b)
         end
 
-        private def effective_port(uri : URI) : Int32?
+        private def effective_port(uri : URI) : Int32
           uri.port || (uri.scheme.try(&.downcase) == "https" ? 443 : 80)
         end
 
