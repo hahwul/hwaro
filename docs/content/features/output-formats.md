@@ -54,7 +54,7 @@ print_sections = ["guide"]
 
 Use exact section paths relative to `content/`. For example, `"guide/v2"` selects only that version. Use an empty string to select the root section. Each language and version gets its own reading page under that section's published URL.
 
-The view starts with the section introduction and includes published chapters and subsections in the same order as the section listing. Links to included pages and headings jump within the view. Relative images still resolve from their original page. The original URLs remain available.
+The view starts with the section introduction and includes published chapters and subsections in the same order as the section listing. Links to included pages and headings jump within the view. Form controls keep their associations with forms and suggestion lists in the same chapter. Relative images still resolve from their original page. The original URLs remain available.
 
 Open the reading page to print or save it as a PDF in the browser. To link to it from a section index, add `<a href="print.html">Read on one page</a>` to the template. To override the default layout, create `templates/section.print.html` and render `{{ content }}`. The `page` variable represents the original section.
 

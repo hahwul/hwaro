@@ -29,7 +29,7 @@ module Hwaro
         </html>
         HTML
 
-      private ID_REFERENCES      = %w[for headers popovertarget aria-labelledby aria-describedby aria-controls aria-owns aria-details aria-errormessage aria-activedescendant aria-flowto]
+      private ID_REFERENCES      = %w[for form list headers popovertarget aria-labelledby aria-describedby aria-controls aria-owns aria-details aria-errormessage aria-activedescendant aria-flowto]
       private SVG_URL_ATTRIBUTES = %w[style fill stroke clip-path filter mask marker-start marker-mid marker-end]
       private SVG_ID_URL         = /url\(\s*(["']?)#([^"'\s)]+)\1\s*\)/i
       private MARKUP             = /<!--.*?(?:-->|\z)|#{Processors::InternalLinkResolver::TAG_REGEX.source}/m
