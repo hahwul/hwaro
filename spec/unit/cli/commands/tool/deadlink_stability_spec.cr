@@ -8,7 +8,7 @@ class Hwaro::CLI::Commands::Tool::DeadlinkCommand
   end
 
   def stability_private_host_for_test?(host : String) : Bool
-    private_host?(host)
+    public_addresses(host, 2.seconds).nil?
   end
 
   def stability_ascii_host_for_test(host : String) : String
@@ -19,8 +19,8 @@ class Hwaro::CLI::Commands::Tool::DeadlinkCommand
     private_ip_address?(ip)
   end
 
-  def stability_private_host_cache_for_test : Hash(String, Bool)
-    @private_host_cache
+  def stability_address_cache_for_test : Hash(String, Array(String)?)
+    @public_addresses
   end
 end
 
@@ -141,19 +141,19 @@ describe "check-links stability regressions" do
     end
   end
 
-  # Finding 4: private_host? resolved DNS synchronously on every occurrence
-  # and redirect hop. Results are now memoized per host for the run.
-  describe "private_host? memoization" do
-    it "caches the verdict per host" do
+  describe "address memoization" do
+    it "caches the checked addresses and refused hosts" do
       cmd = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new
-      cmd.stability_private_host_for_test?("localhost").should be_true
+      cmd.stability_private_host_for_test?("LOCALHOST").should be_true
       cmd.stability_private_host_for_test?("localhost").should be_true
       cmd.stability_private_host_for_test?("127.0.0.1").should be_true
+      cmd.stability_private_host_for_test?("93.184.216.34").should be_false
 
-      cache = cmd.stability_private_host_cache_for_test
-      cache.size.should eq(2)
-      cache["localhost"].should be_true
-      cache["127.0.0.1"].should be_true
+      cache = cmd.stability_address_cache_for_test
+      cache.size.should eq(3)
+      cache["localhost"].should be_nil
+      cache["127.0.0.1"].should be_nil
+      cache["93.184.216.34"].should eq(["93.184.216.34"])
     end
   end
 

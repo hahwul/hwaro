@@ -360,7 +360,7 @@ describe Hwaro::CLI::Commands::Tool::DeadlinkCommand do
     end
   end
 
-  describe "#private_host? (SSRF protection)" do
+  describe "public address resolution" do
     it "blocks localhost" do
       cmd = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new
       cmd.private_host_for_test?("localhost").should be_true
@@ -381,9 +381,9 @@ describe Hwaro::CLI::Commands::Tool::DeadlinkCommand do
       cmd.private_host_for_test?("127.0.0.1").should be_true
     end
 
-    it "allows public domains" do
+    it "allows public addresses" do
       cmd = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new
-      cmd.private_host_for_test?("example.com").should be_false
+      cmd.private_host_for_test?("93.184.216.34").should be_false
     end
   end
 
@@ -627,12 +627,9 @@ class Hwaro::CLI::Commands::Tool::DeadlinkCommand
     @@disable_private_host_check = val
   end
 
-  # Delegate to the real implementation (memoization + structured
-  # Socket::IPAddress classification) instead of duplicating it, so the spec
-  # binary exercises exactly what ships; the flag only bypasses the guard for
-  # examples that talk to a local test server.
-  private def private_host?(host : String) : Bool
-    return false if @@disable_private_host_check
+  # Allow the loopback fixtures that exercise HTTP handling.
+  private def public_addresses(host : String, timeout : Time::Span) : Array(String)?
+    return [host] if @@disable_private_host_check && host == "127.0.0.1"
     previous_def
   end
 
@@ -653,7 +650,7 @@ class Hwaro::CLI::Commands::Tool::DeadlinkCommand
   end
 
   def private_host_for_test?(host : String) : Bool
-    private_host?(host)
+    public_addresses(host, 2.seconds).nil?
   end
 
   def private_ip_for_test?(ip : Socket::IPAddress) : Bool

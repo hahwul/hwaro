@@ -421,8 +421,8 @@ module Hwaro
           # invocation. Resolution happens OUTSIDE the mutex so a slow lookup
           # for one host never serializes the others; a rare duplicate
           # resolution for the same host is benign.
-          @private_host_cache = {} of String => Bool
-          @private_host_cache_mutex = Mutex.new
+          @public_addresses = {} of String => Array(String)?
+          @public_addresses_mutex = Mutex.new
         end
       end
     end
