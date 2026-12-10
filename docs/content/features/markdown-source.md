@@ -4,7 +4,8 @@ description = "Publish a page's Markdown next to its HTML, or link to a reposito
 weight = 13
 +++
 
-Offer the Markdown a page was written in, next to the rendered HTML, so a docs page or a technical post can link to the original. The feature is off until you enable it. A site that leaves it off publishes the same files it did before.
+Publish a page’s original Markdown alongside its HTML or link to the source
+file in a repository. This feature is off by default.
 
 ## Configuration
 

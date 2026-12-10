@@ -1,11 +1,14 @@
 +++
 title = "위키링크와 백링크"
-description = "Obsidian 볼트나 위키 스타일 노트를 그대로 빌드합니다: 위키링크, 이미지 임베드, 노트 트랜스클루전, 접을 수 있는 콜아웃, page.backlinks"
+description = "위키링크, 임베드, 콜아웃, 백링크를 포함한 Obsidian 노트 게시"
 weight = 7
 toc = true
 +++
 
-Hwaro는 Obsidian 스타일 노트 폴더를 변환 없이 바로 빌드할 수 있습니다. 스위치는 두 개이며 둘 다 기본값은 꺼짐입니다.
+Hwaro는 Obsidian 볼트를 그대로 빌드할 수 있습니다. `wikilinks`를 켜면
+위키링크, 임베드, 콜아웃을 렌더링합니다. `backlinks`를 켜면 현재 페이지를
+링크한 글을 `page.backlinks`에서 확인할 수 있습니다. 두 옵션 모두
+기본적으로 꺼져 있습니다.
 
 ```toml
 [markdown]

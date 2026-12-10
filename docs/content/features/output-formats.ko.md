@@ -5,9 +5,9 @@ weight = 12
 toc = true
 +++
 
-모든 페이지와 섹션이 항상 렌더링하는 HTML 페이지 외에, Hwaro는 나란히 놓이는 비HTML 파일도 추가로 렌더링할 수 있습니다. 글의 JSON 표현, 섹션의 피드 형태 XML 목록, 일반 텍스트 내보내기 같은 것들입니다. HTML 렌더링에는 영향이 없으며, 추가 포맷은 어디까지나 덧붙는 것입니다.
+페이지나 섹션을 HTML로 게시하면서 JSON, XML, 일반 텍스트, CSV 파일도 만들 수 있습니다. 예를 들어 글을 JSON으로 내보내거나 섹션 목록을 XML로 게시할 수 있습니다.
 
-사이트의 RSS/Atom 피드 마크업을 커스터마이즈하려는 거라면, 그건 출력 포맷이 아니라 [커스텀 피드 템플릿](/ko/features/seo/#커스텀-피드-템플릿)(`templates/rss.xml.jinja`)입니다.
+사이트의 RSS 또는 Atom 피드를 수정하려면 `templates/rss.xml.jinja` 같은 [커스텀 피드 템플릿](/ko/features/seo/#커스텀-피드-템플릿)을 사용합니다.
 
 ## 설정
 
@@ -63,7 +63,7 @@ outputs = ["json"]
 +++
 ```
 
-`outputs`는 일급 프론트 매터 필드가 아닙니다. 다른 알 수 없는 최상위 키처럼 `page.extra["outputs"]`에 담기고 템플릿에는 `page.extra.outputs`로 노출됩니다. 프론트 매터에 이 키가 *존재*하기만 하면 명시적인 빈 목록을 포함해 항상 설정 기본값을 이깁니다.
+Hwaro는 이 키를 `page.extra["outputs"]`에 저장합니다. 템플릿에서는 `page.extra.outputs`로 읽을 수 있습니다. 프론트 매터에 `outputs`를 지정하면 빈 목록이라도 설정 기본값보다 우선합니다.
 
 ```toml
 +++

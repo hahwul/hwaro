@@ -202,7 +202,8 @@ Error [HWARO_E_CONTENT]: Sass: static/css/style.scss:14:3: @forward ... with (..
 
 ### Expression semantics
 
-The compiler's first duty is the plain-CSS guarantee, so expressions follow a two-tier policy:
+Hwaro evaluates expressions differently in values and in Sass control flow
+or module configuration.
 
 - **Value contexts are lenient.** A declaration or variable value is evaluated only when it visibly computes something: an operator between numbers, or a call to a known function. Anything else, and anything that *fails* to evaluate (`$a + 2em` with incompatible units, `min(100% - 10px, 20rem)`), keeps its verbatim text exactly as before. Existing stylesheets compile byte-identically.
 - **New syntax is strict.** `@if`/`@while` conditions, `@each`/`@for` headers, `@return`, and `@use ... with` report every failure as a located build error.

@@ -501,7 +501,7 @@ hwaro serve -i /path/to/my-site -p 8080
 hwaro serve --base-url http://localhost:3000/myblog/
 ```
 
-사이트가 `/myblog/` 접두사가 붙은 링크로 빌드되고 같은 접두사 아래에서 서빙됩니다. 덕분에 프로젝트 페이지 배포(GitHub Pages, GitLab Pages)를 실제 게시될 모습 그대로 미리 볼 수 있습니다. 모든 링크가 로컬에서 404가 되는 홈페이지를 보는 대신에 말입니다.
+Hwaro는 링크에 `/myblog/`를 붙여 빌드하고 같은 경로에서 사이트를 제공합니다. GitHub Pages나 GitLab Pages의 프로젝트 사이트를 배포할 경로에서 미리 확인할 수 있습니다.
 
 - `/`는 `/myblog/`로 리디렉션됩니다.
 - `/docs%2Bteam/`처럼 퍼센트 인코딩된 접두사는 생성된 링크, 리디렉션, 서버 준비 URL에서 그대로 유지됩니다.

@@ -1,20 +1,17 @@
 +++
 title = "날짜별 리포트 페이지"
-description = "실전 예제: 하나의 JSON API로 /reports/2026/09/ 차트 페이지 만들기"
+description = "JSON API로 차트가 있는 월별 보고서 만들기"
 weight = 24
 toc = true
 +++
 
-세 가지 기능을 함께 쓰는 실전 예제입니다. JSON API 하나가 월별 페이지가 되고,
-`/reports/2026/09/` 같은 주소로 공개되며, 각 페이지는 자기 달의 차트를
-렌더링합니다. 데이터 파일은 커밋하지 않고, `config.toml`은 한 번만 작성합니다.
-새 달이 생기는 이유는 API가 레코드를 하나 더 반환했기 때문이지, 누군가 사이트를
-수정했기 때문이 아닙니다.
+JSON API가 반환하는 레코드마다 차트가 있는 월별 보고서를 만듭니다.
+2026년 9월 보고서는 `/reports/2026/09/`에 게시됩니다. 처음 한 번만 설정하면
+API 응답에 레코드가 추가될 때 다음 빌드에서 새 페이지가 생성됩니다.
 
-구성 요소는 [원격 데이터](/ko/features/remote-data/)(페이로드 가져오기),
-[콘텐츠 생성](/ko/features/content-generation/)(레코드를 페이지로 만들기),
-그리고 `[permalinks]` 토큰 패턴(URL 모양 정하기) 세 가지입니다. 각각은 자체
-문서가 있고, 이 문서는 셋을 함께 연결하는 방법을 보여 줍니다.
+[원격 데이터](/ko/features/remote-data/)로 레코드를 가져오고,
+[콘텐츠 생성](/ko/features/content-generation/)으로 페이지를 만듭니다.
+페이지 URL은 `[permalinks]` 패턴으로 지정합니다.
 
 ## 소스 하나, 배열 하나
 
@@ -44,9 +41,8 @@ toc = true
 ]
 ```
 
-중첩은 키가 아니라 **페이로드 안에** 둡니다. 의도적인 선택입니다.
-`[[data.remote]]`의 `key`에는 영문자, 숫자, `_`, `-`만 쓸 수 있어서
-`data/reports/2026/09.json` 같은 트리에 대응하는 원격 키가 존재하지 않습니다.
+응답 본문 안에 월별 데이터를 묶습니다. `[[data.remote]]`의 `key`에는
+영문자, 숫자, `_`, `-`만 쓸 수 있으므로 `reports.2026`은 사용할 수 없습니다.
 
 ```toml
 [[data.remote]]
@@ -54,12 +50,10 @@ key = "reports.2026"   # Error [HWARO_E_CONFIG]: key may contain only
                        # letters, digits, '_' and '-'
 ```
 
-로컬 `data/` 하위 디렉터리는 중첩되지만(`data/reports/2026.json` →
-`site.data.reports.2026`), 원격 키는 캐시 파일 이름이기도 하므로 평평합니다.
-API를 `reports_2026_09`, `reports_2026_10` …으로 나눠도 동작은 하지만, 그러면
-매달 `[[data.remote]]` 항목 하나와 `[[content.generate]]` 규칙 하나를 새로
-추가해야 합니다. 이 구성이 피하려는 바로 그 매달의 설정 수정입니다. 배열 하나,
-키 하나, 규칙 하나로 충분합니다.
+로컬 파일은 `data/reports/2026.json`처럼 하위 디렉터리에 둘 수 있습니다.
+이 파일의 데이터는 `site.data.reports.2026`에서 읽습니다. 원격 데이터의
+키는 캐시 파일 이름으로도 쓰입니다. 여러 달의 레코드를 한 배열에 담으면
+`[[data.remote]]` 항목과 `[[content.generate]]` 규칙을 하나씩만 두면 됩니다.
 
 ## config.toml
 
@@ -192,10 +186,10 @@ public/reports/2026/08/index.html
 public/reports/2026/09/index.html
 ```
 
-섹션 인덱스가 달 목록을 보여 주는 이유는 생성 페이지가 일급 콘텐츠이기
-때문입니다. `sort_by = "date"`는 최신순으로 정렬하고, `reverse = true`를 주면
-오래된 순이 됩니다. 택소노미, 피드, 검색 인덱스, 사이트맵, OG 이미지, 출력
-포맷에도 작성 페이지와 똑같이 참여합니다.
+섹션 인덱스에 월별 보고서가 표시됩니다. `sort_by = "date"`는 최신순으로
+정렬하고, `reverse = true`를 추가하면 오래된 순으로 정렬합니다. 생성된
+보고서는 택소노미, 피드, 검색 인덱스, 사이트맵에도 포함되며 OG 이미지와
+추가 출력 포맷을 지원합니다.
 
 ## 변형
 

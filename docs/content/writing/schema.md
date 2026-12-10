@@ -5,7 +5,10 @@ weight = 6
 toc = true
 +++
 
-A front-matter schema turns a typo or a missing field into a build error with the file and line, instead of a key that quietly lands in `extra`. Schemas are declared per section in `config.toml` and are off until you add one.
+Define a front matter schema in `config.toml` for the sections you want
+to check. A missing required field or a value that violates the schema
+fails the build. To also catch misspelled field names, set `strict = true`.
+Errors include the file and line number.
 
 ## Declaring a Schema
 

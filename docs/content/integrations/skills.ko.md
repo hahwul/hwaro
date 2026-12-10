@@ -5,12 +5,12 @@ weight = 1
 toc = true
 +++
 
-Hwaro는 두 개의 [에이전트 스킬](https://github.com/hahwul/hwaro/tree/main/skills)을 제공합니다. 스킬을 지원하는 AI 에이전트에게 Hwaro 사용법을 가르치는 독립적인 `SKILL.md` 파일로, 설치해 두면 에이전트가 Hwaro 작업을 감지했을 때 해당 스킬을 자동으로 불러옵니다.
+Hwaro는 두 가지 [에이전트 스킬](https://github.com/hahwul/hwaro/tree/main/skills)을 제공합니다. 스킬을 설치하면 지원하는 에이전트가 작업에 맞는 `SKILL.md`를 불러옵니다.
 
-| 스킬 | 가르치는 내용 |
+| 스킬 | 다루는 내용 |
 |-------|-----------------|
 | **`hwaro`** | CLI 운용. 스캐폴드(`init`), 콘텐츠 작성(`new`), 미리 보기(`serve`), 프로덕션 빌드(`build`), 그리고 `doctor`/`tool`/`deploy` 하위 명령. 에이전트에 안전한 출력 계약(`--json`, `--quiet`, `NO_COLOR`, 분류된 `HWARO_E_*` 오류/종료 코드)과 안전한 `config.toml`·Crinja 템플릿 수정을 강조합니다. |
-| **`hwaro-design`** | 사이트 디자인과 리스타일링. **요구 사항을 읽고 한 줄짜리 Design Read를 선언한 뒤 세 가지 디자인 다이얼을 설정**하고(의도가 정말 모호할 때만 질문), Hwaro의 Crinja 템플릿과 CSS 변수 토큰 시스템 안에서 개성 있는 프로덕션 수준의 디자인을 만들어 냅니다. 뻔한 AI 미감을 걸러내는 엄격한 anti-slop 원칙과 기계적인 사전 점검을 따릅니다. |
+| **`hwaro-design`** | 요구 사항을 바탕으로 디자인 방향을 한 줄로 정리하고, 레이아웃 변화, 움직임, 화면에 담을 정보의 밀도를 결정합니다. Crinja 템플릿과 CSS 변수 사용법을 안내하고, 레이아웃이 반복되거나 제목이 영역을 벗어나는지 점검합니다. |
 
 ## `npx skills`로 설치
 

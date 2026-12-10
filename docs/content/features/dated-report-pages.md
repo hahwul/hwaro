@@ -1,20 +1,17 @@
 +++
 title = "Dated Report Pages"
-description = "A worked example: one JSON API to /reports/2026/09/ pages, with charts"
+description = "Build monthly report pages with charts from a JSON API"
 weight = 24
 toc = true
 +++
 
-A worked example that puts three features together: a JSON API becomes one
-page per month, published at `/reports/2026/09/`, each page rendering its own
-chart. No data files are committed, and `config.toml` is written once — a new
-month appears because the API returns one more record, not because anyone
-edited the site.
+This example builds a monthly report with a chart for each JSON API record.
+The September 2026 report is published at `/reports/2026/09/`. After the
+initial setup, a new record in the API response adds a page on the next build.
 
-The three pieces are [remote data](/features/remote-data/) (fetch the payload),
-[content generation](/features/content-generation/) (turn records into pages)
-and a `[permalinks]` token pattern (shape the URLs). Each is documented on its
-own page; this one shows them wired together.
+Use [remote data](/features/remote-data/) to fetch the records,
+[content generation](/features/content-generation/) to build the pages,
+and a `[permalinks]` pattern to set their URLs.
 
 ## One Source, One Array
 
@@ -44,9 +41,8 @@ carries its identity, its display label, its date, and its own datapoints:
 ]
 ```
 
-The nesting lives **inside** the payload, not in the keys, and that is
-deliberate. A `[[data.remote]]` key may contain only letters, digits, `_` and
-`-`, so there is no remote equivalent of a `data/reports/2026/09.json` tree:
+Group the months inside the response. A `[[data.remote]]` key can contain
+only letters, digits, `_`, and `-`. For example, `reports.2026` is invalid.
 
 ```toml
 [[data.remote]]
@@ -54,13 +50,10 @@ key = "reports.2026"   # Error [HWARO_E_CONFIG]: key may contain only
                        # letters, digits, '_' and '-'
 ```
 
-Local `data/` subdirectories do nest (`data/reports/2026.json` →
-`site.data.reports.2026`), but remote keys are flat by design — the key also
-names a cache file. Splitting the API into `reports_2026_09`,
-`reports_2026_10`, … would work, but every month would then need a new
-`[[data.remote]]` entry *and* a new `[[content.generate]]` rule, which is
-exactly the monthly config edit this setup exists to avoid. One array, one
-key, one rule.
+Local files can use nested paths such as `data/reports/2026.json`, which
+becomes `site.data.reports.2026`. Each remote key also names a cache file.
+Keeping all months in one array lets one `[[data.remote]]` entry and one
+`[[content.generate]]` rule handle new records.
 
 ## config.toml
 
@@ -195,11 +188,10 @@ public/reports/2026/08/index.html
 public/reports/2026/09/index.html
 ```
 
-The section index lists the months because generated pages are first-class
-content: `sort_by = "date"` orders them newest first, and `reverse = true`
-switches the listing to oldest first. They join taxonomies, feeds, the search
-index, the sitemap, OG images and output formats on the same terms as authored
-pages.
+The section index lists the reports. Use `sort_by = "date"` for newest
+first or add `reverse = true` for oldest first. Generated reports also
+appear in taxonomies, feeds, the search index, and the sitemap, and support
+OG images and extra output formats.
 
 ## Variants
 

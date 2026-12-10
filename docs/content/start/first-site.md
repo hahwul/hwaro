@@ -1,11 +1,11 @@
 +++
 title = "First Site"
-description = "Create your first Hwaro site in 5 minutes"
+description = "Create and preview a blog with Hwaro"
 weight = 2
 toc = true
 +++
 
-Create your first Hwaro site in 5 minutes.
+This guide uses the blog scaffold to create and preview a site.
 
 ## 1. Create Project
 
@@ -24,17 +24,17 @@ Built-in scaffolds:
 | `docs` | Documentation with sidebar and prev/next page navigation |
 | `book` | Book with chapters, prev/next navigation, keyboard shortcuts |
 
-Every scaffold shares one design-token system built on CSS `light-dark()` pairs,
-so each site automatically follows the reader's OS color scheme, light or dark, with no extra setup. The styled scaffolds also ship a
-theme switcher in the header: it cycles auto → light → dark, persists the
-choice in `localStorage`, and applies it before first paint so there is no
-flash. To force one scheme permanently (a dark-only site), add
-`:root { color-scheme: dark; }` at the end of the generated `css/style.css`.
+The scaffolds use CSS `light-dark()` to follow the reader's system color scheme.
+Styled scaffolds also have a header button that cycles through automatic,
+light, and dark modes. It saves the choice in `localStorage` and applies it
+before the first paint to avoid a flash. To use dark mode throughout the
+site, add `:root { color-scheme: dark; }` at the end of the generated
+`css/style.css`.
 
-The scaffolds also include a few modern touches: a sticky glass header, native
-cross-document view transitions between pages, and (on blog posts and book
-pages) a CSS-only reading-progress thread. All of it degrades gracefully on
-older browsers and every animation respects `prefers-reduced-motion`.
+The styled scaffolds include a translucent sticky header and use native
+view transitions between pages in browsers that support them. Blog posts
+and book chapters show reading progress with CSS. Animations follow the
+reader’s `prefers-reduced-motion` setting.
 
 {% preview_gallery() %}
 <a class="preview-item" href="/images/scaffolds/scaffold-simple.png" target="_blank" rel="noopener"><img src="/images/scaffolds/scaffold-simple.png" alt="simple scaffold" width="1280" height="800" loading="lazy"><div class="preview-label"><code>simple</code> — Landing pages, small sites</div></a>
@@ -44,7 +44,7 @@ older browsers and every animation respects `prefers-reduced-motion`.
 <a class="preview-item" href="/images/scaffolds/scaffold-book.png" target="_blank" rel="noopener"><img src="/images/scaffolds/scaffold-book.png" alt="book scaffold" width="1280" height="800" loading="lazy"><div class="preview-label"><code>book</code> — Book with chapters</div></a>
 {% end %}
 
-> **Tip:** Looking for a more complete starting point? Check out the [Hwaro Examples](https://examples.hwaro.hahwul.com/) for ready-made boilerplates you can use right away.
+Browse [Hwaro Examples](https://examples.hwaro.hahwul.com/) for sample sites you can adapt.
 
 ## 2. Start Development Server
 

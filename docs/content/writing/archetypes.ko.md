@@ -5,9 +5,12 @@ weight = 5
 toc = true
 +++
 
-아키타입은 새 페이지의 기본 프론트 매터와 콘텐츠 구조를 정의하는 콘텐츠 템플릿입니다. `hwaro new`로 콘텐츠를 만들 때 아키타입이 일관된 출발점을 제공합니다.
+`hwaro new`로 페이지를 만들면 아키타입에서 프론트 매터와 본문 초안을 가져옵니다.
 
-`hwaro init`은 기본 `archetypes/default.md`를(블로그 스캐폴드의 `posts.md`처럼 스캐폴드별 아키타입도 함께) 만들어 주므로, `hwaro new`는 별도 설정 없이 `description` 필드가 포함된 프론트 매터(기본 TOML, YAML과 JSON도 지원)를 바로 사용합니다. 사이트 관례에 맞게 수정하거나 확장하면 됩니다.
+`hwaro init`은 `archetypes/default.md`를 만듭니다. 블로그 스캐폴드의
+`posts.md`처럼 스캐폴드에 따라 아키타입을 더 만들기도 합니다. 기본 프론트
+매터는 TOML 형식이며 `description` 필드가 포함됩니다. 템플릿은 직접 수정할
+수 있고 프론트 매터에 YAML이나 JSON을 써도 됩니다.
 
 ## 개요
 

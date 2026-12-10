@@ -5,14 +5,13 @@ weight = 12
 toc = true
 +++
 
-Beyond the HTML page every page and section always renders, Hwaro can
-additionally render sibling non-HTML files: a JSON representation of a post,
-an XML feed-like listing for a section, a plain-text export, and so on. HTML
-rendering is unaffected; extra formats are strictly additive.
+Hwaro can generate JSON, XML, plain text, or CSV alongside a page or
+section’s HTML. For example, export a post as JSON or publish a section
+listing as XML.
 
-Looking to customize the site's RSS/Atom feed markup instead? That's a
-[custom feed template](/features/seo/#custom-feed-templates)
-(`templates/rss.xml.jinja`), not an output format.
+To customize the site’s RSS or Atom feed, use a
+[custom feed template](/features/seo/#custom-feed-templates) such as
+`templates/rss.xml.jinja`.
 
 ## Configuration
 
@@ -72,10 +71,9 @@ outputs = ["json"]
 +++
 ```
 
-`outputs` is not a first-class front matter field. Like any other unknown
-top-level key, it lands in `page.extra["outputs"]` and is exposed to
-templates as `page.extra.outputs`. Its *presence* in front matter always
-wins over the config default, including an explicit empty list:
+Hwaro stores this key in `page.extra["outputs"]`. Templates can read it as
+`page.extra.outputs`. A front matter value takes precedence over the config
+default, even when it’s an empty list.
 
 ```toml
 +++

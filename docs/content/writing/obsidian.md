@@ -1,11 +1,13 @@
 +++
 title = "Wikilinks & Backlinks"
-description = "Build an Obsidian vault or wiki-style notes as is: wikilinks, image embeds, note transclusion, foldable callouts and page.backlinks"
+description = "Publish Obsidian notes with wikilinks, embeds, callouts, and backlinks"
 weight = 7
 toc = true
 +++
 
-Hwaro can build a folder of Obsidian-style notes without converting it first. Two switches, both off by default:
+Hwaro can build an Obsidian vault directly. Enable `wikilinks` to render
+links, embeds, and callouts. Enable `backlinks` to make incoming links
+available as `page.backlinks`. Both options are off by default.
 
 ```toml
 [markdown]
