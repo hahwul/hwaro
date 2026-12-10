@@ -77,7 +77,7 @@ Each config includes:
 
 [build.environment]
   # Add environment variables here
-  # HWARO_VERSION = "1.1.0"
+  # HWARO_VERSION = "1.2.0"
 
 [[redirects]]
   from = "/old-url/"
