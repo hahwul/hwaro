@@ -65,10 +65,9 @@ module Hwaro
       end
 
       # Create a single directory, treating "already exists as a directory"
-      # as success. Anything else (including the path existing as a file)
-      # propagates.
+      # as success. The walk already checked that this component is missing,
+      # so check again only if another writer created it in the meantime.
       private def self.mkdir_tolerant(path : Path, mode : Int32) : Nil
-        return if Dir.exists?(path)
         Dir.mkdir(path, mode)
       rescue ex : File::AlreadyExistsError
         return if Dir.exists?(path)
