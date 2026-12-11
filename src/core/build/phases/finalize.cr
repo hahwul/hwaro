@@ -88,14 +88,12 @@ module Hwaro::Core::Build::Phases::Finalize
     return unless build_cache.enabled?
     output_dir = ctx.options.output_dir
 
-    # One pass, two sets built from the SAME predicate so they cannot drift:
-    # a page still writing output this build keeps its entry (`live`) and
-    # protects the file it wrote (`owned`).
-    # One `getcwd` for every canonicalization below (see
-    # `protected_output_key`), rather than one per page.
-    cwd = Dir.current
+    # A page still writing output keeps its cache entry and protects the
+    # files it owns. Keep the eligible pages so we only resolve their full
+    # output sets if there is something to respell or delete.
+    cwd = output_cwd
     live = Set(String).new
-    owned = Set(String).new
+    live_pages = [] of Models::Page
     ctx.all_pages.each do |page|
       # A synthesized page has no source file and therefore no cache entry —
       # claim its outputs like any other source-less output instead, so the
@@ -120,21 +118,27 @@ module Hwaro::Core::Build::Phases::Finalize
       source, output = cache_paths_for(page, output_dir)
       next unless output
       live << source
-      collect_page_output_paths(page, output_dir).each { |path| owned << protected_output_key(path, cwd) }
+      live_pages << page
     end
 
-    respell_folded_output_dirs(owned, output_dir)
+    owned : Set(String)? = nil
+    respell_folded_output_dirs(output_dir) do
+      owned = cached_prune_owned_outputs(live_pages, output_dir, cwd)
+    end
 
     # Entries that survived but moved (a `slug`/`path`/permalink edit) leave
     # their previous file behind too; #update collected those as it went.
     stale = build_cache.prune_entries_not_in(live)
     stale.concat(build_cache.take_orphaned_outputs)
+    stale.concat(stale_generated_outputs(build_cache, output_dir))
+    return if stale.empty?
+
     # Everything this build still claims survives: the pages' own outputs, and
     # every file the surviving cache entries record. That second set is what
     # keeps a whole-cache invalidation — a config edit, `--full` — from
     # deleting files it only discarded the bookkeeping for.
+    owned ||= cached_prune_owned_outputs(live_pages, output_dir, cwd)
     still_written = build_cache.current_output_files.map { |path| protected_output_key(path, cwd) }.to_set
-    stale.concat(stale_generated_outputs(build_cache, output_dir))
     # Filtered AFTER the source-less list is added, not before. A claimed path
     # and a page output can name the same file — `static/posts/x/index.html`
     # publishes exactly where the page `posts/x.md` renders — and a file this
@@ -174,10 +178,18 @@ module Hwaro::Core::Build::Phases::Finalize
     (owned | still_written | generated_output_claims).each { |path| keep_output(path, cwd, exact, folded) }
     respell = Set(String).new
     stale.reject! { |path| kept_output?(path, cwd, exact, folded, respell) }
-    respell_folded_output_dirs(respell, output_dir, leaves: true) unless respell.empty?
+    respell_folded_output_dirs(output_dir, leaves: true) { respell } unless respell.empty?
     return if stale.empty?
 
     delete_orphaned_outputs(stale, output_dir)
+  end
+
+  private def cached_prune_owned_outputs(pages : Array(Models::Page), output_dir : String, cwd : String) : Set(String)
+    owned = Set(String).new
+    pages.each do |page|
+      collect_page_output_paths(page, output_dir).each { |path| owned << protected_output_key(path, cwd) }
+    end
+    owned
   end
 
   # On a case-insensitive filesystem (macOS, Windows) a `--cache` build that
@@ -194,13 +206,13 @@ module Hwaro::Core::Build::Phases::Finalize
   # kept the old spelling. Callers pass it only for the case-folded keeps,
   # never for every page output. A no-op everywhere the probe says the
   # filesystem is case-sensitive.
-  private def respell_folded_output_dirs(owned : Set(String), output_dir : String, leaves : Bool = false) : Nil
+  private def respell_folded_output_dirs(output_dir : String, leaves : Bool = false, & : -> Set(String)) : Nil
     # expand_path keeps the trailing separator of `-o public/`.
     root = Utils::PathUtils.chomp_separator(File.expand_path(output_dir))
     return unless Dir.exists?(root) && Utils::PathUtils.case_folding_fs?(root)
 
     dirs = Set(String).new
-    owned.each do |file|
+    yield.each do |file|
       dir = leaves ? file : File.dirname(file)
       while dir.starts_with?("#{root}/")
         break unless dirs.add?(dir)
