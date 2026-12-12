@@ -29,6 +29,8 @@ hwaro tool import jekyll path/to/site -o content/blog --drafts
 hwaro tool import hugo path/to/site --verbose
 ```
 
+Place options before `--` to import a path that begins with a dash, as in `hwaro tool import --dry-run jekyll -- -site`.
+
 ## Supported Sources
 
 | Source | Input | Notes |

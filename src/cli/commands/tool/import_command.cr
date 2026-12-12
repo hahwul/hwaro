@@ -201,8 +201,9 @@ module Hwaro
                 Logger.result "Supported source types: #{POSITIONAL_CHOICES.join(", ")}"
                 exit
               end
-              parser.unknown_args do |remaining|
-                positional = remaining
+              parser.unknown_args do |before_dash, after_dash|
+                CLI.reject_unknown_flag!(before_dash)
+                positional = before_dash + after_dash
               end
             end
 

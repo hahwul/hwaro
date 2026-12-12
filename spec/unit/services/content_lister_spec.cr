@@ -578,6 +578,18 @@ describe Hwaro::Services::ContentInfo do
       end
     end
 
+    it "sorts dates within the same second and preserves their precision in JSON" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "a.md"), %(+++\ntitle = "First"\ndate = "2024-01-01T01:00:00.1+01:00"\n+++\n))
+        File.write(File.join(dir, "z.md"), %(+++\ntitle = "Last"\ndate = "2024-01-01T00:00:00.123456789Z"\n+++\n))
+        lister = Hwaro::Services::ContentLister.new(dir)
+        items = lister.list_all
+        items.map(&.title).should eq(["Last", "First"])
+        JSON.parse(items.first.to_json)["date"].should eq("2024-01-01T00:00:00.123456789+00:00")
+        lister.list_content(Hwaro::Services::ContentFilter::All, reverse: true, limit: 1).first.title.should eq("First")
+      end
+    end
+
     it "sorts tie-breaker paths ascending (A-Z) (regression)" do
       Dir.mktmpdir do |dir|
         content_dir = File.join(dir, "content")

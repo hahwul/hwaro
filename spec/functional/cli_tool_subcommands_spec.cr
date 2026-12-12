@@ -1104,6 +1104,38 @@ describe "hwaro tool unused-assets (--templates-dir)" do
   end
 end
 
+describe "tool import and export option terminators" do
+  it "accepts a dash-prefixed import path after --" do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "-site/_posts"))
+      File.write(File.join(dir, "-site/_posts/2024-01-01-hi.md"), "---\ntitle: Hi\n---\n\nBody\n")
+      status, output, _ = run_hwaro(%w[tool import --dry-run --json jekyll -- -site], chdir: dir)
+      status.success?.should be_true
+      JSON.parse(output)["imported_count"].should eq(1)
+      Dir.exists?(File.join(dir, "content")).should be_false
+    end
+  end
+
+  it "accepts an export target after --" do
+    with_initialized_project do |dir|
+      status, output, _ = run_hwaro(%w[tool export --dry-run --json -- jekyll], chdir: dir)
+      status.success?.should be_true
+      JSON.parse(output)["exported_count"].as_i.should be > 0
+    end
+  end
+
+  it "rejects extra arguments after -- before writing any output" do
+    with_initialized_project do |dir|
+      [%w[tool import --json -o result jekyll .], %w[tool export --json -o result jekyll]].each do |args|
+        status, output, _ = run_hwaro(args + %w[-- extra], chdir: dir)
+        status.exit_code.should eq(Hwaro::Errors::EXIT_USAGE)
+        JSON.parse(output)["error"]["message"].as_s.should contain("unexpected extra argument")
+        Dir.exists?(File.join(dir, "result")).should be_false
+      end
+    end
+  end
+end
+
 describe "hwaro tool import (--json / --dry-run)" do
   it "emits a per-file manifest under --json and writes nothing with --dry-run" do
     with_initialized_project do |project_dir|

@@ -288,6 +288,31 @@ describe "[[content.schema]] CLI" do
     end
   end
 
+  it "validates a schema declared in a config with a UTF-8 BOM" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "config.toml"), "\uFEFF" + SCHEMA_CONFIG)
+      FileUtils.mkdir_p(File.join(dir, "content/posts"))
+      File.write(File.join(dir, "content/posts/a.md"), "+++\ntitle = \"A\"\n+++\n")
+      code, text = run_schema_cli(%w[tool validate --json], dir)
+      code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      text.should contain("content-schema-violation")
+    end
+  end
+
+  it "checks uppercase index filenames as ordinary pages like the build" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", SCHEMA_CONFIG)
+        FileUtils.mkdir_p("content/posts")
+        File.write("content/posts/_index.MD", "+++\ntitle = \"A\"\n+++\n")
+        File.write("content/posts/index.MARKDOWN", "+++\ntitle = \"B\"\n+++\n")
+        violations = tool_violation_lines
+        violations.size.should eq(2)
+        violations.all?(&.includes?("author")).should be_true
+      end
+    end
+  end
+
   it "validate reads config only when it declares a schema, from the content dir's project" do
     pending!("bin/hwaro missing (run shards build)") unless File.exists?(hwaro_binary)
     Dir.mktmpdir do |dir|

@@ -226,7 +226,8 @@ module Hwaro
             path = File.join(File.dirname(File.expand_path(content_dir)), "config.toml")
             declared = begin
               # Substituted like Config.load: an unquoted `${VAR}` is not TOML.
-              TOML.parse(Utils::EnvSubstitutor.substitute_toml(File.read(path))[0])["content"]?.try(&.as_h?).try(&.has_key?("schema"))
+              text = Utils::TextUtils.strip_bom(File.read(path))
+              TOML.parse(Utils::EnvSubstitutor.substitute_toml(text)[0])["content"]?.try(&.as_h?).try(&.has_key?("schema"))
             rescue
               nil
             end

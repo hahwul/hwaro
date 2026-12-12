@@ -47,6 +47,7 @@ additional options.
 
 `--limit` caps the result after sorting, so `--sort date --limit 5` means
 "the 5 newest files", and `--sort date --reverse --limit 5` the 5 oldest.
+Date sorting and JSON output preserve fractional seconds. Files with the same timestamp sort by path, and undated files come last in both directions.
 `--sort title` uses the same case-sensitive ordering as the template
 engine's `sort_by="title"`, so the CLI listing matches a rendered section
 index.

@@ -83,6 +83,26 @@ describe Hwaro::Services::Doctor do
   end
 
   describe "content file discovery" do
+    it "resets ignore rules when the next run cannot load config" do
+      Dir.mktmpdir do |dir|
+        parity_site(dir, %([content]\nignore = ["bad.md"]\n))
+        write_file(dir, "content/bad.md", "+++\ntitle = \n+++\n")
+        doctor = parity_doctor(dir)
+        doctor.run.map(&.id).should_not contain("content-frontmatter-invalid")
+        File.delete(File.join(dir, "config.toml"))
+        doctor.run.map(&.id).should contain("content-frontmatter-invalid")
+      end
+    end
+
+    it "does not report an ignored ordinary _index.* page as a hidden section" do
+      Dir.mktmpdir do |dir|
+        parity_site(dir, %([content]\nignore = ["**/*.old.md"]\n))
+        write_file(dir, "content/blog/_index.old.md")
+        write_file(dir, "content/blog/post.md")
+        ids_for(dir).should_not contain("content-ignore-hides-sections")
+      end
+    end
+
     # ReadContent compares the extension case-insensitively, so `Bad.MD`
     # is published — and its broken front matter fails the build.
     it "parses front matter in upper-case .MD files" do

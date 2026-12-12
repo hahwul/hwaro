@@ -47,7 +47,11 @@ hwaro doctor --json
 | -h, --help | Show help |
 
 `--fix` recognizes quoted TOML table names, including names containing
-brackets, so corrections stay within their intended tables.
+brackets, so corrections stay within their intended tables. It also preserves
+quotes around keys such as `"base_url"` and `'sitemap'."priority"`.
+
+With `--env`, schema and translation checks use the selected environment’s
+languages, draft cascades and locally generated pages.
 
 ## What It Checks
 

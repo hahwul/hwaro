@@ -27,6 +27,8 @@ hwaro tool export jekyll --drafts
 hwaro tool export hugo --verbose
 ```
 
+Place options before `--`, as in `hwaro tool export --dry-run -- hugo`. Extra arguments after the target cause a usage error before any files are written.
+
 ## Supported Targets
 
 | Target | Description |

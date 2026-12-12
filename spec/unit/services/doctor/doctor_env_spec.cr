@@ -19,6 +19,50 @@ private def env_doctor(dir : String, env : String?) : Hwaro::Services::Doctor
 end
 
 describe "Doctor with an environment overlay" do
+  it "checks generated pages from the selected environment against its schema" do
+    Dir.mktmpdir do |dir|
+      env_site(dir)
+      Dir.cd(dir) do
+        Dir.mkdir("data")
+        File.write("data/items.json", %([{"id":"blue","name":"Blue"}]))
+        File.write("config.prod.toml", <<-TOML)
+          [[content.generate]]
+          source = "items"
+          section = "products"
+          slug = "id"
+          title = "name"
+          [[content.schema]]
+          sections = ["products"]
+          [content.schema.fields.author]
+          type = "string"
+          required = true
+          TOML
+        issues = env_doctor(dir, "prod").run.select(&.id.==("content-schema-violation"))
+        issues.map(&.file).should eq([File.join(dir, "content/products/blue.md")])
+      end
+    end
+  end
+
+  it "uses overlay languages when applying draft cascades during schema checks" do
+    Dir.mktmpdir do |dir|
+      env_site(dir)
+      File.write(File.join(dir, "config.prod.toml"), <<-TOML)
+        [languages.en]
+        [languages.ko]
+        [[content.schema]]
+        sections = ["posts"]
+        [content.schema.fields.author]
+        type = "string"
+        required = true
+        TOML
+      Dir.mkdir(File.join(dir, "content/posts"))
+      File.write(File.join(dir, "content/posts/_index.ko.md"), "+++\n[cascade]\ndraft = true\n+++\n")
+      File.write(File.join(dir, "content/posts/a.ko.md"), "+++\ntitle = \"Draft\"\n+++\n")
+      issues = env_doctor(dir, "prod").run.select(&.id.==("content-schema-violation"))
+      issues.should be_empty
+    end
+  end
+
   it "reports an error that only the overlay introduces" do
     Dir.mktmpdir do |dir|
       env_site(dir)

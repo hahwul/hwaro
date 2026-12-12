@@ -245,6 +245,27 @@ describe "Deployer matchers" do
       end
     end
 
+    it "repairs a newer gzip with stale bytes after a timestamp-preserving restore" do
+      Dir.mktmpdir do |dir|
+        src = File.join(dir, "public")
+        dest = File.join(dir, "out")
+        Dir.mkdir_p(src)
+        File.write(File.join(src, "index.html"), "new")
+        Dir.mkdir_p(dest)
+        page = File.join(dest, "index.html")
+        File.write(page, "new")
+        File.touch(page, Time.utc(2020, 1, 1))
+        File.open("#{page}.gz", "wb") { |io| Compress::Gzip::Writer.open(io) { |gzip| gzip << "old" } }
+        config = matcher_config("file://#{dest}", [deploy_matcher("\\.html$", gzip: true)])
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["t"])
+        deployer = Hwaro::Services::Deployer.new
+        deployer.plan(options, config).map(&.action).should eq(["gzip"])
+        deployer.run(options, config)
+        gunzip("#{page}.gz").should eq("new")
+        deployer.plan(options, config).should be_empty
+      end
+    end
+
     it "repairs a stale sibling with the same timestamp as its page and leaves a matching one alone" do
       Dir.mktmpdir do |dir|
         src = File.join(dir, "public")

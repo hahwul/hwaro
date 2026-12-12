@@ -70,10 +70,17 @@ module Hwaro
         @term_metadata ||= compute_term_metadata(config)
       end
 
+      # Keep language cascades and generated pages on the same environment
+      # as the schema, translation and taxonomy checks that consume them.
+      protected def self.listed_content(content_dir : String, config : Models::Config, ignore : ContentWalk::Ignore) : Array(ContentInfo)
+        generated = GeneratedContent.infos(content_dir, ignore.rules, config: config)
+        ContentLister.new(content_dir, generated, ignore, config: config).list_all
+      end
+
       private def compute_term_metadata(config : Models::Config) : TermMetadata
         none = TermMetadata.new(Set(String).new, [] of StrayTermFile)
         return none if config.taxonomies.empty? || !Dir.exists?(@content_dir)
-        listed = ContentLister.new(@content_dir, GeneratedContent.infos(@content_dir, @content_ignore.rules), @content_ignore).list_all
+        listed = Doctor.listed_content(@content_dir, config, @content_ignore)
         infos = listed.select(&.published?)
         relative = ->(info : ContentInfo) { info.generated_from ? info.path : Path[info.path].relative_to(@content_dir).to_s }
         return none unless infos.any? { |info| Content::Taxonomies.term_metadata_path?(relative.call(info), config) }
@@ -89,7 +96,8 @@ module Hwaro
         begin
           listed.each do |info|
             path = relative.call(info)
-            next if !info.published? && File.basename(path).starts_with?("_index.")
+            section_index = section_index_file?(path, menus)
+            next if !info.published? && section_index
             file = info.generated_from ? File.join(@content_dir, info.path) : info.path
             data = begin
               Processor::Markdown.parse(info.generated_source || File.read(file), file)
@@ -98,7 +106,7 @@ module Hwaro
             end
             language = menus.filename_language(file)
             language = nil if language == default
-            if File.basename(path).starts_with?("_index.")
+            if section_index
               section = Models::Section.new(path)
               section.language = language
               section.url = Utils::PermalinkResolver.resolve_url_lenient(path, config, slug: data[:slug], custom_path: data[:custom_path],
@@ -179,10 +187,11 @@ module Hwaro
         patterns = config.content_files.ignore
         return if patterns.empty?
 
+        menus = MenuScope.new(config)
         indexes = [] of String
         built_dirs = Set(String).new
         ContentWalk.find_content_files(@content_dir, ContentWalk::Ignore.none).each do |file|
-          if File.basename(file).starts_with?("_index.")
+          if section_index_file?(file, menus)
             indexes << file
           elsif !@content_ignore.ignored?(file)
             # Every folder above a page that builds holds that page.
@@ -426,7 +435,7 @@ module Hwaro
           menus = MenuScope.new(config)
           sections = [] of Models::Section
           pages = [] of {Models::Page, String, String, Hash(String, Models::ExtraValue), Bool}
-          ContentLister.new(content_dir, GeneratedContent.infos(content_dir, ignore.rules), ignore).list_all.each do |info|
+          listed_content(content_dir, config, ignore).each do |info|
             generated = !info.generated_from.nil?
             relative = generated ? info.path : Path[info.path].relative_to(content_dir).to_s
             file = generated ? File.join(content_dir, info.path) : info.path
@@ -440,7 +449,7 @@ module Hwaro
             # Section / language placement, as ReadContent assigns it.
             language = menus.filename_language(file)
             basename = File.basename(relative)
-            ext = File.extname(basename)
+            ext = File.extname(basename).downcase
             clean = language ? "#{basename.rchop(".#{language}#{ext}")}#{ext}" : basename
             parts = Path[relative].parts
             if clean == "_index#{ext}"
@@ -501,12 +510,12 @@ module Hwaro
         # build (`products/blue.ko.md` ↔ generated `products/blue.md`), so they
         # count as originals; they have no file to report as untranslated.
         generated = {} of String => String
-        entries = ContentLister.new(@content_dir, GeneratedContent.infos(@content_dir, @content_ignore.rules), @content_ignore).list_all.select(&.published?).sort_by!(&.path).map do |info|
+        entries = Doctor.listed_content(@content_dir, config, @content_ignore).select(&.published?).sort_by!(&.path).map do |info|
           relative = info.generated_from ? info.path : Path[info.path].relative_to(@content_dir).to_s
           file = info.generated_from ? File.join(@content_dir, info.path) : info.path
           info.generated_source.try { |source| generated[file] = source }
           # `_index` files are sections: their own `[cascade]` skips them.
-          page = File.basename(relative).starts_with?("_index.") ? Models::Section.new(relative) : Models::Page.new(relative)
+          page = section_index_file?(relative, menus) ? Models::Section.new(relative) : Models::Page.new(relative)
           language = menus.filename_language(file)
           page.language = language == default ? nil : language
           page.version = config.versions.for_path(relative) # scopes `translation_key`

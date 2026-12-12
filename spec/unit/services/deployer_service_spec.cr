@@ -358,6 +358,46 @@ describe Hwaro::Services::Deployer do
       parsed["duration_ms"].as_f.should eq(2410.0)
     end
 
+    it "keeps unknown targets in request order in the JSON results" do
+      Dir.mktmpdir do |src|
+        File.write(File.join(src, "index.html"), "ok")
+        Dir.mktmpdir do |dest|
+          config = Hwaro::Models::Config.new
+          target = Hwaro::Models::DeploymentTarget.new
+          target.name = "local"
+          target.url = dest
+          config.deployment.targets << target
+          options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: %w[local unknown local])
+          results = Hwaro::Services::Deployer.new.deploy_structured(options, config)
+          results.map { |r| {r.name, r.status} }.should eq([{"local", "ok"}, {"unknown", "error"}])
+          File.read(File.join(dest, "index.html")).should eq("ok")
+        end
+      end
+    end
+
+    it "refuses blank commands and destinations in plans, checks and deployments" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          Dir.mkdir("public")
+          File.write("public/index.html", "page")
+          config = Hwaro::Models::Config.new
+          target = Hwaro::Models::DeploymentTarget.new
+          target.name = "blank"
+          target.url = "  "
+          config.deployment.targets << target
+          options = Hwaro::Config::Options::DeployOptions.new
+          deployer = Hwaro::Services::Deployer.new
+          {"  ", nil}.each do |command|
+            target.command = command
+            expect_raises(Hwaro::HwaroError) { deployer.plan(options, config) }.code.should eq(Hwaro::Errors::HWARO_E_CONFIG)
+            expect_raises(Hwaro::HwaroError) { deployer.check(options, config) }.code.should eq(Hwaro::Errors::HWARO_E_CONFIG)
+            deployer.deploy_structured(options, config).first.error.not_nil!["code"].should eq(Hwaro::Errors::HWARO_E_CONFIG)
+          end
+          Dir.children(".").should eq(["public"])
+        end
+      end
+    end
+
     it "captures per-target error without aborting siblings in #deploy_structured" do
       Dir.mktmpdir do |dir|
         src_dir = File.join(dir, "src")

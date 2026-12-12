@@ -59,9 +59,7 @@ module Hwaro
         titles
       end
 
-      # `missing-config-<section>` ids are generated per config section
-      # rather than enumerated, so `[doctor] ignore` validation matches
-      # them by prefix.
+      # Dynamic rule names come from the config snippet registries.
       MISSING_SECTION_ID_PREFIX = "missing-config-"
 
       # Every static issue id doctor can emit, derived from `CHECK_GROUPS`
@@ -75,7 +73,11 @@ module Hwaro
 
       # True for any id `[doctor] ignore` can legitimately name.
       def self.known_issue_id?(id : String) : Bool
-        KNOWN_ISSUE_IDS.includes?(id) || id.starts_with?(MISSING_SECTION_ID_PREFIX)
+        return true if KNOWN_ISSUE_IDS.includes?(id)
+        return false unless id.starts_with?(MISSING_SECTION_ID_PREFIX)
+        key = id.lchop(MISSING_SECTION_ID_PREFIX)
+        parent, _, child = key.partition('.')
+        ConfigSnippets::SECTION_REGISTRY.has_key?(key) || ConfigSnippets::SUB_SECTION_REGISTRY.has_key?({parent, child})
       end
 
       # The blocking ids the last `run` observed, recorded BEFORE the
@@ -105,6 +107,7 @@ module Hwaro
 
       def run : Array(Issue)
         @term_metadata = nil
+        @content_ignore = ContentWalk::Ignore.none
         issues = [] of Issue
         config = check_config(issues)
         template_names = check_templates(issues)

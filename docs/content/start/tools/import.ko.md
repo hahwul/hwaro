@@ -29,6 +29,8 @@ hwaro tool import jekyll path/to/site -o content/blog --drafts
 hwaro tool import hugo path/to/site --verbose
 ```
 
+경로가 하이픈으로 시작하면 `hwaro tool import --dry-run jekyll -- -site`처럼 옵션을 `--` 앞에, 경로를 뒤에 적습니다.
+
 ## 지원 소스
 
 | 소스 | 입력 | 비고 |

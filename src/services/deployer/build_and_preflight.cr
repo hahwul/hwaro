@@ -57,7 +57,7 @@ module Hwaro
         end
 
         url = target.url
-        raise_missing_url!(target) if url.empty?
+        raise_missing_url!(target) if url.blank?
         if destination = local_directory_destination(url)
           validate_target_globs!(target)
           directory = expand_local_path(destination)
