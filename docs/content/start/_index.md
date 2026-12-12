@@ -5,6 +5,8 @@ weight = 1
 sort_by = "weight"
 +++
 
+[Install for your OS](/start/installation/) · [Build your first site](/start/first-site/)
+
 ## What is Hwaro?
 
 Hwaro is a static site generator written in [Crystal](https://crystal-lang.org). It builds HTML from Markdown with TOML, YAML, or JSON front matter and Jinja2-compatible templates rendered by Crinja.

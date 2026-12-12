@@ -70,12 +70,12 @@
   --ok:   light-dark(#5e8c61, #8fb491);
 
   /* Syntax (hljs classes; server-side highlighting). */
-  --code-comment:  light-dark(#a1907c, #8a8073);
+  --code-comment:  light-dark(#72614f, #8a8073);
   --code-keyword:  light-dark(#b03a2e, #f0846f);
-  --code-string:   light-dark(#5f7032, #b7c06a);
-  --code-number:   light-dark(#9a6a14, #e8a83f);
+  --code-string:   light-dark(#55662a, #b7c06a);
+  --code-number:   light-dark(#81570f, #e8a83f);
   --code-func:     light-dark(#2f6a5a, #8ec5a3);
-  --code-type:     light-dark(#b0641c, #e6914f);
+  --code-type:     light-dark(#924f11, #e6914f);
   --code-variable: light-dark(#8a4a3a, #e8b0a0);
   --code-attr:     light-dark(#45617a, #93b5c8);
   --code-symbol:   light-dark(#8a4368, #d79bb8);

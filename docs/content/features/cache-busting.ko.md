@@ -1,7 +1,7 @@
 +++
 title = "캐시 버스팅"
 description = "에셋 URL에 콘텐츠 해시를 붙여 캐시를 무효화합니다"
-weight = 18
+weight = 20
 toc = true
 +++
 

@@ -1,7 +1,7 @@
 +++
 title = "자동 인클루드"
 description = "CSS와 JS 파일을 모든 페이지에 자동으로 불러옵니다"
-weight = 20
+weight = 23
 toc = true
 +++
 

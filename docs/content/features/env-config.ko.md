@@ -1,7 +1,7 @@
 +++
 title = "환경별 설정"
 description = "배포 환경마다 설정을 재정의합니다"
-weight = 19
+weight = 22
 toc = true
 +++
 

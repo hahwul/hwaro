@@ -2,6 +2,7 @@
 title = "Pagination"
 description = "Split large content lists into multiple pages"
 weight = 6
+toc = true
 +++
 
 Split large content lists into multiple pages.

@@ -1,0 +1,4 @@
+<a class="card{% if p.is_index %} card--section{% endif %}" href="{{ base_url }}{{ p.url }}">
+  <span class="card-title">{{ p.title }}</span>
+  {% if p.description %}<span class="card-desc">{{ p.description }}</span>{% endif %}
+</a>

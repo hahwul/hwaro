@@ -2,6 +2,7 @@
 title = "stats"
 description = "Show content statistics"
 weight = 7
+toc = true
 +++
 
 Show content statistics including post counts, word count metrics, tag distribution, and monthly publishing frequency.

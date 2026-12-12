@@ -2,6 +2,7 @@
 title = "urls"
 description = "빌드가 게시할 URL 미리보기"
 weight = 9
+toc = true
 +++
 
 `hwaro build`가 게시할 모든 URL을 템플릿 렌더링이나 파일 쓰기 없이 나열합니다. 배포 전에 URL 변경을 검토하거나, CI에서 두 커밋의 라우트를 비교할 때 사용합니다.

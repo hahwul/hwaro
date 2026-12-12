@@ -1,7 +1,7 @@
 +++
 title = "Sass/SCSS"
 description = "순수 Crystal로 구현된 내장 SCSS 컴파일. 외부 도구가 필요 없습니다"
-weight = 16
+weight = 18
 toc = true
 +++
 

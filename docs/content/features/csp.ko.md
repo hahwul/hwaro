@@ -1,7 +1,7 @@
 +++
 title = "콘텐츠 보안 정책(CSP)"
 description = "페이지마다 인라인 스크립트와 스타일의 해시로 엄격한 CSP 만들기"
-weight = 28
+weight = 35
 toc = true
 +++
 

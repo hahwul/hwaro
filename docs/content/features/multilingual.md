@@ -1,7 +1,7 @@
 +++
 title = "Multilingual"
 description = "Build multilingual sites with translation linking and hreflang tags"
-weight = 22
+weight = 28
 toc = true
 +++
 

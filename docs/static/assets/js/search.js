@@ -1,4 +1,4 @@
-// Hwaro docs search — ⌘K command palette. Styles live in css/05-components.css.
+// Hwaro docs search — ⌘K command palette. Styles live in css/06-search.css.
 (function () {
   // The palette follows the page language: Korean pages search only Korean
   // index entries (search.json rows carry a `lang` field) and render the
@@ -24,6 +24,8 @@
         { title: "Deploy", description: "Ship your site to GitHub Pages, Netlify, and more", url: "/deploy/" },
       ],
       searchLabel: "Search documentation",
+      failed: "Could not load the search index.",
+      retry: "Retry",
       placeholder: "Search documentation…",
       close: "Close search",
       jumpTo: "Jump to",
@@ -39,6 +41,16 @@
       },
     },
     ko: {
+      // English configuration terms often have translated section names.
+      headingAliases: {
+        sitemap: "사이트맵",
+        permalinks: "퍼머링크",
+        taxonomies: "택소노미",
+        menus: "메뉴",
+        markdown: "마크다운",
+        templates: "템플릿",
+        content: "콘텐츠",
+      },
       sections: {
         start: "시작하기",
         writing: "콘텐츠 작성",
@@ -56,6 +68,8 @@
         { title: "배포", description: "GitHub Pages, Netlify 등으로 배포", url: "/ko/deploy/" },
       ],
       searchLabel: "문서 검색",
+      failed: "검색 색인을 불러오지 못했습니다.",
+      retry: "다시 시도",
       placeholder: "문서 검색…",
       close: "검색 닫기",
       jumpTo: "바로 가기",
@@ -87,6 +101,8 @@
 
   var fuse = null;
   var searchLoading = false;
+  var failed = false;
+  var sections = [];
   var selectedIndex = 0;
   var isMac = /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
 
@@ -95,41 +111,48 @@
   function ensureSearch() {
     if (fuse || searchLoading) return;
     searchLoading = true;
+    failed = false;
 
-    function initIndex() {
-      fetch("/search.json")
-        .then(function (response) {
-          return response.json();
-        })
-        .then(function (data) {
-          // Scope results to the page language (entries without a lang
-          // field belong to the default language).
-          data = data.filter(function (item) {
-            return (item.lang || "en") === DOC_LANG;
-          });
-          fuse = new Fuse(data, {
-            keys: ["title", "content", "description"],
-            threshold: 0.3,
-            ignoreLocation: true,
-            includeMatches: true,
-            includeScore: true,
-            minMatchCharLength: 2,
-          });
-          if (searchInput.value.trim()) performSearch();
-        })
-        .catch(function (error) {
-          searchLoading = false;
-          console.error("Error loading search data:", error);
+    function loadFailed() {
+      searchLoading = false;
+      failed = true;
+      performSearch();
+    }
+
+    async function readJSON(url) {
+      var response = await fetch(url);
+      if (!response.ok) throw new Error(response.statusText);
+      return response.json();
+    }
+
+    async function initIndex() {
+      try {
+        var manifest = await readJSON('/search/index.json');
+        var shard = manifest.shards.find(function (s) { return s.language === DOC_LANG; });
+        var data = await readJSON(shard.url);
+        sections = data.filter(function (entry) { return entry.heading; });
+        // Section records repeat titles and descriptions. Keep fuzzy matches
+        // at page level and use the sections for precise jump targets.
+        fuse = new Fuse(data.filter(function (entry) { return !entry.heading; }), {
+          keys: [{ name: 'title', weight: 3 }, 'content', 'description'],
+          threshold: 0.3,
+          ignoreLocation: true,
+          includeMatches: true,
+          includeScore: true,
+          minMatchCharLength: 2,
         });
+        searchLoading = false;
+        if (searchInput.value.trim()) performSearch();
+      } catch (error) {
+        loadFailed();
+      }
     }
 
     if (typeof Fuse === "undefined") {
       var script = document.createElement("script");
       script.src = "/vendor/fuse.basic.min.js";
       script.onload = initIndex;
-      script.onerror = function () {
-        searchLoading = false;
-      };
+      script.onerror = loadFailed;
       document.head.appendChild(script);
     } else {
       initIndex();
@@ -137,11 +160,12 @@
   }
 
   // Build modal
-  var searchModal = document.createElement("div");
+  var searchModal = document.createElement("dialog");
   searchModal.id = "search-modal";
+  searchModal.setAttribute("aria-label", L.searchLabel);
   searchModal.innerHTML =
     '<div class="search-overlay"></div>' +
-    '<div class="search-dialog" role="dialog" aria-modal="true" aria-label="' + L.searchLabel + '">' +
+    '<div class="search-dialog">' +
     '<div class="search-head">' +
     ICONS.search +
     '<input type="text" id="search-input" placeholder="' + L.placeholder + '" autocomplete="off" spellcheck="false" aria-label="' + L.searchLabel + '">' +
@@ -152,10 +176,9 @@
     '<span class="search-foot-hint"><kbd>↑</kbd><kbd>↓</kbd>' + L.hintNavigate + "</span>" +
     '<span class="search-foot-hint"><kbd>↵</kbd>' + L.hintOpen + "</span>" +
     '<span class="search-foot-hint"><kbd>esc</kbd>' + L.hintClose + "</span>" +
-    '<span class="search-foot-count" id="search-count"></span>' +
+    '<span class="search-foot-count" id="search-count" role="status"></span>' +
     "</div>" +
     "</div>";
-  searchModal.style.display = "none";
   document.body.appendChild(searchModal);
 
   var searchInput = document.getElementById("search-input");
@@ -179,17 +202,25 @@
       e.preventDefault();
       showSearch();
     }
-    if (e.key === "Escape" && searchModal.style.display !== "none") {
-      hideSearch();
-    }
   });
 
   searchModal.querySelector(".search-overlay").addEventListener("click", hideSearch);
   searchModal.querySelector(".search-esc").addEventListener("click", hideSearch);
 
+  resultsEl.addEventListener("click", function (e) {
+    if (e.target.closest(".search-retry")) {
+      ensureSearch();
+      performSearch();
+      searchInput.focus();
+    } else if (e.target.closest("a")) {
+      hideSearch();
+    }
+  });
+
   searchInput.addEventListener("input", performSearch);
 
   searchInput.addEventListener("keydown", function (e) {
+    if (e.isComposing) return;
     var results = resultsEl.querySelectorAll(".search-result");
     if (results.length === 0) return;
 
@@ -209,7 +240,7 @@
   });
 
   // Hovering a row moves the selection, keeping mouse and keyboard in sync
-  resultsEl.addEventListener("mouseover", function (e) {
+  resultsEl.addEventListener("mousemove", function (e) {
     var row = e.target.closest(".search-result");
     if (!row) return;
     var results = Array.prototype.slice.call(
@@ -235,17 +266,16 @@
   }
 
   function showSearch() {
+    if (searchModal.open) return;
     ensureSearch();
-    searchModal.style.display = "block";
-    document.documentElement.style.overflow = "hidden";
     searchInput.value = "";
     renderQuickLinks();
+    searchModal.showModal();
     searchInput.focus();
   }
 
   function hideSearch() {
-    searchModal.style.display = "none";
-    document.documentElement.style.overflow = "";
+    searchModal.close();
   }
 
   function renderQuickLinks() {
@@ -261,9 +291,62 @@
     applySelection(false);
   }
 
+  // Prefer a definition to mentions in examples. Keep one destination per
+  // page, then fill the remaining slots with fuzzy page matches.
+  function rankedResults(query) {
+    var term = query.toLowerCase();
+    var results = fuse.search(query);
+    var matches = [];
+    var alias = L.headingAliases && L.headingAliases[term];
+    var command = term.replace(/^hwaro\s+/, "");
+    var key = /^[a-z][a-z0-9_]*$/.test(term)
+      ? new RegExp("\\b" + term + "\\s+(?:string|bool|int|array|float|table)\\b", "i")
+      : null;
+    sections.forEach(function (item) {
+      var heading = item.heading.toLowerCase();
+      var priority;
+      if (item.url.includes("/start/cli/#") &&
+          (heading === command || (term.startsWith("--") && item.content.includes(term)))) {
+        priority = 0;
+      } else if (heading === term || heading === alias) {
+        priority = 1;
+      } else if (key && item.url.includes("/start/config/#") && key.test(item.content)) {
+        priority = 2;
+      } else if (item.content.startsWith("[" + term + "]")) {
+        priority = 3;
+      } else if (term.length > 1 && heading.includes(term)) {
+        priority = 4;
+      } else {
+        return;
+      }
+      var start = item.content.toLowerCase().indexOf(term);
+      var hit = start < 0 ? [] : [{ key: "content", indices: [[start, start + term.length - 1]] }];
+      matches.push({ item: item, priority: priority, matches: hit });
+    });
+    matches.sort(function (a, b) { return a.priority - b.priority; });
+    var exact = results.filter(function (r) {
+      var title = r.item.title.toLowerCase();
+      return title === term || (term.length > 1 && title.startsWith(term)) ||
+        (term === "config.toml" && r.item.url.endsWith("/start/config/"));
+    });
+    var seen = new Set();
+    return exact.concat(matches, results).filter(function (r) {
+      var path = r.item.url.split("#")[0];
+      if (seen.has(path)) return false;
+      seen.add(path);
+      return true;
+    }).slice(0, 12);
+  }
+
   function performSearch() {
     var query = searchInput.value.trim();
 
+    if (failed) {
+      renderQuickLinks();
+      resultsEl.insertAdjacentHTML("afterbegin", '<div class="search-empty" role="alert">' +
+        L.failed + ' <button type="button" class="search-retry">' + L.retry + '</button></div>');
+      return;
+    }
     if (!query) {
       renderQuickLinks();
       return;
@@ -275,7 +358,8 @@
       return;
     }
 
-    var results = fuse.search(query).slice(0, 12);
+    resultsEl.scrollTop = 0;
+    var results = rankedResults(query);
 
     if (results.length === 0) {
       resultsEl.innerHTML =
@@ -331,13 +415,15 @@
       snippet = highlightMatches(item.description, descriptionMatch);
     }
 
-    return resultRow(item.url, ICONS.doc, highlightMatches(item.title, titleMatch), snippet);
+    var title = highlightMatches(item.title, titleMatch);
+    if (item.heading) title += " › " + escapeHtml(item.heading);
+    return resultRow(item.url, ICONS.doc, title, snippet);
   }
 
   // titleHtml/snippetHtml are pre-escaped by the callers
   function resultRow(url, icon, titleHtml, snippetHtml) {
     return (
-      '<a class="search-result" href="' + url + '">' +
+      '<a class="search-result" href="' + escapeHtml(url).replace(/"/g, "&quot;") + '">' +
       icon +
       '<span class="search-result-text">' +
       '<span class="search-result-title">' + titleHtml + "</span>" +

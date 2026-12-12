@@ -1,7 +1,8 @@
 +++
 title = "Git 메타데이터"
 description = "Git 커밋 정보를 템플릿과 페이지 날짜에 사용"
-weight = 12
+weight = 13
+toc = true
 +++
 
 Hwaro는 Hugo의 `enableGitInfo`처럼 빌드할 때 콘텐츠 파일의 Git 이력을 읽습니다.

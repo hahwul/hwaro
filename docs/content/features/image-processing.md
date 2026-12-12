@@ -1,7 +1,7 @@
 +++
 title = "Image Processing"
 description = "Automatic image resizing, LQIP placeholders, and dominant color extraction during build"
-weight = 23
+weight = 30
 toc = true
 +++
 

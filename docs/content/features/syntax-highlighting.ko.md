@@ -2,6 +2,7 @@
 title = "구문 강조"
 description = "코드 블록 자동 구문 강조"
 weight = 7
+toc = true
 +++
 
 마크다운의 코드 블록은 자동으로 구문 강조됩니다.

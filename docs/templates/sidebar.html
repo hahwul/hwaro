@@ -1,4 +1,5 @@
 <aside class="docs-sidebar">
+  <button type="button" class="sidebar-close">{{ "header.close_menu" | t }} <span aria-hidden="true">×</span></button>
   {% if page.language == "ko" %}{% set sidebar_groups = site.data.sidebar_ko %}{% else %}{% set sidebar_groups = site.data.sidebar %}{% endif %}
   {% for group in sidebar_groups %}
   <details class="sidebar-section"{% if page.section | split(pat="/") | first == group.section %} open{% endif %}>
@@ -17,17 +18,16 @@
           </summary>
           <ul class="sidebar-sublinks">
             {% for sub in item.items %}
-            <li><a href="{{ base_url }}{{ sub.url }}"{% if page.url == sub.url %} class="active"{% endif %}>{{ sub.title }}</a></li>
+            <li><a href="{{ base_url }}{{ sub.url }}"{% if page.url == sub.url %} class="active" aria-current="page"{% endif %}>{{ sub.title }}</a></li>
             {% endfor %}
           </ul>
         </details>
       </li>
       {% else %}
-      <li><a href="{{ base_url }}{{ item.url }}"{% if page.url == item.url %} class="active"{% endif %}>{{ item.title }}</a></li>
+      <li><a href="{{ base_url }}{{ item.url }}"{% if page.url == item.url %} class="active" aria-current="page"{% elif page.section != group.section and item.url == lang_prefix ~ "/" ~ page.section ~ "/" %} class="active" aria-current="location"{% endif %}>{{ item.title }}</a></li>
       {% endif %}
       {% endfor %}
     </ul>
   </details>
   {% endfor %}
 </aside>
-<div class="sidebar-overlay"></div>

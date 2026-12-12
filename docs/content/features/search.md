@@ -2,6 +2,7 @@
 title = "Search"
 description = "Generate a client-side search index with Fuse.js"
 weight = 5
+toc = true
 +++
 
 Hwaro generates a search index that works with Fuse.js for client-side search.

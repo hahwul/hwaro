@@ -3,6 +3,8 @@
    ============================================================================= */
 
 (function() {
+  var ko = document.documentElement.lang === 'ko';
+
   // SVG icons
   var linkIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4.715 6.542 3.343 7.914a3 3 0 1 0 4.243 4.243l1.828-1.829A3 3 0 0 0 8.586 5.5L8 6.086a1.002 1.002 0 0 0-.154.199 2 2 0 0 1 .861 3.337L6.88 11.45a2 2 0 1 1-2.83-2.83l.793-.792a4.018 4.018 0 0 1-.128-1.287z"/><path d="M6.586 4.672A3 3 0 0 0 7.414 9.5l.775-.776a2 2 0 0 1-.896-3.346L9.12 3.55a2 2 0 1 1 2.83 2.83l-.793.792c.112.42.155.855.128 1.287l1.372-1.372a3 3 0 1 0-4.243-4.243L6.586 4.672z"/></svg>';
   var checkIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z"/></svg>';
@@ -23,7 +25,9 @@
         html.removeAttribute('data-theme');
       }
       btn.setAttribute('data-mode', mode);
-      btn.setAttribute('aria-label', mode === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
+      btn.setAttribute('aria-label', mode === 'light'
+        ? (ko ? '다크 테마로 전환' : 'Switch to dark theme')
+        : (ko ? '라이트 테마로 전환' : 'Switch to light theme'));
     }
 
     apply(html.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
@@ -44,13 +48,17 @@
       anchor.className = 'heading-anchor';
       anchor.href = '#' + heading.id;
       anchor.innerHTML = linkIcon;
-      anchor.setAttribute('aria-label', 'Copy link to this section');
-      anchor.setAttribute('title', 'Copy link to section');
+      anchor.setAttribute('aria-label', ko ? '이 절의 링크 복사' : 'Copy link to this section');
+      anchor.setAttribute('title', anchor.getAttribute('aria-label'));
 
       anchor.addEventListener('click', function(e) {
         e.preventDefault();
         var url = window.location.origin + window.location.pathname + '#' + heading.id;
 
+        if (!navigator.clipboard) {
+          window.location.hash = heading.id;
+          return;
+        }
         navigator.clipboard.writeText(url).then(function() {
           anchor.classList.add('copied');
           anchor.innerHTML = checkIcon;
@@ -84,113 +92,191 @@
       pre.parentNode.insertBefore(wrapper, pre);
       wrapper.appendChild(pre);
 
-      // Create copy button
-      var btn = document.createElement('button');
-      btn.className = 'code-copy-btn';
-      btn.innerHTML = copyIcon + '<span>Copy</span>';
-      btn.setAttribute('aria-label', 'Copy code');
-      btn.setAttribute('title', 'Copy code');
+      var bar = document.createElement('div');
+      bar.className = 'code-actions';
+      var code = pre.querySelector('code') || pre;
+      var language = code.className.match(/\blanguage-([\w+-]+)/);
+      if (language) bar.textContent = language[1];
 
-      btn.addEventListener('click', function() {
-        var code = pre.querySelector('code');
-        var text = code ? code.textContent : pre.textContent;
-
-        navigator.clipboard.writeText(text).then(function() {
-          btn.classList.add('copied');
-          btn.innerHTML = checkIcon + '<span>Copied!</span>';
-
-          setTimeout(function() {
-            btn.classList.remove('copied');
-            btn.innerHTML = copyIcon + '<span>Copy</span>';
-          }, 2000);
-        }).catch(function(err) {
-          console.error('Failed to copy:', err);
-        });
+      var wrap = document.createElement('button');
+      wrap.type = 'button';
+      wrap.textContent = ko ? '줄바꿈' : 'Wrap';
+      wrap.setAttribute('aria-pressed', 'false');
+      wrap.addEventListener('click', function() {
+        wrap.setAttribute('aria-pressed', String(pre.classList.toggle('is-wrapped')));
       });
+      bar.appendChild(wrap);
 
-      wrapper.appendChild(btn);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'code-copy-btn';
+      btn.setAttribute('aria-live', 'polite');
+      var reset;
+      function resetLabel() {
+        btn.classList.remove('copied');
+        btn.innerHTML = copyIcon + (ko ? '복사' : 'Copy');
+      }
+      resetLabel();
+      btn.addEventListener('click', async function() {
+        clearTimeout(reset);
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          btn.classList.add('copied');
+          btn.innerHTML = checkIcon + (ko ? '복사 완료' : 'Copied');
+        } catch (err) {
+          btn.textContent = ko ? '복사 실패' : 'Copy failed';
+        }
+        reset = setTimeout(resetLabel, 2000);
+      });
+      bar.appendChild(btn);
+      wrapper.prepend(bar);
     });
   }
 
-  // TOC scroll spy - IntersectionObserver drives updates (no scroll listener);
-  // each crossing recomputes the heading nearest above the reading line.
-  function initTocScrollSpy() {
-    var tocContainer = document.querySelector('.docs-toc');
-    if (!tocContainer) return;
+  // Keep horizontal scrolling local. Only hint at content still off screen.
+  function initOverflow() {
+    var frames = document.querySelectorAll('.code-wrapper pre, .table-scroll');
+    function update(frame) {
+      var more = frame.scrollWidth > frame.clientWidth + 1;
+      frame.classList.toggle('more-right', more && frame.scrollLeft + frame.clientWidth < frame.scrollWidth - 1);
+      if (frame.tagName === 'PRE') {
+        frame.parentNode.querySelector('[aria-pressed]').hidden = !more && !frame.classList.contains('is-wrapped');
+      }
+    }
+    var observer = new ResizeObserver(function(entries) {
+      entries.forEach(function(entry) { update(entry.target); });
+    });
+    frames.forEach(function(frame) {
+      var headers = frame.querySelectorAll('thead th');
+      if (headers.length === 2 && /^(Description|설명)$/i.test(headers[1].textContent.trim())) {
+        frame.classList.add('reference-table');
+      }
+      observer.observe(frame);
+      frame.addEventListener('scroll', function() { update(frame); });
+    });
+    document.fonts.ready.then(function() { frames.forEach(update); });
+  }
 
-    var tocLinks = tocContainer.querySelectorAll('a');
-    if (tocLinks.length === 0) return;
+  // Reuse the rendered TOC, including its anchors, across breakpoints.
+  function initTocScrollSpy() {
+    var toc = document.querySelector('.docs-toc');
+    if (!toc || !toc.querySelector('a')) return;
+    var main = document.querySelector('.docs-main');
+    var compact = matchMedia('(max-width: 1180px)');
+    var menu = document.createElement('details');
+    menu.className = 'toc-menu';
+    var summary = document.createElement('summary');
+    var label = toc.querySelector('.toc-title').textContent;
+    var current = document.createElement('span');
+    summary.append(label, current);
+    menu.appendChild(summary);
 
     var headings = [];
-    tocLinks.forEach(function(link) {
-      var href = link.getAttribute('href');
-      if (href && href.startsWith('#')) {
-        var heading = document.getElementById(href.slice(1));
-        if (heading) {
-          headings.push({ el: heading, link: link });
-        }
-      }
+    toc.querySelectorAll('a').forEach(function(link) {
+      var el = document.getElementById(link.getAttribute('href').slice(1));
+      if (el) headings.push({ el: el, link: link });
     });
-
-    if (headings.length === 0) return;
-
-    var lastActive = null;
-
-    function updateActiveLink() {
-      var current = null;
-
-      for (var i = 0; i < headings.length; i++) {
-        if (headings[i].el.getBoundingClientRect().top <= 120) {
-          current = headings[i];
-        } else {
-          break;
-        }
+    if (!headings.length) return;
+    var observer;
+    var readingLine;
+    var active;
+    function reveal() {
+      if (!active || (compact.matches && !menu.open)) return;
+      var box = toc.getBoundingClientRect();
+      var row = active.link.getBoundingClientRect();
+      if (row.top < box.top || row.bottom > box.bottom) {
+        toc.scrollTop += row.top - box.top - box.height / 2;
       }
-
-      if (!current) current = headings[0];
-      if (current === lastActive) return;
-
-      if (lastActive) lastActive.link.classList.remove('active');
-      current.link.classList.add('active');
-      lastActive = current;
     }
-
-    var observer = new IntersectionObserver(updateActiveLink, {
-      rootMargin: '-120px 0px -55% 0px',
-      threshold: [0, 1]
+    function update() {
+      var next = null;
+      for (var i = 0; i < headings.length; i++) {
+        if (headings[i].el.getBoundingClientRect().top > readingLine) break;
+        next = headings[i];
+      }
+      if (next === active) return;
+      if (active) {
+        active.link.classList.remove('active');
+        active.link.removeAttribute('aria-current');
+      }
+      active = next;
+      current.textContent = active ? active.link.textContent : '';
+      if (active) {
+        active.link.classList.add('active');
+        active.link.setAttribute('aria-current', 'location');
+        reveal();
+      }
+    }
+    function layout() {
+      menu.open = false;
+      if (compact.matches) {
+        var intro = main.querySelector('h1 + p') || main.querySelector('h1');
+        intro.after(menu);
+        menu.appendChild(toc);
+      } else {
+        main.after(toc);
+        menu.remove();
+      }
+      readingLine = compact.matches ? 145 : 110;
+      if (observer) observer.disconnect();
+      observer = new IntersectionObserver(update, {
+        rootMargin: '-' + readingLine + 'px 0px 0px 0px', threshold: [0, 1]
+      });
+      headings.forEach(function(h) { observer.observe(h.el); });
+      update();
+      reveal();
+    }
+    menu.addEventListener('toggle', reveal);
+    menu.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        menu.open = false;
+        summary.focus();
+      }
     });
-
-    headings.forEach(function(h) {
-      observer.observe(h.el);
+    document.addEventListener('click', function(e) {
+      if (!menu.contains(e.target)) menu.open = false;
     });
-
-    updateActiveLink();
+    toc.addEventListener('click', function(e) {
+      var link = e.target.closest('a');
+      if (!link || !menu.open || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      menu.open = false;
+      var target = document.getElementById(link.getAttribute('href').slice(1));
+      if (target) {
+        target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+      }
+    });
+    compact.addEventListener('change', layout);
+    layout();
+    // Anchor jumps can skip every observed heading in a single frame.
+    window.addEventListener('scrollend', update);
+    window.addEventListener('resize', update);
   }
 
-  // Mobile sidebar drawer
+  // A native modal keeps the background inert and restores trigger focus.
   function initMobileMenu() {
     var btn = document.querySelector('.mobile-menu-btn');
     var sidebar = document.querySelector('.docs-sidebar');
-    var overlay = document.querySelector('.sidebar-overlay');
-    if (!btn || !sidebar || !overlay) return;
-
-    function setOpen(open) {
-      sidebar.classList.toggle('is-open', open);
-      overlay.classList.toggle('is-visible', open);
-      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-
+    if (!btn || !sidebar) return;
+    var drawer = document.createElement('dialog');
+    drawer.className = 'sidebar-drawer';
+    drawer.setAttribute('aria-label', ko ? '문서 탐색' : 'Documentation navigation');
+    sidebar.before(drawer);
     btn.addEventListener('click', function() {
-      setOpen(!sidebar.classList.contains('is-open'));
+      drawer.appendChild(sidebar);
+      drawer.showModal();
+      btn.setAttribute('aria-expanded', 'true');
     });
-    overlay.addEventListener('click', function() {
-      setOpen(false);
+    drawer.addEventListener('close', function() {
+      if (drawer.open) return;
+      drawer.after(sidebar);
+      btn.setAttribute('aria-expanded', 'false');
     });
-    sidebar.addEventListener('click', function(e) {
-      if (e.target.closest('a')) setOpen(false);
+    drawer.addEventListener('click', function(e) {
+      if (e.target === drawer || e.target.closest('a, .sidebar-close')) drawer.close();
     });
-    document.addEventListener('keydown', function(e) {
-      if (e.key === 'Escape') setOpen(false);
+    matchMedia('(max-width: 768px)').addEventListener('change', function() {
+      drawer.close();
     });
   }
 
@@ -217,6 +303,7 @@
     initThemeToggle();
     addHeadingAnchors();
     addCodeCopyButtons();
+    initOverflow();
     initTocScrollSpy();
     initMobileMenu();
     initLangSwitch();

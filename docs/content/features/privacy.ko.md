@@ -1,7 +1,7 @@
 +++
 title = "프라이버시 모드"
 description = "외부 폰트, 스크립트, 이미지를 빌드 시 직접 호스팅하기"
-weight = 27
+weight = 34
 toc = true
 +++
 

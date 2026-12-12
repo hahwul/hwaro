@@ -2,26 +2,43 @@
 {% include "nav.html" %}
 <div class="docs-container">
   {% include "sidebar.html" %}
-  <main class="docs-main no-toc">
+  <main id="main-content" tabindex="-1" class="docs-main{% if not page.toc %} no-toc{% endif %}">
     {% include "breadcrumbs.html" %}
     <h1>{{ section.title }}</h1>
     {% if section.description %}
     <p>{{ section.description }}</p>
     {% endif %}
     {{ content }}
-    {% if section.pages_count > 0 %}
+    {% if page.section == "features" %}
+    {% if page.language == "ko" %}{% set groups = site.data.sidebar_ko %}{% else %}{% set groups = site.data.sidebar %}{% endif %}
+    {% for group in groups if group.section == "features" %}
+    <nav id="{% if page.language == "ko" %}한눈에-보기{% else %}at-a-glance{% endif %}" class="feature-index" aria-label="{{ section.title }}">
+      {% for category in group.items if category.items %}
+      <a href="#category-{{ loop.index }}">{{ category.title }}</a>
+      {% endfor %}
+    </nav>
+    {% for category in group.items if category.items %}
+    <h2 id="category-{{ loop.index }}">{{ category.title }}</h2>
+    <div class="card-grid">
+      {% for item in category.items %}
+      {% for p in section.pages if p.url == item.url %}
+      {% include "section-card.html" %}
+      {% endfor %}
+      {% endfor %}
+    </div>
+    {% endfor %}
+    {% endfor %}
+    {% elif section.pages_count > 0 %}
     <h2>{{ "section.in_this_section" | t }}</h2>
     <div class="card-grid">
       {% for p in section.pages %}
-      <a class="card{% if p.is_index %} card--section{% endif %}" href="{{ base_url }}{{ p.url }}">
-        <span class="card-title">{{ p.title }}</span>
-        {% if p.description %}<span class="card-desc">{{ p.description }}</span>{% endif %}
-      </a>
+      {% include "section-card.html" %}
       {% endfor %}
     </div>
     {% endif %}
     {% include "prevnext.html" %}
     {% include "site-footer.html" %}
   </main>
+  {% include "toc.html" %}
 </div>
 {% include "footer.html" %}

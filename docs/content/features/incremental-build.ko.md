@@ -1,7 +1,7 @@
 +++
 title = "증분 빌드"
 description = "변경된 파일만 다시 빌드해 대규모 사이트의 빌드 속도를 높입니다"
-weight = 13
+weight = 15
 toc = true
 +++
 

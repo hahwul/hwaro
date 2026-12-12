@@ -1,7 +1,7 @@
 +++
 title = "에셋 파이프라인"
 description = "내장 CSS/JS 번들링, 압축, 핑거프린트"
-weight = 17
+weight = 19
 toc = true
 +++
 

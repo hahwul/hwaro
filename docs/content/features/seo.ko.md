@@ -2,6 +2,7 @@
 title = "SEO"
 description = "기본 제공 사이트맵, RSS 피드, robots.txt, 소셜 공유 메타 태그"
 weight = 1
+toc = true
 +++
 
 Hwaro는 사이트맵, RSS 피드, robots.txt, 소셜 공유 메타 태그 같은 SEO 기능을 기본으로 제공합니다.

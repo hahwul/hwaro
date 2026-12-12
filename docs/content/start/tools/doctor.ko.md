@@ -2,6 +2,7 @@
 title = "doctor"
 description = "설정·템플릿·구조 문제 진단"
 weight = 4
+toc = true
 +++
 
 Hwaro 사이트의 설정, 템플릿, 구조 문제를 진단합니다.

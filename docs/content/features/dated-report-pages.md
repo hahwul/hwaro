@@ -1,7 +1,7 @@
 +++
 title = "Dated Report Pages"
 description = "Build monthly report pages with charts from a JSON API"
-weight = 24
+weight = 27
 toc = true
 +++
 

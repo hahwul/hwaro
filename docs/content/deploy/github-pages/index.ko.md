@@ -2,6 +2,7 @@
 title = "GitHub Pages"
 description = "Hwaro 사이트를 GitHub Pages에 배포"
 weight = 2
+toc = true
 +++
 
 GitHub Pages에 Hwaro 사이트를 배포해 무료로 호스팅합니다.

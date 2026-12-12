@@ -1,7 +1,7 @@
 +++
 title = "이미지 처리"
 description = "빌드 시 자동 이미지 리사이즈, LQIP 플레이스홀더, 대표 색상 추출"
-weight = 23
+weight = 30
 toc = true
 +++
 

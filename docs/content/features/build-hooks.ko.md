@@ -1,7 +1,7 @@
 +++
 title = "빌드 훅"
 description = "빌드 전후에 사용자 정의 셸 명령을 실행합니다"
-weight = 15
+weight = 17
 toc = true
 +++
 

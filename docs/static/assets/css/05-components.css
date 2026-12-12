@@ -45,6 +45,20 @@
    Section cards — "In this section" grids on section pages
    ============================================================================= */
 
+.feature-index {
+    scroll-margin-top: calc(var(--header-h) + 1rem);
+    display: flex;
+    gap: var(--space-2) var(--space-4);
+    flex-wrap: wrap;
+    font-size: 0.95rem;
+    margin-block: var(--space-5);
+}
+
+.feature-index a {
+    padding-block: 0.35rem;
+    border-bottom: 1px solid var(--border);
+}
+
 .card-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);

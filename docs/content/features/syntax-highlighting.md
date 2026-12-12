@@ -2,6 +2,7 @@
 title = "Syntax Highlighting"
 description = "Automatic syntax highlighting for code blocks"
 weight = 7
+toc = true
 +++
 
 Code blocks in Markdown are automatically syntax highlighted.

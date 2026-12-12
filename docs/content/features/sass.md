@@ -1,7 +1,7 @@
 +++
 title = "Sass/SCSS"
 description = "Built-in SCSS compilation in pure Crystal, no external tools"
-weight = 16
+weight = 18
 toc = true
 +++
 

@@ -2,6 +2,7 @@
 title = "validate"
 description = "콘텐츠 프론트 매터와 마크업 검증"
 weight = 8
+toc = true
 +++
 
 콘텐츠 파일의 프론트 매터 완결성, 접근성, 구조 정합성을 검증합니다.

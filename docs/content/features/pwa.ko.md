@@ -1,7 +1,7 @@
 +++
 title = "PWA"
 description = "manifest.json과 서비스 워커를 이용한 프로그레시브 웹 앱 지원"
-weight = 24
+weight = 31
 toc = true
 +++
 

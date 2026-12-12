@@ -5,7 +5,9 @@ weight = 1
 toc = true
 +++
 
-Hwaro는 Crystal로 작성되었습니다. 소스에서 직접 빌드하거나 사전 빌드된 바이너리로 설치하면 됩니다.
+사용 중인 환경에 맞게 Hwaro를 설치한 뒤 `hwaro --version`으로 확인하세요.
+
+[macOS](#homebrew) · [Windows](#chocolatey-windows) · [Ubuntu](#deb-debian-ubuntu) · [설치 확인](#설치-확인)
 
 ## Homebrew
 

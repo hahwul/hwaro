@@ -1,7 +1,7 @@
 +++
 title = "PWA"
 description = "Progressive Web App support with manifest.json and service worker"
-weight = 24
+weight = 31
 toc = true
 +++
 

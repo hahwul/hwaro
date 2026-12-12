@@ -2,6 +2,7 @@
 title = "export"
 description = "다른 플랫폼으로 콘텐츠 내보내기"
 weight = 10
+toc = true
 +++
 
 hwaro 콘텐츠를 다른 정적 사이트 생성기 형식으로 내보냅니다. `hwaro tool import`의 반대 방향 작업입니다.

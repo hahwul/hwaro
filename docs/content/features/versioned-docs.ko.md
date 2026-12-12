@@ -1,7 +1,7 @@
 +++
 title = "버전별 문서"
 description = "버전 전환기와 함께 여러 문서 버전을 나란히 게시"
-weight = 23
+weight = 29
 toc = true
 +++
 

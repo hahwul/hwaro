@@ -1,7 +1,7 @@
 +++
 title = "다국어"
 description = "번역 연결과 hreflang 태그를 갖춘 다국어 사이트 구축"
-weight = 22
+weight = 28
 toc = true
 +++
 

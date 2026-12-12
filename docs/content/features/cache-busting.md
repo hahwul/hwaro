@@ -1,7 +1,7 @@
 +++
 title = "Cache Busting"
 description = "Append content hashes to asset URLs for cache invalidation"
-weight = 18
+weight = 20
 toc = true
 +++
 

@@ -16,12 +16,12 @@
       url: /start/cli/
     - title: Configuration
       url: /start/config/
-    - title: Tools & Completion
-      url: /start/tools/
     - title: Upgrading to 1.0
       url: /start/upgrading/
     - title: Stability
       url: /start/stability/
+    - title: Tools & Completion
+      url: /start/tools/
 - title: Writing
   section: writing
   items:
@@ -101,6 +101,8 @@
           url: /features/streaming-build/
         - title: Build Hooks
           url: /features/build-hooks/
+        - title: Sass/SCSS
+          url: /features/sass/
         - title: Asset Pipeline
           url: /features/asset-pipeline/
         - title: Cache Busting

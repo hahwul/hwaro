@@ -1,7 +1,7 @@
 +++
 title = "Tools & Completion"
 description = "Utility tools for content management and shell completion"
-weight = 5
+weight = 8
 toc = true
 sort_by = "weight"
 +++
