@@ -4,7 +4,7 @@ describe Hwaro do
   describe "VERSION" do
     it "has a version number" do
       Hwaro::VERSION.should_not be_nil
-      Hwaro::VERSION.should eq("1.2.0")
+      Hwaro::VERSION.should eq("1.2.1")
     end
   end
 
