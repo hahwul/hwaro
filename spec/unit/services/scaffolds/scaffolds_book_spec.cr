@@ -182,13 +182,12 @@ describe Hwaro::Services::Scaffolds::Book do
 
     # The sheet is token-driven: the shared ember :root prelude (both
     # schemes) plus book's own layout tokens injected through the layout
-    # hook — including --bg-sidebar, the family's one scheme-pair outside
-    # design_tokens.cr — and the shared ember rule mark.
+    # hook and the reading progress bar.
     it "builds the CSS from the shared design tokens plus book layout tokens" do
       css = Hwaro::Services::Scaffolds::Book.new.static_files["css/style.css"]
       css.should contain("color-scheme: light dark;")
       css.should contain("--sidebar-w: 280px;")
-      css.should contain("--bg-sidebar: light-dark(#f4f0e8, #181513);")
+      css.should contain("--bg-sidebar: var(--bg-subtle);")
       css.should contain("linear-gradient(90deg, var(--rule-from), var(--rule-to))")
     end
 
@@ -210,6 +209,16 @@ describe Hwaro::Services::Scaffolds::Book do
     it "caps book prose at the shared measure" do
       css = Hwaro::Services::Scaffolds::Book.new.static_files["css/style.css"]
       css.should contain(".book-content p, .book-content li { max-width: var(--measure); }")
+    end
+
+    it "keeps chapter navigation available when the side arrows are hidden" do
+      templates = Hwaro::Services::Scaffolds::Book.new.template_files
+      {"page.html", "section.html"}.each do |page|
+        templates[page].should contain(%(class="book-pages"))
+        templates[page].should contain(%(rel="prev" href="{{ base_url }}{{ page.lower.url }}"))
+        templates[page].should contain(%(rel="next" href="{{ base_url }}{{ page.higher.url }}"))
+      end
+      templates["404.html"].should_not contain("book-pages")
     end
 
     # Side arrows breathe on hover and press down on click; the base

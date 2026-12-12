@@ -38,33 +38,28 @@ module Hwaro
               color-scheme: light dark;
 
               /* Accent — the single ember. */
-              --primary:        light-dark(#b35454, #ec7a66);
-              --primary-strong: light-dark(#8f4040, #f39683);
+              --primary:        light-dark(#ad4124, #f68860);
+              --primary-strong: light-dark(#89331d, #ffa783);
               --primary-tint:   color-mix(in srgb, var(--primary) 8%, transparent);
               --selection:      color-mix(in srgb, var(--primary) 22%, transparent);
 
-              /* Ember rule — the one mark every scaffold shares. */
-              --rule-from: light-dark(#c46262, #f39683);
-              --rule-to:   light-dark(#8f4040, #cc5d4b);
-              /* The spark: the same ember as a 135° fill, used by the
-                 diamond marks (logo, dividers, footer colophon). Resolves
-                 through --rule-from/--rule-to, so the pre-light-dark()
-                 fallback below needs no gradient copy. */
-              --spark: linear-gradient(135deg, var(--rule-from), var(--rule-to));
+              /* Reading progress on posts and chapters. */
+              --rule-from: light-dark(#c55933, #ffa783);
+              --rule-to:   light-dark(#89331d, #e77950);
 
               /* Ink — a three-step ramp. */
-              --heading:        light-dark(#241f1a, #f7f2ea);
-              --text:           light-dark(#2a241f, #e3ddd4);
-              --text-secondary: light-dark(#5b544a, #aca396);
-              --text-muted:     light-dark(#6e675c, #857c72);
+              --heading:        light-dark(#24221f, #f6f1e9);
+              --text:           light-dark(#302e2a, #e5e0d9);
+              --text-secondary: light-dark(#58554e, #c4bfb6);
+              --text-muted:     light-dark(#6b655d, #aca69c);
 
               /* Surfaces & edges. */
-              --bg:            light-dark(#faf8f4, #141110);
-              --bg-subtle:     light-dark(#f2ede4, #1d1917);
-              --bg-raised:     light-dark(#fffefb, #211c19);
-              --bg-code:       light-dark(#efe9df, #241e1a);
-              --border:        light-dark(#e3dbcf, #362e29);
-              --border-subtle: light-dark(#ece6dc, #292320);
+              --bg:            light-dark(#faf9f6, #191816);
+              --bg-subtle:     light-dark(#f3f1eb, #211f1c);
+              --bg-raised:     light-dark(#fffefb, #252421);
+              --bg-code:       light-dark(#efede7, #2a2825);
+              --border:        light-dark(#dedbd2, #3b3834);
+              --border-subtle: light-dark(#e6e3dc, #32302d);
               --edge:  color-mix(in srgb, var(--text) 8%, transparent);
               --glass: color-mix(in srgb, var(--bg) 85%, transparent);
               --scrim: light-dark(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.6));
@@ -90,7 +85,7 @@ module Hwaro
               --step-1:  clamp(1.2rem, 1.13rem + 0.35vw, 1.4rem);
               --step-2:  clamp(1.44rem, 1.32rem + 0.61vw, 1.78rem);
               --step-3:  clamp(1.73rem, 1.53rem + 0.98vw, 2.28rem);
-              --step-4:  clamp(2.07rem, 1.77rem + 1.52vw, 2.92rem);
+              --step-4:  clamp(1.85rem, 1.4rem + 2.5vw, 3rem);
               --step-5:  clamp(2.49rem, 2.12rem + 1.84vw, 3.5rem);
 
               /* Space — 8px rhythm. */
@@ -105,11 +100,11 @@ module Hwaro
 
               /* Shape, depth, motion, measure. */
               --measure: 68ch;
-              --radius: 12px;
-              --radius-sm: 8px;
-              --shadow-sm: 0 1px 2px light-dark(rgba(42, 36, 31, 0.05), rgba(0, 0, 0, 0.3));
-              --shadow:    0 2px 8px light-dark(rgba(42, 36, 31, 0.08), rgba(0, 0, 0, 0.4));
-              --shadow-lg: 0 16px 70px light-dark(rgba(42, 36, 31, 0.18), rgba(0, 0, 0, 0.5));
+              --radius: 6px;
+              --radius-sm: 4px;
+              --shadow-sm: 0 1px 2px light-dark(rgba(48, 46, 42, 0.05), rgba(0, 0, 0, 0.3));
+              --shadow:    0 2px 8px light-dark(rgba(48, 46, 42, 0.08), rgba(0, 0, 0, 0.4));
+              --shadow-lg: 0 16px 70px light-dark(rgba(48, 46, 42, 0.18), rgba(0, 0, 0, 0.5));
               --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
               --transition: 0.15s var(--ease-out);
               --transition-slow: 0.45s var(--ease-out);
@@ -128,24 +123,24 @@ module Hwaro
                on-brand. */
             @supports not (color: light-dark(#000, #fff)) {
               :root {
-                --primary: #b35454;
-                --primary-strong: #8f4040;
-                --primary-tint: rgba(179, 84, 84, 0.08);
-                --selection: rgba(179, 84, 84, 0.22);
-                --rule-from: #c46262;
-                --rule-to: #8f4040;
-                --heading: #241f1a;
-                --text: #2a241f;
-                --text-secondary: #5b544a;
-                --text-muted: #6e675c;
-                --bg: #faf8f4;
-                --bg-subtle: #f2ede4;
+                --primary: #ad4124;
+                --primary-strong: #89331d;
+                --primary-tint: rgba(173, 65, 36, 0.08);
+                --selection: rgba(173, 65, 36, 0.22);
+                --rule-from: #c55933;
+                --rule-to: #89331d;
+                --heading: #24221f;
+                --text: #302e2a;
+                --text-secondary: #58554e;
+                --text-muted: #6b655d;
+                --bg: #faf9f6;
+                --bg-subtle: #f3f1eb;
                 --bg-raised: #fffefb;
-                --bg-code: #efe9df;
-                --border: #e3dbcf;
-                --border-subtle: #ece6dc;
-                --edge: rgba(42, 36, 31, 0.08);
-                --glass: rgba(250, 248, 244, 0.85);
+                --bg-code: #efede7;
+                --border: #dedbd2;
+                --border-subtle: #e6e3dc;
+                --edge: rgba(48, 46, 42, 0.08);
+                --glass: rgba(250, 249, 246, 0.85);
                 --scrim: rgba(0, 0, 0, 0.4);
                 --warn: #b07d2e;
                 --ok: #5e8c61;
@@ -158,9 +153,9 @@ module Hwaro
                 --code-variable: #8a4a3a;
                 --code-attr: #45617a;
                 --code-symbol: #8a4368;
-                --shadow-sm: 0 1px 2px rgba(42, 36, 31, 0.05);
-                --shadow: 0 2px 8px rgba(42, 36, 31, 0.08);
-                --shadow-lg: 0 16px 70px rgba(42, 36, 31, 0.18);
+                --shadow-sm: 0 1px 2px rgba(48, 46, 42, 0.05);
+                --shadow: 0 2px 8px rgba(48, 46, 42, 0.08);
+                --shadow-lg: 0 16px 70px rgba(48, 46, 42, 0.18);
               }
             }
 
@@ -225,8 +220,8 @@ module Hwaro
         def self.theme_toggle_css : String
           <<-CSS
             /* Theme switcher — cycles auto → light → dark (script inlined in footer). */
-            .theme-toggle { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; transition: color var(--transition), border-color var(--transition), transform 0.1s var(--ease-out); }
-            .theme-toggle:hover { color: var(--primary); border-color: var(--primary); }
+            .theme-toggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: none; background: transparent; color: var(--text-muted); cursor: pointer; transition: color var(--transition), transform 0.1s var(--ease-out); }
+            .theme-toggle:hover { color: var(--primary); }
             .theme-toggle:active { transform: scale(0.94); }
             .theme-toggle svg { display: none; }
             .theme-toggle[data-mode="auto"] .tt-auto,

@@ -30,8 +30,8 @@ describe Hwaro::Services::Scaffolds::DesignTokens do
     it "opts into both schemes and pairs the brand anchors with light-dark()" do
       css = Hwaro::Services::Scaffolds::DesignTokens.root_block
       css.should contain("color-scheme: light dark;")
-      css.should contain("light-dark(#b35454, #ec7a66)")
-      css.should contain("light-dark(#faf8f4, #141110)")
+      css.should contain("light-dark(#ad4124, #f68860)")
+      css.should contain("light-dark(#faf9f6, #191816)")
     end
 
     it "ships the [data-theme] pin rules the theme switcher drives" do
@@ -45,8 +45,8 @@ describe Hwaro::Services::Scaffolds::DesignTokens do
       css.should contain("@supports not (color: light-dark(#000, #fff))")
       # color-mix-derived tokens are pinned statically too, so even
       # pre-color-mix browsers resolve them.
-      css.should contain("--primary-tint: rgba(179, 84, 84, 0.08);")
-      css.should contain("--glass: rgba(250, 248, 244, 0.85);")
+      css.should contain("--primary-tint: rgba(173, 65, 36, 0.08);")
+      css.should contain("--glass: rgba(250, 249, 246, 0.85);")
     end
 
     it "injects layout lines inside :root" do

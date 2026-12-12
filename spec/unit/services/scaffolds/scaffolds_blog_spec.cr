@@ -29,7 +29,7 @@ describe Hwaro::Services::Scaffolds::Blog do
 
       # Check index.md
       files["index.md"].should_not contain("tags =")
-      files["index.md"].should contain("A blog powered by [Hwaro](https://github.com/hahwul/hwaro), a fast and lightweight static site generator.")
+      files["index.md"].should contain(%(title = "Latest posts"))
       files["index.md"].should_not contain("Browse posts by")
       files["index.md"].should_not contain("[Tags](/tags/)")
 
@@ -189,14 +189,12 @@ describe Hwaro::Services::Scaffolds::Blog do
       css.should contain("var(--glass)")
     end
 
-    # Regression: the archives page markup (.archive-list/.archive-entry)
-    # shipped with NO styles at all, rendering as a bare unstyled list.
-    # Both ledgers (home feed + archives) share the date-rail grid rhythm.
-    it "styles the archives ledger and the home feed with the date rail" do
+    it "aligns feed titles with dates and stacks dates on small screens" do
       css = Hwaro::Services::Scaffolds::Blog.new.static_files["css/style.css"]
       css.should contain(".archive-entry {")
       css.should contain(".post-date {")
-      css.scan(/grid-template-columns: 6\.5rem 1fr;/).size.should be >= 2
+      css.should contain(".post-item-body { grid-area: 1 / 1; }")
+      css.partition("@media (max-width: 768px)")[2].should contain(".post-item-body { grid-area: auto; }")
     end
 
     it "marks the active nav item" do
@@ -204,11 +202,9 @@ describe Hwaro::Services::Scaffolds::Blog do
       css.should contain(%(.blog-header nav a[aria-current="page"]))
     end
 
-    # Feed and archive rows take the ember tint on hover (pointer devices
-    # only), pulled full-bleed so the tint reads as a row, not a text strip.
-    it "tints ledger rows on hover behind a hover-capable media query" do
+    it "highlights the post link and archive row on hover" do
       css = Hwaro::Services::Scaffolds::Blog.new.static_files["css/style.css"]
-      css.should contain("@media (hover: hover) { .post-item:hover { background: var(--primary-tint); } }")
+      css.should contain(".post-title a:hover { color: var(--primary); text-decoration: underline;")
       css.should contain("@media (hover: hover) { .archive-entry:hover { background: var(--primary-tint); } }")
     end
 
@@ -224,11 +220,13 @@ describe Hwaro::Services::Scaffolds::Blog do
   end
 
   describe "home template" do
-    it "renders the post feed as date-rail entries inside the hero'd landing" do
+    it "renders the feed under a single editable heading" do
       tpl = Hwaro::Services::Scaffolds::Blog.new.template_files["index.html"].not_nil!
       tpl.should contain(%(<time class="post-date dt-published"))
       tpl.should contain(%(class="post-item-body"))
-      # The intro copy lives inside the hero, not stranded below it.
+      tpl.should contain(%(<h2 class="post-title">))
+      tpl.should contain("{{ page.title | e }}")
+      tpl.should_not contain("{{ site.description")
       tpl.index!("home-intro").should be < tpl.index!("</header>")
     end
   end

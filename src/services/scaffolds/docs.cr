@@ -172,7 +172,7 @@ module Hwaro
           <<-CSS
             #{font_face_css("../fonts")}
 
-            #{design_root("--header-h: 52px;\n--sidebar-w: 260px;\n--content-max-w: 780px;\n--bg-sidebar: light-dark(#f4f0e8, #181513);")}
+            #{design_root("--header-h: 68px;\n--sidebar-w: 244px;\n--content-max-w: 704px;")}
 
             *,
             *::before,
@@ -184,8 +184,8 @@ module Hwaro
 
             body {
               font-family: var(--font-sans);
-              font-size: 15px;
-              line-height: 1.6;
+              font-size: 1rem;
+              line-height: 1.7;
               color: var(--text);
               background: var(--bg);
               -webkit-font-smoothing: antialiased;
@@ -212,73 +212,22 @@ module Hwaro
             }
 
             .docs-header .logo {
+              min-width: 0;
               display: inline-flex;
               align-items: center;
               gap: 0.55rem;
               font-family: var(--font-serif);
               font-weight: 700;
-              font-size: 1.15rem;
+              font-size: 1.125rem;
               color: var(--text);
               text-decoration: none;
-              margin-right: 2rem;
+              margin-right: auto;
               letter-spacing: -0.01em;
             }
 
-            /* The ember spark — the same diamond the favicon, dividers, and
-               footer colophon share. */
-            .docs-header .logo::before {
-              content: "";
-              width: 8px;
-              height: 8px;
-              flex: none;
-              border-radius: 2px;
-              transform: rotate(45deg);
-              background: var(--spark);
-            }
-
-            .docs-header .logo span {
-              color: var(--text-muted);
-              font-weight: 400;
-              margin-left: 0.25rem;
-              font-size: 0.8rem;
-            }
-
-            .docs-header nav {
-              display: flex;
-              gap: 1.25rem;
-            }
-
-            .docs-header nav a {
-              color: var(--text-secondary);
-              text-decoration: none;
-              font-size: 0.85rem;
-              font-weight: 400;
-              padding: 0.25rem 0;
-              transition: color var(--transition);
-            }
-
-            .docs-header nav a:hover {
-              color: var(--text);
-            }
-
-            .header-right {
-              margin-left: auto;
-              display: flex;
-              align-items: center;
-              gap: 1rem;
-            }
-
-            .header-right a {
-              color: var(--text-secondary);
-              text-decoration: none;
-              font-size: 0.85rem;
-              transition: color var(--transition);
-            }
-
-            .header-right a:hover {
-              color: var(--text);
-            }
-
+            .docs-sidebar .lang-switcher { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0 0.75rem 1rem; font-size: 0.875rem; }
+            .docs-sidebar .lang-switcher a { color: var(--text-secondary); text-decoration: none; }
+            .docs-sidebar .lang-switcher a[aria-current="true"] { font-weight: 600; color: var(--heading); }
             /* Layout */
             .docs-container {
               display: flex;
@@ -286,15 +235,13 @@ module Hwaro
               min-height: 100vh;
             }
 
-            /* Sidebar: a warm background step below the main canvas so the
-               two surfaces read as distinct without heavy borders. */
             .docs-sidebar {
               position: fixed;
               top: var(--header-h);
               left: 0;
               width: var(--sidebar-w);
               height: calc(100vh - var(--header-h));
-              background: var(--bg-sidebar);
+              background: var(--bg);
               border-right: 1px solid var(--border-subtle);
               padding: 1.25rem 0.75rem;
               overflow-y: auto;
@@ -315,17 +262,16 @@ module Hwaro
               margin-bottom: 1.5rem;
             }
 
-            /* Section titles wear the overline treatment: small caps-feel
-               tracking that reads as structure, not content. */
             .sidebar-title {
-              font-size: 0.7rem;
+              font-size: 0.84rem;
               font-weight: 600;
-              text-transform: uppercase;
-              color: var(--text-muted);
-              margin-bottom: 0.4rem;
-              letter-spacing: 0.08em;
+              color: var(--heading);
+              margin-bottom: 0.35rem;
               padding-left: 0.75rem;
             }
+
+            .sidebar-title a { color: inherit; text-decoration: none; }
+            .sidebar-title a:hover, .sidebar-title a[aria-current="page"] { color: var(--primary); }
 
             .sidebar-links {
               list-style: none;
@@ -343,7 +289,6 @@ module Hwaro
               color: var(--text-secondary);
               text-decoration: none;
               border-left: 2px solid transparent;
-              border-radius: 0 999px 999px 0;
               font-size: 0.85rem;
               transition: all var(--transition);
               line-height: 1.4;
@@ -356,7 +301,6 @@ module Hwaro
 
             .sidebar-links a.active,
             .sidebar-links a[aria-current="page"] {
-              background: var(--primary-tint);
               border-left-color: var(--primary);
               color: var(--primary);
               font-weight: 600;
@@ -365,144 +309,38 @@ module Hwaro
             /* Main content */
             .docs-main {
               flex: 1;
+              min-width: 0;
               margin-left: var(--sidebar-w);
-              padding: 2.5rem 3rem;
-              max-width: calc(var(--content-max-w) + var(--sidebar-w) + 6rem);
+              padding: 3rem;
+              max-width: calc(var(--content-max-w) + 6rem);
             }
 
             .docs-main h1 {
               font-family: var(--font-serif);
               font-size: var(--step-4);
-              font-weight: 700;
-              margin: 0 0 0.5rem 0;
-              letter-spacing: -0.022em;
+              font-weight: 400;
+              margin: 0 0 1.25rem;
+              letter-spacing: -0.037em;
               line-height: 1.15;
               color: var(--heading);
               text-wrap: balance;
             }
 
-            /* Page title gets a short ember rule — the one mark every
-               hwaro scaffold shares. */
-            .docs-main > h1:first-child,
-            .docs-main > .h-entry > h1:first-child {
-              position: relative;
-              padding-bottom: 0.9rem;
-            }
+            .docs-main .e-content > p:first-child { color: var(--text-secondary); }
 
-            .docs-main > h1:first-child::after,
-            .docs-main > .h-entry > h1:first-child::after {
-              content: "";
-              position: absolute;
-              left: 0;
-              bottom: 0;
-              width: 2.75rem;
-              height: 4px;
-              border-radius: 999px;
-              background: linear-gradient(90deg, var(--rule-from), var(--rule-to));
-            }
-
-            /* The first paragraph under the page title reads as a serif
-               lede — the same focal move simple and blog make. */
-            .docs-main > h1:first-child + p,
-            .docs-main > .h-entry > h1:first-child + p,
-            .docs-main > .h-entry > h1:first-child + .e-content > p:first-child {
-              font-family: var(--font-serif);
-              font-size: var(--step-1);
-              line-height: 1.55;
-              color: var(--text-secondary);
-            }
-
-            /* Landing wayfinding: one raised card per section. The border
-               warms and the arrow nudges on hover — quiet, not boxy. */
-            .link-cards {
+            .topics { margin-top: 2.25rem; }
+            .topics .topic {
               display: grid;
-              grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-              gap: var(--space-3);
-              margin: var(--space-5) 0 var(--space-6);
-            }
-
-            a.link-card {
-              display: block;
-              padding: var(--space-4) var(--space-5);
-              background: var(--bg-raised);
-              border: 1px solid var(--border);
-              border-radius: var(--radius);
+              grid-template-columns: 1fr auto;
+              padding: 1.125rem 0;
+              border-top: 1px solid var(--border);
+              color: var(--heading);
               text-decoration: none;
-              transition: border-color var(--transition), box-shadow var(--transition), transform 0.18s var(--ease-out);
             }
-
-            /* Getting Started is the intended entry point, so the first
-               card carries a faint ember wash the others don't. */
-            .link-cards a.link-card:first-child {
-              border-color: color-mix(in srgb, var(--primary) 30%, transparent);
-              background-image: linear-gradient(135deg, var(--primary-tint), transparent 55%);
-            }
-
-            a.link-card strong {
-              display: block;
-              font-family: var(--font-serif);
-              font-size: var(--step-1);
-              font-weight: 700;
-              color: var(--heading);
-              margin-bottom: 0.3rem;
-            }
-
-            a.link-card strong::after {
-              content: "\\2192";
-              display: inline-block;
-              margin-left: 0.4rem;
-              color: var(--primary);
-              opacity: 0;
-              transform: translateX(-4px);
-              transition: opacity var(--transition), transform var(--transition);
-            }
-
-            a.link-card span {
-              display: block;
-              font-size: var(--step--1);
-              line-height: 1.55;
-              color: var(--text-secondary);
-            }
-
-            a.link-card:hover {
-              border-color: color-mix(in srgb, var(--primary) 45%, transparent);
-              box-shadow: var(--shadow);
-              transform: translateY(-2px);
-            }
-
-            @media (hover: hover) {
-              a.link-card:hover strong::after { opacity: 1; transform: translateX(0); }
-            }
-
-            /* Feature grid — typography-led, no boxes: a hairline rail
-               (the sidebar's structural language) carries each entry. */
-            .feature-grid {
-              display: grid;
-              grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-              gap: var(--space-4) var(--space-6);
-              margin: var(--space-5) 0;
-            }
-
-            .feature {
-              padding-left: 0.9rem;
-              border-left: 2px solid var(--border-subtle);
-            }
-
-            .feature strong {
-              display: block;
-              font-family: var(--font-serif);
-              font-size: 1.02rem;
-              color: var(--heading);
-              margin-bottom: 0.15rem;
-            }
-
-            .feature span {
-              display: block;
-              font-size: var(--step--1);
-              line-height: 1.55;
-              color: var(--text-secondary);
-            }
-
+            .topic strong { font: 700 1.25rem/1.45 var(--font-serif); }
+            .topic span { grid-column: 1; font-size: 0.9rem; color: var(--text-secondary); }
+            .topic::after { content: "\\2192"; grid-area: 1 / 2 / 3; align-self: center; color: var(--primary); }
+            .topic:hover strong { color: var(--primary); }
             /* TOC: a hairline rail instead of a boxed grey card — quieter,
                and it mirrors the sidebar's active-rail language. */
             .docs-toc {
@@ -600,18 +438,6 @@ module Hwaro
               margin-bottom: 0.35rem;
               line-height: 1.6;
             }
-
-            /* Lists carry the ember in their punctuation: serif numerals on
-               ordered lists, warmed discs on unordered ones. (Sidebar, TOC,
-               and section lists set list-style: none, so no marker paints
-               there.) */
-            .docs-main ol > li::marker { font-family: var(--font-serif); font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
-            .docs-main ul > li::marker { color: var(--primary); }
-
-            /* Thematic break as an ember spark on a fading hairline — the
-               scaffold's asterism. */
-            hr { border: none; height: 1px; margin: var(--space-7) 0; position: relative; overflow: visible; background: linear-gradient(90deg, transparent, var(--border), var(--border), transparent); }
-            hr::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; border-radius: 1px; transform: translate(-50%, -50%) rotate(45deg); background: var(--spark); box-shadow: 0 0 0 7px var(--bg); }
 
             /* Links: ember, with an underline that warms up on hover.
                Navigation surfaces opt out below. */
@@ -827,8 +653,6 @@ module Hwaro
               opacity: 0.5;
             }
 
-            /* Footer as colophon: a centered spark over a serif italic
-               imprint line, like the last page of a well-set book. */
             .docs-footer {
               margin-top: var(--space-8);
               padding-bottom: var(--space-5);
@@ -837,53 +661,10 @@ module Hwaro
               font-size: 0.8rem;
             }
 
-            .docs-footer::before {
-              content: "";
-              display: block;
-              width: 7px;
-              height: 7px;
-              margin: 0 auto var(--space-4);
-              border-radius: 1px;
-              transform: rotate(45deg);
-              background: var(--spark);
-            }
-
-            .docs-footer p { font-family: var(--font-serif); font-style: italic; margin: 0; }
             .docs-footer a { color: inherit; text-decoration: none; transition: color var(--transition); }
             .docs-footer a:hover { color: var(--primary); }
 
-            /* Search trigger button */
-            .search-trigger {
-              display: flex;
-              align-items: center;
-              gap: 0.4rem;
-              padding: 0.3rem 0.6rem;
-              border: 1px solid var(--border);
-              border-radius: var(--radius-sm);
-              background: var(--bg);
-              color: var(--text-secondary);
-              font-size: 0.8rem;
-              cursor: pointer;
-              transition: all var(--transition);
-              font-family: inherit;
-            }
-
-            .search-trigger:hover {
-              border-color: var(--text-muted);
-              color: var(--text);
-            }
-
-            .search-trigger kbd {
-              font-size: 0.65rem;
-              padding: 0.1rem 0.35rem;
-              border: 1px solid var(--border);
-              border-radius: 3px;
-              background: var(--bg-raised);
-              box-shadow: 0 1px 0 var(--border);
-              color: var(--text-muted);
-              font-family: inherit;
-              line-height: 1.4;
-            }
+            #{header_controls_css}
 
             /* Search overlay */
             .search-overlay {
@@ -1015,7 +796,6 @@ module Hwaro
             .heading-anchor:focus-visible { opacity: 1; }
             .heading-anchor:hover { color: var(--primary); }
 
-            /* Reading-order neighbours — a quiet card pair that warms on hover. */
             .docs-page-nav {
               display: grid;
               grid-template-columns: 1fr 1fr;
@@ -1028,26 +808,18 @@ module Hwaro
               display: flex;
               flex-direction: column;
               gap: 0.2rem;
-              padding: var(--space-3) var(--space-4);
-              border: 1px solid var(--border);
-              border-radius: var(--radius-sm);
               text-decoration: none;
-              transition: border-color var(--transition), background var(--transition);
             }
             .page-nav-next { text-align: right; }
-            .page-nav-link:hover { border-color: color-mix(in srgb, var(--primary) 45%, transparent); background: var(--primary-tint); text-decoration: none; }
+            .page-nav-link:hover .page-nav-title { color: var(--primary); }
             .page-nav-label { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
             .page-nav-title { font-family: var(--font-serif); font-weight: 700; color: var(--heading); }
 
             /* Responsive */
             @media (max-width: 768px) {
-              .docs-sidebar {
-                display: none;
-              }
-              .docs-main {
-                margin-left: 0;
-                padding: 1.5rem 1rem;
-              }
+              :root { --header-h: 64px; }
+              .docs-header { padding: 0 1.25rem; }
+              .docs-main { margin-left: 0; padding: 1.5rem 1.25rem; }
               .docs-page-nav { grid-template-columns: 1fr; }
               .page-nav-next { text-align: left; }
             }
@@ -1094,36 +866,12 @@ module Hwaro
             HTML
         end
 
-        # Header navigation HTML shared by every page template via
-        # `partials/nav.html`. `lang_prefix` is applied so the same
-        # navigation works for multilingual sites — without it, the
-        # English logo and section links are hardcoded and a Korean
-        # reader on a translated page is one click away from being
-        # bounced back to `/getting-started/` (English).
         private def docs_nav_html : String
           <<-HTML
             <header class="docs-header h-card">
-              <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">{{ site.title | e }} <span>Documentation</span></a>
-              <nav>
-                <a href="{{ base_url }}{{ lang_prefix }}/getting-started/">Getting Started</a>
-                <a href="{{ base_url }}{{ lang_prefix }}/guide/">Guide</a>
-                <a href="{{ base_url }}{{ lang_prefix }}/reference/">Reference</a>
-              </nav>
-              <div class="header-right">
-                {% if page.translations | length > 0 %}
-                <nav class="lang-switcher" aria-label="Language">
-                  {% for t in page.translations %}
-                  <a href="{{ base_url }}{{ t.url }}" hreflang="{{ t.code }}"{% if t.is_current %} aria-current="true"{% endif %}>{{ t.code | upper }}</a>
-                  {% endfor %}
-                </nav>
-                {% endif %}
-                <button class="search-trigger" data-search-open title="Search">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                  <span>Search</span>
-                  <kbd>&#8984;K</kbd>
-                </button>
-                #{theme_toggle_html}
-              </div>
+              #{menu_toggle_html}
+              <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">#{hearth_svg}<span>{{ site.title | e }}</span></a>
+              #{header_controls_html}
             </header>
             HTML
         end
@@ -1144,12 +892,15 @@ module Hwaro
         # Configuration — instead of alphabetically.
         private def docs_sidebar_html : String
           <<-HTML
-            <aside class="docs-sidebar">
+            <aside class="docs-sidebar" id="site-menu" aria-label="Documentation">
+              #{lang_switcher_html}
+              <ul class="sidebar-links sidebar-section">
+                <li><a href="{{ base_url }}{{ lang_prefix }}/"{% if (lang_prefix ~ "/") | active_path %} aria-current="page"{% endif %}>Overview</a></li>
+              </ul>
               {% for sec in site.sections | sort(attribute="path") %}{% if sec.name != "" and sec.language == page_language %}
               <div class="sidebar-section">
-                <div class="sidebar-title">{{ sec.title | e }}</div>
+                <div class="sidebar-title"><a href="{{ base_url }}{{ sec.url }}"{% if sec.url | active_path %} aria-current="page"{% endif %}>{{ sec.title | e }}</a></div>
                 <ul class="sidebar-links">
-                  <li><a href="{{ base_url }}{{ sec.url }}"{% if sec.url | active_path %} class="active" aria-current="page"{% endif %}>Overview</a></li>
                   {% for p in sec.pages | sort(attribute="path") | sort(attribute="weight") %}{% if not p.is_section %}
                   <li><a href="{{ base_url }}{{ p.url }}"{% if p.url | active_path %} class="active" aria-current="page"{% endif %}>{{ p.title | e }}</a></li>
                   {% endif %}{% endfor %}
@@ -1289,9 +1040,6 @@ module Hwaro
             HTML
         end
 
-        # Content files. The landing composes designed blocks (raw HTML
-        # passes through Markdown untouched): section cards for wayfinding,
-        # then a typographic feature grid — no bullet walls.
         private def index_content : String
           <<-CONTENT
             +++
@@ -1299,23 +1047,12 @@ module Hwaro
             description = "Project documentation powered by Hwaro."
             +++
 
-            This documentation site is powered by [Hwaro](https://github.com/hahwul/hwaro), a fast and lightweight static site generator. Three sections, a sidebar, and search come wired up, ready for your own docs.
+            Build a site with Hwaro, from your first Markdown file to publishing the finished pages.
 
-            <div class="link-cards">
-              <a class="link-card" href="/getting-started/"><strong>Getting Started</strong><span>Install, set up, and run your first build.</span></a>
-              <a class="link-card" href="/guide/"><strong>Guide</strong><span>Content, templates, and shortcodes in depth.</span></a>
-              <a class="link-card" href="/reference/"><strong>Reference</strong><span>Every CLI command and configuration key.</span></a>
-            </div>
-
-            ## Features
-
-            <div class="feature-grid">
-              <div class="feature"><strong>Write in Markdown</strong><span>Simple, readable content authoring.</span></div>
-              <div class="feature"><strong>Jinja2 Templates</strong><span>Customizable templates via the Crinja engine.</span></div>
-              <div class="feature"><strong>Fast Builds</strong><span>Powered by Crystal for quick rebuild cycles.</span></div>
-              <div class="feature"><strong>Built-in Search</strong><span>Client-side search with keyboard shortcuts.</span></div>
-              <div class="feature"><strong>Responsive Layout</strong><span>A documentation layout that works on all devices.</span></div>
-              <div class="feature"><strong>Syntax Highlighting</strong><span>Code blocks highlighted at build time.</span></div>
+            <div class="topics">
+              <a class="topic" href="/getting-started/"><strong>Getting started</strong><span>Create a project and run it locally.</span></a>
+              <a class="topic" href="/guide/"><strong>Writing pages</strong><span>Organize your content and choose a template.</span></a>
+              <a class="topic" href="/reference/"><strong>Reference</strong><span>Look up commands and configuration options.</span></a>
             </div>
             CONTENT
         end

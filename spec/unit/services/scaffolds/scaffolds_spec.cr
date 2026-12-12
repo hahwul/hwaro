@@ -77,13 +77,14 @@ describe Hwaro::Services::Scaffolds::Simple do
       header.should contain("img {")
     end
 
-    it "styles top-level ordered lists as a numbered step sequence" do
-      # The getting-started list is the first thing a new user reads;
-      # it renders as ember-numbered steps instead of a plain <ol>.
-      header = Hwaro::Services::Scaffolds::Simple.new.template_files["header.html"]
-      header.should contain(".site-main > ol")
-      header.should contain("counter-reset: step;")
-      header.should contain("counter(step)")
+    it "keeps the quick start local to the sample page and leaves author lists numbered by the browser" do
+      scaffold = Hwaro::Services::Scaffolds::Simple.new
+      index = scaffold.content_files["index.md"]
+      index.should contain(%(<dl class="quick-start">))
+      index.should contain(%(<summary>Explore the project files</summary>))
+      header = scaffold.template_files["header.html"]
+      header.should contain(".quick-start")
+      header.should_not contain("counter-reset: step")
     end
 
     it "marks the active nav item" do
@@ -702,7 +703,7 @@ describe "scaffold init audit regressions" do
     js.should_not contain(%q([\\]\\\\]))
   end
 
-  it "renders a language switcher in simple, bare and book headers" do
+  it "renders a language switcher in simple, bare and book navigation" do
     [Hwaro::Services::Scaffolds::Simple.new, Hwaro::Services::Scaffolds::Bare.new, Hwaro::Services::Scaffolds::Book.new].each do |scaffold|
       scaffold.template_files.values.join.should contain("page.translations")
     end
