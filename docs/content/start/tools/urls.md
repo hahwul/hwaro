@@ -2,6 +2,7 @@
 title = "urls"
 description = "Preview the URLs a build would publish"
 weight = 9
+toc = true
 +++
 
 List every URL `hwaro build` would publish, without rendering a template or writing a file. Use it to review URL changes before a deploy, or to compare routes between two commits in CI.

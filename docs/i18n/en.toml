@@ -12,6 +12,8 @@ examples = "Examples"
 docs = "Docs"
 
 [header]
+skip = "Skip to content"
+close_menu = "Close menu"
 search = "Search"
 search_aria = "Search documentation"
 menu_aria = "Open navigation menu"

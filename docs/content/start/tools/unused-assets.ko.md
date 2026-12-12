@@ -2,6 +2,7 @@
 title = "unused-assets"
 description = "참조되지 않는 정적 파일 찾기"
 weight = 9
+toc = true
 +++
 
 정적 파일과 콘텐츠 옆에 함께 두는 에셋을 스캔해, 어떤 콘텐츠나 템플릿에서도 참조하지 않는 파일을 보고합니다.

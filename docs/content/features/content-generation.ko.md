@@ -1,7 +1,7 @@
 +++
 title = "콘텐츠 생성"
 description = "[[content.generate]]로 site.data 레코드에서 페이지 생성"
-weight = 23
+weight = 26
 toc = true
 +++
 

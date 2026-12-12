@@ -340,7 +340,25 @@
     margin-inline: auto;
 }
 
-.sidebar-overlay {
+.skip-link {
+    position: fixed;
+    top: 0;
+    left: 1rem;
+    transform: translateY(-120%);
+    z-index: 110;
+    background: var(--bg);
+    padding: 0.75rem;
+}
+
+.skip-link:focus {
+    transform: translateY(0);
+}
+
+html:has(dialog:modal) {
+    overflow: hidden;
+}
+
+.sidebar-close {
     display: none;
 }
 
@@ -681,6 +699,7 @@ details[open] > summary .sidebar-chevron {
     max-width: calc(var(--prose) + 2 * var(--main-pad));
     padding: var(--space-6) var(--main-pad) var(--space-7);
     min-width: 0;
+    overflow-wrap: anywhere;
     font-size: var(--text-docs);
 }
 
@@ -688,14 +707,95 @@ details[open] > summary .sidebar-chevron {
    Responsive
    ============================================================================= */
 
-/* Hide TOC on medium screens. */
+/* The same list moves into a sticky disclosure on narrower screens. */
 @media (max-width: 1180px) {
     .docs-container {
         grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
     }
 
-    .docs-toc {
+    .docs-container > .docs-toc,
+    .toc-menu .toc-title {
         display: none;
+    }
+
+    .docs-main details.toc-menu {
+        position: sticky;
+        top: var(--header-h);
+        z-index: 80;
+        padding: 0;
+        border-color: var(--border);
+    }
+
+    .toc-menu summary {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        min-height: 46px;
+        padding: 0 0.875rem;
+        font-size: 0.9rem;
+    }
+
+    .toc-menu summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .toc-menu summary::after {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border: solid currentColor;
+        border-width: 0 1.5px 1.5px 0;
+        transform: rotate(45deg);
+    }
+
+    .toc-menu[open] summary::after {
+        transform: rotate(225deg);
+    }
+
+    .toc-menu summary span {
+        flex: 1;
+        text-align: right;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--primary);
+    }
+
+    .toc-menu .docs-toc {
+        position: absolute;
+        top: 100%;
+        inset-inline: -1px;
+        height: auto;
+        max-height: min(50dvh, 26rem);
+        overscroll-behavior: contain;
+        padding: var(--space-3);
+        background: var(--bg);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-lg);
+    }
+
+    .toc-menu .docs-toc ul,
+    .toc-menu .docs-toc li {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .toc-menu .docs-toc a {
+        display: flex;
+        align-items: center;
+        min-height: 40px;
+        font-size: 0.9rem;
+        color: var(--text-secondary);
+        text-decoration: none;
+    }
+
+    .toc-menu .docs-toc a:is(.active, :hover) {
+        color: var(--primary);
+    }
+
+    .docs-main:has(.toc-menu) {
+        --heading-offset: 124px;
     }
 }
 
@@ -719,33 +819,52 @@ details[open] > summary .sidebar-chevron {
         display: block;
     }
 
-    .docs-sidebar {
-        position: fixed;
-        left: -110%;
-        width: min(300px, 84vw);
-        z-index: 200;
-        transition: left 0.25s ease;
-        background: var(--bg);
-        box-shadow: none;
-    }
-
-    .docs-sidebar.is-open {
-        left: 0;
-        box-shadow: var(--shadow-lg);
-    }
-
-    .sidebar-overlay {
+    .docs-container > .docs-sidebar {
         display: none;
+    }
+
+    .sidebar-drawer {
         position: fixed;
-        inset: 0;
-        z-index: 150;
+        inset: 0 auto 0 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        color: var(--text);
+        background: var(--bg);
+        width: min(320px, 86vw);
+        max-height: none;
+        height: 100dvh;
+    }
+
+    .sidebar-drawer::backdrop {
         background: var(--scrim);
         backdrop-filter: blur(2px);
-        -webkit-backdrop-filter: blur(2px);
     }
 
-    .sidebar-overlay.is-visible {
-        display: block;
+    .sidebar-drawer .docs-sidebar {
+        position: static;
+        height: 100%;
+        padding-top: 0;
+    }
+
+    .sidebar-close {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        padding: var(--space-3);
+        font-size: 0.9rem;
+        background: var(--bg);
+        border: 0;
+        border-bottom: 1px solid var(--border);
+        cursor: pointer;
+    }
+
+    .sidebar-close span {
+        font-size: 1.25rem;
     }
 
     .docs-main {
@@ -757,7 +876,7 @@ details[open] > summary .sidebar-chevron {
         padding: 0 var(--space-4);
     }
 
-    .docs-header .mobile-menu-btn {
+    body:has(.docs-sidebar) .mobile-menu-btn {
         display: flex;
     }
 

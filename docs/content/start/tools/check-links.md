@@ -2,6 +2,7 @@
 title = "check-links"
 description = "Check for dead links in content files"
 weight = 3
+toc = true
 +++
 
 Check for broken external and internal links in your content files.

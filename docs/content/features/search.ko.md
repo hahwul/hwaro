@@ -2,6 +2,7 @@
 title = "검색"
 description = "Fuse.js로 동작하는 클라이언트 사이드 검색 인덱스 생성"
 weight = 5
+toc = true
 +++
 
 Hwaro는 Fuse.js와 함께 사용할 수 있는 클라이언트 사이드 검색 인덱스를 생성합니다.

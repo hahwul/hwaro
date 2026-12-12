@@ -1,7 +1,7 @@
 +++
 title = "Content Generation"
 description = "Generate pages from site.data records with [[content.generate]]"
-weight = 23
+weight = 26
 toc = true
 +++
 

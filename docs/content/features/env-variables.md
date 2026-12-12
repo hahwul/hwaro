@@ -1,7 +1,7 @@
 +++
 title = "Environment Variables"
 description = "Reference environment variables in configuration files and templates"
-weight = 18
+weight = 21
 toc = true
 +++
 

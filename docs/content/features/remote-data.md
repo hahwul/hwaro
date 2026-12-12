@@ -1,7 +1,7 @@
 +++
 title = "Remote Data Sources"
 description = "Fetch HTTP(S) data into site.data at build time"
-weight = 22
+weight = 25
 toc = true
 +++
 

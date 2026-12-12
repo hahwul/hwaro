@@ -1,7 +1,7 @@
 +++
 title = "Content Security Policy"
 description = "Generate a strict CSP from each page's inline script and style hashes"
-weight = 28
+weight = 35
 toc = true
 +++
 

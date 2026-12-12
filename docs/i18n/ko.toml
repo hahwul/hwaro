@@ -12,6 +12,8 @@ examples = "예제"
 docs = "문서"
 
 [header]
+skip = "본문 바로 가기"
+close_menu = "메뉴 닫기"
 search = "검색"
 search_aria = "문서 검색"
 menu_aria = "탐색 메뉴 열기"

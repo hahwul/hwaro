@@ -2,6 +2,7 @@
 title = "페이지네이션"
 description = "긴 콘텐츠 목록을 여러 페이지로 분할"
 weight = 6
+toc = true
 +++
 
 긴 콘텐츠 목록을 여러 페이지로 나눕니다.

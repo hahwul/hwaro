@@ -2,6 +2,7 @@
 title = "convert"
 description = "Convert frontmatter between TOML, YAML, and JSON formats"
 weight = 1
+toc = true
 +++
 
 Convert frontmatter between TOML, YAML, and JSON formats across your content files.

@@ -2,6 +2,7 @@
 title = "validate"
 description = "Validate content frontmatter and markup"
 weight = 8
+toc = true
 +++
 
 Validate content files for frontmatter completeness, accessibility, and structural correctness.

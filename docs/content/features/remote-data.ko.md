@@ -1,7 +1,7 @@
 +++
 title = "원격 데이터 소스"
 description = "빌드 시 HTTP(S) 데이터를 site.data로 가져오기"
-weight = 22
+weight = 25
 toc = true
 +++
 

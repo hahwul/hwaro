@@ -2,6 +2,7 @@
 title = "export"
 description = "Export content to other platforms"
 weight = 10
+toc = true
 +++
 
 Export hwaro content to other static site generator formats. This is the reverse of `hwaro tool import`.

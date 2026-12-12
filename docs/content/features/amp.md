@@ -1,7 +1,7 @@
 +++
 title = "AMP"
 description = "Generate AMP-compliant versions of content pages"
-weight = 25
+weight = 32
 toc = true
 +++
 

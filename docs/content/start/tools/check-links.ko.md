@@ -2,6 +2,7 @@
 title = "check-links"
 description = "콘텐츠 파일의 깨진 링크 검사"
 weight = 3
+toc = true
 +++
 
 콘텐츠 파일에서 깨진 외부·내부 링크를 검사합니다.

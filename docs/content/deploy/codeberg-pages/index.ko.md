@@ -2,6 +2,7 @@
 title = "Codeberg Pages"
 description = "Hwaro 사이트를 Codeberg Pages에 배포"
 weight = 7
+toc = true
 +++
 
 Codeberg Pages는 `pages` 저장소의 사이트를 `https://USERNAME.codeberg.page/`에,

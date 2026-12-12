@@ -1,7 +1,7 @@
 +++
 title = "배포 명령"
 description = "hwaro deploy의 배포 대상 설정"
-weight = 26
+weight = 33
 +++
 
 Hwaro에는 빌드된 사이트를 설정된 대상으로 동기화하는 `hwaro deploy` 명령이 내장되어 있습니다. 로컬 디렉터리, 클라우드 스토리지는 물론 사용자 지정 명령으로 어떤 도구든 연결할 수 있습니다.

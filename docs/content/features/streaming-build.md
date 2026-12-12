@@ -1,7 +1,7 @@
 +++
 title = "Streaming Build"
 description = "Reduce memory usage by processing pages in batches"
-weight = 14
+weight = 16
 toc = true
 +++
 

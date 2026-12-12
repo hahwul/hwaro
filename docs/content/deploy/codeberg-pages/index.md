@@ -2,6 +2,7 @@
 title = "Codeberg Pages"
 description = "Deploy your Hwaro site to Codeberg Pages"
 weight = 7
+toc = true
 +++
 
 Codeberg Pages publishes sites from repositories named `pages` at

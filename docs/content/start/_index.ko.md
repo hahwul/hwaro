@@ -5,6 +5,8 @@ weight = 1
 sort_by = "weight"
 +++
 
+[운영체제별 설치](/ko/start/installation/) · [첫 사이트 만들기](/ko/start/first-site/)
+
 ## Hwaro란?
 
 Hwaro는 [Crystal](https://crystal-lang.org)로 만든 정적 사이트 생성기입니다. TOML, YAML, JSON 프론트 매터가 포함된 마크다운을 읽고, Jinja2 호환 엔진인 Crinja로 템플릿을 렌더링해 HTML을 생성합니다.

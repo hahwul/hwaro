@@ -1,7 +1,7 @@
 +++
 title = "Asset Pipeline"
 description = "Built-in CSS/JS bundling, minification, and fingerprinting"
-weight = 17
+weight = 19
 toc = true
 +++
 

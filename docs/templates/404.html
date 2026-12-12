@@ -1,7 +1,7 @@
 {% include "header.html" %}
 {% include "nav.html" %}
 <div class="docs-container">
-  <main class="error-page">
+  <main id="main-content" tabindex="-1" class="error-page">
     <h1 class="error-code">404</h1>
     <p>{{ "error.not_found" | t }}</p>
     <a href="{{ base_url }}/" class="error-home">

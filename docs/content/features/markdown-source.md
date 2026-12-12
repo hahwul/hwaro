@@ -1,7 +1,7 @@
 +++
 title = "Markdown Source"
 description = "Publish a page's Markdown next to its HTML, or link to a repository copy"
-weight = 13
+weight = 14
 +++
 
 Publish a page’s original Markdown alongside its HTML or link to the source

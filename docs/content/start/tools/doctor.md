@@ -2,6 +2,7 @@
 title = "doctor"
 description = "Diagnose config, template, and structure issues"
 weight = 4
+toc = true
 +++
 
 Diagnose configuration, template, and structure issues in your Hwaro site.

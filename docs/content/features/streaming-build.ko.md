@@ -1,7 +1,7 @@
 +++
 title = "스트리밍 빌드"
 description = "페이지를 배치 단위로 처리해 메모리 사용량을 줄입니다"
-weight = 14
+weight = 16
 toc = true
 +++
 

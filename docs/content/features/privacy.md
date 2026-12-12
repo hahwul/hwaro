@@ -1,7 +1,7 @@
 +++
 title = "Privacy Mode"
 description = "Self-host third-party fonts, scripts and images at build time"
-weight = 27
+weight = 34
 toc = true
 +++
 

@@ -1,7 +1,8 @@
 +++
 title = "Git Metadata"
 description = "Use Git commit metadata in templates and to set page dates"
-weight = 12
+weight = 13
+toc = true
 +++
 
 Hwaro reads the Git history of each content file at build time, much like

@@ -1,7 +1,7 @@
 +++
 title = "Content Files"
 description = "Publish non-Markdown files from the content directory"
-weight = 21
+weight = 24
 toc = true
 +++
 

@@ -2,6 +2,7 @@
 title = "platform"
 description = "Generate platform config and CI/CD workflow files"
 weight = 5
+toc = true
 +++
 
 Generate platform configuration and CI/CD workflow files for popular providers. Reads your `config.toml` and content aliases to produce ready-to-use deploy configs.

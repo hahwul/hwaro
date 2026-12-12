@@ -6,8 +6,19 @@
 #search-modal {
     position: fixed;
     inset: 0;
-    z-index: 1000;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    color: var(--text);
+    background: transparent;
     font-family: var(--font-sans);
+}
+
+#search-modal::backdrop {
+    background: transparent;
 }
 
 .search-overlay {
@@ -240,6 +251,14 @@
     text-align: center;
     color: var(--text-secondary);
     font-size: 0.85rem;
+}
+
+.search-retry {
+    background: none;
+    color: var(--primary);
+    border: none;
+    text-decoration: underline;
+    cursor: pointer;
 }
 
 .search-empty-query {

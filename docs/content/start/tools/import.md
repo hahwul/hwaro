@@ -2,6 +2,7 @@
 title = "import"
 description = "Import content from various platforms"
 weight = 11
+toc = true
 +++
 
 Import content from other static site generators or platforms into hwaro. This is the reverse of [`hwaro tool export`](/start/tools/export/).

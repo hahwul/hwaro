@@ -2,6 +2,7 @@
 title = "import"
 description = "다양한 플랫폼에서 콘텐츠 가져오기"
 weight = 11
+toc = true
 +++
 
 다른 정적 사이트 생성기나 플랫폼의 콘텐츠를 hwaro로 가져옵니다. [`hwaro tool export`](/ko/start/tools/export/)의 반대 방향 작업입니다.

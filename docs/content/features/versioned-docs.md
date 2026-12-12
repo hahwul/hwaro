@@ -1,7 +1,7 @@
 +++
 title = "Versioned Docs"
 description = "Publish several documentation versions side by side with a version switcher"
-weight = 23
+weight = 29
 toc = true
 +++
 

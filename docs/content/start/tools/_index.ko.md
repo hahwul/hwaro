@@ -1,7 +1,7 @@
 +++
 title = "도구와 자동 완성"
 description = "콘텐츠 관리 유틸리티 도구와 셸 자동 완성"
-weight = 5
+weight = 8
 toc = true
 sort_by = "weight"
 +++

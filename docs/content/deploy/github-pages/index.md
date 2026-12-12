@@ -2,6 +2,7 @@
 title = "GitHub Pages"
 description = "Deploy your Hwaro site to GitHub Pages"
 weight = 2
+toc = true
 +++
 
 Deploy your Hwaro site to GitHub Pages for free hosting.

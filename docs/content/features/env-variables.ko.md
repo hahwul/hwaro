@@ -1,7 +1,7 @@
 +++
 title = "환경 변수"
 description = "설정 파일과 템플릿에서 환경 변수를 참조합니다"
-weight = 18
+weight = 21
 toc = true
 +++
 

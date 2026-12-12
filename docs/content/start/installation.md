@@ -5,7 +5,9 @@ weight = 1
 toc = true
 +++
 
-Hwaro is written in Crystal. You can install it from source or use a pre-built binary.
+Install Hwaro for your platform, then run `hwaro --version` to check the installation.
+
+[macOS](#homebrew) · [Windows](#chocolatey-windows) · [Ubuntu](#deb-debian-ubuntu) · [Verify installation](#verify-installation)
 
 ## Homebrew
 

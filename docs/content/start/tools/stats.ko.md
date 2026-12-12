@@ -2,6 +2,7 @@
 title = "stats"
 description = "콘텐츠 통계 표시"
 weight = 7
+toc = true
 +++
 
 글 개수, 단어 수 지표, 태그 분포, 월별 발행 빈도 등 콘텐츠 통계를 표시합니다.

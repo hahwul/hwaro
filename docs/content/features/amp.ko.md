@@ -1,7 +1,7 @@
 +++
 title = "AMP"
 description = "콘텐츠 페이지의 AMP 호환 버전 생성"
-weight = 25
+weight = 32
 toc = true
 +++
 

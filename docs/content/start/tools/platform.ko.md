@@ -2,6 +2,7 @@
 title = "platform"
 description = "플랫폼 설정과 CI/CD 워크플로 파일 생성"
 weight = 5
+toc = true
 +++
 
 주요 제공자용 플랫폼 설정과 CI/CD 워크플로 파일을 생성합니다. `config.toml`과 콘텐츠 별칭을 읽어 바로 쓸 수 있는 배포 설정을 만듭니다.

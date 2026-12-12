@@ -2,6 +2,7 @@
 title = "unused-assets"
 description = "Find unreferenced static files"
 weight = 9
+toc = true
 +++
 
 Scan static files and co-located content assets, then report files not referenced by any content or template.

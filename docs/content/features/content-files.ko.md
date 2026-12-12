@@ -1,7 +1,7 @@
 +++
 title = "콘텐츠 파일"
 description = "content 디렉터리의 마크다운 이외 파일 게시"
-weight = 21
+weight = 24
 toc = true
 +++
 
