@@ -29,25 +29,21 @@ class Crinja::Renderer
     end
 
     result = env.evaluate(expr)
-
-    raw = result.raw
-    case raw
-    when SafeString
-      # SafeString is never escaped; #to_s returns the wrapped String.
-      return RenderedOutput.new(raw.to_s)
-    when String
-      # Escaped, the bytes Finalizer writes; a string with nothing to escape
-      # (most of them) is still not copied.
-      return RenderedOutput.new(env.context.autoescape? ? Crinja::Markup.escape(raw) : raw)
-    end
-
-    # A non-string (list, hash, tuple, callable, …): `Crinja#stringify` (see
-    # ext/crinja_autoescape.cr) escapes its whole representation once when
-    # autoescape is active.
-    RenderedOutput.new env.stringify(result)
+    RenderedOutput.new(print_string(result) || env.stringify(result))
   rescue ex : Crinja::Error
     ex.at(node) unless ex.has_location?
     raise ex
+  end
+
+  # Shared with the simple listing loop below. Non-strings need the full
+  # finalizer and, for undefined values, the evaluator's error location.
+  def print_string(result : Value) : String?
+    case raw = result.raw
+    when SafeString
+      raw.to_s
+    when String
+      env.context.autoescape? ? Crinja::Markup.escape(raw) : raw
+    end
   end
 
   # === 2. FixedString trim memoization ==================================
@@ -225,6 +221,13 @@ class Crinja::Tag::For
         return entry.output
       end
       cache = nil if cache.size >= FRAGMENT_CACHE_MAX
+
+      if !if_expr && item_vars.size == 1 && !raw.empty? && raw.first.raw.is_a?(Dictionary)
+        if listing = runner.render_listing(raw)
+          cache[key] = FragmentEntry.new(tag_node, raw, listing) if cache
+          return listing
+        end
+      end
     end
 
     if if_expr
@@ -360,6 +363,46 @@ class Crinja::Tag::For
   end
 
   class Runner
+    # Each page's section.pages excludes that page, so the collection cache
+    # misses even when only one row differs. For literal text interleaved
+    # with {{ item.field }} strings, write straight into one buffer. Only
+    # plain dictionaries and string values are read here: no callbacks or
+    # scope changes to replay if a later row needs the normal evaluator.
+    def render_listing(items : Array(Value)) : Renderer::RenderedOutput?
+      parts = [] of String | Renderer::RenderedOutput
+      @tag_node.block.children.each do |node|
+        case node
+        when AST::FixedString
+          parts << @renderer.render(node)
+        when AST::PrintStatement
+          expr = node.expression
+          return unless expr.is_a?(AST::MemberExpression)
+          receiver = expr.identifier
+          return unless receiver.is_a?(AST::IdentifierLiteral) && receiver.name == @item_vars.first
+          parts << expr.member.name
+        when AST::Note, AST::EndTagNode
+          # Both render as empty strings.
+        else
+          return
+        end
+      end
+
+      text = String.build do |io|
+        items.each do |item|
+          return unless item.raw.is_a?(Dictionary)
+          parts.each do |part|
+            if part.is_a?(String)
+              value = Resolver.resolve_attribute(part, item)
+              io << (@renderer.print_string(value) || return)
+            else
+              io << part.value
+            end
+          end
+        end
+      end
+      Renderer::RenderedOutput.new(text)
+    end
+
     # Allocation-light run_loop for closed bodies: one Context for the
     # whole loop instead of one per iteration. `unpack` overwrites the
     # item variables in place; nothing in a closed body can retain the
