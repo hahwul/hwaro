@@ -32,16 +32,16 @@ module Hwaro
       # `--content-dir` would interleave this project's generated rows into
       # another site's listing.
       #
-      # `ignore` is the caller's `[content] ignore` rules (doctor's come from
-      # its `--env` config); the base config's when nil.
-      def infos(content_dir : String, ignore : Models::ContentFilesConfig? = nil) : Array(ContentInfo)
+      # Doctor passes its merged config so generation follows the selected
+      # environment as well as its content ignore rules.
+      def infos(content_dir : String, ignore : Models::ContentFilesConfig? = nil, *, config : Models::Config? = nil) : Array(ContentInfo)
         unless File.expand_path(content_dir) == File.expand_path("content")
           Logger.debug "Generated-content rows are only planned for this project's content/ (got --content-dir #{content_dir})."
           return [] of ContentInfo
         end
         return [] of ContentInfo unless File.exists?("config.toml")
 
-        config = begin
+        config ||= begin
           # Muted like ContentLister#project_config: the caller's own load
           # (doctor's config check) reports the config's warnings.
           Logger.muted { Models::Config.load }

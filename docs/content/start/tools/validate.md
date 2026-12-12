@@ -72,7 +72,10 @@ Findings include the file, rule ID, and line when the parser supplies one. The u
   declares `[[content.schema]]`: the build's own check over the pages a default
   build publishes, so validate and `hwaro build` report the same violations.
   validate reads the `config.toml` next to the content directory, and only when
-  it declares a schema; a malformed schema exits with the config error code (3)
+  it declares a schema. A malformed schema exits with the config error code (3).
+  UTF-8 files with a byte order mark (BOM) are supported. As in the build,
+  `_index.MD` and `index.MD` are ordinary pages. Use lowercase extensions
+  for section and bundle indexes.
 
 ## Example Output
 

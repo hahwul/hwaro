@@ -55,6 +55,21 @@ describe "Doctor#fix_config and the removed [plugins] section" do
   end
 end
 
+describe "Doctor#fix_config quoted TOML keys" do
+  it "preserves quotes, comments and spacing for top-level and dotted keys" do
+    config = %("base_url"  = 'https://example.com/' # site\n'sitemap' . "priority" = 4.5 # cap\n)
+    summary, text, _ = fix_plugins(config)
+    summary.value_fixes.map(&.field).should eq(["base_url", "sitemap.priority"])
+    text.should eq(config.sub("com/", "com").sub("4.5", "1.0"))
+    fix_plugins(text).first.empty?.should be_true
+  end
+
+  it "clamps a quoted priority only inside the sitemap table" do
+    _, text, _ = fix_plugins("[extra]\n'priority' = 8.0\n[sitemap]\n'priority' = -1.5\n")
+    text.should eq("[extra]\n'priority' = 8.0\n[sitemap]\n'priority' = 0.0\n")
+  end
+end
+
 describe "Doctor#fix_config sitemap priority with digit separators" do
   it "clamps the whole value and leaves parseable TOML" do
     Dir.mktmpdir do |dir|

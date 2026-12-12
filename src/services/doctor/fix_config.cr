@@ -235,14 +235,14 @@ module Hwaro
           # `[^"']*` refuses values containing either quote char, so a
           # string this regex can't round-trip safely is skipped rather
           # than mangled.
-          next unless m = line.match(/^([ \t]*)base_url([ \t]*=[ \t]*)(["'])([^"']*)\3(.*)$/)
+          next unless m = line.match(/^([ \t]*(?:base_url|"base_url"|'base_url'))([ \t]*=[ \t]*)(["'])([^"']*)\3(.*)$/)
           quote = m[3]
           url = m[4]
           next if url.empty?
           next unless url.ends_with?("/")
           trimmed = url.rstrip('/')
           next if trimmed.empty? # avoid mangling oddities like base_url = "/"
-          lines[idx] = "#{m[1]}base_url#{m[2]}#{quote}#{trimmed}#{quote}#{m[5]}"
+          lines[idx] = "#{m[1]}#{m[2]}#{quote}#{trimmed}#{quote}#{m[5]}"
           return {text: lines.join('\n'), fix: ValueFix.new("base_url", url, trimmed)}
         end
         nil
@@ -285,9 +285,9 @@ module Hwaro
           # are still above the first table header; after that it would
           # name `<current_table>.sitemap.priority` instead.
           key = if in_sitemap
-                  /priority/
+                  /(?:priority|"priority"|'priority')/
                 elsif top_level
-                  /sitemap[ \t]*\.[ \t]*priority/
+                  /(?:sitemap|"sitemap"|'sitemap')[ \t]*\.[ \t]*(?:priority|"priority"|'priority')/
                 else
                   next
                 end

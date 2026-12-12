@@ -308,7 +308,7 @@ module Hwaro
       module TimeConverter
         def self.to_json(value : Time?, json : JSON::Builder)
           if value
-            json.string(value.to_s("%Y-%m-%dT%H:%M:%S%:z"))
+            json.string(Utils::DateUtils.format_local_timestamp(value) + value.to_s("%:z"))
           else
             json.null
           end
@@ -341,7 +341,10 @@ module Hwaro
       # `[content] ignore` rules for the walk; the project's when nil.
       @ignore : ContentWalk::Ignore?
 
-      def initialize(@content_dir : String = "content", @generated : Array(ContentInfo) = [] of ContentInfo, @ignore : ContentWalk::Ignore? = nil)
+      def initialize(@content_dir : String = "content", @generated : Array(ContentInfo) = [] of ContentInfo, @ignore : ContentWalk::Ignore? = nil, *, config : Models::Config? = nil)
+        if config
+          @language_setup = LanguageSetup.new(config.default_language, config.languages.keys.to_set, config.multilingual?)
+        end
       end
 
       # List all content files
@@ -418,9 +421,9 @@ module Hwaro
           # path tie-breaker keeps equal keys deterministic.
           contents.sort_by! do |info|
             if date = info.date
-              {0, reverse ? date.to_unix : -date.to_unix, info.path}
+              {0, reverse ? date.to_unix : -date.to_unix, reverse ? date.nanosecond : -date.nanosecond, info.path}
             else
-              {1, 0_i64, info.path}
+              {1, 0_i64, 0, info.path}
             end
           end
         in ContentSort::Title
@@ -800,7 +803,8 @@ module Hwaro
         {File.join(parent, "config.toml"), "config.toml"}.each do |path|
           next unless File.exists?(path)
           begin
-            raw = TOML.parse(Utils::TextUtils.strip_bom(File.read(path)))
+            text = Utils::TextUtils.strip_bom(File.read(path))
+            raw = TOML.parse(Utils::EnvSubstitutor.substitute_toml(text)[0])
             default = raw["default_language"]?.try(&.as_s?) || default
             # Config#load_languages only registers table-valued entries.
             raw["languages"]?.try(&.as_h?).try &.each do |code, entry|

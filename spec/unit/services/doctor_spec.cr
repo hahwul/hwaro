@@ -1707,6 +1707,8 @@ describe "Hwaro::Services::CHECK_GROUPS" do
 
   it "recognizes the generated missing-config-* ids as ignorable" do
     Hwaro::Services::Doctor.known_issue_id?("missing-config-pwa").should be_true
+    Hwaro::Services::Doctor.known_issue_id?("missing-config-content.files").should be_true
+    Hwaro::Services::Doctor.known_issue_id?("missing-config-sitempa").should be_false
     Hwaro::Services::Doctor.known_issue_id?("template-unclosed-block").should be_false
   end
 

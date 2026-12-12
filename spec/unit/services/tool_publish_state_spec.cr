@@ -92,6 +92,18 @@ describe "tool publication-state parity" do
       end
     end
 
+    it "reads language settings even when config needs environment substitution" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "config.toml"), %([feeds]\nlimit = ${HWARO_LISTER_LIMIT:-5}\n[languages.en]\n[languages.ko]\n))
+        content = File.join(dir, "content")
+        Dir.mkdir(content)
+        File.write(File.join(content, "_index.md"), "+++\n[cascade]\ndraft = true\n+++\n")
+        File.write(File.join(content, "post.ko.md"), "+++\ntitle = \"KO\"\n+++\n")
+        items = Hwaro::Services::ContentLister.new(content).list_all
+        items.find!(&.title.==("KO")).published?.should be_true
+      end
+    end
+
     it "matches a cascade on the page's language, not the default one" do
       # `merged_cascade_for` keys strictly on {dir, language}, so a `ko` page
       # never inherits a default-language section's cascade.
