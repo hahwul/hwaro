@@ -155,6 +155,36 @@ describe "ext/crinja_render_perf" do
     end
   end
 
+  describe "simple dictionary listings" do
+    it "preserves trimming, escaping and row order across overlapping page lists" do
+      env = Hwaro::Content::Processors::TemplateEngine.new(true).env
+      template = env.from_string("{% for p in pages -%}  [{{ p.title }}{# note #}:{{ p.url }}]  {%- endfor %}")
+      a = Crinja::Value.new({"title" => "한글 & <A>", "url" => "/?x=1&y=2"})
+      b = Crinja::Value.new({"title" => Crinja::Value.new(Crinja::SafeString.new("<b>B</b>")), "url" => Crinja::Value.new("/b")})
+      first = {"pages" => Crinja::Value.new([a, b])}
+
+      template.render(first).should eq("[한글 &amp; &lt;A&gt;:/?x=1&amp;y=2][<b>B</b>:/b]")
+      template.render({"pages" => Crinja::Value.new([b])}).should eq("[<b>B</b>:/b]")
+      template.render(first).should eq("[한글 &amp; &lt;A&gt;:/?x=1&amp;y=2][<b>B</b>:/b]")
+      env.__for_fragment_cache.size.should eq(2)
+    end
+
+    it "falls back without duplicating earlier rows for missing and non-string fields" do
+      template = Crinja.new.from_string("{% for p in pages %}[{{ p.title }}]{% endfor %}")
+      a = Crinja::Value.new({"title" => "A"})
+      b = Crinja::Value.new({"title" => 42})
+      c = Crinja::Value.new({"other" => "C"})
+      template.render({"pages" => Crinja::Value.new([a, b, c])}).should eq("[A][42][]")
+      template.render({"pages" => Crinja::Value.new([a, c])}).should eq("[A][]")
+    end
+
+    it "honours a loop filter even when the body only prints string fields" do
+      template = Crinja.new.from_string("{% for p in pages if p.show %}{{ p.title }}{% endfor %}")
+      pages = [{"title" => "A", "show" => false}, {"title" => "B", "show" => true}]
+      template.render({"pages" => Crinja::Value.new(pages)}).should eq("B")
+    end
+  end
+
   describe "iteration scope reuse" do
     it "does not leak item variables into the outer scope" do
       env = Crinja.new
