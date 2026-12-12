@@ -1145,11 +1145,23 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
    line_buffer = (signed char *) STBIW_MALLOC(x * n); if (!line_buffer) { STBIW_FREE(filt); return 0; }
    for (j=0; j < y; ++j) {
       int filter_type;
+      unsigned char *dest = filt + j*(x*n+1);
       if (force_filter > -1) {
-         filter_type = force_filter;
-         stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, force_filter, line_buffer);
+         dest[0] = (unsigned char) force_filter;
+         stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, force_filter, (signed char *)(dest+1));
       } else { // Estimate the best filter by running through all of them:
-         int best_filter = 0, best_filter_val = 0x7fffffff, est, i;
+         int best_filter_val = 0x7fffffff, est, i;
+         // Only short-circuit when every possible score fits stb's int.
+         int bounded_score = x*n <= 0x7fffffff / 128;
+         // hwaro: repeated rows (common on OG cards) score zero with Up.
+         // None or Sub can tie it only on an all-zero row, where None wins.
+         const unsigned char *row = pixels + stride_bytes * (stbi__flip_vertically_on_write ? y-1-j : j);
+         int step = stbi__flip_vertically_on_write ? -stride_bytes : stride_bytes;
+         if (bounded_score && j && x*n > 0 && memcmp(row, row-step, x*n) == 0) {
+            dest[0] = (row[0] == 0 && memcmp(row, row+1, x*n-1) == 0) ? 0 : 2;
+            memset(dest+1, 0, x*n);
+            continue;
+         }
          for (filter_type = 0; filter_type < 5; filter_type++) {
             stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, filter_type, line_buffer);
 
@@ -1158,19 +1170,15 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
             for (i = 0; i < x*n; ++i) {
                est += abs((signed char) line_buffer[i]);
             }
-            if (est < best_filter_val) {
+            // hwaro: keep the winning bytes instead of filtering the row again.
+            if (filter_type == 0 || est < best_filter_val) {
                best_filter_val = est;
-               best_filter = filter_type;
+               dest[0] = (unsigned char) filter_type;
+               STBIW_MEMMOVE(dest+1, line_buffer, x*n);
+               if (bounded_score && est == 0) break;
             }
          }
-         if (filter_type != best_filter) {  // If the last iteration already got us the best filter, don't redo it
-            stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, best_filter, line_buffer);
-            filter_type = best_filter;
-         }
       }
-      // when we get here, filter_type contains the filter type, and line_buffer contains the data
-      filt[j*(x*n+1)] = (unsigned char) filter_type;
-      STBIW_MEMMOVE(filt+j*(x*n+1)+1, line_buffer, x*n);
    }
    STBIW_FREE(line_buffer);
    zlib = stbi_zlib_compress(filt, y*( x*n+1), &zlen, stbi_write_png_compression_level);
