@@ -147,7 +147,7 @@ module Hwaro
         # incremental passes see the same cascades a cold build applies
         # (a draft section's cascade still reaches its descendants).
         @cascade_map : Hash(Tuple(String, String), Hash(String, Models::ExtraValue))?
-        @cache : Cache?
+        getter cache : Cache?
         @config : Models::Config?
         # Digest of the fetched [[data.remote]] payloads for this build,
         # folded into compute_data_hash so a changed payload invalidates

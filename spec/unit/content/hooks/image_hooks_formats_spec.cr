@@ -26,6 +26,8 @@ private WEBP_CONFIG = <<-TOML
   formats = ["webp"]
   TOML
 
+private LQIP_CONFIG = WEBP_CONFIG + "\n[image_processing.lqip]\nenabled = true\nwidth = 8\n"
+
 private def webp_build(config : String = WEBP_CONFIG, cache : Bool = true) : Nil
   File.write("config.toml", config)
   builder = Hwaro::Core::Build::Builder.new
@@ -53,6 +55,7 @@ private def with_webp_site(&)
         # The maps are class-level: leave none of this site's variants for
         # specs that run later in the same process.
         Hwaro::Content::Hooks::ImageHooks.set_resize_map({} of String => Hash(Int32, String))
+        Hwaro::Content::Hooks::ImageHooks.set_lqip_map({} of String => Hash(String, String))
         Hwaro::Content::Hooks::ImageHooks.set_format_maps({} of String => Hash(String, Hash(Int32, String)))
       end
     end
@@ -89,6 +92,67 @@ describe "image processing formats" do
       File.exists?("public/photo_16w.webp").should be_false
       File.exists?("public/photo_16w.png").should be_true
       File.read("public/posts/a/index.html").should_not contain("<picture")
+    end
+  end
+
+  it "restores the exact placeholder and colour after a fresh process loses the in-memory map" do
+    with_webp_site do
+      File.write("templates/page.html", %({% set p = resize_image(path="/photo.png", width=16) %}{{ p.lqip }}|{{ p.dominant_color }}))
+      webp_build(LQIP_CONFIG)
+      html = "public/posts/a/index.html"
+      expected = File.read(html)
+      expected.should start_with("data:image/jpeg;base64,")
+      expected.should match(/\|#[a-f0-9]{6}\z/)
+      Hwaro::Content::Hooks::ImageHooks.set_lqip_map({} of String => Hash(String, String))
+      File.delete(html)
+      log = with_captured_log { webp_build(LQIP_CONFIG) }
+      File.read(html).should eq(expected)
+      log.should contain("Reused 1 cached image result")
+    end
+  end
+
+  it "regenerates a damaged variant even when its stamp and size still match" do
+    with_webp_site do
+      webp_build(LQIP_CONFIG)
+      variant = "public/photo_16w.webp"
+      original = File.read(variant)
+      File.write(variant, "x" * original.bytesize)
+      webp_build(LQIP_CONFIG)
+      File.read(variant).should eq(original)
+    end
+  end
+
+  it "rejects stale placeholders for a same-size source edit in the same timestamp tick" do
+    with_webp_site do
+      source = "static/photo.png"
+      stamp = File.info(source).modification_time
+      # Pad both PNGs after IEND so the source size and dimensions match.
+      File.write(source, File.read(source) + " " * (8192 - File.size(source)))
+      File.touch(source, stamp)
+      webp_build(LQIP_CONFIG)
+      first = Hwaro::Content::Hooks::ImageHooks.find_lqip("/photo.png")
+      pixels = Bytes.new(48 * 32 * 3, 255_u8)
+      LibStb.stbi_write_png(source, 48, 32, 3, pixels.to_unsafe.as(Void*), 48 * 3).should_not eq(0)
+      File.write(source, File.read(source) + " " * (8192 - File.size(source)))
+      File.touch(source, stamp)
+      webp_build(LQIP_CONFIG)
+      updated = Hwaro::Content::Hooks::ImageHooks.find_lqip("/photo.png")
+      updated.should_not eq(first)
+      updated.try(&.["dominant_color"]).should eq("#ffffff")
+    end
+  end
+
+  it "drops obsolete placeholders and ignores corrupt cache data" do
+    with_webp_site do
+      webp_build(LQIP_CONFIG)
+      colour = Hwaro::Content::Hooks::ImageHooks.find_lqip("/photo.png").not_nil!["dominant_color"]
+      cache = ".hwaro_cache.json"
+      File.write(cache, File.read(cache).sub(colour, "#123456"))
+      log = with_captured_log { webp_build(LQIP_CONFIG) }
+      log.should contain("Generated 4 resized image")
+      Hwaro::Content::Hooks::ImageHooks.find_lqip("/photo.png").try(&.["dominant_color"]).should eq(colour)
+      webp_build(WEBP_CONFIG)
+      File.read(cache).should_not contain("image_placeholders")
     end
   end
 

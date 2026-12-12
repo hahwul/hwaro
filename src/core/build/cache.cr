@@ -160,6 +160,10 @@ module Hwaro
         end
       end
 
+      record ImagePlaceholder, uri : String, color : String, digest : String do
+        include JSON::Serializable
+      end
+
       # Persistent build metadata stored alongside per-file entries
       struct CacheMetadata
         include JSON::Serializable
@@ -234,6 +238,11 @@ module Hwaro
         # [build] write_stats. Nil means the cache predates the index.
         @[JSON::Field(emit_null: false)]
         property html_stats_outputs : Hash(String, Utils::HtmlStats::OutputSelectors)? = nil
+
+        # Published image URL => the LQIP made from the uncompressed
+        # resized pixels. Older caches regenerate it once.
+        @[JSON::Field(emit_null: false)]
+        property image_placeholders : Hash(String, ImagePlaceholder)? = nil
 
         # Digest of what templates read OUTSIDE the tracked files: the
         # build-derived globals (asset-bundle manifest, auto-include tags and
@@ -464,6 +473,7 @@ module Hwaro
               @orphaned_outputs.clear
               @metadata.generated_outputs = [] of String
               @metadata.html_stats_outputs = nil
+              @metadata.image_placeholders = nil
             end
           elsif invalidated
             @mutex.synchronize { discard_entries_recording_outputs }
@@ -745,6 +755,19 @@ module Hwaro
           @mutex.synchronize do
             next if @metadata.static_content_overlaps == paths
             @metadata.static_content_overlaps = paths
+            @dirty = true
+          end
+        end
+
+        def image_placeholders : Hash(String, ImagePlaceholder)?
+          @mutex.synchronize { @metadata.image_placeholders }
+        end
+
+        def record_image_placeholders(entries : Hash(String, ImagePlaceholder)?) : Nil
+          return unless @enabled
+          @mutex.synchronize do
+            next if @metadata.image_placeholders == entries
+            @metadata.image_placeholders = entries
             @dirty = true
           end
         end
