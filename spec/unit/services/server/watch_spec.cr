@@ -582,3 +582,74 @@ describe "serve: [highlight] lexers_dir grammars" do
     Hwaro::Content::Processors::CustomLexers.apply(Hwaro::Models::Config.new)
   end
 end
+
+describe "serve: watch root traversal" do
+  it "skips editor state but keeps publishable dotfiles and directories with backup-like names" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        {"static/.well-known", "static/assets.tmp", "static/.git", "static/sub/.obsidian", "static/.vscode", "static/.idea"}.each do |folder|
+          FileUtils.mkdir_p(folder)
+          File.write("#{folder}/file.txt", "v1")
+        end
+        server = Hwaro::Services::Server.new
+        before = server.watch_spec_scan
+        before.keys.sort!.should eq(["static/.well-known/file.txt", "static/assets.tmp/file.txt"])
+        File.write("static/sub/.obsidian/file.txt", "changed")
+        File.write("static/.well-known/file.txt", "changed")
+        change = server.watch_spec_detect(before, server.watch_spec_scan(before))
+        change.all_changed_files.should eq(["static/.well-known/file.txt"])
+      end
+    end
+  end
+
+  it "does not open excluded subtrees during polling" do
+    posix_only!("chmod-based permissions")
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        folder = "content/notes/.obsidian"
+        FileUtils.mkdir_p(folder)
+        File.chmod(folder, 0o000)
+        begin
+          next if File::Info.readable?(folder)
+          Hwaro::Services::Server.new.watch_spec_scan
+          Dir.take_denied(folder).should be_empty
+        ensure
+          File.chmod(folder, 0o755)
+        end
+      end
+    end
+  end
+
+  it "refreshes nested files when the static root link switches between trees with identical stamps" do
+    posix_only!("directory symlinks need privileges on Windows")
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", %(title = "t"\nbase_url = "https://example.com"\n))
+        Dir.mkdir("content")
+        File.write("content/p.md", "Hello")
+        time = Time.utc - 2.hours
+        {"one", "two"}.each do |tree|
+          FileUtils.mkdir_p("#{tree}/css")
+          File.write("#{tree}/css/app.css", tree)
+          File.touch("#{tree}/css/app.css", time)
+        end
+        File.symlink("one", "static")
+        server = Hwaro::Services::Server.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false)
+        options.serve_mode = true
+        server.watch_spec_builder.run(options).should be_true
+        File.read("public/css/app.css").should eq("one")
+        before = server.watch_spec_scan
+
+        File.symlink("two", "replacement")
+        File.rename("replacement", "static")
+        after = server.watch_spec_scan(before)
+        change = server.watch_spec_detect(before, after)
+        change.modified_static.should eq(["static/css/app.css"])
+        server.watch_spec_apply(change, options)
+        File.read("public/css/app.css").should eq("two")
+        server.watch_spec_scan(after).should eq(after)
+      end
+    end
+  end
+end

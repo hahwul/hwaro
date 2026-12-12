@@ -361,41 +361,26 @@ module Hwaro
         strategy
       end
 
-      # Paths matching these regexes are treated as editor byproducts
-      # (backups, swap files, autosaves, OS metadata) and are excluded
-      # from the watcher. Editors using `rename`-based atomic save or
-      # keep-a-backup patterns (vim's default, `sed -i.bak`, emacs,
-      # JetBrains, …) used to double-trigger rebuilds — once for the
-      # real edit and once for the byproduct — and each event forced a
-      # full rebuild (see server.cr `:full` strategy fallback).
-      WATCHER_IGNORE_PATTERNS = [
-        /\.bak$/,
-        /~$/,
-        /\.swp$/, /\.swo$/, /\.swx$/,
-        /\.DS_Store$/,
-        # emacs lock file:   .#filename
-        # emacs autosave:    #filename#
-        /(?:\A|\/)\.#[^\/]+$/,
-        /(?:\A|\/)#[^\/]+#$/,
-        # Atomic-save temp files: write-to-temp-then-rename editors create
-        # these next to the target for a moment. Watching them turned every
-        # such save into an add+remove pair — a needless FULL rebuild — and,
-        # worse, could trigger a rebuild while the real file was still being
-        # swapped in.
-        /\.tmp$/,
-        /\.crswap$/,                        # VS Code safe-write swap
-        /___jb_tmp___$/,                    # JetBrains safe write
-        /___jb_old___$/,                    # JetBrains safe-write backup
-        /(?:\A|\/)\.goutputstream-[^\/]+$/, # GNOME (gedit) atomic save
-        /(?:\A|\/)4913$/,                   # vim's write-permission probe
-        # Hidden state directories editors/VCS maintain inside watched roots
-        # (Obsidian vaults under content/ are common). The scan includes
-        # dotfiles — publishable ones like static/.well-known/* must be
-        # watched — so this churn has to be filtered by name.
-        /(?:\A|\/)\.(?:git|obsidian|idea|vscode)\//,
-      ]
+      # Only these directories can be pruned. A directory named e.g.
+      # posts.tmp can still contain publishable files.
+      WATCHER_STATE_DIRS = {".git", ".obsidian", ".idea", ".vscode"}
 
-      protected def self.watcher_ignored?(path : String, *, explicit : Bool = false) : Bool
+      # Match editor backups, swaps and atomic-save probes on the raw name
+      # from Dir.each_child. Byte comparisons work even for non-UTF-8 names.
+      WATCHER_TEMP_SUFFIXES = {
+        ".bak", "~", ".swp", ".swo", ".swx", ".DS_Store",
+        ".tmp", ".crswap", "___jb_tmp___", "___jb_old___",
+      }
+
+      private def self.watcher_temp_file?(name : String) : Bool
+        name == "4913" ||
+          (name.starts_with?(".#") && name.bytesize > 2) ||
+          (name.starts_with?('#') && name.ends_with?('#') && name.bytesize > 2) ||
+          (name.starts_with?(".goutputstream-") && name.bytesize > ".goutputstream-".bytesize) ||
+          WATCHER_TEMP_SUFFIXES.any? { |suffix| name.ends_with?(suffix) }
+      end
+
+      protected def self.watcher_ignored?(path : String, *, scanned_name : String? = nil, explicit : Bool = false) : Bool
         # `[build] write_stats` rewrites the project-root stats file on every
         # build; a Tailwind hook reads it. Watching it would make each
         # rebuild schedule the next one. Matched by full path only: a
@@ -404,12 +389,13 @@ module Hwaro
         # The build already read this dependency by name. Its suffix does
         # not make it disposable, even when the recursive scan skips it.
         return false if explicit
-        # PCRE2 UTF mode raises on invalid UTF-8 (a legacy EUC-KR/Latin-1 file
-        # name); match on the scrubbed text so the scan survives it. Callers
-        # keep the raw path for stat calls.
-        path = path.scrub unless path.valid_encoding?
-        basename = File.basename(path)
-        WATCHER_IGNORE_PATTERNS.any? { |re| re.matches?(path) || re.matches?(basename) }
+        # The walk has already filtered the parent directories.
+        return watcher_temp_file?(scanned_name) if scanned_name
+        watcher_temp_file?(File.basename(path)) || watcher_state_dir?(File.dirname(path))
+      end
+
+      protected def self.watcher_state_dir?(dir : String) : Bool
+        Path[dir].parts.any? { |part| WATCHER_STATE_DIRS.includes?(part) }
       end
 
       # The config as the initial build will read it, or nil when it cannot be
@@ -432,7 +418,7 @@ module Hwaro
       # - the project root (`.`, ""): scanning it would sweep the build
       #   output, `.git` and every dependency directory every 500ms;
       # - an absolute path outside the project: `source_dir = "/"` would
-      #   put a full-filesystem glob on the poll loop;
+      #   put a full-filesystem scan on the poll loop;
       # - a path escaping the project, for the same reason;
       # - the build output directory, in either direction: the watcher would
       #   re-stat the whole generated tree every poll and re-classify the
@@ -481,7 +467,7 @@ module Hwaro
         !watchable_root?(dir) || covered_through_directory_link?(dir)
       end
 
-      # A fixed root can be globbed by name, but its recursive walk never
+      # A fixed root can be opened by name, but its recursive walk never
       # descends through a directory link below it.
       private def covered_through_directory_link?(dir : String) : Bool
         return false unless root = Server::WATCH_ROOTS.find { |r| dir.starts_with?("#{r}/") }
@@ -563,6 +549,53 @@ module Hwaro
         false
       end
 
+      # Keep just one directory open, even in deeply nested projects. Like
+      # the build, follow a named watch root but never descend through a
+      # directory symlink below it. Explicit dependencies are scanned separately.
+      private def each_watch_file(root : String, linked_asset_root : Bool, & : String, File::Info, String? ->) : Nil
+        return if Server.watcher_state_dir?(root)
+        # A root (or an ancestor of a configured root) can be a link. Resolve
+        # it once per poll so switching trees invalidates even identical stamps.
+        resolved = File.realpath(root)
+        root_target = resolved unless resolved == File.expand_path(root)
+        pending = [root]
+        while dir = pending.pop?
+          begin
+            # A queued directory could have been replaced by a link.
+            next if dir != root && !File.info?(dir, follow_symlinks: false).try(&.directory?)
+            Dir.each_child(dir) do |name|
+              file = File.join(dir, name)
+              begin
+                info = File.info?(file, follow_symlinks: false)
+                next unless info
+                if info.directory?
+                  pending << file unless WATCHER_STATE_DIRS.includes?(name)
+                  next
+                end
+                next if Server.watcher_ignored?(file, scanned_name: name)
+                if info.symlink?
+                  next if linked_asset_root && !Utils::PathUtils.publishable_project_source?(file, Dir.current)
+                  info = File.info?(file)
+                  next unless info && info.file?
+                  target = File.realpath(file)
+                else
+                  next unless info.file?
+                  target = root_target.try { |base| base + file.byte_slice(root.bytesize..) }
+                end
+                yield file, info, target
+              rescue ex : File::Error
+                # A dangling or cyclic link must not stop sibling scans.
+                Logger.debug "Failed to read file info for #{file}: #{ex.message}"
+              end
+            end
+          rescue ex : File::Error
+            Logger.debug "Skipping unwatchable directory #{dir}: #{ex.message}"
+          end
+        end
+      rescue ex : File::Error
+        Logger.debug "Skipping unwatchable root #{root}: #{ex.message}"
+      end
+
       # `prev` is the previous snapshot, used only to carry file digests
       # forward without re-reading files whose stamps are unchanged (see
       # watch_digest). Passing nil — the baseline scan, or a caller without a
@@ -584,51 +617,15 @@ module Hwaro
           if linked_asset_root
             next unless covered_through_directory_link?(dir) && linked_asset_watch_root(dir, linked_asset_root[:output])
           end
-          # DotFiles: the build publishes hidden files (static/.well-known/*,
-          # see the equivalent build-side fix), so the watcher must see their
-          # edits too — a default glob never descends into dot-directories,
-          # leaving those files permanently stale during serve. Editor/VCS
-          # noise stays filtered by watcher_ignored?.
-          Dir.glob(File.join(Utils::PathUtils.glob_escape(dir), "**", "*"), match: File::MatchOptions.glob_default | File::MatchOptions::DotFiles) do |file|
-            next if Server.watcher_ignored?(file)
-            begin
-              # Deciding whether an entry is watchable must NOT raise, and it
-              # must happen inside this rescue. `File.directory?` used to stand
-              # ahead of it: that call follows symlinks, and `File.info?` only
-              # swallows ENOENT/ENOTDIR, so a symlink cycle under a watched
-              # root (`ln -s a b; ln -s b a` in static/) threw ELOOP straight
-              # out of scan_mtimes. One bad link then broke every scan for the
-              # rest of the session — `hwaro serve` died at startup in
-              # capture_watch_baseline, or, once watching, logged "[Watch]
-              # Watcher iteration failed … (retrying)" on every poll with no
-              # rebuild ever running again.
-              #
-              # lstat first, the same shape collect_static_files uses on the
-              # build side so both agree on what a file is: it never follows,
-              # so a cycle is just a symlink here, and only real symlinks pay
-              # the extra target stat and path resolution. Only regular files
-              # get stamped. The build skips directories, dangling links and
-              # non-regular entries (FIFO, socket, device node). Failures stay
-              # at debug because this loop runs
-              # every POLL_INTERVAL, so a warn would repeat forever.
-              info = File.info?(file, follow_symlinks: false)
-              next if info.nil?
-              symlink = info.symlink?
-              next if linked_asset_root && symlink && !Utils::PathUtils.publishable_project_source?(file, Dir.current)
-              info = File.info?(file, follow_symlinks: true) if symlink
-              next if info.nil? || !info.type.file?
-              target = symlink || linked_asset_root ? File.realpath(file) : nil
-              render_dependency = linked_asset_watch_path?(file) || data_sources.includes?(file) ||
-                                  (og_sources.includes?(file) && extra_watch_root?(file))
-              digest = watch_digest(file, info, prev, now_ms, racy, target, render_dependency)
-              mtimes[file] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target)
-            rescue ex
-              Logger.debug "Failed to read file info for #{file}: #{ex.message}"
-            end
+          each_watch_file(dir, !linked_asset_root.nil?) do |file, info, target|
+            render_dependency = linked_asset_watch_path?(file) || data_sources.includes?(file) ||
+                                (og_sources.includes?(file) && extra_watch_root?(file))
+            digest = watch_digest(file, info, prev, now_ms, racy, target, render_dependency)
+            mtimes[file] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target)
           end
         end
 
-        # A dependency can be absent from the glob even inside a watch
+        # A dependency can be absent from the walk even inside a watch
         # root, since the recursive walk skips directory symlinks.
         dependencies = data_sources.concat(og_sources).concat(@builder.include_sources).concat(@builder.sass_import_sources)
         project_root = File.realpath(Dir.current) unless dependencies.empty?
@@ -646,7 +643,7 @@ module Hwaro
               mtimes[path] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target, explicit_only: true)
             elsif !watched_root_path?(path) || prev.try(&.[path]?).try(&.explicit_only)
               # Keep a missing dependency available for recovery. A path
-              # previously found by the glob still reports a regular removal.
+              # previously found by the walk still reports a regular removal.
               mtimes[path] = MISSING_DEPENDENCY
             end
           rescue ex
