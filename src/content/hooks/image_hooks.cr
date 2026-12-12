@@ -11,6 +11,7 @@
 require "../../core/lifecycle"
 require "../processors/image_processor"
 require "./image_variant_stamps"
+require "../../utils/digest_utils"
 
 module Hwaro
   module Content
@@ -83,7 +84,12 @@ module Hwaro
           # which are available at this point.
           manager.on(Core::Lifecycle::HookPoint::BeforeRender, priority: 20, name: "image:resize") do |ctx|
             self.class.reset_render_lookups(ctx)
-            process_images(ctx)
+            # Serve already keeps its own live map across partial passes.
+            cache = ctx.builder.try(&.cache) if ctx.options.cache && !ctx.options.serve_mode
+            placeholders = PlaceholderCache.new(cache.image_placeholders) if cache && ctx.config.try(&.image_processing.lqip_enabled)
+            process_images(ctx, placeholders)
+            entries = placeholders.try(&.entries)
+            cache.try &.record_image_placeholders(entries && !entries.empty? ? entries : nil)
             Core::Lifecycle::HookResult::Continue
           end
         end
@@ -397,7 +403,68 @@ module Hwaro
           @@lqip_map_mutex.synchronize { @@lqip_map = {} of String => Hash(String, String) }
         end
 
-        private def process_images(ctx : Core::Lifecycle::BuildContext)
+        # A new CLI process has no in-memory LQIPs. Decoding an existing
+        # JPEG variant would give different pixels from the ones used to
+        # make its placeholder. Keep the original result in the build cache
+        # and verify the source, the full variant set and the result together.
+        private class PlaceholderCache
+          alias Entry = Core::Build::ImagePlaceholder
+
+          getter entries = {} of String => Entry
+          @sources = {} of String => String
+
+          def initialize(@previous : Hash(String, Entry)?)
+          end
+
+          # Capture before decoding so a source edited during the resize
+          # cannot associate the old pixels with the new file's digest.
+          def capture(job : ImageJob, settings : String) : Nil
+            if hash = Utils::DigestUtils.sri_file(job.source_path)
+              @sources[job.original_url] = "#{settings}:r#{ImageVariantStamps::ENCODER_REVISION}:#{hash}"
+            end
+          end
+
+          def restore(job : ImageJob, widths, formats) : Hash(String, String)?
+            return unless entry = @previous.try(&.[job.original_url]?)
+            return unless entry.uri.matches?(/\Adata:image\/jpeg;base64,[A-Za-z0-9+\/]++={0,2}\z/)
+            return unless entry.color.matches?(/\A#[0-9a-f]{6}\z/)
+            return unless entry.digest == digest(job, widths, formats, entry.uri, entry.color)
+            @entries[job.original_url] = entry
+            {"lqip" => entry.uri, "dominant_color" => entry.color}
+          end
+
+          def record(job : ImageJob, widths, formats, data : Hash(String, String)) : Nil
+            uri = data["lqip"]
+            color = data["dominant_color"]
+            # Keep unusually tall thumbnails from bloating the build cache.
+            return if widths.empty? || uri.bytesize > 16 * 1024
+            if hash = digest(job, widths, formats, uri, color)
+              @entries[job.original_url] = Entry.new(uri, color, hash)
+            end
+          end
+
+          # reusable_widths already checked the encoder settings, stamps and
+          # mtimes. Hash the bytes as well: without a live placeholder map a
+          # build used to rewrite even a non-empty but damaged variant.
+          private def digest(job : ImageJob, widths, formats, uri : String, color : String) : String?
+            return unless source = @sources[job.original_url]?
+            digest = OpenSSL::Digest.new("SHA256")
+            Utils::DigestUtils.update_length_prefixed(digest, source)
+            Utils::DigestUtils.update_length_prefixed(digest, uri)
+            Utils::DigestUtils.update_length_prefixed(digest, color)
+            names = widths.values + formats.values.flat_map(&.values)
+            names.map! { |name| File.basename(name) }.sort!.each do |name|
+              path = File.join(job.dest_dir, name)
+              return if File.symlink?(path)
+              return unless hash = Utils::DigestUtils.sri_file(path)
+              Utils::DigestUtils.update_length_prefixed(digest, name)
+              Utils::DigestUtils.update_length_prefixed(digest, hash)
+            end
+            digest.hexfinal
+          end
+        end
+
+        private def process_images(ctx : Core::Lifecycle::BuildContext, placeholders : PlaceholderCache?)
           @@resize_map_mutex.synchronize { @@processing_active = false }
           config = ctx.config
           return unless config
@@ -478,17 +545,26 @@ module Hwaro
             end
           end
 
+          variant_index = VariantIndex.new
+          encode_settings = ImageHooks.encode_settings(quality, lqip_width, lqip_quality)
           jobs.each do |job|
             job_fmts = job_formats[job.original_url]
-            encode_settings = ImageHooks.encode_settings(quality, lqip_width, lqip_quality)
             authored = authored_for.call(job)
-            reused_widths = self.class.reusable_widths(job.source_path, job.dest_dir, widths, authored, encode_settings)
+            reused_widths = self.class.reusable_widths(job.source_path, job.dest_dir, widths, authored, encode_settings, index: variant_index)
             reused_formats = {} of String => Hash(Int32, String)
             formats_fresh = job_fmts.all? do |format|
-              files = self.class.reusable_widths(job.source_path, job.dest_dir, widths, authored, encode_settings, ".#{format}") if reused_widths
+              files = self.class.reusable_widths(job.source_path, job.dest_dir, widths, authored, encode_settings, ".#{format}", variant_index) if reused_widths
               reused_formats[format] = files if files
             end
-            if reused_widths && formats_fresh && (!lqip_enabled || previous_lqip_map.has_key?(job.original_url))
+            placeholders.try &.capture(job, encode_settings)
+            lqip = if lqip_enabled && reused_widths && formats_fresh
+                     if placeholders
+                       placeholders.restore(job, reused_widths, reused_formats)
+                     else
+                       previous_lqip_map[job.original_url]?
+                     end
+                   end
+            if reused_widths && formats_fresh && (!lqip_enabled || lqip)
               width_urls = {} of Int32 => String
               reused_widths.each do |width, filename|
                 width_urls[width] = job.url_prefix + filename
@@ -497,9 +573,7 @@ module Hwaro
               reused_formats.each do |format, files|
                 new_format_maps[format][job.original_url] = files.transform_values { |filename| job.url_prefix + filename }
               end
-              if lqip_enabled && (lqip = previous_lqip_map[job.original_url]?)
-                new_lqip_map[job.original_url] = lqip
-              end
+              new_lqip_map[job.original_url] = lqip if lqip
               reused_count += 1
             else
               jobs_to_process << job
@@ -535,7 +609,10 @@ module Hwaro
             if (value = result.value) && result.success
               width_map, lqip_data, format_urls = value
               new_map[job.original_url] = width_map unless width_map.empty?
-              new_lqip_map[job.original_url] = lqip_data if lqip_data
+              if lqip_data
+                new_lqip_map[job.original_url] = lqip_data
+                placeholders.try &.record(job, width_map, format_urls, lqip_data)
+              end
               format_urls.each { |format, urls| new_format_maps[format][job.original_url] = urls unless urls.empty? }
             else
               Logger.warn "  Image resize failed for #{job.source_path}: #{result.error}"
@@ -615,6 +692,30 @@ module Hwaro
           end
         end
 
+        # All freshness probes run before the parallel writers start. Index
+        # each output directory once for that pass, instead of scanning all
+        # its siblings for every source and again for each extra format.
+        private class VariantIndex
+          @dirs = {} of String => Hash({String, String}, Array({Int32, String}))
+
+          def lookup(dir : String, basename : String, ext : String) : Array({Int32, String})?
+            files = @dirs[dir] ||= scan(dir)
+            files[{basename, ext}]?
+          end
+
+          private def scan(dir : String)
+            files = {} of {String, String} => Array({Int32, String})
+            Dir.each_child(dir) do |name|
+              next unless match = /\A(.*)_(\d+)w(\.[^.]+)\z/m.match(name)
+              # Ignore stray widths outside Int32, and preserve directory
+              # order when two spellings represent the same width.
+              next unless width = match[2].to_i?
+              (files[{match[1], match[3]}] ||= [] of {Int32, String}) << {width, name}
+            end
+            files
+          end
+        end
+
         # Returns a `width => filename` map when every expected destination
         # file already exists on disk with an mtime at least as new as the
         # source (i.e. decoding/resizing would produce bit-identical output).
@@ -632,6 +733,7 @@ module Hwaro
           authored : Proc(String, Bool)? = nil,
           encode_settings : String? = nil,
           variant_ext : String? = nil,
+          index : VariantIndex = VariantIndex.new,
         ) : Hash(Int32, String)?
           return unless File.exists?(source_path)
           return unless Dir.exists?(dest_dir)
@@ -650,24 +752,11 @@ module Hwaro
           # variants that ARE on disk, then require the set to match exactly
           # what the CURRENT config would produce — otherwise the config
           # changed and we reprocess.
-          variant_re = /\A#{Regex.escape(basename)}_(\d+)w#{Regex.escape(ext)}\z/
+          return unless candidates = index.lookup(dest_dir, basename, ext)
           on_disk = {} of Int32 => String
-          Dir.each_child(dest_dir) do |name|
-            if m = variant_re.match(name)
-              # `to_i?`, not `to_i`: the capture is unbounded, so a stray
-              # `hero_9999999999w.png` in the output directory (a copied
-              # static file, a leftover from another tool) overflowed Int32
-              # and raised ArgumentError out of the `image:resize` hook —
-              # aborting every build and rebuild with exit 70 until the file
-              # was found and deleted. A width that doesn't fit Int32 can
-              # never match a configured width, so ignoring it is exactly
-              # right: the image simply gets reprocessed.
-              # A file the site publishes itself under a variant's name is
-              # not a variant (resize_and_lqip leaves it alone).
-              if (width = m[1].to_i?) && !authored.try(&.call(name))
-                on_disk[width] = name
-              end
-            end
+          candidates.each do |width, name|
+            # A file the site publishes itself is never a generated variant.
+            on_disk[width] = name unless authored.try(&.call(name))
           end
           return if on_disk.empty?
 
