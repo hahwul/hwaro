@@ -1080,6 +1080,14 @@ static void stbiw__wpcrc(unsigned char **data, int len)
    stbiw__wp32(*data, crc);
 }
 
+// hwaro: GCC 12+ at -O2 uses the very-cheap vector cost model, which
+// leaves these variable-length PNG filter and scoring loops scalar.
+// Allow a scalar tail and runtime alias checks just for these functions.
+#if defined(__GNUC__) && __GNUC__ >= 12 && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("vect-cost-model=cheap")
+#endif
+
 static unsigned char stbiw__paeth(int a, int b, int c)
 {
    int p = a + b - c, pa = abs(p-a), pb = abs(p-b), pc = abs(p-c);
@@ -1218,6 +1226,10 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
 
    return out;
 }
+
+#if defined(__GNUC__) && __GNUC__ >= 12 && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 #ifndef STBI_WRITE_NO_STDIO
 STBIWDEF int stbi_write_png(char const *filename, int x, int y, int comp, const void *data, int stride_bytes)
