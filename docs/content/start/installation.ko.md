@@ -5,34 +5,44 @@ weight = 1
 toc = true
 +++
 
-사용 중인 환경에 맞게 Hwaro를 설치한 뒤 `hwaro --version`으로 확인하세요.
+설치 후 `hwaro --version`으로 버전을 확인하세요.
 
-[macOS](#homebrew) · [Windows](#chocolatey-windows) · [Ubuntu](#deb-debian-ubuntu) · [설치 확인](#설치-확인)
+<nav class="guide-links guide-links--down">
+  <a href="#homebrew">macOS</a>
+  <a href="#chocolatey-windows">Windows</a>
+  <a href="#deb-debian-ubuntu">Ubuntu</a>
+  <a href="#설치-확인">설치 확인</a>
+</nav>
 
-## Homebrew
+## Homebrew <small>macOS · Linux</small> {#homebrew}
 
 ```bash
 brew tap hahwul/hwaro
 brew install hwaro
 ```
 
-## Chocolatey (Windows)
+## Chocolatey <small>Windows</small> {#chocolatey-windows}
 
 ```powershell
 choco install hwaro
 ```
 
-v0.20.2 다음 릴리스(Windows x86_64 바이너리가 처음 포함되는 릴리스)부터 배포되며,
-새 패키지의 첫 버전은 Chocolatey 커뮤니티 검수를 통과한 뒤 설치할 수 있습니다.
-업데이트는 `choco upgrade hwaro`로 합니다(실행 중인 `hwaro serve`는 먼저 종료하세요).
+업데이트 전에는 `hwaro serve`를 종료하세요. 그런 다음 `choco upgrade hwaro`를 실행합니다.
 
-## Snapcraft
+<details class="guide-note">
+<summary>패키지 배포 시점과 검수 안내</summary>
+
+Windows x86_64 바이너리가 처음 포함된 v0.20.2 다음 릴리스부터 패키지를 배포합니다. 새 패키지의 첫 버전은 Chocolatey 커뮤니티 검수를 통과한 후 설치할 수 있습니다.
+
+</details>
+
+## Snapcraft <small>Linux</small> {#snapcraft}
 
 ```bash
 sudo snap install hwaro
 ```
 
-## APK (Alpine Linux)
+## APK <small>Alpine Linux</small> {#apk-alpine-linux}
 
 [최신 릴리스](https://github.com/hahwul/hwaro/releases/latest)에서 `.apk` 패키지를 내려받아 설치합니다:
 
@@ -40,7 +50,7 @@ sudo snap install hwaro
 apk add --allow-untrusted hwaro-*.apk
 ```
 
-## DEB (Debian/Ubuntu)
+## DEB <small>Debian/Ubuntu</small> {#deb-debian-ubuntu}
 
 [최신 릴리스](https://github.com/hahwul/hwaro/releases/latest)에서 `.deb` 패키지를 내려받아 설치합니다:
 
@@ -48,7 +58,7 @@ apk add --allow-untrusted hwaro-*.apk
 sudo dpkg -i hwaro_*_amd64.deb
 ```
 
-## RPM (Fedora/RHEL/CentOS)
+## RPM <small>Fedora/RHEL/CentOS</small> {#rpm-fedora-rhel-centos}
 
 [최신 릴리스](https://github.com/hahwul/hwaro/releases/latest)에서 `.rpm` 패키지를 내려받아 설치합니다:
 
@@ -56,7 +66,7 @@ sudo dpkg -i hwaro_*_amd64.deb
 sudo rpm -i hwaro-*.x86_64.rpm
 ```
 
-## AUR (Arch Linux)
+## AUR <small>Arch Linux</small> {#aur-arch-linux}
 
 ```bash
 yay -S hwaro

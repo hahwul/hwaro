@@ -71,25 +71,6 @@ samp {
     outline-offset: 2px;
 }
 
-/* Ambient ember — one faint bloom bleeding from the top of docs pages: a
-   warm glow in dark, a barely-there blush in light. Fixed and inert so it
-   never costs scroll repaints. */
-.docs-container::before {
-    content: "";
-    position: fixed;
-    top: calc(var(--header-h) * -1);
-    left: 0;
-    right: 0;
-    height: 380px;
-    pointer-events: none;
-    z-index: -1;
-    background: radial-gradient(
-        900px 360px at 50% -12%,
-        color-mix(in srgb, var(--primary) 8%, transparent),
-        transparent 68%
-    );
-}
-
 /* Thin, quiet scrollbars. */
 ::-webkit-scrollbar {
     width: 8px;

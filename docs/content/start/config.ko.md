@@ -7,6 +7,9 @@ toc = true
 
 모든 사이트 설정은 프로젝트 루트의 `config.toml`에 있습니다.
 
+<details class="guide-note">
+<summary>값 작성 규칙과 설정 오류 해결</summary>
+
 문자열 목록으로 문서화된 옵션에는 문자열 하나를 써도 되며, 항목이 하나인 목록으로 읽습니다. `sections = "posts"`는 `sections = ["posts"]`와 같습니다. 변수가 없을 때의 `exclude = "${SITEMAP_EXCLUDE:-}"`처럼 빈 문자열은 설정하지 않은 것으로 보고 기본값을 유지합니다. 문자열도 목록도 아닌 값(`fields = true`)은 경고와 함께 무시합니다. 불리언 옵션에 `true`나 `false`가 아닌 값(따옴표로 감싼 `safe = "true"` 등)을 쓴 경우도 경고와 함께 기본값을 유지합니다.
 
 최상위 키에 오타가 있으면 조용히 무시하지 않고 경고합니다. `[markdonw]`나
@@ -36,11 +39,13 @@ Key 'plugins' in config.toml was removed in 1.0 — hwaro does not read it; dele
 섹션 안의 테이블 목록을 `[[robots.rules]]`나 `[[menus.main]]` 대신
 `[robots.rules]`, `[menus.main]`처럼 대괄호 하나로 쓴 경우도 경고와 함께 무시합니다.
 
+</details>
+
 ## 사이트 설정
 
-```toml
+```toml {name="config.toml"}
 title = "My Site"
-description = "Site description for SEO"
+description = "A blog about Crystal"
 base_url = "https://example.com"
 ```
 
@@ -49,7 +54,7 @@ base_url = "https://example.com"
 | title | string | 사이트 제목 |
 | description | string | 사이트 설명 |
 | base_url | string | 프로덕션 URL (끝 슬래시 없음) |
-| default_language | string | 언어 접미사가 없는 콘텐츠 파일의 언어 코드 (기본값 `"en"`). [다국어](/ko/features/multilingual/) 참고 |
+| default_language | string | 언어 접미사가 없을 때의 기본 언어 (`en`). [다국어 설정](/ko/features/multilingual/) |
 
 ## 환경 변수
 

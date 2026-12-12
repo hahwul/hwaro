@@ -1,6 +1,6 @@
 +++
 title = "LLMs.txt"
-description = "AI와 LLM 크롤러를 위한 llms.txt 파일 생성"
+description = "AI 도구가 읽을 수 있는 llms.txt 파일 생성"
 weight = 4
 toc = true
 +++

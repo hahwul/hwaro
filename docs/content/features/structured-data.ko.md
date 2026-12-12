@@ -1,6 +1,6 @@
 +++
 title = "구조화된 데이터"
-description = "리치 검색 결과를 위한 확장 Schema.org JSON-LD 지원"
+description = "검색 결과에 표시할 Schema.org JSON-LD 생성"
 weight = 2
 toc = true
 +++

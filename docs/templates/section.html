@@ -2,23 +2,28 @@
 {% include "nav.html" %}
 <div class="docs-container">
   {% include "sidebar.html" %}
-  <main id="main-content" tabindex="-1" class="docs-main{% if not page.toc %} no-toc{% endif %}">
+  <main id="main-content" tabindex="-1" class="docs-main{% if page.section == "start" %} start-guide{% endif %}">
     {% include "breadcrumbs.html" %}
     <h1>{{ section.title }}</h1>
-    {% if section.description %}
+    {% if page.section == "features" %}
+    <p id="{% if page.language == "ko" %}한눈에-보기{% else %}at-a-glance{% endif %}">{{ "section.features_intro" | t | replace("{count}", section.pages_count | string) }}</p>
+    {% elif section.description %}
     <p>{{ section.description }}</p>
     {% endif %}
     {{ content }}
     {% if page.section == "features" %}
     {% if page.language == "ko" %}{% set groups = site.data.sidebar_ko %}{% else %}{% set groups = site.data.sidebar %}{% endif %}
     {% for group in groups if group.section == "features" %}
-    <nav id="{% if page.language == "ko" %}한눈에-보기{% else %}at-a-glance{% endif %}" class="feature-index" aria-label="{{ section.title }}">
-      {% for category in group.items if category.items %}
-      <a href="#category-{{ loop.index }}">{{ category.title }}</a>
-      {% endfor %}
+    <nav class="docs-toc feature-index" aria-label="{{ "section.feature_groups" | t }}">
+      <div class="toc-title">{{ "section.feature_groups" | t }}</div>
+      <ul>
+        {% for category in group.items if category.items %}
+        <li><a href="#category-{{ loop.index }}">{{ category.title }}</a></li>
+        {% endfor %}
+      </ul>
     </nav>
     {% for category in group.items if category.items %}
-    <h2 id="category-{{ loop.index }}">{{ category.title }}</h2>
+    <h2 id="category-{{ loop.index }}">{{ category.title }} <small class="feature-count">{{ category.items | length }}</small></h2>
     <div class="card-grid">
       {% for item in category.items %}
       {% for p in section.pages if p.url == item.url %}

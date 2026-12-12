@@ -7,6 +7,9 @@ toc = true
 
 All site configuration lives in `config.toml` at the project root.
 
+<details class="guide-note">
+<summary>Value formats and configuration warnings</summary>
+
 Any option documented as a list of strings also accepts a single string, which is read as a one-item list: `sections = "posts"` means `sections = ["posts"]`. An empty string, such as `exclude = "${SITEMAP_EXCLUDE:-}"` with the variable unset, counts as not set and keeps the default. A value that is neither a string nor a list (`fields = true`) is ignored with a warning. So is a boolean option given anything but `true` or `false`: `safe = "true"` (a quoted bool) keeps the default and warns.
 
 Unknown top-level keys are reported instead of silently ignored. A typo'd
@@ -38,11 +41,13 @@ means `[sitemap] enabled = true`. A list of tables inside a section written with
 single brackets, such as `[robots.rules]` or `[menus.main]` instead of
 `[[robots.rules]]` or `[[menus.main]]`, is ignored with a warning too.
 
+</details>
+
 ## Site Settings
 
-```toml
+```toml {name="config.toml"}
 title = "My Site"
-description = "Site description for SEO"
+description = "A blog about Crystal"
 base_url = "https://example.com"
 ```
 
@@ -51,7 +56,7 @@ base_url = "https://example.com"
 | title | string | Site title |
 | description | string | Site description |
 | base_url | string | Production URL (no trailing slash) |
-| default_language | string | Language code of unsuffixed content files (default `"en"`). See [Multilingual](/features/multilingual/) |
+| default_language | string | Language for files without a language suffix (default `en`). See [Multilingual](/features/multilingual/) |
 
 ## Environment Variables
 
