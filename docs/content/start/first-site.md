@@ -24,12 +24,23 @@ Built-in scaffolds:
 | `docs` | Documentation with sidebar and prev/next page navigation |
 | `book` | Book with chapters, prev/next navigation, keyboard shortcuts |
 
-The scaffolds use CSS `light-dark()` to follow the reader's system color scheme.
-Styled scaffolds also have a header button that cycles through automatic,
-light, and dark modes. It saves the choice in `localStorage` and applies it
-before the first paint to avoid a flash. To use dark mode throughout the
-site, add `:root { color-scheme: dark; }` at the end of the generated
-`css/style.css`.
+The four styled scaffolds pair Charter headings with a small hearth mark.
+In `simple`, expand **Explore the project files** to find the layout and
+configuration files. On small screens, the menu button opens the post
+navigation in `blog` or the full sidebar in `docs`. In `book`, open the
+chapter list to switch languages, or follow the links at the end of a
+chapter to keep reading.
+
+To change the colors, edit `--bg`, `--text` and `--primary` in
+`templates/header.html` for `simple` or `static/css/style.css` for the
+other styled scaffolds. Each `light-dark()` pair lists the light color
+first and the dark color second. To remove the mark beside the site title,
+delete the SVG with `class="hearth"` in `templates/header.html` for
+`simple` or `templates/partials/nav.html` for the others.
+
+The theme follows the reader's system setting. The header button cycles
+through automatic, light and dark modes. The browser saves the choice in
+`localStorage` and applies it before the first paint.
 
 The styled scaffolds include a translucent sticky header and use native
 view transitions between pages in browsers that support them. Blog posts

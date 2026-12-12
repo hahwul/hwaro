@@ -174,7 +174,7 @@ module Hwaro
           <<-CSS
             #{font_face_css("../fonts")}
 
-            #{design_root("--header-h: 50px;\n--sidebar-w: 280px;\n--content-max-w: 780px;\n--bg-sidebar: light-dark(#f4f0e8, #181513);\n--radius: 6px;\n--radius-sm: 3px;")}
+            #{design_root("--header-h: 64px;\n--sidebar-w: 280px;\n--content-max-w: 680px;\n--bg-sidebar: var(--bg-subtle);")}
 
             *,
             *::before,
@@ -190,8 +190,8 @@ module Hwaro
 
             body {
               font-family: var(--font-serif);
-              font-size: 20px;
-              line-height: 1.75;
+              font-size: clamp(1.0625rem, 1rem + 0.2vw, 1.125rem);
+              line-height: 1.83;
               color: var(--text);
               background: var(--bg);
               -webkit-font-smoothing: antialiased;
@@ -210,9 +210,8 @@ module Hwaro
               background: var(--glass);
               backdrop-filter: saturate(180%) blur(20px);
               -webkit-backdrop-filter: saturate(180%) blur(20px);
-              border-bottom: 1px solid var(--border);
               display: grid;
-              grid-template-columns: 1fr auto 1fr;
+              grid-template-columns: 1fr fit-content(42%) 1fr;
               align-items: center;
               padding: 0 var(--space-3);
               z-index: 100;
@@ -226,6 +225,7 @@ module Hwaro
             }
 
             .header-center {
+              min-width: 0;
               display: flex;
               align-items: center;
               justify-content: center;
@@ -238,7 +238,7 @@ module Hwaro
               gap: var(--space-1);
             }
 
-            .lang-switcher { display: flex; gap: 0.25rem; margin-right: var(--space-1); font-size: var(--step--1); }
+            .lang-switcher { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0 1rem 1rem; font-size: var(--step--1); }
             .lang-switcher a { color: var(--text-muted); text-decoration: none; padding: 0.15rem 0.4rem; border-radius: var(--radius-sm); }
             .lang-switcher a:hover { color: var(--text); background: var(--bg-subtle); }
             .lang-switcher a[aria-current="true"] { color: var(--text); font-weight: 600; }
@@ -265,33 +265,24 @@ module Hwaro
             }
 
             .book-header .logo {
+              min-width: 0;
               display: inline-flex;
               align-items: center;
               gap: 0.5rem;
               font-family: var(--font-serif);
               font-weight: 700;
-              font-size: 0.95rem;
-              color: var(--text-secondary);
+              font-size: 1.125rem;
+              color: var(--heading);
               text-decoration: none;
-              letter-spacing: 0.01em;
-            }
-
-            /* The ember spark — the same diamond the favicon, dividers, and
-               footer colophon share. */
-            .book-header .logo::before {
-              content: "";
-              width: 7px;
-              height: 7px;
-              flex: none;
-              border-radius: 1px;
-              transform: rotate(45deg);
-              background: var(--spark);
+              letter-spacing: -0.025em;
             }
 
             .book-header .logo:hover {
               color: var(--text);
               text-decoration: none;
             }
+
+            .logo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
             /* ── Fullscreen Toggle ── */
             .fullscreen-toggle .fs-exit {
@@ -320,6 +311,7 @@ module Hwaro
               left: 0;
               width: var(--sidebar-w);
               height: calc(100vh - var(--header-h));
+              height: calc(100dvh - var(--header-h));
               background: var(--bg-sidebar);
               border-right: 1px solid var(--border);
               padding: var(--space-4) 0;
@@ -409,6 +401,7 @@ module Hwaro
             /* ── Main Content ── */
             .book-main {
               flex: 1;
+              min-width: 0;
               margin-left: var(--sidebar-w);
               display: flex;
               flex-direction: column;
@@ -485,34 +478,12 @@ module Hwaro
 
             .book-content h1 {
               font-size: var(--step-4);
-              font-weight: 700;
-              margin: 0 0 1rem 0;
-              letter-spacing: -0.022em;
+              font-weight: 400;
+              margin: 0 0 1.25rem;
+              letter-spacing: -0.037em;
               line-height: 1.15;
             }
 
-            /* Page title gets a short ember rule — the one mark every
-               hwaro scaffold shares. */
-            .book-content > h1:first-child,
-            .book-content > .h-entry > h1:first-child {
-              position: relative;
-              padding-bottom: 0.9rem;
-            }
-
-            .book-content > h1:first-child::after,
-            .book-content > .h-entry > h1:first-child::after {
-              content: "";
-              position: absolute;
-              left: 0;
-              bottom: 0;
-              width: 2.75rem;
-              height: 4px;
-              border-radius: 999px;
-              background: linear-gradient(90deg, var(--rule-from), var(--rule-to));
-            }
-
-            /* Section headings rely on scale and space, not fences — the
-               ember punctuation (rule, sparks, markers) carries structure. */
             .book-content h2 {
               font-size: 1.5rem;
               font-weight: 600;
@@ -555,13 +526,6 @@ module Hwaro
             .book-content li + li {
               margin-top: 0.2rem;
             }
-
-            /* Lists carry the ember in their punctuation: serif numerals on
-               ordered lists, warmed discs on unordered ones. (Sidebar, TOC,
-               and section lists set list-style: none, so no marker paints
-               there.) */
-            .book-content ol > li::marker { font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
-            .book-content ul > li::marker { color: var(--primary); }
 
             .book-content strong {
               font-weight: 700;
@@ -615,10 +579,6 @@ module Hwaro
             #{highlight_theme_css}
 
             #{theme_toggle_css}
-
-            /* Match the header's borderless icon buttons. */
-            .book-header .theme-toggle { width: 34px; height: 34px; border: none; }
-            .book-header .theme-toggle:hover { color: var(--text-secondary); background: var(--primary-tint); }
 
             /* Tables */
             table {
@@ -704,30 +664,6 @@ module Hwaro
               border-color: color-mix(in srgb, var(--ok) 35%, transparent);
             }
 
-            /* Thematic break as an ember spark on a fading hairline — the
-               scene-break asterism a reader layout was made for. */
-            hr {
-              border: none;
-              height: 1px;
-              margin: var(--space-7) 0;
-              position: relative;
-              overflow: visible;
-              background: linear-gradient(90deg, transparent, var(--border), var(--border), transparent);
-            }
-
-            hr::after {
-              content: "";
-              position: absolute;
-              left: 50%;
-              top: 50%;
-              width: 7px;
-              height: 7px;
-              border-radius: 1px;
-              transform: translate(-50%, -50%) rotate(45deg);
-              background: var(--spark);
-              box-shadow: 0 0 0 7px var(--bg);
-            }
-
             /* Section list */
             ul.section-list {
               list-style: none;
@@ -810,21 +746,14 @@ module Hwaro
               justify-content: center;
               width: 40px;
               height: 40px;
-              border-radius: 50%;
               text-decoration: none;
               color: var(--text-muted);
-              background: var(--bg);
-              border: 1px solid var(--border);
-              transition: all 0.2s var(--ease-out);
+              transition: color var(--transition), transform var(--transition);
               z-index: 30;
-              box-shadow: var(--shadow-sm);
             }
 
             .book-nav-arrow:hover {
               color: var(--primary);
-              border-color: color-mix(in srgb, var(--primary) 45%, transparent);
-              background: var(--bg-raised);
-              box-shadow: var(--shadow);
               transform: translateY(-50%) scale(1.06);
               text-decoration: none;
             }
@@ -882,8 +811,6 @@ module Hwaro
               opacity: 1;
             }
 
-            /* ── Footer as colophon: a centered spark over a serif italic
-               imprint line, like the last page of a well-set book. ── */
             .book-footer {
               max-width: var(--content-max-w);
               margin: var(--space-6) auto 0;
@@ -894,18 +821,6 @@ module Hwaro
               font-size: 0.75rem;
             }
 
-            .book-footer::before {
-              content: "";
-              display: block;
-              width: 7px;
-              height: 7px;
-              margin: 0 auto var(--space-4);
-              border-radius: 1px;
-              transform: rotate(45deg);
-              background: var(--spark);
-            }
-
-            .book-footer p { font-family: var(--font-serif); font-style: italic; margin: 0; }
             .book-footer a { color: inherit; text-decoration: none; transition: color var(--transition); }
             .book-footer a:hover { color: var(--primary); }
 
@@ -1068,7 +983,26 @@ module Hwaro
               line-height: 1.4;
             }
 
-            /* ── Responsive ── */
+            @media (max-width: 640px) {
+              .book-header { display: flex; gap: var(--space-1); padding: 0 var(--space-2); }
+              .header-center { margin-right: auto; }
+              .book-header .logo { font-size: 1rem; }
+              .header-right { gap: 0; }
+              .icon-btn { width: 44px; height: 44px; }
+            }
+
+            .book-pages {
+              display: flex;
+              justify-content: space-between;
+              gap: 1rem;
+              border-top: 1px solid var(--border);
+              margin-top: var(--space-6);
+              padding-top: var(--space-4);
+              font-size: 1rem;
+            }
+            .book-pages a { color: var(--primary); text-decoration: none; overflow-wrap: anywhere; }
+            .book-pages a:hover { text-decoration: underline; }
+            .book-pages [rel="next"] { margin-left: auto; text-align: right; }
             @media (max-width: 900px) {
               .book-sidebar {
                 transform: translateX(-100%);
@@ -1095,13 +1029,6 @@ module Hwaro
 
               .book-footer {
                 padding: 1rem 1.25rem 1.5rem;
-              }
-            }
-
-            @media (min-width: 901px) {
-              .book-sidebar.open {
-                transform: translateX(0);
-                visibility: visible;
               }
             }
 
@@ -1162,10 +1089,10 @@ module Hwaro
 
               function applySidebarState() {
                 if (!sidebar) return;
+                sidebar.classList.remove('open');
                 if (isMobile.matches) {
                   // On mobile: start collapsed, toggle with 'open' class
                   sidebar.classList.remove('collapsed');
-                  sidebar.classList.remove('open');
                 } else {
                   // On desktop: respect stored preference (default: collapsed)
                   // Storage can throw (blocked site data, sandboxed iframe);
@@ -1180,8 +1107,11 @@ module Hwaro
                 }
               }
 
-              function updatePrevArrowPosition() {
-                if (!prevLink || !sidebar) return;
+              function syncSidebar() {
+                if (!sidebar || !toggle) return;
+                var expanded = isMobile.matches ? sidebar.classList.contains('open') : !sidebar.classList.contains('collapsed');
+                toggle.setAttribute('aria-expanded', String(expanded));
+                if (!prevLink) return;
                 if (!isMobile.matches && !sidebar.classList.contains('collapsed')) {
                   prevLink.style.left = 'calc(var(--sidebar-w) + 16px)';
                 } else {
@@ -1190,10 +1120,10 @@ module Hwaro
               }
 
               applySidebarState();
-              updatePrevArrowPosition();
+              syncSidebar();
               isMobile.addEventListener('change', function () {
                 applySidebarState();
-                updatePrevArrowPosition();
+                syncSidebar();
               });
 
               if (toggle && sidebar) {
@@ -1204,14 +1134,22 @@ module Hwaro
                     var collapsed = sidebar.classList.toggle('collapsed');
                     try { localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'open'); } catch (err) {}
                   }
-                  updatePrevArrowPosition();
+                  syncSidebar();
+                  if (sidebar.classList.contains('open')) sidebar.querySelector('a')?.focus();
                 });
-                // Close sidebar overlay when clicking outside on mobile
-                document.addEventListener('click', function (e) {
-                  if (isMobile.matches && sidebar.classList.contains('open') &&
-                      !sidebar.contains(e.target) &&
-                      !toggle.contains(e.target)) {
+                function dismissSidebar(e) {
+                  if (sidebar.classList.contains('open') && !sidebar.contains(e.target) && !toggle.contains(e.target)) {
                     sidebar.classList.remove('open');
+                    syncSidebar();
+                  }
+                }
+                document.addEventListener('click', dismissSidebar);
+                document.addEventListener('focusin', dismissSidebar);
+                document.addEventListener('keydown', function (e) {
+                  if (e.key === 'Escape' && sidebar.classList.contains('open')) {
+                    sidebar.classList.remove('open');
+                    syncSidebar();
+                    toggle.focus();
                   }
                 });
               }
@@ -1283,15 +1221,14 @@ module Hwaro
           <<-HTML
             <header class="book-header">
               <div class="header-left">
-                <button class="icon-btn menu-toggle" aria-label="Toggle sidebar">
+                <button class="icon-btn menu-toggle" aria-label="Toggle sidebar" aria-controls="book-chapters" aria-expanded="false">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
                 </button>
               </div>
               <div class="header-center h-card">
-                <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">{{ site.title | e }}</a>
+                <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">#{hearth_svg}<span>{{ site.title | e }}</span></a>
               </div>
               <div class="header-right">
-                #{lang_switcher_html}
                 <button class="icon-btn" data-search-open title="Search (⌘K)" aria-label="Search">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 </button>
@@ -1313,7 +1250,8 @@ module Hwaro
         # (gh#523). Set `weight = N` in front matter to reorder.
         private def book_sidebar_html : String
           <<-HTML
-            <aside class="book-sidebar collapsed">
+            <aside class="book-sidebar collapsed" id="book-chapters">
+              #{lang_switcher_html}
               <div class="chapter-group">
                 <span class="chapter-title">Introduction</span>
                 <ul class="chapter-links">
@@ -1359,6 +1297,19 @@ module Hwaro
             HTML
         end
 
+        # The fixed arrows are hidden on small screens. Keep the reading
+        # chain available at the end of each chapter at every width.
+        private def book_pages_html : String
+          <<-HTML
+            {% if page.lower or page.higher %}
+            <nav class="book-pages" aria-label="Chapters">
+              {% if page.lower %}<a rel="prev" href="{{ base_url }}{{ page.lower.url }}">← {{ page.lower.title | e }}</a>{% endif %}
+              {% if page.higher %}<a rel="next" href="{{ base_url }}{{ page.higher.url }}">{{ page.higher.title | e }} →</a>{% endif %}
+            </nav>
+            {% endif %}
+            HTML
+        end
+
         # Prev/Next side arrow navigation HTML
         private def book_nav_html : String
           <<-HTML
@@ -1399,6 +1350,7 @@ module Hwaro
                   <div class="e-content">{{ content }}</div>
                   #{entry_url}
                   </article>
+                  #{book_pages_html}
                 </div>
             {% include "footer.html" %}
             HTML
@@ -1433,6 +1385,7 @@ module Hwaro
                   </ul>
                   {% endif %}
                   {{ pagination }}
+                  #{book_pages_html}
                 </div>
             {% include "footer.html" %}
             HTML
@@ -1469,24 +1422,11 @@ module Hwaro
             weight = 0
             +++
 
-            Welcome to **My Book**. This book is powered by [Hwaro](https://github.com/hahwul/hwaro), a fast and lightweight static site generator.
+            A book begins with a single page. This one lives in `content/index.md`. Open it in your editor and you’ll find the words you’re reading now.
 
-            ## The chapters
+            The pages that follow are arranged in three chapters. [Getting Started](/chapter-1/) takes you through the setup. [Usage](/chapter-2/) covers writing and configuration. [Advanced](/chapter-3/) explores ways to customize your book.
 
-            Three sample chapters sketch the shape of a book; each is a folder under `content/` with its own pages:
-
-            1. [Getting Started](/chapter-1/) covers the fundamentals and setup.
-            2. [Usage](/chapter-2/) walks through everyday writing and configuration.
-            3. [Advanced](/chapter-3/) digs into the deeper topics.
-
-            Rename them, reorder them with `weight`, or delete them and start fresh.
-
-            ## How to navigate
-
-            - The **sidebar** on the left jumps to any chapter.
-            - The **previous/next links** at the bottom of each page keep you moving.
-            - **Keyboard shortcuts**: press `←` and `→` to turn pages.
-            - **Search**: press `Ctrl+K` or `⌘K` to search the entire book.
+            Read straight through, or open the contents to find a chapter.
             CONTENT
         end
 

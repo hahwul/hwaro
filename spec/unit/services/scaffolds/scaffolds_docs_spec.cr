@@ -9,7 +9,7 @@ describe Hwaro::Services::Scaffolds::Docs do
       css.should contain("color-scheme: light dark")
       css.should contain("var(--glass)")
       css.should contain("var(--primary-tint)")
-      css.should contain("--bg-sidebar: light-dark(")
+      css.should contain("background: var(--bg);")
     end
 
     it "includes css/style.css" do
@@ -122,24 +122,18 @@ describe Hwaro::Services::Scaffolds::Docs do
       sidebar.should contain("sec.language == page_language")
     end
 
-    it "nav partial includes Documentation span in logo" do
-      scaffold = Hwaro::Services::Scaffolds::Docs.new
-      nav = scaffold.template_files["partials/nav.html"]
-      nav.should contain("<span>Documentation</span>")
+    it "uses one localized overview link and the dynamic sidebar for section navigation" do
+      files = Hwaro::Services::Scaffolds::Docs.new.template_files
+      nav = files["partials/nav.html"]
+      nav.should_not contain("<span>Documentation</span>")
+      nav.should contain("{{ base_url }}{{ lang_prefix }}/")
+      nav.should_not contain("/getting-started/")
+      sidebar = files["partials/sidebar.html"]
+      sidebar.should contain("{{ base_url }}{{ lang_prefix }}/")
+      sidebar.should contain("{{ base_url }}{{ sec.url }}")
+      sidebar.should contain(%(class="lang-switcher"))
     end
 
-    # Without `lang_prefix` the docs nav was hardcoded to English URLs,
-    # so a Korean reader on a translated page was one click from being
-    # bounced back to `/getting-started/`.
-    it "nav partial routes through lang_prefix for multilingual sites" do
-      scaffold = Hwaro::Services::Scaffolds::Docs.new
-      nav = scaffold.template_files["partials/nav.html"]
-      nav.should contain("{{ base_url }}{{ lang_prefix }}/getting-started/")
-    end
-
-    # Sidebar pages sort by weight (path as stable tiebreak) so each
-    # section reads in learning order — Installation before Configuration
-    # — instead of alphabetically.
     it "orders sidebar pages by weight with a stable path tiebreak" do
       scaffold = Hwaro::Services::Scaffolds::Docs.new
       sidebar = scaffold.template_files["partials/sidebar.html"]
@@ -153,36 +147,23 @@ describe Hwaro::Services::Scaffolds::Docs do
   end
 
   describe "landing composition" do
-    it "ships section link-cards and a typographic feature grid" do
+    it "lists each topic with its description in a single link" do
       scaffold = Hwaro::Services::Scaffolds::Docs.new
       index = scaffold.content_files["index.md"]
-      index.should contain(%(class="link-cards"))
-      index.should contain(%(class="feature-grid"))
-
-      css = scaffold.static_files["css/style.css"]
-      css.should contain("a.link-card {")
-      css.should contain(".feature-grid {")
-      css.should contain("var(--bg-raised)")
+      {"getting-started", "guide", "reference"}.each do |section|
+        index.should contain(%(<a class="topic" href="/#{section}/"><strong>))
+      end
+      index.should_not contain("feature-grid")
+      scaffold.static_files["css/style.css"].should contain(".topics .topic")
     end
 
-    # The raw-HTML card links must localize like Markdown links do —
-    # otherwise the cards reintroduce gh#524 through the HTML side door.
-    it "rewrites card hrefs in localized stubs (gh#524)" do
+    it "rewrites topic hrefs in localized stubs (gh#524)" do
       scaffold = Hwaro::Services::Scaffolds::Docs.new
       multi = scaffold.multilingual_content_files(["en", "ko"])
 
       ko_index = multi["index.ko.md"]
       ko_index.should contain(%(href="/ko/getting-started/"))
       ko_index.should_not contain(%(href="/getting-started/"))
-    end
-
-    # Getting Started is the intended entry point; the first card carries
-    # an ember wash, and every card lifts on hover.
-    it "emphasizes the first link-card and lifts cards on hover" do
-      css = Hwaro::Services::Scaffolds::Docs.new.static_files["css/style.css"]
-      css.should contain(".link-cards a.link-card:first-child")
-      hover = css.partition("a.link-card:hover {")[2]
-      hover.partition("}")[0].should contain("transform: translateY(-2px);")
     end
   end
 

@@ -153,7 +153,7 @@ module Hwaro
           end
 
           # Raw-HTML links get the same treatment: scaffold bodies compose
-          # designed blocks like the docs landing's `<a class="link-card"
+          # designed blocks like the docs landing's `<a class="topic"
           # href="/getting-started/">`, and leaving those hrefs unprefixed
           # would reintroduce gh#524 through the HTML side door. Only
           # root-absolute paths are rewritten (no schemes, no `//host`,
@@ -195,7 +195,7 @@ module Hwaro
         # `static_files` (blog/docs/book) merge `super` to keep it.
         def static_files : Hash(String, String)
           {
-            "favicon.svg" => default_favicon_svg,
+            "favicon.svg" => type == Config::Options::ScaffoldType::Bare ? default_favicon_svg : hearth_svg(favicon: true),
           }
         end
 
@@ -250,12 +250,7 @@ module Hwaro
             CSS
         end
 
-        # 32×32 SVG favicon. Inline (no external file dep), themable
-        # by editing the `currentColor`/`fill` values, and crisp at
-        # any DPR. We use a neutral mark instead of the hwaro logo so
-        # users don't have to remember to swap branding before
-        # publishing. The ember gradient matches the scaffold stylesheets'
-        # `--spark` mark, the same diamond the masthead and dividers carry.
+        # Bare keeps the original standalone favicon.
         protected def default_favicon_svg : String
           <<-SVG
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
@@ -266,10 +261,32 @@ module Hwaro
             SVG
         end
 
+        # A single removable mark in the masthead. The same paths also
+        # render at favicon size without depending on the page stylesheet.
+        protected def hearth_svg(favicon : Bool = false) : String
+          attrs = favicon ? %(xmlns="http://www.w3.org/2000/svg" fill="#24221f") : %(class="hearth" aria-hidden="true" fill="currentColor")
+          ember = favicon ? "#ad4124" : "var(--primary)"
+          <<-SVG
+            <svg #{attrs} width="24" height="24" viewBox="0 0 24 24">
+              <path d="M1 11h22a9 9 0 0 1-9 9h-4a9 9 0 0 1-9-9M7 20h10v2H7z"/>
+              <path fill="#{ember}" d="M3 9l1-4 5 1-1 3zm8 0L9 3l5-1 1 7zm6 0 1-4 4 1-1 3z"/>
+            </svg>
+            SVG
+        end
+
         # The shared `:root` token prelude (see DesignTokens). `layout` lines
         # add per-scaffold geometry tokens inside the same block.
         protected def design_root(layout : String = "") : String
-          DesignTokens.root_block(layout)
+          <<-CSS
+            #{DesignTokens.root_block(layout)}
+            .hearth { flex: none; }
+            hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-6) 0; }
+            h1 { overflow-wrap: anywhere; }
+            /* Keep wide data tables scrollable without widening the page. */
+            @media (max-width: 640px) {
+              .e-content table { display: block; max-width: 100%; overflow-x: auto; }
+            }
+            CSS
         end
 
         # The ember-warm syntax-highlight theme, inlined into each scaffold's
@@ -287,6 +304,73 @@ module Hwaro
         # Shared switcher styling (token-driven — see DesignTokens).
         protected def theme_toggle_css : String
           DesignTokens.theme_toggle_css
+        end
+
+        # Blog and docs expose the same navigation at every viewport.
+        # The button controls the existing menu or sidebar, including translations.
+        protected def menu_toggle_html : String
+          <<-HTML
+            <button type="button" class="menu-toggle" aria-label="Menu" aria-controls="site-menu" aria-expanded="false">
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.5"><path d="M2 4h14M2 9h14M2 14h14"/></svg>
+            </button>
+            HTML
+        end
+
+        protected def header_controls_html : String
+          <<-HTML
+            <div class="header-right">
+              <button type="button" class="search-trigger" data-search-open title="Search" aria-label="Search">
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m17 17 5 5"/></svg>
+              </button>
+              #{theme_toggle_html}
+            </div>
+            HTML
+        end
+
+        protected def header_controls_css : String
+          <<-CSS
+            .header-right { display: flex; align-items: center; flex: none; margin-right: -0.75rem; }
+            .logo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .menu-toggle, .search-trigger {
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              width: 44px;
+              height: 44px;
+              color: var(--text-secondary);
+              background: none;
+              border: none;
+              cursor: pointer;
+            }
+            .menu-toggle { display: none; }
+            .menu-toggle:hover, .search-trigger:hover { color: var(--primary); }
+            @media (max-width: 768px) {
+              .menu-toggle { display: inline-flex; margin-left: -0.75rem; }
+              #site-menu {
+                position: fixed;
+                inset: var(--header-h) 0 auto;
+                width: 100%;
+                height: auto;
+                max-height: calc(100vh - var(--header-h));
+                max-height: calc(100dvh - var(--header-h));
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                background: var(--bg);
+                padding: var(--space-4) var(--space-5);
+                border-bottom: 1px solid var(--border);
+                z-index: 90;
+              }
+              #site-menu:not(.open) { display: none; }
+              #site-menu a { display: flex; align-items: center; min-height: 44px; }
+            }
+            /* Keep navigation in the document flow when scripting is disabled. */
+            @media (max-width: 768px) and (scripting: none) {
+              .menu-toggle, .search-trigger, .theme-toggle { display: none; }
+              .blog-header, .blog-header-inner, .docs-container { display: block; position: static; height: auto; }
+              .blog-container { padding-top: 0; }
+              #site-menu:not(.open) { display: block; position: static; max-height: none; }
+            }
+            CSS
         end
 
         # The search palette shell (modal, open animation, input row) shared
@@ -781,7 +865,7 @@ module Hwaro
               <a class="skip-link" href="#main">Skip to content</a>
               <header class="site-header h-card">
                 <div class="site-header-inner">
-                  <a href="{{ base_url }}{{ lang_prefix }}/" class="site-logo u-url p-name">{{ site.title | e }}</a>
+                  <a href="{{ base_url }}{{ lang_prefix }}/" class="site-logo u-url p-name">#{hearth_svg}{{ site.title | e }}</a>
                   <div class="site-header-right">
                     #{navigation}
                     #{lang_switcher_html}
@@ -799,7 +883,8 @@ module Hwaro
         protected def footer_template : String
           <<-HTML
                 <footer class="site-footer">
-                  <p>{{ site.title | e }} · Powered by <a href="https://github.com/hahwul/hwaro">Hwaro</a></p>
+                  <span>{{ site.title | e }}</span>
+                  <span>Powered by <a href="https://github.com/hahwul/hwaro">Hwaro</a></span>
                 </footer>
               </div>
               {{ highlight_js }}
@@ -811,8 +896,7 @@ module Hwaro
         end
 
         # Permalink of an `h-entry`. `u-url` is read only from a child, and
-        # the anchor is hidden so the title stays the first child the
-        # scaffold CSS underlines.
+        # the hidden link keeps the visible heading free of duplicate text.
         protected def entry_url : String
           %(<a class="u-url" href="{{ base_url }}{{ page.url }}" hidden>{% if page.title is present %}{{ page.title | e }}{% else %}{{ site.title | e }}{% endif %}</a>)
         end
@@ -902,8 +986,8 @@ module Hwaro
 
         # Override in subclasses to customize styles.
         #
-        # "Hwaro Ember" theme: warm paper neutrals + the hwaro brand
-        # ember red (#b35454) as the single accent, with Charter serif
+        # "Hwaro Ember" theme: warm paper neutrals and a single
+        # ember accent, with Charter serif
         # headings against a sans body. Charter ships embedded (Charis
         # SIL, OFL) via the `@font-face` blocks below, so the heading
         # signature renders the same off-Apple; this CSS is inlined into a
@@ -912,7 +996,7 @@ module Hwaro
           <<-CSS
             <style>
               #{font_face_css("{{ base_url }}/fonts")}
-              #{design_root("--content-max-w: 720px;")}
+              #{design_root("--content-max-w: 694px;")}
               *, *::before, *::after { box-sizing: border-box; }
               body { font-family: var(--font-sans); font-size: var(--step-0); line-height: 1.7; margin: 0; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
               ::selection { background: var(--selection); }
@@ -934,31 +1018,22 @@ module Hwaro
               }
               [id] { scroll-margin-top: 5rem; }
 
-              /* Layout. The masthead is a sticky glass bar; it carries a small
-                 ember spark — the same diamond the favicon, dividers, and
-                 colophon share. */
-              .site-header { position: sticky; top: 0; z-index: 50; view-transition-name: site-header; background: var(--glass); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); border-bottom: 1px solid var(--border-subtle); }
+              .site-header { position: sticky; top: 0; z-index: 50; view-transition-name: site-header; background: var(--glass); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
               @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .site-header { background: var(--bg); } }
-              .site-header-inner { max-width: var(--content-max-w); margin: 0 auto; padding: var(--space-3) var(--space-5); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+              .site-header-inner { max-width: var(--content-max-w); margin: 0 auto; padding: 1.1rem var(--space-5); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
               .site-wrapper { max-width: var(--content-max-w); margin: 0 auto; padding: var(--space-7) var(--space-5) 0; }
-              .site-logo { display: inline-flex; align-items: center; gap: 0.6rem; font-family: var(--font-serif); font-weight: 700; font-size: var(--step-1); color: var(--heading); text-decoration: none; letter-spacing: -0.01em; }
-              .site-logo::before { content: ""; width: 9px; height: 9px; flex: none; border-radius: 2px; transform: rotate(45deg); background: var(--spark); }
+              .site-logo { display: inline-flex; align-items: center; gap: 0.6rem; font-family: var(--font-serif); font-weight: 700; font-size: 1.125rem; color: var(--heading); text-decoration: none; letter-spacing: -0.025em; overflow-wrap: anywhere; }
               .site-logo:hover { color: var(--primary); }
-              .site-header-right { display: flex; align-items: center; gap: 1.4rem; }
+              .site-header-right { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-right: -0.75rem; }
               .lang-switcher { display: flex; gap: 0.6rem; }
               .lang-switcher a[aria-current="true"] { color: var(--text); font-weight: 600; }
-              .site-header nav { display: flex; gap: 1.4rem; }
-              .site-header nav a { color: var(--text-muted); text-decoration: none; font-size: var(--step--1); letter-spacing: 0.01em; padding-bottom: 2px; border-bottom: 2px solid transparent; transition: color var(--transition), border-color var(--transition); }
+              .site-header nav { display: flex; flex-wrap: wrap; gap: 1.4rem; }
+              .site-header nav a { color: var(--text-muted); text-decoration: none; font-size: var(--step--1); letter-spacing: 0.01em; display: inline-flex; align-items: center; min-height: 44px; transition: color var(--transition); }
               .site-header nav a:hover { color: var(--primary); }
-              .site-header nav a[aria-current="page"] { color: var(--heading); border-bottom-color: var(--primary); }
+              .site-header nav a[aria-current="page"] { color: var(--heading); font-weight: 600; }
               #{theme_toggle_css}
-              .site-main { min-height: calc(100vh - 260px); min-height: calc(100dvh - 16rem); }
 
-              /* Footer as colophon: a centered spark over a serif italic
-                 imprint line, like the last page of a well-set book. */
-              .site-footer { margin-top: var(--space-8); padding: 0 0 var(--space-6); text-align: center; color: var(--text-muted); font-size: var(--step--1); }
-              .site-footer::before { content: ""; display: block; width: 7px; height: 7px; margin: 0 auto var(--space-4); border-radius: 1px; transform: rotate(45deg); background: var(--spark); }
-              .site-footer p { font-family: var(--font-serif); font-style: italic; margin: 0; }
+              .site-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); border-top: 1px solid var(--border); margin-top: var(--space-7); padding: 1.25rem 0; color: var(--text-muted); font-size: 0.8125rem; }
               .site-footer a { color: inherit; text-decoration: none; transition: color var(--transition); }
               .site-footer a:hover { color: var(--primary); }
 
@@ -966,46 +1041,30 @@ module Hwaro
                  page title. Tracking tightens as size grows so the serif
                  reads engineered, not stretched. */
               h1, h2, h3 { font-family: var(--font-serif); line-height: 1.2; margin-top: 1.7em; margin-bottom: 0.5em; font-weight: 700; color: var(--heading); text-wrap: balance; }
-              h1 { font-size: var(--step-4); margin-top: 0; letter-spacing: -0.022em; }
+              h1 { font-size: var(--step-4); font-weight: 400; margin: 0 0 1.125rem; letter-spacing: -0.037em; }
               h2 { font-size: var(--step-2); letter-spacing: -0.012em; }
               h3 { font-size: var(--step-1); }
               p { margin: 1em 0; }
               p, li, blockquote, figcaption { text-wrap: pretty; }
               .site-main p, .site-main li { max-width: var(--measure); }
 
-              /* Page title gets a short ember rule — the one mark every
-                 hwaro scaffold shares — and its first paragraph reads as a
-                 serif lede, giving the page a real focal point. */
-              .site-main > h1:first-child,
-              .site-main > .h-entry > h1:first-child { position: relative; padding-bottom: 1rem; margin-bottom: 1.1rem; }
-              .site-main > h1:first-child::after,
-              .site-main > .h-entry > h1:first-child::after { content: ""; position: absolute; left: 0; bottom: 0; width: 2.75rem; height: 4px; border-radius: 999px; background: linear-gradient(90deg, var(--rule-from), var(--rule-to)); }
-              .site-main > h1:first-child + p,
-              .site-main > .h-entry > h1:first-child + p,
-              .site-main > .h-entry > h1:first-child + .e-content > p:first-child { font-family: var(--font-serif); font-size: var(--step-1); line-height: 1.55; color: var(--text-secondary); }
+              .e-content > p:first-child { color: var(--text-secondary); }
+              .e-content > p:has(+ .quick-start) code, .quick-start code { background: none; padding: 0; color: var(--text); }
+              .quick-start { display: grid; grid-template-columns: max-content 1fr; gap: 1rem 2.25rem; margin: var(--space-6) 0; font-size: 0.95rem; }
+              .quick-start dt { font-family: var(--font-mono); font-size: 0.9rem; }
+              .quick-start dd { margin: 0; color: var(--text-secondary); }
+              .project-files summary { color: var(--primary); cursor: pointer; font-size: 0.95rem; width: fit-content; list-style: none; }
+              .project-files summary::-webkit-details-marker { display: none; }
+              .project-files summary::after { content: " →"; }
+              .project-files[open] summary::after { content: " ↓"; }
+              .project-files summary:hover { text-decoration: underline; }
 
               /* Links: ember, with an underline that warms up on hover. */
               a { color: var(--primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--primary) 35%, transparent); text-underline-offset: 3px; transition: color var(--transition), text-decoration-color var(--transition); }
               a:hover { color: var(--primary-strong); text-decoration-color: currentColor; }
               .site-header a, .skip-link, ul.section-list a, nav.pagination a { text-decoration: none; }
 
-              /* Lists carry the ember in their punctuation: serif numerals
-                 on ordered lists, warmed discs on unordered ones. */
-              .site-main ol > li::marker { font-family: var(--font-serif); font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
-              .site-main ul > li::marker { color: var(--primary); }
               .site-main li { margin-bottom: 0.35em; }
-
-              /* Top-level ordered lists read as a designed step sequence:
-                 serif numerals in ember-tinted coins over hairline rows.
-                 Nested lists keep the plain serif markers above. */
-              .site-main > ol,
-              .site-main > .h-entry > .e-content > ol { list-style: none; counter-reset: step; padding-left: 0; max-width: var(--measure); }
-              .site-main > ol > li,
-              .site-main > .h-entry > .e-content > ol > li { position: relative; padding: 0.7rem 0 0.7rem 3.1rem; margin-bottom: 0; border-bottom: 1px solid var(--border-subtle); }
-              .site-main > ol > li:first-child,
-              .site-main > .h-entry > .e-content > ol > li:first-child { border-top: 1px solid var(--border-subtle); }
-              .site-main > ol > li::before,
-              .site-main > .h-entry > .e-content > ol > li::before { counter-increment: step; content: counter(step); position: absolute; left: 0; top: 0.62rem; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; font-family: var(--font-serif); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--primary); background: var(--primary-tint); border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); border-radius: 50%; }
 
               code { background: var(--bg-code); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.85em; font-family: var(--font-mono); overflow-wrap: break-word; }
               kbd { font-family: var(--font-mono); font-size: 0.78em; padding: 0.15rem 0.45rem; background: var(--bg-raised); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); color: var(--text-secondary); }
@@ -1029,11 +1088,6 @@ module Hwaro
               tbody tr { transition: background var(--transition); }
               @media (hover: hover) { tbody tr:hover { background: var(--primary-tint); } }
 
-              /* Thematic break as an ember spark on a fading hairline — the
-                 scaffold's asterism. */
-              hr { border: none; height: 1px; margin: var(--space-7) 0; position: relative; overflow: visible; background: linear-gradient(90deg, transparent, var(--border), var(--border), transparent); }
-              hr::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; border-radius: 1px; transform: translate(-50%, -50%) rotate(45deg); background: var(--spark); box-shadow: 0 0 0 7px var(--bg); }
-
               /* Components */
               ul.section-list { list-style: none; padding: 0; margin: var(--space-5) 0; }
               ul.section-list li { padding: 0.85rem 0.1rem; border-bottom: 1px solid var(--bg-subtle); }
@@ -1054,7 +1108,12 @@ module Hwaro
               /* Responsive — the type scale is fluid, so only the frame
                  needs to adapt. */
               @media (max-width: 600px) {
-                .site-header-inner { flex-wrap: wrap; row-gap: var(--space-1); padding: var(--space-2) var(--space-4); }
+                .site-header-inner { row-gap: 0; padding: var(--space-2) var(--space-4); }
+                .site-header nav { gap: var(--space-3); }
+                .site-logo { font-size: 1rem; gap: var(--space-2); }
+                .site-header-right { gap: var(--space-1); }
+                .quick-start { grid-template-columns: 1fr; gap: 0; margin: 2rem 0; }
+                .quick-start dd + dt { margin-top: var(--space-4); }
                 .site-wrapper { padding: var(--space-6) var(--space-4) 0; }
               }
 
@@ -1444,8 +1503,37 @@ module Hwaro
             JS
         end
 
+        # Only blog/docs load search.js. Book has its own chapter drawer.
+        protected def mobile_menu_js : String
+          <<-JS
+              var toggle = document.querySelector('.menu-toggle');
+              var menu = document.getElementById('site-menu');
+              if (toggle && menu) {
+                function setMenu(open) {
+                  toggle.setAttribute('aria-expanded', String(open));
+                  menu.classList.toggle('open', open);
+                }
+                toggle.addEventListener('click', function () {
+                  setMenu(!menu.classList.contains('open'));
+                  if (menu.classList.contains('open')) menu.querySelector('a')?.focus();
+                });
+                function dismissMenu(e) {
+                  if (menu.classList.contains('open') && !toggle.contains(e.target) && !menu.contains(e.target)) setMenu(false);
+                }
+                document.addEventListener('click', dismissMenu);
+                document.addEventListener('focusin', dismissMenu);
+                document.addEventListener('keydown', function (e) {
+                  if (e.key === 'Escape' && menu.classList.contains('open')) {
+                    setMenu(false);
+                    toggle.focus();
+                  }
+                });
+              }
+            JS
+        end
+
         protected def search_js_content(extra_init : String = "") : String
-          head = "(function () {\n" + search_js_body
+          head = "(function () {\n" + mobile_menu_js + "\n" + search_js_body
           tail = "})();"
           if extra_init.empty?
             head + "\n" + tail

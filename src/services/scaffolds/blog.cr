@@ -228,7 +228,7 @@ module Hwaro
           <<-CSS
             #{font_face_css("../fonts")}
 
-            #{design_root("--header-h: 52px;\n--content-max-w: 860px;")}
+            #{design_root("--header-h: 76px;\n--content-max-w: 762px;")}
 
             *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -254,7 +254,6 @@ module Hwaro
               background: var(--glass);
               backdrop-filter: saturate(180%) blur(20px);
               -webkit-backdrop-filter: saturate(180%) blur(20px);
-              border-bottom: 1px solid var(--border-subtle);
               display: flex;
               align-items: center;
               justify-content: center;
@@ -266,37 +265,28 @@ module Hwaro
               display: flex;
               align-items: center;
               width: 100%;
-              max-width: var(--content-max-w);
+              max-width: calc(var(--content-max-w) - 3rem);
             }
 
             .blog-header .logo {
+              min-width: 0;
+              flex: 1;
               display: inline-flex;
               align-items: center;
               gap: 0.55rem;
               font-family: var(--font-serif);
               font-weight: 700;
-              font-size: 1.15rem;
+              font-size: 1.125rem;
               color: var(--heading);
               text-decoration: none;
               letter-spacing: -0.01em;
-              margin-right: 2.5rem;
-            }
-
-            /* The ember spark — the same diamond the favicon, dividers, and
-               footer colophon share. */
-            .blog-header .logo::before {
-              content: "";
-              width: 8px;
-              height: 8px;
-              flex: none;
-              border-radius: 2px;
-              transform: rotate(45deg);
-              background: var(--spark);
+              margin-right: auto;
             }
 
             .blog-header .logo:hover { color: var(--primary); }
 
             .blog-header nav {
+              flex: none;
               display: flex;
               gap: 1.25rem;
             }
@@ -307,21 +297,13 @@ module Hwaro
               font-size: var(--step--1);
               font-weight: 400;
               padding: 0.25rem 0;
-              border-bottom: 2px solid transparent;
-              transition: color var(--transition), border-color var(--transition);
+              transition: color var(--transition);
             }
 
             .blog-header nav a:hover { color: var(--text); }
-            .blog-header nav a[aria-current="page"] { color: var(--heading); border-bottom-color: var(--primary); }
+            .blog-header nav a[aria-current="page"] { color: var(--heading); font-weight: 600; }
 
-            .header-right {
-              margin-left: auto;
-              display: flex;
-              align-items: center;
-              gap: 1rem;
-              padding-left: 1.25rem;
-            }
-
+            #site-menu { display: flex; gap: 1.25rem; margin-inline: 1rem; max-width: 65%; overflow-x: auto; }
             /* Language switcher (only rendered for multilingual sites). */
             .lang-switcher { display: flex; gap: 0.5rem; font-size: var(--step--1); }
             .lang-switcher a { color: var(--text-muted); text-decoration: none; padding: 0.15rem 0.4rem; border-radius: 4px; }
@@ -343,34 +325,12 @@ module Hwaro
             .blog-main h1 {
               font-family: var(--font-serif);
               font-size: var(--step-4);
-              font-weight: 700;
-              margin: 0 0 0.5rem 0;
-              letter-spacing: -0.022em;
+              font-weight: 400;
+              margin: 0 0 1.25rem;
+              letter-spacing: -0.037em;
               line-height: 1.15;
               color: var(--heading);
               text-wrap: balance;
-            }
-
-            /* Page title gets a short ember rule — the one mark every
-               hwaro scaffold shares. */
-            .blog-main > h1:first-child,
-            .blog-main > .h-entry > h1:first-child,
-            .post-header h1 {
-              position: relative;
-              padding-bottom: 0.9rem;
-            }
-
-            .blog-main > h1:first-child::after,
-            .blog-main > .h-entry > h1:first-child::after,
-            .post-header h1::after {
-              content: "";
-              position: absolute;
-              left: 0;
-              bottom: 0;
-              width: 2.75rem;
-              height: 4px;
-              border-radius: 999px;
-              background: linear-gradient(90deg, var(--rule-from), var(--rule-to));
             }
 
             .blog-main h2 {
@@ -412,18 +372,6 @@ module Hwaro
               margin-bottom: 0.35rem;
               line-height: 1.6;
             }
-
-            /* Lists carry the ember in their punctuation: serif numerals on
-               ordered lists, warmed discs on unordered ones. (Chrome-less
-               lists — post feed, pagination, search — set list-style: none,
-               so no marker is painted there.) */
-            .blog-main ol > li::marker { font-family: var(--font-serif); font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
-            .blog-main ul > li::marker { color: var(--primary); }
-
-            /* Thematic break as an ember spark on a fading hairline — the
-               scaffold's asterism. */
-            hr { border: none; height: 1px; margin: var(--space-7) 0; position: relative; overflow: visible; background: linear-gradient(90deg, transparent, var(--border), var(--border), transparent); }
-            hr::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; border-radius: 1px; transform: translate(-50%, -50%) rotate(45deg); background: var(--spark); box-shadow: 0 0 0 7px var(--bg); }
 
             /* Links: ember, with an underline that warms up on hover. */
             a {
@@ -505,70 +453,10 @@ module Hwaro
             /* Images */
             img { max-width: 100%; height: auto; border-radius: var(--radius-sm); outline: 1px solid var(--edge); outline-offset: -1px; }
 
-            /* Home — a compact masthead: title, tagline, and the intro copy
-               all live in the hero so the feed starts within reach. */
-            .home-hero {
-              padding: var(--space-6) 0 var(--space-5);
-              margin-bottom: var(--space-5);
-              border-bottom: 1px solid var(--border-subtle);
-            }
-
-            .home-title {
-              position: relative;
-              font-family: var(--font-serif);
-              font-size: var(--step-4);
-              font-weight: 700;
-              line-height: 1.1;
-              letter-spacing: -0.02em;
-              margin: 0 0 1rem 0;
-              padding-bottom: 0.9rem;
-              color: var(--heading);
-              text-wrap: balance;
-            }
-
-            /* The shared ember rule — so the homepage carries the same mark
-               every other hwaro scaffold shows under its page title. */
-            .home-title::after {
-              content: "";
-              position: absolute;
-              left: 0;
-              bottom: 0;
-              width: 2.75rem;
-              height: 4px;
-              border-radius: 999px;
-              background: linear-gradient(90deg, var(--rule-from), var(--rule-to));
-            }
-
-            .home-tagline {
-              font-family: var(--font-serif);
-              font-size: var(--step-1);
-              line-height: 1.5;
-              color: var(--text-secondary);
-              margin: 0;
-              max-width: 38rem;
-            }
-
-            .home-intro {
-              color: var(--text-secondary);
-              max-width: var(--measure);
-              margin-top: 1.1rem;
-            }
-            .home-intro p { margin: 0.5em 0; }
-            .home-intro p:last-child { margin-bottom: 0; }
-
-            /* `.blog-main h2` (0,1,1) outranks a bare `.home-section-title`
-               (0,1,0), so the eyebrow needs the element to keep its small
-               uppercase sans look instead of inheriting the serif h2. */
-            .blog-main h2.home-section-title {
-              font-family: var(--font-sans);
-              font-size: 0.78rem;
-              font-weight: 600;
-              text-transform: uppercase;
-              letter-spacing: 0.08em;
-              color: var(--text-muted);
-              margin: 0 0 0.5rem 0;
-            }
-
+            /* The latest entries lead. Keep the author's introduction editable. */
+            .home-intro { font-size: 0.9rem; color: var(--text-secondary); }
+            .home-intro a { color: inherit; }
+            .home-intro a:hover { color: var(--primary); }
             .home-more {
               margin-top: 1.25rem;
               font-size: 0.9rem;
@@ -587,63 +475,30 @@ module Hwaro
             .home-more a:hover { color: var(--primary-strong); }
             .home-more a:hover::after { transform: translateX(3px); }
 
-            /* Post list — an editorial ledger: tabular dates down a quiet
-               left rail, serif titles and excerpts beside them. */
-            .post-list { list-style: none; padding: 0; }
-
-            .post-item {
+            /* Title and date share a baseline. Put the date above the title on phones. */
+            .blog-main .post-list { list-style: none; padding: 0; margin: 0; }
+            .blog-main .post-item {
               display: grid;
-              grid-template-columns: 6.5rem 1fr;
+              grid-template-columns: minmax(0, 1fr) auto;
+              align-items: baseline;
               gap: var(--space-4);
-              padding: var(--space-4) var(--space-3);
-              margin-inline: calc(-1 * var(--space-3));
-              border-radius: var(--radius-sm);
-              border-bottom: 1px solid var(--border-subtle);
-              transition: background var(--transition);
+              padding: 1.25rem 0;
+              margin: 0;
+              border-top: 1px solid var(--border);
+              overflow-wrap: anywhere;
             }
-
-            .post-item:last-child { border-bottom: none; }
-            @media (hover: hover) { .post-item:hover { background: var(--primary-tint); } }
-
-            .post-date {
-              color: var(--text-muted);
-              font-size: var(--step--1);
-              font-variant-numeric: tabular-nums;
-              letter-spacing: 0.02em;
-              padding-top: 0.3rem;
-            }
-
-            /* `.blog-main h3` (0,1,1) would outrank a bare `.post-title`
-               (0,1,0) and push feed titles below their date rail, so the
-               feed/prose scopes are spelled out. */
-            .blog-main .post-title, .post-title {
+            .post-item-body { grid-area: 1 / 1; }
+            .post-date { color: var(--text-muted); font-size: 0.83rem; font-variant-numeric: tabular-nums; }
+            .blog-main .post-title {
               font-family: var(--font-serif);
               margin: 0 0 0.3rem 0;
-              font-size: var(--step-1);
-              font-weight: 700;
+              font-size: 1.4rem;
+              font-weight: 400;
               line-height: 1.3;
             }
 
-            /* List titles read as ink; hover warms the color and slides an
-               ember arrow in — no underline soup in the feed. */
-            .post-title a {
-              color: var(--heading);
-              text-decoration: none;
-              transition: color var(--transition);
-            }
-
-            .post-title a::after {
-              content: "\\2192";
-              display: inline-block;
-              margin-left: 0.45rem;
-              color: var(--primary);
-              opacity: 0;
-              transform: translateX(-4px);
-              transition: opacity var(--transition), transform var(--transition);
-            }
-
-            .post-title a:hover { color: var(--primary); text-decoration: none; }
-            @media (hover: hover) { .post-title a:hover::after { opacity: 1; transform: translateX(0); } }
+            .post-title a { color: var(--heading); }
+            .post-title a:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 4px; }
 
             .post-meta {
               color: var(--text-muted);
@@ -656,7 +511,7 @@ module Hwaro
               gap: 0.75rem;
             }
 
-            .post-excerpt {
+            .blog-main .post-excerpt {
               color: var(--text-secondary);
               font-size: 0.9rem;
               margin: 0;
@@ -675,7 +530,7 @@ module Hwaro
             .post-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.85rem; }
             .post-content { line-height: 1.8; }
 
-            /* Prose holds the measure; the 860px container stays for code,
+            /* Prose holds the measure; the wider container stays for code,
                tables, and images (wide code, narrow prose). */
             .post-content p, .post-content li { max-width: var(--measure); }
 
@@ -740,8 +595,6 @@ module Hwaro
             .post-nav-label { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
             .post-nav-title { font-family: var(--font-serif); font-weight: 700; color: var(--heading); }
 
-            /* Section headings rely on scale and space, not fences — the
-               ember punctuation (rule, sparks, markers) carries structure. */
             .post-content h2 { margin-top: 3rem; }
 
             /* Tags — quiet outline pills that take the ember tint on hover
@@ -793,8 +646,7 @@ module Hwaro
             .pagination-current span { display: inline-block; padding: 0.25rem 0.55rem; border-radius: var(--radius-sm); border: 1px solid var(--primary); background: var(--primary-tint); color: var(--primary); }
             .pagination-disabled span { display: inline-block; padding: 0.25rem 0.55rem; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); color: var(--text-muted); opacity: 0.5; }
 
-            /* Archives — the same date-rail ledger rhythm as the home feed,
-               tightened for scanning whole years at a glance. */
+            /* Archives keep the dates on the left for scanning whole years. */
             .archive-list { list-style: none; padding: 0; margin: var(--space-5) 0; }
             .archive-entry {
               display: grid;
@@ -824,8 +676,6 @@ module Hwaro
             }
             .archive-entry a:hover { color: var(--primary); }
 
-            /* Footer as colophon: a centered spark over a serif italic
-               imprint line, like the last page of a well-set book. */
             .blog-footer {
               margin-top: var(--space-8);
               padding-bottom: var(--space-5);
@@ -833,49 +683,10 @@ module Hwaro
               color: var(--text-muted);
               font-size: var(--step--1);
             }
-            .blog-footer::before {
-              content: "";
-              display: block;
-              width: 7px;
-              height: 7px;
-              margin: 0 auto var(--space-4);
-              border-radius: 1px;
-              transform: rotate(45deg);
-              background: var(--spark);
-            }
-            .blog-footer p { font-family: var(--font-serif); font-style: italic; margin: 0; }
             .blog-footer a { color: inherit; text-decoration: none; transition: color var(--transition); }
             .blog-footer a:hover { color: var(--primary); }
 
-            /* Search trigger */
-            .search-trigger {
-              display: flex;
-              align-items: center;
-              gap: 0.4rem;
-              padding: 0.3rem 0.6rem;
-              border: 1px solid var(--border);
-              border-radius: var(--radius-sm);
-              background: var(--bg);
-              color: var(--text-secondary);
-              font-size: 0.8rem;
-              cursor: pointer;
-              transition: all var(--transition);
-              font-family: inherit;
-            }
-
-            .search-trigger:hover { border-color: var(--text-muted); color: var(--text); }
-
-            .search-trigger kbd {
-              font-size: 0.65rem;
-              padding: 0.1rem 0.35rem;
-              border: 1px solid var(--border);
-              border-radius: 3px;
-              background: var(--bg-raised);
-              box-shadow: 0 1px 0 var(--border);
-              color: var(--text-muted);
-              font-family: inherit;
-              line-height: 1.4;
-            }
+            #{header_controls_css}
 
             /* Search overlay */
             .search-overlay {
@@ -955,14 +766,18 @@ module Hwaro
                never see it. */
             #{reading_progress_css}
 
-            /* Responsive — the type scale is fluid, so only the frame
-               needs to adapt. The date rails stack above their entries. */
-            @media (max-width: 640px) {
-              .blog-header nav { display: none; }
-              .blog-main { padding: var(--space-5) var(--space-4); }
-              .home-hero { padding-top: var(--space-5); }
-              .post-item, .archive-entry { grid-template-columns: 1fr; gap: 0.2rem; }
-              .post-date, .archive-entry time { padding-top: 0; }
+            @media (max-width: 768px) {
+              :root { --header-h: 64px; }
+              .blog-header { padding: 0 1.25rem; }
+              .blog-header .logo { order: 1; }
+              .blog-header .header-right { order: 2; }
+              #site-menu { display: block; max-width: none; margin: 0; }
+              .blog-header nav:not(.lang-switcher) { display: block; }
+              .blog-header .lang-switcher { flex-wrap: wrap; }
+              .blog-main { padding: var(--space-5) 1.25rem; }
+              .blog-main .post-item, .archive-entry { grid-template-columns: 1fr; gap: 0.2rem; }
+              .post-item-body { grid-area: auto; }
+              .archive-entry time { padding-top: 0; }
               .post-nav { grid-template-columns: 1fr; }
               .post-nav-next { grid-column: auto; text-align: left; }
             }
@@ -978,44 +793,19 @@ module Hwaro
           <<-HTML
             <header class="blog-header h-card">
               <div class="blog-header-inner">
-                <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">{{ site.title | e }}</a>
-                <nav>
-                  <!-- Add/reorder links via [[menus.main]] in config.toml, or
-                       register a page/section into "main" from its own front
-                       matter with `menus = ["main"]` — no template edit
-                       required either way. -->
-                  {% for item in get_menu(name="main") %}<a href="{{ item.href }}"{% if item.url | active_path %} aria-current="page"{% endif %}>{{ item.name | e }}</a>{% endfor %}
-                </nav>
-                <div class="header-right">
-                  {% if page.translations | length > 0 %}
-                  <nav class="lang-switcher" aria-label="Language">
-                    {% for t in page.translations %}
-                    <a href="{{ base_url }}{{ t.url }}" hreflang="{{ t.code }}"{% if t.is_current %} aria-current="true"{% endif %}>{{ t.code | upper }}</a>
-                    {% endfor %}
-                  </nav>
-                  {% endif %}
-                  <button class="search-trigger" data-search-open title="Search">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <span>Search</span>
-                    <kbd>&#8984;K</kbd>
-                  </button>
-                  #{theme_toggle_html}
+                <a href="{{ base_url }}{{ lang_prefix }}/" class="logo u-url p-name">#{hearth_svg}<span>{{ site.title | e }}</span></a>
+                #{menu_toggle_html}
+                <div id="site-menu">
+                  #{navigation}
+                  #{lang_switcher_html}
                 </div>
+                #{header_controls_html}
               </div>
             </header>
             HTML
         end
 
-        # Blog-specific page template (Jinja2 syntax). All blog templates
-        # share the same chrome (nav, search overlay, container open) via
-        # `partials/`, so this template only carries the body — and
-        # `footer.html` closes the container the same way for all of
-        # them. That symmetry is what keeps 404/taxonomy from emitting
-        # dangling `</main></div>` like the previous version did.
-        # Dedicated homepage layout. The engine routes the root index page
-        # to `index.html` when it exists (see `determine_template`), so the
-        # landing page gets a proper hero + recent-posts feed instead of the
-        # bare `page.html` body that left the blog home feeling unfinished.
+        # Put the site identity in the masthead and the page title above the feed.
         private def blog_home_template : String
           <<-HTML
             {% include "header.html" %}
@@ -1023,29 +813,25 @@ module Hwaro
             {% include "partials/search.html" %}
             <div class="blog-container">
               <main id="main" class="blog-main">
-                <header class="home-hero h-entry">
-                  <h1 class="home-title p-name">{{ site.title | e }}</h1>
-                  {% if site.description %}<p class="home-tagline">{{ site.description | e }}</p>{% endif %}
+                <header class="h-entry">
+                  <h1 class="p-name">{% if page.title is present %}{{ page.title | e }}{% else %}Latest posts{% endif %}</h1>
                   {% if content %}<div class="home-intro e-content">{{ content }}</div>{% endif %}
                   #{entry_url}
                 </header>
-                <section class="home-latest" aria-labelledby="home-latest-title">
-                  <h2 id="home-latest-title" class="home-section-title">Latest posts</h2>
-                  <ul class="post-list h-feed">
-                    {% for p in site.pages | selectattr("date") | rejectattr("draft") | selectattr("language", "equalto", page_language) | sort(attribute="date", reverse=true) %}
-                    {% if loop.index <= 5 %}
-                      <li class="post-item h-entry">
-                        <time class="post-date dt-published" datetime="{{ p.date }}">{{ p.date }}</time>
-                        <div class="post-item-body">
-                          <h3 class="post-title"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | e }}</a></h3>
-                          {% if p.description %}<p class="post-excerpt">{{ p.description | e }}</p>{% endif %}
-                        </div>
-                      </li>
-                    {% endif %}
-                    {% endfor %}
-                  </ul>
-                  <p class="home-more"><a href="{{ base_url }}{{ lang_prefix }}/posts/">View all posts</a></p>
-                </section>
+                <ul class="post-list h-feed">
+                  {% for p in site.pages | selectattr("date") | rejectattr("draft") | selectattr("language", "equalto", page_language) | sort(attribute="date", reverse=true) %}
+                  {% if loop.index <= 5 %}
+                    <li class="post-item h-entry">
+                      <time class="post-date dt-published" datetime="{{ p.date }}">{{ p.date }}</time>
+                      <div class="post-item-body">
+                        <h2 class="post-title"><a class="u-url p-name" href="{{ base_url }}{{ p.url }}">{{ p.title | e }}</a></h2>
+                        {% if p.description %}<p class="post-excerpt">{{ p.description | e }}</p>{% endif %}
+                      </div>
+                    </li>
+                  {% endif %}
+                  {% endfor %}
+                </ul>
+                <p class="home-more"><a href="{{ base_url }}{{ lang_prefix }}/posts/">View all posts</a></p>
             {% include "footer.html" %}
             HTML
         end
@@ -1246,9 +1032,6 @@ module Hwaro
         end
 
         # Content files
-        # `title` may be `nil` to skip the field entirely — the homepage
-        # uses that path so its `<h1>` doesn't read "Home", and the
-        # `<title>` tag falls back to `site.title` via the header guard.
         private def render_page(
           title : String?,
           body : String,
@@ -1275,42 +1058,18 @@ module Hwaro
         end
 
         private def index_content(skip_taxonomies : Bool) : String
-          body = String.build do |str|
-            # The homepage hero already shows the site title + description,
-            # so this intro stays short and just points readers toward the
-            # taxonomy archives. The recent-posts feed is rendered by the
-            # `index.html` template, not by this content.
-            if skip_taxonomies
-              str << "A blog powered by [Hwaro](https://github.com/hahwul/hwaro), a fast and lightweight static site generator.\n"
-            else
-              str << "A blog powered by [Hwaro](https://github.com/hahwul/hwaro). Browse posts by [Tags](/tags/), [Categories](/categories/), or [Authors](/authors/).\n"
-            end
-          end
-
-          # Title intentionally empty so the homepage doesn't render an
-          # `<h1>Home</h1>` that just duplicates the site logo (the
-          # template guards the H1 with `is present`). The `<title>`
-          # tag falls back to `site.title` via the same guard in
-          # `header.html`. Note: omitting the field entirely would
-          # make the runtime default it to "Untitled", which `is
-          # present` reads as truthy and re-introduces the H1 — so we
-          # write the empty value explicitly.
           render_page(
-            title: "",
-            body: body,
+            title: "Latest posts",
+            body: skip_taxonomies ? "" : "Browse posts by [Tags](/tags/), [Categories](/categories/), or [Authors](/authors/).\n",
             skip_taxonomies: skip_taxonomies,
-            description: "A blog powered by Hwaro: posts, archives, and tags.",
+            description: "Recent posts and notes.",
             tags: ["home"]
           )
         end
 
         private def about_content(skip_taxonomies : Bool) : String
           body = <<-BODY
-            Welcome! This blog runs on [Hwaro](https://github.com/hahwul/hwaro), a static site generator written in Crystal.
-
-            ## Make it yours
-
-            Edit `content/about.md` and introduce yourself in a paragraph or two: who writes here, what you write about, and where readers can reach you. One honest paragraph beats any template text.
+            Edit `content/about.md` to tell readers who you are, what you write about and how to get in touch.
             BODY
 
           render_page(
