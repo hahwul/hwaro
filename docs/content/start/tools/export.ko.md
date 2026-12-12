@@ -27,6 +27,8 @@ hwaro tool export jekyll --drafts
 hwaro tool export hugo --verbose
 ```
 
+`hwaro tool export --dry-run -- hugo`처럼 옵션을 `--` 앞에 적습니다. 대상 뒤에 인자를 더 입력하면 파일을 쓰기 전에 사용법 오류가 발생합니다.
+
 ## 지원 대상
 
 | 대상 | 설명 |
