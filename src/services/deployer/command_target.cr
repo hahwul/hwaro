@@ -313,6 +313,10 @@ module Hwaro
         # sequential gsub let a source path containing a literal `{url}` get
         # substituted a second time, corrupting the command and splicing the
         # shell quoting.
+        if command.blank?
+          raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_CONFIG,
+            message: "Deploy target '#{target.name}' has an empty command.")
+        end
         validate_no_unexpanded_placeholders!(command, target)
 
         command.gsub(COMMAND_PLACEHOLDER_RE) do |token|

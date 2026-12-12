@@ -63,7 +63,7 @@ that request a build share one run. Targets with builds disabled use
 `[deployment] source_dir` and its usual fallback. Use `--source DIR` to
 publish an existing directory to all selected targets.
 
-In a live `--json` run, a build configuration error is reported against the affected targets. Targets using prebuilt output can still deploy.
+In a live `--json` run, a build configuration error is reported against the affected targets. Targets using prebuilt output can still deploy. Results follow the target selection order, including errors for unknown targets. Repeated names appear once.
 
 ## Targets
 
@@ -122,6 +122,8 @@ pushes, and uploads happen during a live deploy.
 [GitHub Pages setup](/deploy/github-pages/) · [Codeberg Pages setup](/deploy/codeberg-pages/)
 
 ### URL and command targets
+
+A command must contain more than whitespace. When deploying by `url` or `path`, supply a nonblank destination. These checks also apply to `--check` and `--dry-run`.
 
 **Auto-generated commands by URL scheme:**
 
@@ -307,8 +309,8 @@ warning.
 
 `gzip = true` writes a precompressed `<file>.gz` next to each matched file,
 for nginx `gzip_static` or Caddy `precompressed`. The sync rewrites a missing
-or older sibling and regenerates it when the file changes. If the timestamps
-match, the sync compares the decompressed bytes and repairs a stale sibling.
+or older sibling and regenerates it when the file changes. Even if the compressed file has the same or a newer timestamp,
+the sync compares its decompressed contents with the original and repairs any mismatch.
 If the source already ships
 a `<file>.gz`, that file is deployed unchanged. Siblings are never deleted
 as stale while their file is deployed. When a page is removed, its sibling

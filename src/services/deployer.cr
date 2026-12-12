@@ -127,7 +127,7 @@ module Hwaro
           end
 
           url = target.url
-          raise_missing_url!(target) if url.empty?
+          raise_missing_url!(target) if url.blank?
 
           if directory_destination = local_directory_destination(url)
             # `--dry-run` is only useful if it fails the way the real deploy
@@ -199,38 +199,30 @@ module Hwaro
       # Config-load errors intentionally propagate as `HwaroError` so the
       # caller can emit a top-level error payload (shape unchanged).
       def deploy_structured(options : Config::Options::DeployOptions, config : Models::Config? = nil) : Array(DeployResult)
-        results = [] of DeployResult
         config, target_names = load_deploy_inputs(options, config)
         deployment = config.deployment
         warn_deployment_config(deployment)
-
-        targets = target_names.compact_map do |name|
-          target = deployment.target_named(name)
-          if target
-            target
-          else
-            available = deployment.targets.map(&.name).join(", ")
-            hint = available.empty? ? nil : "Configured targets: #{available}."
-            code = Hwaro::Errors::HWARO_E_USAGE
-            results << deploy_result(name, TargetCounts.new, 0.0,
-              error_payload(code, Hwaro::Errors.category_for(code).to_s, "Unknown deploy target: #{name}", hint))
-            nil
-          end
-        end
-
         effective = EffectiveOptions.new(config, options)
-        # Retain the top-level error for a missing source shared by all
-        # selected targets. In a mixed run, validate build settings inside
-        # each target's error boundary so prebuilt targets can still deploy.
-        if results.empty? && targets.none? { |target| configured_deploy_build_dir(target, effective) }
+        targets = target_names.map { |name| deployment.target_named(name) }
+
+        # Retain the shared top-level source error only when every target
+        # exists and uses prebuilt files. Keep failures in request order.
+        if targets.all? { |target| target && !configured_deploy_build_dir(target, effective) }
           require_source_dir!(resolve_source_dir(effective.source))
         end
 
-        targets.each do |target|
-          results << deploy_target_structured(target, effective, deployment)
+        targets.map_with_index do |target, index|
+          if target
+            deploy_target_structured(target, effective, deployment)
+          else
+            name = target_names[index]
+            available = deployment.targets.map(&.name).join(", ")
+            hint = available.empty? ? nil : "Configured targets: #{available}."
+            code = Hwaro::Errors::HWARO_E_USAGE
+            deploy_result(name, TargetCounts.new, 0.0,
+              error_payload(code, Hwaro::Errors.category_for(code).to_s, "Unknown deploy target: #{name}", hint))
+          end
         end
-
-        results
       end
 
       # Deploy a single target while capturing counts, timing, and any
@@ -367,7 +359,7 @@ module Hwaro
         end
 
         url = target.url
-        raise_missing_url!(target) if url.empty?
+        raise_missing_url!(target) if url.blank?
 
         if directory_destination = local_directory_destination(url)
           outcome = classify_io_errors(target) do
