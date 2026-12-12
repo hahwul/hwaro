@@ -1,6 +1,6 @@
 +++
 title = "SEO"
-description = "기본 제공 사이트맵, RSS 피드, robots.txt, 소셜 공유 메타 태그"
+description = "사이트맵, RSS 피드, robots.txt, 소셜 미디어 메타 태그"
 weight = 1
 toc = true
 +++

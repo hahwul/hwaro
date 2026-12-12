@@ -1,6 +1,6 @@
 +++
 title = "자동 OG 이미지"
-description = "페이지 제목으로 Open Graph 미리보기 이미지 자동 생성"
+description = "페이지 제목으로 공유용 미리보기 이미지 생성"
 weight = 3
 toc = true
 +++

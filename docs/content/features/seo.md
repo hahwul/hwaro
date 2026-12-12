@@ -1,6 +1,6 @@
 +++
 title = "SEO"
-description = "Built-in sitemaps, RSS feeds, robots.txt, and social sharing meta tags"
+description = "Sitemaps, RSS feeds, robots.txt and social sharing metadata"
 weight = 1
 toc = true
 +++

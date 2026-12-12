@@ -14,7 +14,7 @@ docs = "문서"
 [header]
 skip = "본문 바로 가기"
 close_menu = "메뉴 닫기"
-search = "검색"
+search = "문서 검색"
 search_aria = "문서 검색"
 menu_aria = "탐색 메뉴 열기"
 language_aria = "언어 변경"
@@ -27,6 +27,8 @@ previous = "이전"
 next = "다음"
 
 [section]
+features_intro = "Hwaro에 내장된 {count}개 기능과 각 기능의 설정 방법을 살펴보세요."
+feature_groups = "기능 분류"
 in_this_section = "이 섹션의 문서"
 
 [toc]

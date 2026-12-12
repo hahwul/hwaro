@@ -5,35 +5,44 @@ weight = 1
 toc = true
 +++
 
-Install Hwaro for your platform, then run `hwaro --version` to check the installation.
+After installation, check the version with `hwaro --version`.
 
-[macOS](#homebrew) · [Windows](#chocolatey-windows) · [Ubuntu](#deb-debian-ubuntu) · [Verify installation](#verify-installation)
+<nav class="guide-links guide-links--down">
+  <a href="#homebrew">macOS</a>
+  <a href="#chocolatey-windows">Windows</a>
+  <a href="#deb-debian-ubuntu">Ubuntu</a>
+  <a href="#verify-installation">Verify installation</a>
+</nav>
 
-## Homebrew
+## Homebrew <small>macOS · Linux</small> {#homebrew}
 
 ```bash
 brew tap hahwul/hwaro
 brew install hwaro
 ```
 
-## Chocolatey (Windows)
+## Chocolatey <small>Windows</small> {#chocolatey-windows}
 
 ```powershell
 choco install hwaro
 ```
 
-The package is published from the first release after v0.20.2, the first with
-a Windows x86_64 binary; a new package's first version is held for
-Chocolatey's community moderation before it can be installed. Upgrade with
-`choco upgrade hwaro` (close any running `hwaro serve` first).
+Stop any running `hwaro serve` before upgrading with `choco upgrade hwaro`.
 
-## Snapcraft
+<details class="guide-note">
+<summary>Package availability and review</summary>
+
+The Chocolatey package is available from the first release after v0.20.2 that includes a Windows x86_64 binary. The first version of a new package must pass Chocolatey community review.
+
+</details>
+
+## Snapcraft <small>Linux</small> {#snapcraft}
 
 ```bash
 sudo snap install hwaro
 ```
 
-## APK (Alpine Linux)
+## APK <small>Alpine Linux</small> {#apk-alpine-linux}
 
 Download the `.apk` package from the [latest release](https://github.com/hahwul/hwaro/releases/latest) and install it:
 
@@ -41,7 +50,7 @@ Download the `.apk` package from the [latest release](https://github.com/hahwul/
 apk add --allow-untrusted hwaro-*.apk
 ```
 
-## DEB (Debian/Ubuntu)
+## DEB <small>Debian/Ubuntu</small> {#deb-debian-ubuntu}
 
 Download the `.deb` package from the [latest release](https://github.com/hahwul/hwaro/releases/latest) and install it:
 
@@ -49,7 +58,7 @@ Download the `.deb` package from the [latest release](https://github.com/hahwul/
 sudo dpkg -i hwaro_*_amd64.deb
 ```
 
-## RPM (Fedora/RHEL/CentOS)
+## RPM <small>Fedora/RHEL/CentOS</small> {#rpm-fedora-rhel-centos}
 
 Download the `.rpm` package from the [latest release](https://github.com/hahwul/hwaro/releases/latest) and install it:
 
@@ -57,7 +66,7 @@ Download the `.rpm` package from the [latest release](https://github.com/hahwul/
 sudo rpm -i hwaro-*.x86_64.rpm
 ```
 
-## AUR (Arch Linux)
+## AUR <small>Arch Linux</small> {#aur-arch-linux}
 
 ```bash
 yay -S hwaro

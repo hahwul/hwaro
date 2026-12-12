@@ -14,9 +14,7 @@
     left: 0;
     right: 0;
     height: var(--header-h);
-    background: var(--glass);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: var(--bg);
     border-bottom: 1px solid var(--border-subtle);
     display: flex;
     align-items: center;
@@ -31,7 +29,8 @@
 }
 
 .docs-header .logo img {
-    height: 30px;
+    height: 28px;
+    filter: brightness(1.18);
     width: auto;
     transition: opacity var(--transition);
 }
@@ -46,8 +45,8 @@
 }
 
 .docs-header nav a {
-    font-size: 0.85rem;
-    font-weight: 450;
+    font-size: 0.875rem;
+    font-weight: 500;
     color: var(--text-secondary);
     padding: 0.35rem 0.8rem;
     border-radius: var(--radius-sm);
@@ -60,20 +59,29 @@
 }
 
 .docs-header nav a.active {
-    color: var(--primary);
-    font-weight: 500;
+    position: relative;
+    color: var(--heading);
+    font-weight: 650;
+}
+
+.docs-header nav a.active::after {
+    content: "";
+    position: absolute;
+    inset: auto 12px -12px;
+    height: 2px;
+    background: var(--primary);
 }
 
 .header-right {
     margin-left: auto;
     display: flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: 7px;
 }
 
 .header-link {
-    font-size: 0.85rem;
-    font-weight: 450;
+    font-size: 0.875rem;
+    font-weight: 500;
     color: var(--text-secondary);
     padding: 0.35rem 0.8rem;
     border-radius: var(--radius-sm);
@@ -131,14 +139,15 @@
 .search-trigger {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 10px;
+    width: 186px;
     height: 32px;
     padding: 0 0.45rem 0 0.7rem;
     font-family: var(--font-sans);
     font-size: 0.8rem;
     font-weight: 450;
     color: var(--text-muted);
-    background: transparent;
+    background: var(--bg-code);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     cursor: pointer;
@@ -166,16 +175,12 @@
 
 .search-trigger-kbd {
     display: flex;
-    align-items: center;
-    gap: 1px;
-    padding: 2px 5px;
-    font-family: var(--font-pixel);
-    font-size: 0.62rem;
-    font-weight: 400;
-    letter-spacing: 0.02em;
-    line-height: 1.2;
+    gap: 3px;
+    margin-left: auto;
+    padding: 1px 5px;
+    font: 0.6875rem var(--font-mono);
     color: var(--text-muted);
-    background: var(--bg-subtle);
+    background: var(--bg);
     border: 1px solid var(--border);
 }
 
@@ -194,10 +199,10 @@
     width: 32px;
     height: 32px;
     padding: 0;
-    border: 1px solid var(--border);
+    border: none;
     border-radius: var(--radius-sm);
     background: transparent;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     cursor: pointer;
     transition: color var(--transition), border-color var(--transition);
 }
@@ -243,11 +248,17 @@
     transition: color var(--transition), border-color var(--transition);
 }
 
+.docs-header .lang-switch-btn {
+    color: var(--text-secondary);
+    border: none;
+}
+
 .lang-switch-btn::-webkit-details-marker {
     display: none;
 }
 
-.lang-switch-btn:hover {
+.lang-switch-btn:hover,
+.docs-header .lang-switch-btn:hover {
     color: var(--text);
     border-color: var(--text-muted);
 }
@@ -374,7 +385,7 @@ html:has(dialog:modal) {
     height: calc(100dvh - var(--header-h));
     background: var(--bg);
     border-right: 1px solid var(--border-subtle);
-    padding: var(--space-5) var(--space-3);
+    padding: 25px 15px 24px 23px;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
@@ -397,10 +408,9 @@ html:has(dialog:modal) {
     background: var(--border);
 }
 
-/* Collapsible sections — native <details>. The ember dot is the state cue:
-   lit on the open section, unlit coal on collapsed ones. */
+/* Collapsible sections use a single rail for the current document. */
 .sidebar-section {
-    margin-bottom: var(--space-1);
+    margin-bottom: 10px;
     interpolate-size: allow-keywords;
 }
 
@@ -408,14 +418,10 @@ html:has(dialog:modal) {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    font-family: var(--font-pixel);
-    font-size: 0.72rem;
-    font-weight: 400;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-muted);
-    padding: 0.5rem 0.5rem 0.5rem 0.75rem;
-    border-radius: var(--radius-sm);
+    font-size: 0.875rem;
+    font-weight: 610;
+    color: var(--text-secondary);
+    padding: 6px 7px 7px 3px;
     cursor: pointer;
     user-select: none;
     -webkit-user-select: none;
@@ -433,26 +439,8 @@ html:has(dialog:modal) {
     background: var(--bg-subtle);
 }
 
-.sidebar-title::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    background: var(--border);
-    flex-shrink: 0;
-    transition: background 0.25s ease, box-shadow 0.25s ease;
-}
-
-.sidebar-title:hover::before {
-    background: var(--text-muted);
-}
-
 .sidebar-section[open] > .sidebar-title {
-    color: var(--text-secondary);
-}
-
-.sidebar-section[open] > .sidebar-title::before {
-    background: var(--primary);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--primary) 55%, transparent);
+    color: var(--heading);
 }
 
 .sidebar-chevron {
@@ -495,21 +483,25 @@ details[open] > summary .sidebar-chevron {
 
 .sidebar-links {
     list-style: none;
-    padding: 0.15rem 0 0.4rem;
-    margin: 0;
+    padding: 0;
+    margin: 0 0 0 5px;
+    border-left: 1px solid var(--border);
 }
 
 .sidebar-links li {
     margin-bottom: 1px;
 }
 
+.sidebar-links a,
+.sidebar-group-title {
+    padding: 5px 6px 5px 15px;
+    font-size: 0.875rem;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+
 .sidebar-links a {
     display: block;
-    padding: 0.38rem 0.75rem;
-    color: var(--text-secondary);
-    font-size: 0.84rem;
-    font-weight: 400;
-    border-radius: var(--radius-sm);
     transition: color var(--transition), background var(--transition);
 }
 
@@ -519,25 +511,16 @@ details[open] > summary .sidebar-chevron {
 }
 
 .sidebar-links a.active {
-    background: var(--primary-tint);
+    box-shadow: -2px 0 var(--primary);
     color: var(--primary);
-    font-weight: 500;
-}
-
-/* Nested groups (Features sub-categories) */
-.sidebar-group {
-    margin-top: var(--space-1);
+    font-weight: 600;
 }
 
 .sidebar-group-title {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    font-size: 0.8rem;
     font-weight: 500;
-    color: var(--text-secondary);
-    padding: 0.38rem 0.5rem 0.38rem 0.75rem;
-    border-radius: var(--radius-sm);
     cursor: pointer;
     user-select: none;
     -webkit-user-select: none;
@@ -562,41 +545,9 @@ details[open] > summary .sidebar-chevron {
     border-left: 1px solid var(--border-subtle);
 }
 
-.sidebar-sublinks li {
-    margin-bottom: 1px;
-}
-
 .sidebar-sublinks a {
-    position: relative;
-    display: block;
-    padding: 0.32rem 0.75rem 0.32rem 0.65rem;
-    color: var(--text-secondary);
-    font-size: 0.81rem;
-    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-    transition: color var(--transition), background var(--transition);
-}
-
-.sidebar-sublinks a:hover {
-    background: var(--bg-subtle);
-    color: var(--heading);
-}
-
-.sidebar-sublinks a.active {
-    background: var(--primary-tint);
-    color: var(--primary);
-    font-weight: 500;
-}
-
-/* Ember rail on the active nested link. */
-.sidebar-sublinks a.active::before {
-    content: "";
-    position: absolute;
-    left: -1px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 4px;
-    height: 12px;
-    background: var(--primary);
+    padding-left: 12px;
+    font-size: 0.84375rem;
 }
 
 /* =============================================================================
@@ -609,7 +560,7 @@ details[open] > summary .sidebar-chevron {
     top: var(--header-h);
     align-self: start;
     height: calc(100dvh - var(--header-h));
-    padding: var(--space-6) var(--space-4) var(--space-7);
+    padding: 32px 16px 20px 2px;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
@@ -624,13 +575,10 @@ details[open] > summary .sidebar-chevron {
 }
 
 .toc-title {
-    font-family: var(--font-pixel);
-    font-size: 0.7rem;
-    font-weight: 400;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-muted);
-    margin-bottom: var(--space-3);
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--heading);
+    margin-bottom: 15px;
 }
 
 .docs-toc ul {
@@ -640,15 +588,15 @@ details[open] > summary .sidebar-chevron {
 }
 
 .docs-toc > ul {
-    border-left: 1px solid var(--border-subtle);
+    border-left: 1px solid var(--border);
 }
 
 .docs-toc a {
     position: relative;
     display: block;
-    padding: 0.3rem 0.75rem;
+    padding: 4.5px 14px;
     color: var(--text-secondary);
-    font-size: 0.8125rem;
+    font-size: 0.84375rem;
     line-height: 1.5;
     border-left: 1px solid transparent;
     margin-left: -1px;
@@ -662,24 +610,13 @@ details[open] > summary .sidebar-chevron {
 
 .docs-toc a.active {
     color: var(--primary);
-}
-
-/* Active marker — one lit cell on the guide line. */
-.docs-toc a.active::before {
-    content: "";
-    position: absolute;
-    left: -2px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 4px;
-    height: 12px;
-    pointer-events: none;
-    background: var(--primary);
+    border-left-color: var(--primary);
+    box-shadow: -1px 0 var(--primary);
+    font-weight: 550;
 }
 
 .docs-toc ul ul a {
-    padding-left: 1.35rem;
-    font-size: 0.78rem;
+    padding-left: 27px;
     color: var(--text-muted);
 }
 
@@ -692,12 +629,13 @@ details[open] > summary .sidebar-chevron {
    ============================================================================= */
 
 .docs-main {
-    --main-pad: clamp(1.5rem, 4vw, 4rem);
+    --main-pad: clamp(1.5rem, 4.5vw, 4.375rem);
     grid-column: 2;
     justify-self: center;
     width: 100%;
     max-width: calc(var(--prose) + 2 * var(--main-pad));
-    padding: var(--space-6) var(--main-pad) var(--space-7);
+    padding: 30px var(--main-pad) var(--space-7);
+    line-height: 1.68;
     min-width: 0;
     overflow-wrap: anywhere;
     font-size: var(--text-docs);
@@ -723,15 +661,17 @@ details[open] > summary .sidebar-chevron {
         top: var(--header-h);
         z-index: 80;
         padding: 0;
-        border-color: var(--border);
+        border-inline: 0;
+        margin: 15px 0;
+        background: var(--bg);
     }
 
     .toc-menu summary {
         display: flex;
         align-items: center;
         gap: 0.75rem;
-        min-height: 46px;
-        padding: 0 0.875rem;
+        min-height: 42px;
+        padding: 0 5px 0 0;
         font-size: 0.9rem;
     }
 
@@ -801,11 +741,15 @@ details[open] > summary .sidebar-chevron {
 
 /* Tighten the header before it can wrap: the sidebar still lists every
    section, so the top section nav can go first. */
-@media (max-width: 1080px) {
+@media (max-width: 1120px) {
     .docs-header nav,
     .header-link,
     .header-divider {
         display: none;
+    }
+
+    .search-trigger {
+        width: auto;
     }
 
     .search-trigger-label {
@@ -815,6 +759,11 @@ details[open] > summary .sidebar-chevron {
 
 /* Mobile: sidebar becomes a drawer. */
 @media (max-width: 768px) {
+    .docs-body {
+        --header-h: 52px;
+        --text-docs: 1rem;
+    }
+
     .docs-container {
         display: block;
     }
@@ -868,12 +817,12 @@ details[open] > summary .sidebar-chevron {
     }
 
     .docs-main {
-        padding: var(--space-5) var(--space-4) var(--space-6);
+        padding: 19px 19px var(--space-6);
         max-width: 100%;
     }
 
     .docs-header {
-        padding: 0 var(--space-4);
+        padding: 0 13px;
     }
 
     body:has(.docs-sidebar) .mobile-menu-btn {
@@ -882,6 +831,14 @@ details[open] > summary .sidebar-chevron {
 
     .docs-header .logo {
         margin-right: auto;
+    }
+
+    .docs-header .logo img {
+        height: 25px;
+    }
+
+    .header-right {
+        gap: 3px;
     }
 
     /* Search trigger collapses to an icon-only button. */

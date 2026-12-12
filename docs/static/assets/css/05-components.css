@@ -1,6 +1,6 @@
 /* =============================================================================
    Hwaro Docs — Components
-   Info boxes, section cards, prev/next, site footer, 404.
+   Info boxes, section lists, prev/next, site footer, 404.
    ============================================================================= */
 
 /* Info boxes (markdown alerts) — support hues stay quiet, accent stays ember. */
@@ -42,85 +42,81 @@
 }
 
 /* =============================================================================
-   Section cards — "In this section" grids on section pages
+   Section directory — title, description and a single link per row
    ============================================================================= */
 
-.feature-index {
+/* Inline before JS runs and on smaller screens, otherwise in the TOC rail. */
+.docs-main .feature-index {
+    position: static;
+    height: auto;
+    padding: 0;
+    margin-block: 14px 22px;
     scroll-margin-top: calc(var(--header-h) + 1rem);
-    display: flex;
-    gap: var(--space-2) var(--space-4);
-    flex-wrap: wrap;
-    font-size: 0.95rem;
-    margin-block: var(--space-5);
 }
 
-.feature-index a {
-    padding-block: 0.35rem;
-    border-bottom: 1px solid var(--border);
+.docs-main .feature-index .toc-title {
+    display: none;
+}
+
+.docs-main .feature-index ul {
+    display: flex;
+    gap: 6px 14px;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: none;
+}
+
+.docs-main .feature-index li {
+    margin: 0;
+}
+
+.docs-main .feature-index a {
+    padding: 1px 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-decoration: none;
+    border: none;
+    box-shadow: none;
 }
 
 .card-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: var(--space-3);
-    margin: var(--space-5) 0;
+    margin-bottom: 20px;
+    border-top: 1px solid var(--border);
 }
 
 .card {
-    position: relative;
-    display: block;
-    padding: var(--space-4) var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-    transition:
-        border-color var(--transition),
-        background var(--transition),
-        transform var(--transition);
-}
-
-.card:hover {
-    border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
-    background: var(--bg-subtle);
-    transform: translateY(-1px);
-}
-
-.card:active {
-    transform: translateY(0);
+    display: grid;
+    grid-template-columns: minmax(145px, 25%) 1fr 18px;
+    gap: 18px;
+    align-items: center;
+    padding: 13px 3px 13px 0;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-muted);
 }
 
 .card-title {
-    display: block;
-    font-size: 0.95rem;
-    font-weight: 550;
+    font-size: 0.96875rem;
+    font-weight: 600;
     color: var(--heading);
+    line-height: 1.5;
     transition: color var(--transition);
 }
 
-.card:hover .card-title {
+.card:is(:hover, :focus-visible) .card-title {
     color: var(--primary);
 }
 
 .card-desc {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    margin-top: var(--space-1);
-    font-size: 0.82rem;
-    line-height: 1.55;
+    font-size: 0.90625rem;
+    line-height: 1.5;
     color: var(--text-secondary);
+    text-wrap: pretty;
 }
 
-/* A card that opens a whole subsection carries the ember rule on top. */
-.card--section::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background: var(--spark);
+.card svg {
+    grid-column: 3;
 }
 
 /* Legacy plain list fallback (kept for content that still uses it). */
@@ -143,27 +139,16 @@ ul.page-list li {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--space-3);
-    margin-top: var(--space-7);
-    padding-top: var(--space-5);
-    border-top: 1px solid var(--border-subtle);
+    margin-top: var(--space-6);
+    border-top: 1px solid var(--border);
 }
 
 .pn-card {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: var(--space-4) var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    padding-block: var(--space-4);
     min-width: 0;
-    transition:
-        border-color var(--transition),
-        background var(--transition);
-}
-
-.pn-card:hover {
-    border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
-    background: var(--bg-subtle);
 }
 
 .pn-prev {
@@ -176,11 +161,7 @@ ul.page-list li {
 }
 
 .pn-label {
-    font-family: var(--font-pixel);
-    font-size: 0.68rem;
-    font-weight: 400;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-size: 0.8125rem;
     color: var(--text-muted);
 }
 
@@ -211,7 +192,7 @@ ul.page-list li {
    .docs-main p a) match at the same weight, so every override here carries
    the extra .footer-meta class rather than relying on file order. */
 .site-footer {
-    margin-top: var(--space-8);
+    margin-top: var(--space-6);
     padding: var(--space-5) 0;
     border-top: 1px solid var(--border-subtle);
     text-align: center;
@@ -268,8 +249,19 @@ ul.page-list li {
 }
 
 @media (max-width: 768px) {
-    .card-grid {
-        grid-template-columns: 1fr;
+    .card {
+        grid-template-columns: minmax(0, 1fr) 18px;
+        gap: 3px 12px;
+        padding: 12px 0;
+    }
+
+    .card-desc {
+        font-size: 0.875rem;
+    }
+
+    .card svg {
+        grid-column: 2;
+        grid-row: 1 / 3;
     }
 
     .docs-prevnext {
@@ -346,20 +338,10 @@ ul.page-list li {
 }
 
 /* =============================================================================
-   Pixel outline — the docs' share of the landing's pixel grammar
-   Framed blocks swap their 1px border for four 2px strips that stop short of
-   the corners, so every frame reads as a stepped pixel shape. It is a
-   box-shadow, not a clip-path: focus rings and scrolling stay untouched.
-   Recolor per element or state with --ring.
+   Pixel outlines remain on the landing page and the 404 link.
    ============================================================================= */
 
-.docs-main pre,
-.table-scroll,
-.card,
-.pn-card,
-.search-trigger,
-.theme-toggle,
-.lang-switch-btn,
+.landing-header .lang-switch-btn,
 .error-home {
     border: 0;
     box-shadow:
@@ -373,30 +355,16 @@ ul.page-list li {
         background var(--transition);
 }
 
-.docs-main pre,
-.table-scroll {
-    --ring: var(--border-subtle);
-}
-
-.card:hover,
-.pn-card:hover {
-    --ring: color-mix(in srgb, var(--primary) 55%, var(--border));
-}
-
-.search-trigger:hover,
-.lang-switch-btn:hover {
+.landing-header .lang-switch-btn:hover {
     --ring: var(--text-muted);
 }
 
-.theme-toggle:hover,
 .error-home:hover {
     --ring: var(--primary);
 }
 
-/* The phone header's icon-only controls carry no frame at all. */
 @media (max-width: 768px) {
-    .search-trigger,
-    .lang-switch-btn {
+    .landing-header .lang-switch-btn {
         box-shadow: none;
     }
 }

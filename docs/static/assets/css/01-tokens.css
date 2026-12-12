@@ -23,6 +23,16 @@
   font-display: swap;
 }
 
+/* Hangul subset of Pretendard Variable 1.3.9, renamed under the OFL.
+   Geist handles Latin. Unlisted syllables fall back to the system font. */
+@font-face {
+  font-family: "Hwaro Hangul";
+  src: url("/fonts/HwaroHangul.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+AC00-D7A3;
+}
+
 /* Silkscreen — the pixel face for small labels and figures (Latin only). */
 @font-face {
   font-family: "Silkscreen";
@@ -100,8 +110,7 @@
 
   /* Shape, depth, motion, measure. */
   --measure: 68ch;
-  /* Pixel grammar: corners are square; framed blocks get the stepped pixel
-     outline in 05-components.css instead of a rounded border. */
+  /* Square corners across both themes. */
   --radius: 0px;
   --radius-sm: 0px;
   --shadow-sm: 0 1px 2px light-dark(rgba(42, 36, 31, 0.05), rgba(0, 0, 0, 0.3));
@@ -114,16 +123,35 @@
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
   /* Hangul falls through to the mono stack; :lang(ko) labels opt out. */
   --font-pixel: "Silkscreen", "Geist Mono", ui-monospace, monospace;
+}
 
-  /* Layout (docs-specific). --page-max caps the three-column frame so the
-     sidebar, article and TOC stay together on wide screens; --prose is the
-     article column; --text-docs is the reading size (16px phone, 17px desk). */
-  --header-h: 60px;
-  --sidebar-w: 264px;
-  --toc-w: 232px;
-  --page-max: 1480px;
-  --prose: 46rem;
-  --text-docs: clamp(1rem, 0.96rem + 0.14vw, 1.0625rem);
+/* The landing page keeps its own pixel palette and typography. */
+.docs-body {
+  --font-sans: "Geist", "Hwaro Hangul", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Hwaro Hangul", ui-monospace, monospace;
+  --header-h: 58px;
+  --sidebar-w: 224px;
+  --toc-w: 225px;
+  --page-max: 1380px;
+  --prose: 47.8125rem;
+  --text-docs: 1.03125rem;
+  letter-spacing: -0.012em;
+}
+
+@supports (color: light-dark(#000, #fff)) {
+  .docs-body {
+    --primary: light-dark(#a13f29, #fb9076);
+    --heading: light-dark(#18191b, #f6f7f8);
+    --text: light-dark(#303134, #d6d8db);
+    --text-secondary: light-dark(#55575b, #a8abb2);
+    --text-muted: light-dark(#64666b, #999da3);
+    --bg: light-dark(#fcfbf9, #101113);
+    --bg-subtle: light-dark(#f4f3ef, #1b1d20);
+    --bg-code: light-dark(#f4f3f0, #191b1f);
+    --border: light-dark(#d8d7d2, #323438);
+    --border-subtle: light-dark(#e1e1dd, #292b30);
+    --code-comment: light-dark(#72614f, #9a9083);
+  }
 }
 
 /* Pre-light-dark() browsers: pin the static DARK palette (the docs' default

@@ -1,6 +1,6 @@
 +++
 title = "Structured Data"
-description = "Extended Schema.org JSON-LD support for rich search results"
+description = "Generate Schema.org JSON-LD for rich results"
 weight = 2
 toc = true
 +++

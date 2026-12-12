@@ -5,7 +5,7 @@
 
 /* Breadcrumbs — quiet wayfinding above the page title. */
 .breadcrumbs {
-    margin-bottom: var(--space-4);
+    margin-bottom: 14px;
 }
 
 .docs-main .breadcrumbs ol {
@@ -19,7 +19,8 @@
     font-size: 0.8rem;
 }
 
-.breadcrumbs li {
+.docs-main .breadcrumbs li {
+    margin: 0;
     display: flex;
     align-items: center;
     gap: 0.45rem;
@@ -27,8 +28,8 @@
 }
 
 .breadcrumbs li + li::before {
-    content: "/";
-    color: var(--border);
+    content: "›";
+    color: var(--text-muted);
 }
 
 /* .docs-main prefix: the prose-link rule (.docs-main li a) would otherwise
@@ -46,66 +47,21 @@
     color: var(--text-secondary);
 }
 
-/* Page title with the ember rule — the one shared hwaro mark. */
 .docs-main > h1:first-of-type {
-    font-size: var(--step-3);
-    font-weight: 650;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
+    font-size: 2.1875rem;
+    font-weight: 710;
+    letter-spacing: -0.036em;
+    line-height: 1.22;
     color: var(--heading);
-    margin: 0 0 var(--space-5);
+    margin: 0 0 10px;
     text-wrap: balance;
-}
-
-.docs-main > h1:first-of-type::after {
-    content: "";
-    display: block;
-    width: 68px; /* six 8px cells, 4px apart */
-    height: 8px;
-    margin-top: var(--space-4);
-    background: var(--spark);
-    -webkit-mask: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 12px);
-    mask: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 12px);
-}
-
-/* Entrance — one quiet rise for the content column and a drawn-in ember
-   rule under the title. CSS-only (runs without JS), once per navigation,
-   and skipped entirely under prefers-reduced-motion. */
-@media (prefers-reduced-motion: no-preference) {
-    .docs-main {
-        animation: docs-enter 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .docs-main > h1:first-of-type::after {
-        animation: docs-rule 0.5s steps(6, end) 0.15s backwards;
-    }
-}
-
-@keyframes docs-enter {
-    from {
-        opacity: 0;
-        transform: translateY(10px);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
-}
-
-/* The cells light one by one. */
-@keyframes docs-rule {
-    from {
-        clip-path: inset(0 100% 0 0);
-    }
-    to {
-        clip-path: inset(0);
-    }
 }
 
 /* Page description directly under the title reads as a standfirst. */
 .docs-main > h1:first-of-type + p {
-    font-size: 1.16em;
-    line-height: 1.6;
+    font-size: 1.0625rem;
+    line-height: 1.65;
+    margin-bottom: 20px;
     color: var(--text-secondary);
     text-wrap: pretty;
 }
@@ -120,24 +76,97 @@
 }
 
 .docs-main h2 {
-    font-size: 1.5rem;
-    font-weight: 620;
-    line-height: 1.25;
-    letter-spacing: -0.015em;
+    font-size: 1.4rem;
+    font-weight: 670;
+    line-height: 1.35;
+    letter-spacing: -0.026em;
     color: var(--heading);
-    margin: var(--space-7) 0 var(--space-4);
-    padding-bottom: var(--space-2);
-    border-bottom: 1px solid var(--border-subtle);
+    margin: 34px 0 12px;
     text-wrap: balance;
 }
 
+.docs-main h2 small {
+    margin-left: 5px;
+    font-size: 0.875rem;
+    font-weight: 450;
+    color: var(--text-muted);
+    letter-spacing: 0;
+}
+
+.docs-main h2:has(small) {
+    font-size: 1.3rem;
+}
+
+.docs-main h2 .feature-count {
+    font: 0.8125rem var(--font-mono);
+}
+
+.start-guide {
+    counter-reset: step;
+}
+
+.start-guide > h2:nth-of-type(-n+3) {
+    font-size: 1.25rem;
+    margin: 30px 0 10px;
+}
+
+.start-guide > h2:nth-of-type(-n+3)::before {
+    counter-increment: step;
+    content: counter(step, decimal-leading-zero);
+    display: inline-block;
+    margin-right: 12px;
+    font: 500 0.9375rem var(--font-mono);
+    color: var(--primary);
+    vertical-align: 0.1em;
+}
+
+.start-guide > h2:nth-of-type(-n+3) + p,
+.docs-main:has(.guide-links--down) .code-wrapper + p {
+    font-size: 0.9375rem;
+    color: var(--text-secondary);
+}
+
+.guide-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px 24px;
+    margin-bottom: 28px;
+    scroll-margin-top: calc(var(--header-h) + 1rem);
+}
+
+.guide-links a {
+    font-size: 0.9375rem;
+    font-weight: 550;
+    color: var(--text);
+    padding-block: 1px;
+}
+
+.guide-links a:hover {
+    color: var(--primary);
+}
+
+.guide-links a::after {
+    content: "→";
+    margin-left: 6px;
+    color: var(--primary);
+}
+
+.guide-links--down {
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.guide-links--down a::after {
+    content: "↓";
+}
+
 .docs-main h3 {
-    font-size: 1.2rem;
+    font-size: 1.125rem;
     font-weight: 600;
     line-height: 1.3;
     letter-spacing: -0.01em;
     color: var(--heading);
-    margin: var(--space-6) 0 var(--space-3);
+    margin: 28px 0 12px;
 }
 
 .docs-main h4 {
@@ -148,7 +177,7 @@
 }
 
 .docs-main p {
-    margin: 0 0 var(--space-4);
+    margin: 0 0 var(--space-3);
     color: var(--text);
     text-wrap: pretty;
 }
@@ -222,7 +251,9 @@
 .docs-main h3[id],
 .docs-main h4[id],
 .docs-main h5[id],
-.docs-main h6[id] {
+.docs-main h6[id],
+.docs-main > .guide-links[id],
+.docs-main > h1 + p[id] {
     position: relative;
     scroll-margin-top: var(--heading-offset, calc(var(--header-h) + 1.5rem));
 }
@@ -276,24 +307,16 @@ code {
     border-radius: var(--radius-sm);
 }
 
-/* The hairline is prose-only (:where keeps it weightless, so `pre code` and
-   the landing's bare command strings still reset it). */
-:where(.docs-main) code {
-    border: 1px solid var(--border-subtle);
-}
-
 a code {
     color: inherit;
 }
 
 pre {
     background: var(--bg-code);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius);
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-3) var(--space-4);
     margin: var(--space-3) 0 var(--space-4);
     overflow-x: auto;
-    line-height: 1.65;
+    line-height: 1.52;
 }
 
 pre code,
@@ -301,14 +324,14 @@ pre code.hljs {
     background: transparent;
     color: var(--text);
     padding: 0;
-    border: 0;
-    border-radius: 0;
-    font-size: 0.84rem;
+    font-size: 0.875rem;
 }
 
 .code-wrapper {
     position: relative;
-    margin: var(--space-3) 0 var(--space-4);
+    margin: 11px 0 14px;
+    background: var(--bg-code);
+    letter-spacing: 0;
 }
 
 .code-wrapper pre {
@@ -320,9 +343,9 @@ pre code.hljs {
     align-items: center;
     gap: var(--space-2);
     padding-left: var(--space-4);
-    background: var(--bg-subtle);
-    color: var(--text-secondary);
-    font: 0.78rem var(--font-mono);
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    font: 0.75rem var(--font-mono);
 }
 
 .code-actions button {
@@ -335,14 +358,14 @@ pre code.hljs {
     color: var(--text-secondary);
     border: 0;
     cursor: pointer;
-    font: 500 0.82rem var(--font-sans);
+    font: 500 0.8125rem var(--font-sans);
 }
 
 .code-actions button[hidden] {
     display: none;
 }
 
-.code-actions button:first-child,
+.code-actions button:first-of-type,
 .code-actions button[hidden] + button {
     margin-left: auto;
 }
@@ -356,13 +379,56 @@ pre code.hljs {
     color: var(--text);
 }
 
+/* The prompt is decorative, never part of the copied command. */
+.code-command {
+    display: flex;
+    align-items: center;
+    min-height: 46px;
+}
+
+.code-command::before {
+    content: "$";
+    padding-left: var(--space-4);
+    color: var(--primary);
+    font: 0.875rem var(--font-mono);
+    user-select: none;
+}
+
+.code-command pre {
+    min-width: 0;
+    flex: 1;
+    padding: 10px 0 10px 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.code-command .code-actions {
+    order: 1;
+    padding: 0 4px;
+    border: none;
+}
+
+.code-command .code-copy-btn {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+}
+
+.code-command .code-copy-btn span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
 @media (pointer: coarse), (max-width: 768px) {
     .code-actions button {
         min-height: 44px;
     }
 
-    .code-wrapper pre {
-        padding: var(--space-3) var(--space-4);
+    .code-wrapper:not(.code-command) pre {
+        padding: 10px 13px;
     }
 }
 
@@ -411,56 +477,54 @@ pre code .ln {
     width: 100%;
     border-collapse: collapse;
     margin: var(--space-4) 0 var(--space-5);
-    font-size: 0.85rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius);
-    overflow: hidden;
+    font-size: 0.9375rem;
 }
 
 .docs-main th,
 .docs-main td {
-    padding: 0.65rem 1rem;
+    padding: 10px 12px 10px 0;
     text-align: left;
-}
-
-.docs-main th {
-    font-family: var(--font-pixel);
-    font-size: 0.7rem;
-    font-weight: 400;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--text-secondary);
-    background: var(--bg-subtle);
-    border-bottom: 1px solid var(--border);
-}
-
-.docs-main td {
-    color: var(--text);
+    vertical-align: top;
     border-bottom: 1px solid var(--border-subtle);
 }
 
-.docs-main tr:last-child td {
-    border-bottom: none;
+.docs-main th {
+    font-size: 0.84375rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    border-bottom-color: var(--border);
 }
 
 .docs-main td code {
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     white-space: nowrap;
 }
 
-/* Markdown tables arrive wrapped by templates/hooks/render-table.html: the
-   wrapper owns the frame and scrolls, the table keeps its natural width. */
 .table-scroll {
     margin: var(--space-4) 0 var(--space-5);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius);
     overflow-x: auto;
 }
 
 .docs-main .table-scroll > table {
     margin: 0;
-    border: 0;
-    border-radius: 0;
+}
+
+.option-table td:first-child {
+    font: 500 0.875rem/1.7 var(--font-mono);
+    color: var(--heading);
+}
+
+.option-table td:nth-child(2) {
+    font: 0.8125rem/1.8 var(--font-mono);
+    color: var(--text-muted);
+}
+
+.option-table th:first-child {
+    width: 25%;
+}
+
+.option-table th:nth-child(2) {
+    width: 14%;
 }
 
 /* =============================================================================
@@ -471,7 +535,7 @@ blockquote {
     margin: var(--space-5) 0;
     padding: var(--space-3) var(--space-5);
     border-left: 2px solid var(--primary);
-    background: linear-gradient(90deg, var(--primary-tint), transparent 85%);
+    background: var(--bg-subtle);
     border-radius: 0 var(--radius) var(--radius) 0;
     color: var(--text-secondary);
 }
@@ -487,9 +551,8 @@ blockquote p + p {
 
 hr {
     border: none;
-    height: 4px;
-    background: repeating-linear-gradient(90deg, var(--border) 0 4px, transparent 4px 8px);
-    margin: var(--space-7) 0;
+    border-top: 1px solid var(--border);
+    margin: var(--space-6) 0;
 }
 
 kbd {
@@ -523,21 +586,89 @@ kbd {
     color: var(--text-secondary);
 }
 
-/* Small Korean labels: Hangul needs a size up from the Latin mono caps,
-   and no tracking. */
-:lang(ko) .sidebar-title,
-:lang(ko) .toc-title,
-:lang(ko) .docs-main th,
-:lang(ko) .pn-label {
-    font-family: var(--font-sans);
-    font-size: 0.78rem;
-    letter-spacing: 0;
+.docs-main details.guide-note {
+    font-size: 0.9375rem;
+    border-inline: 0;
+    padding: 0;
+    background: transparent;
+    margin-bottom: var(--space-5);
 }
 
-/* Mobile */
+.docs-main .guide-note summary {
+    padding-block: 12px;
+    color: var(--text-secondary);
+    list-style: none;
+}
+
+.guide-note summary::-webkit-details-marker {
+    display: none;
+}
+
+.guide-note summary::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin: 0 14px 2px 4px;
+    border: solid currentColor;
+    border-width: 1px 1px 0 0;
+    transform: rotate(45deg);
+}
+
+.guide-note[open] summary::before {
+    transform: rotate(135deg);
+}
+
 @media (max-width: 768px) {
-    .docs-main h2 {
-        margin-top: var(--space-6);
+    .docs-main > h1:first-of-type {
+        font-size: 1.8125rem;
+        margin-bottom: 8px;
+    }
+
+    .docs-main > h1:first-of-type + p {
+        font-size: 1rem;
+        line-height: 1.55;
+        margin-bottom: 14px;
+    }
+
+    .docs-main h2,
+    .docs-main h2:has(small),
+    .start-guide > h2:nth-of-type(-n+3) {
+        font-size: 1.1875rem;
+        margin-top: 24px;
+    }
+
+    .guide-links {
+        gap: 7px 15px;
+        margin-bottom: 16px;
+        padding-bottom: 0;
+        border: none;
+    }
+
+    .guide-links a {
+        font-size: 0.875rem;
+    }
+
+    .guide-links a::after {
+        margin-left: 3px;
+    }
+
+    .docs-main .toc-menu + .guide-note {
+        margin-top: -15px;
+        border-top: none;
+    }
+
+    .code-command::before {
+        padding-left: 13px;
+    }
+
+    .code-command pre {
+        padding-left: 8px;
+    }
+
+    pre code,
+    pre code.hljs {
+        font-size: 0.8125rem;
     }
 
     .docs-main table {
@@ -549,29 +680,48 @@ kbd {
         display: table;
     }
 
-    /* Keep each option with its description, including long identifiers. */
-    .docs-main .reference-table tbody td {
-        display: block;
-        padding: 0.75rem 1rem;
-    }
-
-    .docs-main .reference-table td:first-child {
-        padding-bottom: 0;
-        font-weight: 600;
-        border-bottom: 0;
-    }
-
-    .docs-main .reference-table td code {
-        white-space: normal;
-        overflow-wrap: anywhere;
-    }
-
-    .reference-table thead {
+    /* Keep the name and type together, followed by the full description. */
+    .reference-table thead,
+    .option-table thead {
         position: absolute;
         width: 1px;
         height: 1px;
         overflow: hidden;
         clip-path: inset(50%);
+    }
+
+    .reference-table tr,
+    .option-table tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: baseline;
+        gap: 3px 10px;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .docs-main :is(.reference-table, .option-table) td {
+        padding: 0;
+        border: none;
+        font-size: 0.875rem;
+    }
+
+    .reference-table td:first-child {
+        font-weight: 600;
+    }
+
+    .reference-table td,
+    .option-table td:last-child {
+        grid-column: 1 / -1;
+    }
+
+    .option-table td:last-child {
+        color: var(--text-secondary);
+    }
+
+    .docs-main :is(.reference-table, .option-table) td code {
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 
     .heading-anchor {

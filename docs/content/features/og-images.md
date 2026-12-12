@@ -1,6 +1,6 @@
 +++
 title = "Auto OG Images"
-description = "Auto-generate Open Graph preview images from page titles"
+description = "Generate Open Graph images from page titles"
 weight = 3
 toc = true
 +++

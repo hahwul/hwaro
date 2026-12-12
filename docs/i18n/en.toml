@@ -14,7 +14,7 @@ docs = "Docs"
 [header]
 skip = "Skip to content"
 close_menu = "Close menu"
-search = "Search"
+search = "Search docs"
 search_aria = "Search documentation"
 menu_aria = "Open navigation menu"
 language_aria = "Change language"
@@ -27,6 +27,8 @@ previous = "Previous"
 next = "Next"
 
 [section]
+features_intro = "Explore {count} built-in features and learn how to configure them."
+feature_groups = "Feature groups"
 in_this_section = "In this section"
 
 [toc]

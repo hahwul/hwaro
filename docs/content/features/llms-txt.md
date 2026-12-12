@@ -1,6 +1,6 @@
 +++
 title = "LLMs.txt"
-description = "Generate llms.txt files for AI and LLM crawlers"
+description = "Generate llms.txt for AI tools"
 weight = 4
 toc = true
 +++

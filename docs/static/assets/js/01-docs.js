@@ -96,16 +96,25 @@
       bar.className = 'code-actions';
       var code = pre.querySelector('code') || pre;
       var language = code.className.match(/\blanguage-([\w+-]+)/);
-      if (language) bar.textContent = language[1];
+      var filename = wrapper.previousElementSibling;
+      if (!filename || !filename.matches('.code-filename')) filename = null;
+      var command = !filename && language && /^(bash|sh|shell|zsh|powershell)$/.test(language[1]) &&
+        !code.textContent.trim().includes('\n');
+      if (command) {
+        wrapper.classList.add('code-command');
+      } else {
+        if (filename) bar.appendChild(filename);
+        else if (language) bar.textContent = language[1];
 
-      var wrap = document.createElement('button');
-      wrap.type = 'button';
-      wrap.textContent = ko ? '줄바꿈' : 'Wrap';
-      wrap.setAttribute('aria-pressed', 'false');
-      wrap.addEventListener('click', function() {
-        wrap.setAttribute('aria-pressed', String(pre.classList.toggle('is-wrapped')));
-      });
-      bar.appendChild(wrap);
+        var wrap = document.createElement('button');
+        wrap.type = 'button';
+        wrap.textContent = ko ? '줄바꿈' : 'Wrap';
+        wrap.setAttribute('aria-pressed', 'false');
+        wrap.addEventListener('click', function() {
+          wrap.setAttribute('aria-pressed', String(pre.classList.toggle('is-wrapped')));
+        });
+        bar.appendChild(wrap);
+      }
 
       var btn = document.createElement('button');
       btn.type = 'button';
@@ -114,7 +123,8 @@
       var reset;
       function resetLabel() {
         btn.classList.remove('copied');
-        btn.innerHTML = copyIcon + (ko ? '복사' : 'Copy');
+        btn.title = ko ? '코드 복사' : 'Copy code';
+        btn.innerHTML = copyIcon + '<span>' + (ko ? '복사' : 'Copy') + '</span>';
       }
       resetLabel();
       btn.addEventListener('click', async function() {
@@ -122,7 +132,8 @@
         try {
           await navigator.clipboard.writeText(code.textContent);
           btn.classList.add('copied');
-          btn.innerHTML = checkIcon + (ko ? '복사 완료' : 'Copied');
+          btn.title = ko ? '복사 완료' : 'Copied';
+          btn.innerHTML = checkIcon + '<span>' + btn.title + '</span>';
         } catch (err) {
           btn.textContent = ko ? '복사 실패' : 'Copy failed';
         }
@@ -140,7 +151,8 @@
       var more = frame.scrollWidth > frame.clientWidth + 1;
       frame.classList.toggle('more-right', more && frame.scrollLeft + frame.clientWidth < frame.scrollWidth - 1);
       if (frame.tagName === 'PRE') {
-        frame.parentNode.querySelector('[aria-pressed]').hidden = !more && !frame.classList.contains('is-wrapped');
+        var wrap = frame.parentNode.querySelector('[aria-pressed]');
+        if (wrap) wrap.hidden = !more && !frame.classList.contains('is-wrapped');
       }
     }
     var observer = new ResizeObserver(function(entries) {
@@ -150,6 +162,11 @@
       var headers = frame.querySelectorAll('thead th');
       if (headers.length === 2 && /^(Description|설명)$/i.test(headers[1].textContent.trim())) {
         frame.classList.add('reference-table');
+      }
+      if (headers.length === 3 && /^(Key|키)$/i.test(headers[0].textContent.trim()) &&
+          /^(Type|타입)$/i.test(headers[1].textContent.trim()) &&
+          /^(Description|설명)$/i.test(headers[2].textContent.trim())) {
+        frame.classList.add('option-table');
       }
       observer.observe(frame);
       frame.addEventListener('scroll', function() { update(frame); });
@@ -162,6 +179,7 @@
     var toc = document.querySelector('.docs-toc');
     if (!toc || !toc.querySelector('a')) return;
     var main = document.querySelector('.docs-main');
+    var directory = toc.classList.contains('feature-index');
     var compact = matchMedia('(max-width: 1180px)');
     var menu = document.createElement('details');
     menu.className = 'toc-menu';
@@ -189,7 +207,7 @@
       }
     }
     function update() {
-      var next = null;
+      var next = headings[0];
       for (var i = 0; i < headings.length; i++) {
         if (headings[i].el.getBoundingClientRect().top > readingLine) break;
         next = headings[i];
@@ -209,7 +227,9 @@
     }
     function layout() {
       menu.open = false;
-      if (compact.matches) {
+      if (directory && compact.matches) {
+        main.querySelector('h1 + p').after(toc);
+      } else if (compact.matches && !main.classList.contains('start-guide')) {
         var intro = main.querySelector('h1 + p') || main.querySelector('h1');
         intro.after(menu);
         menu.appendChild(toc);
