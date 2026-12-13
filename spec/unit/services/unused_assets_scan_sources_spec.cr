@@ -21,6 +21,48 @@ end
 
 describe Hwaro::Services::UnusedAssets do
   describe "reference sources" do
+    it "counts an asset only once when the static and content trees overlap" do
+      Dir.mktmpdir do |dir|
+        scaffold_project(dir)
+        root = File.join(dir, "content")
+        path = File.join(root, "orphan.png")
+        File.write(path, "png")
+        result = Hwaro::Services::UnusedAssets.new(content_dir: root, static_dir: "#{root}/.").run
+        result.total_assets.should eq(1)
+        result.unused_count.should eq(1)
+        result.unused_files.map { |file| File.expand_path(file) }.should eq([path])
+      end
+    end
+
+    it "keeps filenames with encoded dots, extensions and mixed literal and encoded characters" do
+      Dir.mktmpdir do |dir|
+        scaffold_project(dir)
+        File.write(File.join(dir, "content", "post.md"), <<-MD)
+          ![one](/one%2Epng) ![two](/two.p%6eg)
+          <img src="/red&amp;blue%20sky%2epng"> %FF
+          MD
+        ["one.png", "two.png", "red&blue sky.png", "orphan.png"].each do |name|
+          File.write(File.join(dir, "static", name), "png")
+        end
+
+        unused_basenames(dir).should eq(["orphan.png"])
+      end
+    end
+
+    it "scans template and data extensions case-insensitively" do
+      Dir.mktmpdir do |dir|
+        scaffold_project(dir)
+        Dir.mkdir(File.join(dir, "data"))
+        File.write(File.join(dir, "templates", "card.HTML"), %(<img src="/hero.png">))
+        File.write(File.join(dir, "data", "home.YML"), "cover: /cover.png")
+        %w[hero.png cover.png orphan.png].each do |name|
+          File.write(File.join(dir, "static", name), "png")
+        end
+
+        unused_basenames(dir).should eq(["orphan.png"])
+      end
+    end
+
     it "sees assets referenced from a .jinja template" do
       Dir.mktmpdir do |dir|
         scaffold_project(dir)
