@@ -71,7 +71,20 @@ module Hwaro
                 when Commands::BuildCommand::NAME then Commands::BuildCommand::FLAGS
                 when Commands::ServeCommand::NAME then Commands::ServeCommand::FLAGS
                 end
-        if flags
+        if ARGV.first? == Commands::ToolCommand::NAME
+          # Only quiet flags before the subcommand are global. After it,
+          # even "-q" can be a path consumed by -c or -o.
+          while ARGV[1]?.in?("-q", "--quiet")
+            ARGV.delete_at(1)
+            Logger.quiet = true
+          end
+          if tool = Commands::ToolCommand.subcommands.find { |info| info.name == ARGV[1]? }
+            # Even a tool without JSON output reports an unsupported --json
+            # option using the standard error envelope.
+            tool_flags = tool.flags.includes?(JSON_FLAG) ? tool.flags : tool.flags + [JSON_FLAG]
+            apply_command_output_flags(ARGV[2..], tool_flags)
+          end
+        elsif flags
           apply_command_output_flags(ARGV[1..], flags)
         else
           Runner.apply_global_quiet!(ARGV)
