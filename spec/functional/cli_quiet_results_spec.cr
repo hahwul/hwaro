@@ -113,3 +113,38 @@ describe "usage failures keep stdout empty" do
     err.should contain("unexpected extra argument")
   end
 end
+
+describe "tool option parsing" do
+  it "keeps a quiet-looking directory value and parses the following JSON flag" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "-q"))
+      File.write(File.join(dir, "-q", "post.md"), "# Post")
+      code, output, _ = run(%w[tool --quiet list all -c -q -j], dir)
+      code.should eq(0)
+      JSON.parse(output).as_a.size.should eq(1)
+    end
+  end
+
+  it "does not switch to JSON when --json is the directory name" do
+    Dir.mktmpdir do |dir|
+      code, output, error = run(%w[tool stats -c --json], dir)
+      code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      output.should be_empty
+      error.should contain("'--json'")
+    end
+  end
+
+  it "honours grouped output flags even on early validation failures" do
+    code, output, _ = run(%w[tool stats --top 0 -qj])
+    code.should eq(Hwaro::Errors::EXIT_USAGE)
+    JSON.parse(output)["error"]["code"].should eq("HWARO_E_USAGE")
+  end
+
+  it "validates the list filter before loading content" do
+    Dir.mktmpdir do |dir|
+      code, output, _ = run(%w[tool list typo --json], dir)
+      code.should eq(Hwaro::Errors::EXIT_USAGE)
+      JSON.parse(output)["error"]["message"].as_s.should contain("unknown filter")
+    end
+  end
+end

@@ -29,6 +29,8 @@ The `hwaro tool` command provides utility subcommands for working with content f
 
 Configuration, template, and structure checks run through the top-level [`hwaro doctor`](/start/tools/doctor/) command.
 
+Options that take a value consume the next argument even if it looks like a flag. For example, `hwaro tool list all -c -q -j` lists the directory named `-q` in JSON format.
+
 ---
 
 ## Shell Completion
