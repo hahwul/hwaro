@@ -403,6 +403,17 @@ module Hwaro
         path.starts_with?(root.ends_with?(File::SEPARATOR) ? root : root + File::SEPARATOR)
       end
 
+      # Import and export may write into a subtree of their input. Resolve
+      # both roots once, then express the destination using the spelling the
+      # source walk sees, even if either root is reached through a symlink.
+      def nested_output_dir(source : String, output : String) : String?
+        root = File.expand_path(source)
+        target = resolved_real_path(File.expand_path(output))
+        relative = relative_path(target, resolved_real_path(root))
+        return if relative.nil? || relative.empty?
+        File.join(root, relative)
+      end
+
       # Return a slash-separated path relative to `root`, or nil when it is
       # outside. This uses the same Windows extended-path normalization as
       # `within?`, so callers do not slice using the original prefix length.

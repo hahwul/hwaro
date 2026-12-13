@@ -1762,3 +1762,48 @@ describe "hwaro doctor --quiet" do
     end
   end
 end
+
+describe "tool migration output directories" do
+  it "does not re-import a previous run's nested output" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "vault"))
+      File.write(File.join(dir, "vault", "one.md"), "# One\n")
+      args = %w[tool import obsidian vault -o vault/dest --json]
+      run_hwaro(args, dir)[0].success?.should be_true
+      status, output, _ = run_hwaro(args, dir)
+      status.success?.should be_true
+      result = JSON.parse(output)
+      result["imported_count"].should eq(0)
+      result["skipped_count"].should eq(1)
+      Dir.exists?(File.join(dir, "vault", "dest", "dest")).should be_false
+    end
+  end
+
+  it "imports Jekyll pages beside a nested destination and in same-named directories" do
+    Dir.mktmpdir do |dir|
+      %w[docs other/docs docs/out].each { |path| FileUtils.mkdir_p(File.join(dir, path)) }
+      %w[docs/first.md other/docs/second.md docs/out/old.md].each do |path|
+        File.write(File.join(dir, path), "---\ntitle: Page\n---\nBody")
+      end
+      status, output, _ = run_hwaro(%w[tool import jekyll . -o docs/out --dry-run --json], dir)
+      status.success?.should be_true
+      JSON.parse(output)["imported_count"].should eq(2)
+    end
+  end
+
+  it "excludes previously exported pages and assets from a custom content tree" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "articles"))
+      File.write(File.join(dir, "articles", "one.md"), "# One\n")
+      File.write(File.join(dir, "articles", "data.json"), "{}")
+      args = %w[tool export hugo -c articles -o articles/out --json]
+      run_hwaro(args, dir)[0].success?.should be_true
+      status, output, _ = run_hwaro(args, dir)
+      status.success?.should be_true
+      result = JSON.parse(output)
+      result["exported_count"].should eq(1)
+      result["files"].as_a.size.should eq(2)
+      Dir.exists?(File.join(dir, "articles", "out", "content", "out")).should be_false
+    end
+  end
+end

@@ -179,7 +179,7 @@ module Hwaro
         @draft_paths = Set(String).new
 
         protected def prepare_content(content_dir : String, files : Array(String)) : Nil
-          @draft_paths = ContentLister.new(content_dir).draft_paths
+          @draft_paths = ContentLister.new(content_dir).draft_paths(files)
           @content_dir = content_dir
           @link_sources = files.to_h { |file| {Path[file].relative_to(content_dir).to_posix(mappings: false).to_s, file} }
           @link_target_urls.clear
@@ -233,14 +233,24 @@ module Hwaro
           fields["draft"]?.try(&.raw) == true || @draft_paths.includes?(File.expand_path(file_path))
         end
 
-        # Scan content directory for markdown files
-        protected def scan_content_files(content_dir : String) : Array(String)
+        @nested_output : String? = nil
+
+        private def in_output_directory?(path : String) : Bool
+          output = @nested_output
+          !output.nil? && Utils::PathUtils.within?(File.expand_path(path), output)
+        end
+
+        # Exclude the destination from both this scan and the asset walk
+        # below, which starts after the first output files already exist.
+        protected def scan_content_files(content_dir : String, output_dir : String? = nil) : Array(String)
+          @nested_output = output_dir.try { |dir| Utils::PathUtils.nested_output_dir(content_dir, dir) }
           files = [] of String
           return files unless Dir.exists?(content_dir)
           project_root = Utils::PathUtils.find_project_root(content_dir)
           rules = ContentWalk.ignore_rules(content_dir)
           Dir.glob(File.join(Utils::PathUtils.glob_escape(content_dir), "**", "*")) do |file|
             next unless ContentWalk.markdown?(file)
+            next if in_output_directory?(file)
             next if File.symlink?(file) && !Utils::PathUtils.resolves_within?(file, project_root)
             next if rules.ignored?(file)
             # Directories named `x.md` and FIFOs (whose `File.read` blocks
@@ -312,6 +322,7 @@ module Hwaro
             info = File.info?(src, follow_symlinks: false)
             next unless info && info.file?
             next if ContentWalk.markdown?(src)
+            next if in_output_directory?(src)
 
             relative = src.sub(content_dir, "").lstrip('/')
             next if ignore.ignored?(src)

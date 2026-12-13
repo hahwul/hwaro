@@ -26,8 +26,8 @@ module Hwaro
           end
 
           @used_slugs.clear
-          reset_written_paths
-          files = collect_files(path, options.drafts, output_dir)
+          reset_written_paths(options)
+          files = collect_files(path, options.drafts)
 
           if files.empty?
             return ImportResult.new(
@@ -44,7 +44,7 @@ module Hwaro
           end
         end
 
-        private def collect_files(path : String, include_drafts : Bool, output_dir : String? = nil) : Array(NamedTuple(path: String, draft: Bool, section: String))
+        private def collect_files(path : String, include_drafts : Bool) : Array(NamedTuple(path: String, draft: Bool, section: String))
           files = [] of NamedTuple(path: String, draft: Bool, section: String)
 
           # Recursive: Jekyll supports organizing posts in subfolders
@@ -66,16 +66,10 @@ module Hwaro
             end
           end
 
-          out_dir_clean = output_dir ? File.expand_path(output_dir) : nil
-
           # Standalone pages outside _posts and _drafts (e.g. about.md, contact.md, docs/page.md)
           page_files = walk_files(path, skip_dir: ->(entry : String) {
             return true if entry.starts_with?(".") || entry.starts_with?("_")
             return true if {"node_modules", "vendor", "assets"}.includes?(entry)
-            if out_dir = out_dir_clean
-              entry_full = File.expand_path(File.join(path, entry))
-              return true if Hwaro::Utils::PathUtils.within?(out_dir, entry_full)
-            end
             false
           }, source_root: path)
 

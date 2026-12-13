@@ -28,7 +28,7 @@ module Hwaro
           @used_slugs.clear
           @file_slugs.clear
           @slug_by_id.clear
-          reset_written_paths
+          reset_written_paths(options)
 
           unless Dir.exists?(path)
             return ImportResult.new(

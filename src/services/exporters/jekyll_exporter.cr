@@ -28,7 +28,7 @@ module Hwaro
           @written_paths.clear
           @flattened_bundles.clear
           @exported_index_dirs.clear
-          files = scan_content_files(content_dir)
+          files = scan_content_files(content_dir, output_dir)
           prepare_content(content_dir, files)
 
           if files.empty?

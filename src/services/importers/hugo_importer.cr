@@ -21,7 +21,7 @@ module Hwaro
           verbose = options.verbose
           force = options.force
 
-          reset_written_paths
+          reset_written_paths(options)
           @bundle_sections.clear
           @copied_asset_dirs.clear
 

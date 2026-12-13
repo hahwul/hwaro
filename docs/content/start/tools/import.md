@@ -32,6 +32,8 @@ hwaro tool import hugo path/to/site --verbose
 
 Place options before `--` to import a path that begins with a dash, as in `hwaro tool import --dry-run jekyll -- -site`.
 
+When the output directory is nested inside a source tree, the importer skips that directory on subsequent scans. Other pages in its parent directory are still imported.
+
 ## Supported Sources
 
 | Source | Input | Notes |
