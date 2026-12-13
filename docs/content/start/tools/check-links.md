@@ -70,6 +70,11 @@ failing CI.
    [Anchors](#anchors))
 8. Reports broken or unreachable links
 
+For reference links such as `[guide][docs]`, the checker uses the first
+definition of the label, including relative destinations such as
+`[docs]: manual.pdf`. It skips escaped inline link openers and decodes
+character references such as `&amp;` in Markdown destinations and HTML attributes.
+
 In raw HTML, the checker reads `href` on `<a>` and `src` and `srcset` on
 `<img>` and `<source>`. Each `srcset` candidate is checked using its full URL,
 including any commas in the URL. HTTP and HTTPS schemes are case-insensitive.

@@ -21,6 +21,40 @@ private def guard_urls(body : String) : Array(String)
 end
 
 describe "check-links scan guards" do
+  it "checks both the enclosing link and its image once" do
+    guard_urls("[![pic](/photo.jpg)](/post/)").should eq(["/post/", "/photo.jpg"])
+  end
+
+  it "checks used relative reference destinations" do
+    body = "[photo][My Image] [guide][] [file]\n\n[my image]: <red car.png>\n[guide]: docs/start/\n[file]: missing.pdf"
+    guard_urls(body).should eq(["red car.png", "docs/start/", "missing.pdf"])
+  end
+
+  it "checks only the first definition of a used label" do
+    guard_urls("[guide]\n\n[Guide]: /first/\n[guide]: /shadowed/").should eq(["/first/"])
+  end
+
+  it "decodes character references before splitting HTML and Markdown destinations" do
+    body = <<-MD
+      [one](/a&amp;b/)
+      <a href="/one&#63;q=1">two</a>
+      <img src="/blue&amp;red.png" srcset="/two&amp;three.png 2x">
+      MD
+    guard_urls(body).should eq(["/a&b/", "/one", "/blue&red.png", "/two&three.png"])
+  end
+
+  it "checks the decoded query string on external links" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.md"), %(<a href="https://example.com/?a=1&amp;b=2">link</a>))
+      urls = Hwaro::CLI::Commands::Tool::DeadlinkCommand.new.scan_guard_external_for_test(dir).map(&.url)
+      urls.should eq(["https://example.com/?a=1&b=2"])
+    end
+  end
+
+  it "skips escaped link openers but keeps links after an even number of backslashes" do
+    guard_urls("\\[literal](/ghost/) \\\\[real](/ok/)").should eq(["/ok/"])
+  end
+
   # Finding 5: the definition guard was shape-only, so a prose line whose first
   # token happens to be path-shaped was scanned as a link definition.
   describe "reference definitions require a matching reference (finding 5)" do

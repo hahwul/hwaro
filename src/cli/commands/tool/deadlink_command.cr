@@ -1,4 +1,6 @@
 require "json"
+require "html"
+require "markd"
 require "http/client"
 require "socket"
 require "uri"
