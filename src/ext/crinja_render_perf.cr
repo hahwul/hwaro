@@ -173,6 +173,27 @@ end
 # Byte-compat verified like patches 1-4: diff -r of full output trees on
 # harsh-5000, public-5000 and docs, plus a loop-shape torture site.
 class Crinja
+  # Only the builder's immutable section lists opt in. A new array for
+  # each sibling defeats the whole-loop cache, but its rows are identical
+  # to those in the shared source, except for the omitted current page.
+  record SectionPages, items : Array(Value), source : Array(Value), omitted : Int32
+  property __section_pages : SectionPages?
+
+  # Retain only the last simple section loop per worker. Pin the source
+  # and tag themselves so a rebuilt section or template cannot hit by ID.
+  record SectionRows, source : Array(Value), tag : AST::TagNode, escape : Bool, rows : Array(String?)
+  @section_rows : SectionRows?
+
+  def section_rows(source : Array(Value), tag : AST::TagNode) : Array(String?)
+    escape = context.autoescape?
+    if cached = @section_rows
+      return cached.rows if cached.source.same?(source) && cached.tag.same?(tag) && cached.escape == escape
+    end
+    rows = Array(String?).new(source.size, nil)
+    @section_rows = SectionRows.new(source, tag, escape, rows)
+    rows
+  end
+
   # Fragment cache: {tag node id, collection array id, autoescape} →
   # flattened output. Lazy so envs that never render a cacheable loop pay
   # nothing.
@@ -223,8 +244,10 @@ class Crinja::Tag::For
       cache = nil if cache.size >= FRAGMENT_CACHE_MAX
 
       if !if_expr && item_vars.size == 1 && !raw.empty? && raw.first.raw.is_a?(Dictionary)
-        if listing = runner.render_listing(raw)
-          cache[key] = FragmentEntry.new(tag_node, raw, listing) if cache
+        section = env.__section_pages
+        section = nil unless section && section.items.same?(raw)
+        if listing = runner.render_listing(raw, section)
+          cache[key] = FragmentEntry.new(tag_node, raw, listing) if cache && !section
           return listing
         end
       end
@@ -368,7 +391,7 @@ class Crinja::Tag::For
     # with {{ item.field }} strings, write straight into one buffer. Only
     # plain dictionaries and string values are read here: no callbacks or
     # scope changes to replay if a later row needs the normal evaluator.
-    def render_listing(items : Array(Value)) : Renderer::RenderedOutput?
+    def render_listing(items : Array(Value), section : SectionPages?) : Renderer::RenderedOutput?
       parts = [] of String | Renderer::RenderedOutput
       @tag_node.block.children.each do |node|
         case node
@@ -387,20 +410,35 @@ class Crinja::Tag::For
         end
       end
 
+      rows = @renderer.env.section_rows(section.source, @tag_node) if section
       text = String.build do |io|
-        items.each do |item|
+        items.each_with_index do |item, i|
           return unless item.raw.is_a?(Dictionary)
-          parts.each do |part|
-            if part.is_a?(String)
-              value = Resolver.resolve_attribute(part, item)
-              io << (@renderer.print_string(value) || return)
-            else
-              io << part.value
-            end
+          if rows && section
+            # Fill lazily: the omitted item may lack a field, and must
+            # never be evaluated until it actually occurs in a listing.
+            index = i < section.omitted ? i : i + 1
+            io << (rows[index] ||= String.build do |row|
+              return unless write_listing_row(row, item, parts)
+            end)
+          else
+            return unless write_listing_row(io, item, parts)
           end
         end
       end
       Renderer::RenderedOutput.new(text)
+    end
+
+    private def write_listing_row(io, item, parts) : Bool
+      parts.each do |part|
+        if part.is_a?(String)
+          value = Resolver.resolve_attribute(part, item)
+          io << (@renderer.print_string(value) || return false)
+        else
+          io << part.value
+        end
+      end
+      true
     end
 
     # Allocation-light run_loop for closed bodies: one Context for the

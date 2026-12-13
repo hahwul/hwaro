@@ -758,6 +758,17 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".count_words" do
+    it "keeps ASCII word boundaries in mixed Korean and Latin prose" do
+      128.times do |byte|
+        char = byte.chr
+        expected = case char
+                   when ' ', '\t'..'\r', '#', '*', '_', '`', '[', ']', '(', ')', '~', '<', '|' then 2
+                   else                                                                             1 # A lone '>' leaves the current word open.
+                   end
+        Hwaro::Utils::TextUtils.count_words("가#{char}b").should eq(expected), char.inspect
+      end
+    end
+
     it "does not read a `<` without a closing `>` as a tag" do
       # `a<b` used to enter tag mode and swallow everything up to the next `>`.
       Hwaro::Utils::TextUtils.count_words("if a<b then one two three four five six seven eight nine ten.\n\nsecond paragraph with more words.")
