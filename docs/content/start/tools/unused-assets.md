@@ -59,8 +59,10 @@ overlay so files used by any build environment are kept. It also recognizes
 HTML entities in references such as `/images/red&amp;blue.png` and
 percent-encoded filenames with either composed or decomposed Unicode.
 The same Unicode normalization protects files linked through `[auto_includes]`.
-Static reference sources are scanned regardless of extension case, including under
-directories such as `static/.well-known/`.
+The scan recognizes encoded extensions such as `logo%2Epng`. It ignores extension
+case for templates, data, translations and static sources, including files in
+`static/.well-known/`. A file under both the content and static directories
+counts once.
 
 If your templates live outside `templates/`, point the scan at them with
 `--templates-dir` — otherwise their asset references are invisible and the

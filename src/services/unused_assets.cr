@@ -243,6 +243,9 @@ module Hwaro
           end
         end
 
+        # Overlapping roots can spell the same path differently. Keep the
+        # static spelling for implicit root assets, and keep symlinks distinct.
+        assets.uniq! { |path| File.expand_path(path) }
         assets
       end
 
@@ -260,11 +263,11 @@ module Hwaro
           # `[content.files]` html/css/js) name sibling assets as literally as
           # a static/ file does; only Markdown was read, so `--delete` removed
           # a bundle image only its HTML demo page used.
-          collect_static_scan_sources(@content_dir, scan_files)
+          collect_scan_sources(@content_dir, scan_files)
         end
 
         if Dir.exists?(@templates_dir)
-          Dir.glob(File.join(Utils::PathUtils.glob_escape(@templates_dir), "**", "*.{#{TEMPLATE_SCAN_EXTENSIONS.join(",")}}")) { |f| scan_files << f }
+          collect_scan_sources(@templates_dir, scan_files, TEMPLATE_SCAN_EXTENSIONS)
         end
 
         # Stylesheets/scripts shipped under static/ commonly reference other
@@ -273,7 +276,7 @@ module Hwaro
         # them, those fonts are misreported as unused — and `--delete` would
         # remove in-use files (data loss).
         if Dir.exists?(@static_dir)
-          collect_static_scan_sources(@static_dir, scan_files, match_hidden: true)
+          collect_scan_sources(@static_dir, scan_files, match_hidden: true)
         end
 
         # The asset pipeline's own source dir (`[assets] source_dir =
@@ -281,12 +284,14 @@ module Hwaro
         # the compiled bundle, yet the file was never read, so `bg.png` was
         # reported unused and `--delete` removed it.
         configs.compact_map { |config| asset_source_dir(config) }.uniq!.each do |source_dir|
-          collect_static_scan_sources(source_dir, scan_files, match_hidden: true)
+          collect_scan_sources(source_dir, scan_files, match_hidden: true)
         end
 
         # Environment overrides (`config.production.toml`, merged by
         # `hwaro build --env production`) are config too: an asset named only
         # there — a production `og.default_image`, say — is still in use.
+        config_path = File.join(@project_root, "config.toml")
+        scan_files << config_path if File.exists?(config_path)
         scan_files.concat(overrides)
 
         # `data/` and `i18n/` are build inputs too — templates read them as
@@ -297,38 +302,37 @@ module Hwaro
         {"data", "i18n"}.each do |rel_dir|
           dir = File.join(@project_root, rel_dir)
           next unless Dir.exists?(dir)
-          Dir.glob(File.join(Utils::PathUtils.glob_escape(dir), "**", "*.{#{DATA_SCAN_EXTENSIONS.join(",")}}")) { |f| scan_files << f }
+          collect_scan_sources(dir, scan_files, DATA_SCAN_EXTENSIONS)
         end
 
         String.build do |sb|
           scan_files.each do |file|
             text = readable_scan_source(file) || next
-            sb << text << '\n'
-            # The browser decodes entities in URLs such as /red&amp;blue.png.
-            # Keep the source spelling too, for literal references in CSS/JS.
+            append_source(sb, text)
+            # Keep literal CSS/JS spellings as well as HTML attribute values.
             decoded = HTML.unescape(text)
-            sb << decoded << '\n' if decoded != text
-          end
-
-          # config.toml goes through the same UTF-8 gate as every other scan
-          # source: concatenated raw, one invalid byte in it aborted the whole
-          # command with a PCRE2 ArgumentError.
-          config_path = File.join(@project_root, "config.toml")
-          if File.exists?(config_path)
-            if text = readable_scan_source(config_path)
-              sb << text << '\n'
-            end
+            append_source(sb, decoded) if decoded != text
           end
         end
       end
 
+      # Decode before matching extensions and normalizing Unicode. A URL
+      # may encode the dot itself, or only part of a filename. An unrelated
+      # invalid escape must not make the entire scan corpus invalid UTF-8.
+      private def append_source(sb : String::Builder, text : String) : Nil
+        sb << text << '\n'
+        return unless text.includes?('%')
+        decoded = URI.decode(text)
+        sb << decoded.scrub << '\n' if decoded != text
+      end
+
       # The build copies static files regardless of extension case and
       # includes directories such as .well-known.
-      private def collect_static_scan_sources(dir : String, files : Array(String), match_hidden : Bool = false) : Nil
+      private def collect_scan_sources(dir : String, files : Array(String), extensions : Array(String) = STATIC_SCAN_EXTENSIONS, match_hidden : Bool = false) : Nil
         match = File::MatchOptions.glob_default
         match |= File::MatchOptions::DotFiles if match_hidden
         Dir.glob(File.join(Utils::PathUtils.glob_escape(dir), "**", "*"), match: match) do |path|
-          files << path if STATIC_SCAN_EXTENSIONS.includes?(File.extname(path).lchop('.').downcase)
+          files << path if extensions.includes?(File.extname(path).lchop('.').downcase)
         end
       end
 
@@ -361,16 +365,7 @@ module Hwaro
         refs = Set(String).new
         ext_pattern = /[\w\-\.%]+\.(?:png|jpe?g|gif|svg|webp|avif|ico|bmp|tiff?|css|js|woff2?|ttf|eot|otf|mp[34]|webm|ogg|wav|pdf|zip)\b/i
 
-        scanned_text.scan(ext_pattern) do |match|
-          token = match[0]
-          refs << token
-          next unless token.includes?('%')
-          # Normalize after decoding: the raw scan contains ASCII escapes
-          # where a URL spells out a decomposed Unicode filename.
-          decoded = URI.decode(token)
-          refs << Utils::PathUtils.nfc(decoded) if decoded.valid_encoding?
-        end
-
+        scanned_text.scan(ext_pattern) { |match| refs << match[0] }
         refs
       end
 
