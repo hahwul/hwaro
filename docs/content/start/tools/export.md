@@ -30,6 +30,8 @@ hwaro tool export hugo --verbose
 
 Place options before `--`, as in `hwaro tool export --dry-run -- hugo`. Extra arguments after the target cause a usage error before any files are written.
 
+If you place the output inside a custom content directory, the exporter excludes that output tree from page and asset scans. Running the same export again updates the existing files without creating nested copies.
+
 ## Supported Targets
 
 | Target | Description |

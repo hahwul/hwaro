@@ -32,6 +32,8 @@ hwaro tool import hugo path/to/site --verbose
 
 경로가 하이픈으로 시작하면 `hwaro tool import --dry-run jekyll -- -site`처럼 옵션을 `--` 앞에, 경로를 뒤에 적습니다.
 
+출력 디렉터리가 원본 트리 안에 있으면 다시 가져올 때 해당 디렉터리를 건너뜁니다. 상위 디렉터리의 다른 페이지는 그대로 가져옵니다.
+
 ## 지원 소스
 
 | 소스 | 입력 | 비고 |

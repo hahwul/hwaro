@@ -23,7 +23,7 @@ module Hwaro
           path = options.path
           output_dir = options.output_dir
 
-          reset_written_paths
+          reset_written_paths(options)
 
           unless Dir.exists?(path)
             return ImportResult.new(

@@ -514,8 +514,7 @@ module Hwaro
       # its own `draft` flag or one cascaded from an ancestor section —
       # without the listing's log output. `tool export` reads this so a
       # cascaded draft is skipped exactly as `build`/`list` skip it.
-      def draft_paths : Set(String)
-        files = find_content_files
+      def draft_paths(files : Array(String) = find_content_files) : Set(String)
         cascade = collect_cascade_drafts(files)
         files.each_with_object(Set(String).new) do |file, set|
           set << File.expand_path(file) if parse_content_info(file, cascade).try(&.draft)

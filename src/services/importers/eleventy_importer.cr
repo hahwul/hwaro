@@ -35,7 +35,7 @@ module Hwaro
           output_dir = options.output_dir
 
           @used_paths.clear
-          reset_written_paths
+          reset_written_paths(options)
 
           unless Dir.exists?(path)
             return ImportResult.new(
@@ -129,6 +129,7 @@ module Hwaro
             # `Base#walk_files_into`).
             next if File.symlink?(full_path)
             if File.directory?(full_path) && !entry.starts_with?(".") && entry != "node_modules" && entry != "_site"
+              next if output_directory?(full_path)
               scan_data_files(full_path, base_path, data)
             end
           end

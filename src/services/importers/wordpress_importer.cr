@@ -15,7 +15,7 @@ module Hwaro
           verbose = options.verbose
           force = options.force
 
-          reset_written_paths
+          reset_written_paths(options)
 
           # `File.file?`, not `File.exists?`: a directory passes the latter
           # and then crashes File.read with a bare "Is a directory".

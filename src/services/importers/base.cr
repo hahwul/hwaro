@@ -138,6 +138,7 @@ module Hwaro
                 next
               end
               next if skip_dir && skip_dir.call(entry)
+              next if output_directory?(full_path)
               walk_files_into(full_path, source_root, files, extensions, skip_dir)
             elsif extensions.any? { |ext| entry.ends_with?(ext) }
               if File.symlink?(full_path) && !Utils::PathUtils.resolves_within?(full_path, source_root)
@@ -338,10 +339,18 @@ module Hwaro
         # resolving outside the import source; folded into `skipped_count`.
         getter outside_source_skips = 0
 
+        @nested_output : String? = nil
+
+        protected def output_directory?(path : String) : Bool
+          output = @nested_output
+          !output.nil? && File.expand_path(path) == output
+        end
+
         # Reset per-run state. Importers call this at the top of `run` so a
         # reused importer instance doesn't disambiguate against a previous
         # run's destinations.
-        protected def reset_written_paths : Nil
+        protected def reset_written_paths(options : Config::Options::ImportOptions) : Nil
+          @nested_output = Utils::PathUtils.nested_output_dir(options.path, options.output_dir)
           @claimed_paths.clear
           @claim_suffixes.clear
           @collision_count = 0
