@@ -18,6 +18,7 @@ module Hwaro::Core::Build::Phases::Render
     global_vars : Hash(String, Crinja::Value)? = nil,
     pagination_seo_links : String = "",
     features : Builder::TemplateVarFeatures? = nil,
+    listing_env : Crinja? = nil,
   ) : Hash(String, Crinja::Value)
     config = site.config
     # Values hwaro renders to HTML are safe under `[templates] autoescape`.
@@ -371,13 +372,14 @@ module Hwaro::Core::Build::Phases::Render
         # element copies for every page). section_pages_array stays empty.
       else
         # Non-paginated: use per-section cache, then exclude current page.
-        # O(1) lookup via the cached url→index map, then build result
-        # skipping that slot (pre-sized array avoids realloc).
+        # Copy in bulk and tell the worker which slot was removed so it
+        # can reuse rows of simple listings across sibling pages.
         all_section, url_index = cached_section_pages_with_index(current_section, page.language, site)
         skip_idx = url_index[page.url]?
         section_pages_array = if skip_idx
-                                arr = Array(Crinja::Value).new(all_section.size - 1)
-                                all_section.each_with_index { |v, i| arr << v unless i == skip_idx }
+                                arr = all_section.dup
+                                arr.delete_at(skip_idx)
+                                listing_env.__section_pages = Crinja::SectionPages.new(arr, all_section, skip_idx) if listing_env
                                 arr
                               else
                                 # NOTE: This is the cached array from @section_pages_crinja_cache.

@@ -45,7 +45,7 @@ module Hwaro::Core::Build::Phases::Render
              pv
            else
              build_template_variables(page, site, content, section_list, toc, toc_headers, pagination, page_url_override, paginator, global_vars, pagination_seo_links: pagination_seo_links,
-               features: template_name.try { |tn| @template_var_features[tn]? })
+               features: template_name.try { |tn| @template_var_features[tn]? }, listing_env: env)
            end
 
     env.with_text_render(text_output) do
@@ -102,6 +102,8 @@ module Hwaro::Core::Build::Phases::Render
         message: "Template error for #{page.path}: #{Utils::TextUtils.truncate_error(ex.message || "")}",
         cause: ex,
       )
+    ensure
+      env.__section_pages = nil
     end
   end
 

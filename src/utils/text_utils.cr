@@ -474,7 +474,7 @@ module Hwaro
               count += 1
               cjk += 1
               in_word = false
-            elsif byte < 0x80 ? ascii_word_break?(char) : (char.whitespace? || cjk_punctuation?(char))
+            elsif byte < 0x80 ? ASCII_WORD_BREAK.unsafe_fetch(byte) : (char.whitespace? || cjk_punctuation?(char))
               in_word = false
             else
               count += 1 unless in_word
@@ -488,14 +488,10 @@ module Hwaro
       end
 
       # ASCII whitespace and Markdown punctuation: separators, never words.
-      @[AlwaysInline]
-      private def ascii_word_break?(c : Char) : Bool
-        case c
-        when ' ', '\t'..'\r', '#', '*', '_', '`', '[', ']', '(', ')', '~', '>', '<', '|'
-          true
-        else
-          false
-        end
+      private ASCII_WORD_BREAK = begin
+        table = StaticArray(Bool, 128).new(false)
+        " \t\n\v\f\r#*_`[]()~><|".each_byte { |byte| table[byte] = true }
+        table
       end
 
       # Han ideographs (with 々〆〇), Hiragana and Katakana (incl. halfwidth).

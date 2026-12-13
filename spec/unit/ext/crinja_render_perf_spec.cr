@@ -169,6 +169,31 @@ describe "ext/crinja_render_perf" do
       env.__for_fragment_cache.size.should eq(2)
     end
 
+    it "reuses only the matching section, loop and escape mode across omissions" do
+      env = Hwaro::Content::Processors::TemplateEngine.new(true).env
+      template = env.from_string("{% for p in pages %}[{{ p.title }}]{% endfor %}")
+      other = env.from_string("{% for p in pages %}({{ p.title }}){% endfor %}")
+      source = ["<A>", "한글 & B", "C"].map { |title| Crinja::Value.new({"title" => title}) }
+      bindings = ->(pages : Array(Crinja::Value), omitted : Int32) do
+        items = pages.dup
+        items.delete_at(omitted)
+        env.__section_pages = Crinja::SectionPages.new(items, pages, omitted)
+        {"pages" => Crinja::Value.new(items)}
+      end
+
+      template.render(bindings.call(source, 0)).should eq("[한글 &amp; B][C]")
+      template.render(bindings.call(source, 1)).should eq("[&lt;A&gt;][C]")
+      template.render(bindings.call(source, 2)).should eq("[&lt;A&gt;][한글 &amp; B]")
+      template.render_entry(bindings.call(source, 2), html: false).should eq("[<A>][한글 & B]")
+      template.render(bindings.call(source, 2)).should eq("[&lt;A&gt;][한글 &amp; B]")
+      other.render(bindings.call(source, 1)).should eq("(&lt;A&gt;)(C)")
+      other.render(bindings.call(source.reverse, 1)).should eq("(C)(&lt;A&gt;)")
+      env.__for_fragment_cache.should be_empty
+
+      # A different array rendered in the same context is not section.pages.
+      other.render({"pages" => Crinja::Value.new(source)}).should eq("(&lt;A&gt;)(한글 &amp; B)(C)")
+    end
+
     it "falls back without duplicating earlier rows for missing and non-string fields" do
       template = Crinja.new.from_string("{% for p in pages %}[{{ p.title }}]{% endfor %}")
       a = Crinja::Value.new({"title" => "A"})
