@@ -67,6 +67,11 @@ hwaro tool check-links --ignore-url twitter.com --allow-status 403,429
 7. 내부 링크의 `#fragment`를 빌드된 HTML과 대조 ([앵커](#앵커) 참고)
 8. 깨졌거나 접근할 수 없는 링크 보고
 
+`[guide][docs]` 같은 참조 링크는 처음 정의한 대상을 검사합니다.
+`[docs]: manual.pdf`처럼 상대 경로도 지원합니다. 백슬래시로 이스케이프한
+인라인 링크는 건너뛰며, 마크다운 링크 대상과 HTML 속성의 `&amp;` 같은
+문자 참조는 디코딩해서 검사합니다.
+
 HTML에서는 `<a>`의 `href`와 `<img>`, `<source>`의 `src` 및 `srcset`을 검사합니다.
 `srcset`의 각 후보는 URL에 포함된 쉼표까지 보존해 검사합니다. HTTP와 HTTPS
 스킴은 대소문자를 구분하지 않습니다.

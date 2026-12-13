@@ -18,12 +18,11 @@ module Hwaro
           # via skip_internal?, so without this pass they were never checked.
           private def find_external_links(dir : String) : Array(Link)
             links = [] of Link
-            link_regex = /!?\[[^\]]*?\]\(#{LINK_DEST.source}\)/
 
             markdown_files(dir).each do |file|
               content = readable_markdown(file) || next
-              content.scan(link_regex) do |match|
-                url = normalize_external_url(markdown_link_target(match[1])) || next
+              scan_inline_links(content) do |target, _|
+                url = normalize_external_url(target) || next
                 links << Link.new(file: file, url: url, kind: :external)
               end
               scan_reference_definitions(content) do |raw|
@@ -32,7 +31,7 @@ module Hwaro
               end
               # Inline-link and definition destinations may be written in
               # angle brackets too; those were already collected above.
-              autolink_text(content.gsub(link_regex, "").gsub(REFERENCE_DEFINITION_RE, "")).scan(AUTOLINK_RE) do |match|
+              autolink_text(content.gsub(INLINE_LINK_RE, "").gsub(REFERENCE_DEFINITION_RE, "")).scan(AUTOLINK_RE) do |match|
                 # The scheme is case-insensitive (`<HTTPS://…>` is a link);
                 # the HTTP client only speaks the lowercase form.
                 links << Link.new(file: file, url: "#{match[2].downcase}#{match[3]}", kind: :external)
@@ -104,6 +103,24 @@ module Hwaro
           # stack limit reached" on a ~60 KB data-URI image.
           LINK_DEST = /((?:[^()]++|\([^()]*+\))*+)/
 
+          # An odd number of backslashes escapes the opener. Consume pairs
+          # only, as for autolinks, and classify the image marker in one pass.
+          INLINE_LINK_RE = /(?<!\\)(?:\\\\)*+(!?)\[((?:[^\[\]]++|\[[^\[\]]*+\])*+)\]\(#{LINK_DEST.source}\)/
+
+          private def scan_inline_links(content : String, &)
+            content.scan(INLINE_LINK_RE) do |match|
+              kind = match[1] == "!" ? :image : :internal
+              yield markdown_link_target(match[3]), kind
+
+              # A linked image has two destinations. The outer match spans
+              # the whole label, so scan that label for the image itself.
+              next unless kind == :internal && match[2].includes?("![")
+              match[2].scan(INLINE_LINK_RE) do |image|
+                yield markdown_link_target(image[3]), :image if image[1] == "!"
+              end
+            end
+          end
+
           # Normalize a Markdown link/image destination to a bare URL.
           #
           # CommonMark allows an optional title after the destination
@@ -120,11 +137,12 @@ module Hwaro
           # Keep queries and fragments for external checks and anchor tracking.
           private def markdown_link_target(raw : String) : String
             stripped = raw.strip
-            if stripped.starts_with?('<') && (close = stripped.index('>'))
-              stripped[1...close]
-            else
-              stripped.split(/\s/, 2).first
-            end
+            destination = if stripped.starts_with?('<') && (close = stripped.index('>'))
+                            stripped[1...close]
+                          else
+                            stripped.split(/\s/, 2).first
+                          end
+            Markd::Utils.decode_entities_string(destination)
           end
 
           private def internal_link_path(target : String) : String
@@ -142,27 +160,23 @@ module Hwaro
 
           private def find_internal_links(dir : String) : Array(Link)
             links = [] of Link
-            link_re = /(?<!!)\[([^\]]*)\]\(#{LINK_DEST.source}\)/
-            image_re = /!\[([^\]]*)\]\(#{LINK_DEST.source}\)/
-
             markdown_files(dir).each do |file|
               content = readable_markdown(file) || next
 
-              # Regular links (exclude images by using negative lookbehind)
-              content.scan(link_re) do |match|
-                target = markdown_link_target(match[2])
+              # Preserve the report order (links, then images).
+              images = [] of Link
+              scan_inline_links(content) do |target, kind|
                 url = internal_link_path(target)
-                note_anchor_link(file, target, url)
-                next if skip_internal?(url)
-                links << Link.new(file: file, url: url, kind: :internal)
+                if kind == :image
+                  next if skip_internal?(url, allow_fragment: false)
+                  images << Link.new(file: file, url: url, kind: :image)
+                else
+                  note_anchor_link(file, target, url)
+                  next if skip_internal?(url)
+                  links << Link.new(file: file, url: url, kind: :internal)
+                end
               end
-
-              # Image links
-              content.scan(image_re) do |match|
-                url = internal_link_path(markdown_link_target(match[2]))
-                next if skip_internal?(url, allow_fragment: false)
-                links << Link.new(file: file, url: url, kind: :image)
-              end
+              links.concat(images)
 
               # Reference-style links (`[text][id]` + `[id]: /target/`) and
               # raw HTML anchors/images. Both render as real links, so a page
@@ -203,7 +217,8 @@ module Hwaro
                 attribute = attr[1].downcase
                 next unless anchor ? attribute == "href" : attribute.in?("src", "srcset")
                 next unless seen.add?(attribute)
-                value = attr[2]? || attr[3]? || attr[4]? || next
+                raw = attr[2]? || attr[3]? || attr[4]? || next
+                value = HTML.unescape(raw)
 
                 if attribute == "srcset"
                   Utils::TextUtils.srcset_url_spans(value).each do |start, stop|
@@ -222,20 +237,10 @@ module Hwaro
 
           # A Markdown link reference definition (`[id]: /target/ "title"`).
           #
-          # Three guards keep this from inventing links: footnote definitions
-          # (`[^1]: …`) are skipped, the destination must look like a URL or
-          # path, and — decisively — the label must actually be USED somewhere
-          # in the document. Shape alone is not enough: the ordinary prose line
-          #
-          #     [Note]: /usr/bin is where the binary lives on most systems
-          #
-          # has a path-shaped first token and was reported as a dead link.
-          # CommonMark only treats such a line as a definition when a matching
-          # reference exists, so requiring one removes the whole false-positive
-          # class rather than blacklisting shapes.
-          # An angle-bracket destination may contain spaces (`</my page.md>`).
-          # `\S+` stops at the first space, so that destination was never checked.
-          REFERENCE_DEFINITION_RE = /^ {0,3}\[([^\]\n]+)\]:[ \t]*(<[^>\n]*>|\S+)/m
+          # Require a complete definition, allowing an optional title. A
+          # relative filename needs no "./" prefix, but trailing prose such
+          # as "[Note]: /usr/bin is a directory" is not a link definition.
+          REFERENCE_DEFINITION_RE = /^ {0,3}\[([^\]\n]+)\]:[ \t]*(<[^>\n]*+>|[^\s<]\S*+)(?:[ \t]+(?:"[^"\n]*+"|'[^'\n]*+'|\([^)\n]*+\)))?[ \t]*\r?$/m
 
           # `[text][label]`, `[label][]`, and the shortcut form `[label]` — the
           # last excluding anything followed by `(`, `[` or `:`, which is an
@@ -259,18 +264,9 @@ module Hwaro
             content.scan(REFERENCE_DEFINITION_RE) do |match|
               label = match[1]
               next if label.starts_with?('^')
-              next unless used.includes?(label.strip.downcase)
-              raw = match[2]
-              dest = raw
-              if raw.starts_with?('<') && raw.ends_with?('>')
-                dest = raw[1..-2]
-              end
-              next unless dest.starts_with?('#') || dest.starts_with?('/') || dest.starts_with?("./") ||
-                          dest.starts_with?("../") || dest.starts_with?("@/") ||
-                          dest =~ /\A[a-z][a-z0-9+.\-]*:/i
-              # Keep the brackets. `markdown_link_target` unwraps them after
-              # the title, so a space inside survives.
-              yield raw
+              # The renderer uses the first definition for each label.
+              next unless used.delete(label.strip.downcase)
+              yield match[2]
             end
           end
         end
