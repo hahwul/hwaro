@@ -735,3 +735,21 @@ describe "cache: parent section listings follow child section edits" do
     end
   end
 end
+
+describe "Cache: damaged page outputs" do
+  it "repairs a truncated page, alternate format or alias independently" do
+    build_site(
+      CACHE_CONFIG + "\n[outputs]\npage = [\"json\"]",
+      content_files: {"page.md" => "+++\ntitle = \"Hello\"\naliases = [\"/old/\"]\n+++\nBody"},
+      template_files: {"page.html" => "{{ content }}", "page.json.jinja" => %({"key":"abc"})},
+      cache: true,
+    ) do
+      %w[public/page/index.html public/page/index.json public/old/index.html].each do |path|
+        original = File.read(path)
+        File.write(path, original.byte_slice(0, 3))
+        cached_build
+        File.read(path).should eq(original)
+      end
+    end
+  end
+end

@@ -58,7 +58,7 @@ Each cached entry tracks:
 - **File modification time (mtime) and size** — fast first check
 - **Content checksum (MD5)** — verifies actual change when mtime differs, catching false positives from file touches
 
-For a regular file with a settled timestamp, matching mtime and size let Hwaro skip the content check. When either differs, Hwaro computes and compares the content hash to confirm the change is real. A page is also re-rendered when its HTML, an alternate format, an alias stub, or a pagination file is missing or has been replaced by a directory. If that directory contains unrelated files, the cached build reports a path conflict and preserves those files.
+For a regular file with a settled timestamp, matching mtime and size let Hwaro skip the content check. When either differs, Hwaro computes and compares the content hash to confirm the change is real. A page is also re-rendered when its HTML, an alternate format, an alias stub, or a pagination file is missing, has changed size, or has been replaced by a directory. If that directory contains unrelated files, the cached build reports a path conflict and preserves those files.
 
 For symlinked Markdown, static files, and page-bundle assets, Hwaro checks the contents even when the target's mtime and size match the previous build.
 
