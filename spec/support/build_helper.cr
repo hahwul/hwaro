@@ -93,3 +93,15 @@ BASIC_CONFIG = <<-TOML
   title = "Test Site"
   base_url = "http://localhost"
   TOML
+
+# Change only the timestamp: changing the output size itself invalidates
+# a cache hit. A rewrite replaces this old timestamp even on coarse clocks.
+OUTPUT_MARKER_TIME = Time.utc(2020, 1, 1)
+
+def mark_cached_output(path : String)
+  File.touch(path, OUTPUT_MARKER_TIME)
+end
+
+def expect_cached_output(path : String)
+  File.info(path).modification_time.should eq(OUTPUT_MARKER_TIME)
+end

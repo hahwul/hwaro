@@ -223,7 +223,7 @@ module Hwaro::Core::Build::Phases::Write
       content = File.read(source_path)
       error = nil
       begin
-        content = JSON.parse(content).to_json if ext == ".json"
+        content = minify_raw_json(content) if ext == ".json"
         content = Content::Processors::Xml.minify(content) if ext == ".xml"
       rescue ex : JSON::ParseException
         error = "JSON parsing failed: #{ex.message}"
@@ -248,6 +248,21 @@ module Hwaro::Core::Build::Phases::Write
     end
 
     output_path
+  end
+
+  # JSON::Any rounds decimals through Float64. The pull parser writes
+  # the original number tokens, including integers beyond Int64.
+  private def minify_raw_json(content : String) : String
+    parser = JSON::PullParser.new(content)
+    unless parser.kind.begin_array? || parser.kind.begin_object?
+      # A scalar has no internal formatting. Validate the whole input
+      # so trailing garbage still falls back to a verbatim copy.
+      JSON.parse(content)
+      return content.strip
+    end
+    result = parser.read_raw
+    parser.raise("Trailing data") unless parser.kind.eof?
+    result
   end
 
   # Parents of planned bundle assets. A raw file can share an asset's own

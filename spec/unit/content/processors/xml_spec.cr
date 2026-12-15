@@ -218,3 +218,15 @@ describe Hwaro::Content::Processors::Xml do
     end
   end
 end
+
+describe Hwaro::Content::Processors::Xml do
+  it "leaves processing instruction data intact, including embedded markup" do
+    xml = "<root><?custom a   b > <example>  \n  <x/>?></root>"
+    Hwaro::Content::Processors::Xml.minify(xml).should eq(xml)
+  end
+
+  it "ignores xml:space text inside another attribute" do
+    xml = %(<doc note="use xml:space='default'" xml:space="preserve">\n  <a/>\n  <b/>\n</doc>)
+    Hwaro::Content::Processors::Xml.minify(xml).should eq(xml)
+  end
+end

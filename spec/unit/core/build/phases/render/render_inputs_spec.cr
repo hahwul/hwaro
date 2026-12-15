@@ -1,4 +1,4 @@
-require "../../../../../spec_helper"
+require "../../../../../support/build_helper"
 require "../../../../../../src/core/build/builder"
 require "../../../../../../src/content/hooks"
 require "../../../../../../src/ext/stb_bindings"
@@ -21,16 +21,6 @@ end
 
 private def integrity_in(html : String) : String
   html.match!(/integrity="(sha384-[^"]+)"/)[1]
-end
-
-# A cached page is not rewritten, so a marker appended to its output survives
-# a warm build exactly when the page was served from the cache.
-private def mark_outputs(paths : Array(String))
-  paths.each { |path| File.write(path, File.read(path) + "<!--cached-->") }
-end
-
-private def cached?(path : String) : Bool
-  File.read(path).ends_with?("<!--cached-->")
 end
 
 private def with_render_inputs_site(config_extra : String, head : String, &)
@@ -217,7 +207,7 @@ describe "warm --cache builds and template inputs outside the tracked files" do
       File.touch("static/img.png", Time.utc - 1.hour)
       render_inputs_build
       render_inputs_build
-      mark_outputs(["public/a/index.html"])
+      mark_cached_output("public/a/index.html")
       posix_only!("chmod can't make a file unreadable on Windows")
       File.chmod("static/img.png", 0o000)
       begin
@@ -226,7 +216,7 @@ describe "warm --cache builds and template inputs outside the tracked files" do
       ensure
         File.chmod("static/img.png", 0o644)
       end
-      cached?("public/a/index.html").should be_true
+      expect_cached_output("public/a/index.html")
     end
   end
 
@@ -237,11 +227,11 @@ describe "warm --cache builds and template inputs outside the tracked files" do
       write_solid_png("static/img.png", 900, 30, 255_u8, 0_u8, 0_u8)
       render_inputs_build
       render_inputs_build
-      mark_outputs(["public/a/index.html"])
+      mark_cached_output("public/a/index.html")
       # A fresh checkout: new mtime, same bytes.
       File.touch("static/img.png", Time.utc + 5.seconds)
       render_inputs_build
-      cached?("public/a/index.html").should be_true
+      expect_cached_output("public/a/index.html")
     end
   end
 
@@ -300,10 +290,11 @@ describe "warm --cache builds and template inputs outside the tracked files" do
         File.write("extdata/x.json", %({"v":"v"}))
         render_inputs_build
         render_inputs_build
-        mark_outputs(["public/a/index.html", "public/b/index.html"])
+        mark_cached_output("public/a/index.html")
+        mark_cached_output("public/b/index.html")
         render_inputs_build
-        cached?("public/a/index.html").should be_true
-        cached?("public/b/index.html").should be_true
+        expect_cached_output("public/a/index.html")
+        expect_cached_output("public/b/index.html")
       end
     ensure
       ENV.delete(name)

@@ -1,4 +1,4 @@
-require "../../../../spec_helper"
+require "../../../../support/build_helper"
 require "../../../../../src/core/build/builder"
 require "../../../../../src/content/hooks"
 
@@ -1076,9 +1076,9 @@ describe "Builder#render_deferred" do
 
         session.call
         File.read("public/old/index.html").should eq("/og-images/mid.svg")
-        File.write("public/old/index.html", "untouched")
+        mark_cached_output("public/old/index.html")
         session.call
-        File.read("public/old/index.html").should eq("untouched")
+        expect_cached_output("public/old/index.html")
       end
     end
   end

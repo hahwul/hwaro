@@ -350,10 +350,11 @@ The build output is identical. Streaming only affects memory usage during the bu
 The minify flag shrinks generated files while keeping them visually identical to the un-minified output:
 
 - **HTML**: Removes comments (preserves conditional comments, SSI directives, `<!-- more -->`), strips trailing whitespace, collapses intra-tag whitespace (runs between attributes shrink to one space, quoted attribute values stay untouched), and collapses inter-tag whitespace by neighbour classification. If either neighbour is a block-level element the whitespace is stripped entirely (browsers collapse whitespace at the start, end, or between block siblings anyway); only when *both* neighbours are inline is a single space kept so the visible gap of `<a>x</a> <a>y</a>` is preserved. Elements that render nothing (`<script>`, `<style>`, `<noscript>`, `<meta>`, `<link>`, `<base>`, `<source>`, `<track>`) are neither: the space beside one is kept while it separates inline content (a run of them between two words keeps the gap between the words), and is otherwise dropped, as in the run of tags in `<head>`.
-- **JSON**: Removes whitespace and newlines for compact output.
-- **XML**: Removes whitespace between tags for smaller file sizes.
+- **JSON**: Removes formatting whitespace from raw JSON files and preserves numeric precision.
+- **XML**: Removes indentation between child elements while preserving mixed content, processing instructions, and whitespace under `xml:space="preserve"`.
 
-Whitespace-sensitive elements (`<pre>`, `<code>`, `<textarea>`, `<script>`, `<style>`, `<svg>`, `<math>`, `<noscript>`) are extracted before any whitespace pass and restored verbatim, so their contents are never touched.
+Whitespace-sensitive elements (`<pre>`, `<code>`, `<textarea>`, `<script>`, `<style>`, `<svg>`, `<math>`, `<noscript>`, `<title>`, `<iframe>`) are extracted before any whitespace pass and restored verbatim, so their contents are never touched.
+Hwaro matches nested elements through the outer closing tag and ignores closing tags inside quoted attributes, raw text, and CDATA.
 Tag-shaped text inside ordinary HTML comments is treated as comment text when locating these elements.
 
 For more aggressive output shrinking (attribute quoting, entity collapsing, etc.) post-process `public/` with a dedicated tool such as `html-minifier-terser` or `minify-html`.

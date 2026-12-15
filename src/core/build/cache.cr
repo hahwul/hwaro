@@ -30,6 +30,10 @@ module Hwaro
         property size : Int64
         property hash : String
         property output_path : String
+
+        # Primary output, alternate formats, then derived files in path-list
+        # order. Sizes travel with the entry when its paths are reanchored.
+        property output_sizes : Array(Int64)
         @[JSON::Field(key: "template_hash", emit_null: false)]
         property template_hash : String
 
@@ -111,6 +115,7 @@ module Hwaro
           @git_hash : String = "",
           @derived_paths : Array(String) = [] of String,
           @relations_hash : String = "",
+          @output_sizes : Array(Int64) = [] of Int64,
         )
         end
 
@@ -121,6 +126,7 @@ module Hwaro
           size = -1_i64
           hash = ""
           output_path = ""
+          output_sizes = [] of Int64
           template_hash = ""
           config_hash = ""
           cascade_hash = ""
@@ -143,6 +149,8 @@ module Hwaro
             when "assets_hash"    then assets_hash = pull.read_string
             when "git_hash"       then git_hash = pull.read_string
             when "relations_hash" then relations_hash = pull.read_string
+            when "output_sizes"
+              pull.read_array { output_sizes << pull.read_int }
             when "output_paths"
               output_paths = [] of String
               pull.read_array { output_paths << pull.read_string }
@@ -156,7 +164,7 @@ module Hwaro
           new(path: path, mtime: mtime, hash: hash, output_path: output_path, size: size,
             template_hash: template_hash, config_hash: config_hash, cascade_hash: cascade_hash,
             output_paths: output_paths, assets_hash: assets_hash, git_hash: git_hash,
-            derived_paths: derived_paths, relations_hash: relations_hash)
+            derived_paths: derived_paths, relations_hash: relations_hash, output_sizes: output_sizes)
         end
       end
 
@@ -317,6 +325,7 @@ module Hwaro
         end
 
         @entries : Hash(String, CacheEntry)
+        @rendered_paths = Set(String).new
         @enabled : Bool
         @cache_path : String
         @metadata : CacheMetadata
@@ -622,6 +631,11 @@ module Hwaro
           @metadata.section_set_hash = section_set
         end
 
+        private def output_matches?(path : String, size : Int64?) : Bool
+          info = File.info?(path)
+          !!(info && info.file? && (size.nil? || info.size == size))
+        end
+
         # Check if a file has changed since last build.
         # `template_hash` is the page's template closure fingerprint; nil
         # skips the comparison (non-page entries, or dependency tracking off).
@@ -632,30 +646,25 @@ module Hwaro
           return true unless @enabled
           return true unless File.exists?(file_path)
 
-          entry = @mutex.synchronize { @entries[file_path]? }
+          entry, pending = @mutex.synchronize { {@entries[file_path]?, @rendered_paths.includes?(file_path)} }
           return true unless entry
 
-          # A directory at an expected file path is missing output too.
-          if !output_path.empty? && !File.file?(output_path)
-            return true
+          # Use the same stat that detects missing files to catch truncation.
+          # Legacy entries have no sizes and re-render once. Compare against
+          # this checkout's paths, since the cache can move with the project.
+          sizes = entry.output_sizes
+          # Source-only lookups have no output to verify, even for a
+          # legacy entry with no size metadata.
+          unless pending || (output_path.empty? && extra_outputs.empty? && entry.derived_paths.empty?)
+            return true if sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
           end
-
-          # NOTE: the output-directory switch is detected ONCE, by comparing
-          # `CacheMetadata#output_dir` in `set_global_checksums`, not per entry.
-          # Comparing the persisted per-entry path here invalidated every entry
-          # whenever the workspace moved (CI restoring `.hwaro_cache.json` under
-          # a different checkout path, Docker vs native, a renamed project dir),
-          # because those paths are stored absolute.
-
-          return true if extra_outputs.any? { |p| !File.file?(p) }
-
-          # Alias redirect stubs and `/page/N/` pagination pages are written
-          # only by this page's render, so a deleted one (`rm -rf
-          # public/posts/page/2`, a deploy step that cleaned `old/`) never came
-          # back: every warm build saw the page itself as up to date. Only
-          # files the render actually wrote are recorded, so a path missing
-          # here was removed by someone else.
-          return true if entry.derived_paths.any? { |p| !File.file?(p) }
+          return true unless output_path.empty? || output_matches?(output_path, sizes[0]?)
+          extra_outputs.each_with_index do |path, i|
+            return true unless output_matches?(path, sizes[i + 1]?)
+          end
+          entry.derived_paths.each_with_index do |path, i|
+            return true unless output_matches?(path, sizes[1 + entry.output_paths.size + i]?)
+          end
 
           # A parent section's [cascade] changed what this page inherits —
           # the source file is unchanged but the rendered output isn't.
@@ -878,6 +887,7 @@ module Hwaro
                  existing.output_paths == output_paths && existing.assets_hash == assets_hash &&
                  existing.git_hash == git_hash && existing.derived_paths == derived_paths &&
                  existing.relations_hash == relations_hash
+                @rendered_paths << file_path
                 return
               end
             end
@@ -920,6 +930,7 @@ module Hwaro
               end
             end
             @entries[file_path] = entry
+            @rendered_paths << file_path
             @dirty = true
           end
         end
@@ -966,6 +977,7 @@ module Hwaro
             @orphaned_outputs.concat(entry.derived_paths)
           end
           @entries.clear
+          @rendered_paths.clear
         end
 
         # Output files recorded by the remaining entries. Before Finalize,
@@ -984,6 +996,23 @@ module Hwaro
           files
         end
 
+        # AMP, CSP and the 404 template can rewrite a page or alias after
+        # render. Measure only freshly rendered entries, after all writers
+        # finish, so a cache hit never legitimizes a damaged file.
+        private def record_output_sizes : Nil
+          @rendered_paths.each do |path|
+            next unless entry = @entries[path]?
+            sizes = [entry.output_path.empty? ? -1_i64 : (File.info?(entry.output_path).try(&.size) || -1_i64)]
+            entry.output_paths.each { |file| sizes << (File.info?(file).try(&.size) || -1_i64) }
+            entry.derived_paths.each { |file| sizes << (File.info?(file).try(&.size) || -1_i64) }
+            next if entry.output_sizes == sizes
+            entry.output_sizes = sizes
+            @entries[path] = entry
+            @dirty = true
+          end
+          @rendered_paths.clear
+        end
+
         # Save cache to disk using atomic write (temp file + rename)
         # to prevent corruption from partial writes (e.g. disk full, crash).
         # No-op when nothing changed since load — a warm all-hits build
@@ -991,6 +1020,7 @@ module Hwaro
         def save
           return unless @enabled
           @mutex.synchronize do
+            record_output_sizes
             racy_copies = @copies_to_verify.to_a.sort!
             if racy_copies != @metadata.racy_copies
               @metadata.racy_copies = racy_copies

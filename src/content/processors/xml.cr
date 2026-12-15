@@ -18,9 +18,10 @@ module Hwaro
         # XML's `S` (space, tab, CR, LF), not `\s`: Crystal compiles patterns
         # with PCRE2's UCP flag, where `\s` also matches U+00A0, and a
         # no-break space between two tags is character data, not indentation.
-        private INDENT_RE    = /\A[ \t\r\n]*\n[ \t\r\n]*\z/
-        private XML_WS       = " \t\r\n"
-        private XML_SPACE_RE = /\sxml:space\s*=\s*["'](preserve|default)["']/
+        private INDENT_RE = /\A[ \t\r\n]*\n[ \t\r\n]*\z/
+        private XML_WS    = " \t\r\n"
+        # Skip complete quoted values before looking for the attribute name.
+        private XML_SPACE_RE = /(?:"[^"]*"|'[^']*')(*SKIP)(*F)|[ \t\r\n]xml:space[ \t\r\n]*=[ \t\r\n]*["'](preserve|default)["']/
 
         # Simple XML minification - removes excess whitespace.
         #
@@ -47,7 +48,9 @@ module Hwaro
           result = String.build(work.bytesize) do |io|
             tokens.each_with_index do |token, i|
               next if removable.includes?(i)
-              if token.starts_with?('<')
+              if token.starts_with?("<?")
+                io << token
+              elsif token.starts_with?('<')
                 # Collapse whitespace runs only BETWEEN attributes; leave
                 # whitespace inside quoted attribute values intact (e.g.
                 # `title="a    b"`), otherwise the minifier silently corrupts
@@ -97,6 +100,11 @@ module Hwaro
         # unbalanced quote falls back to the first `>`, so malformed input
         # never swallows the rest of the document.
         private def tag_end(work : String, pos : Int32) : Int32?
+          # Processing instruction data is opaque up to ?>, even when
+          # it contains quotes or markup.
+          if work.to_slice[pos + 1]? == '?'.ord
+            return work.byte_index("?>", pos + 2).try { |stop| stop + 1 }
+          end
           quote = 0_u8
           i = pos + 1
           size = work.bytesize
