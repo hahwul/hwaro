@@ -653,7 +653,11 @@ module Hwaro
           # Legacy entries have no sizes and re-render once. Compare against
           # this checkout's paths, since the cache can move with the project.
           sizes = entry.output_sizes
-          return true if !pending && sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
+          # Source-only lookups have no output to verify, even for a
+          # legacy entry with no size metadata.
+          unless pending || (output_path.empty? && extra_outputs.empty? && entry.derived_paths.empty?)
+            return true if sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
+          end
           return true unless output_path.empty? || output_matches?(output_path, sizes[0]?)
           extra_outputs.each_with_index do |path, i|
             return true unless output_matches?(path, sizes[i + 1]?)
