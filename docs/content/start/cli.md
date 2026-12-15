@@ -353,7 +353,8 @@ The minify flag shrinks generated files while keeping them visually identical to
 - **JSON**: Removes whitespace and newlines for compact output.
 - **XML**: Removes indentation between child elements while preserving mixed content, processing instructions, and whitespace under `xml:space="preserve"`.
 
-Whitespace-sensitive elements (`<pre>`, `<code>`, `<textarea>`, `<script>`, `<style>`, `<svg>`, `<math>`, `<noscript>`) are extracted before any whitespace pass and restored verbatim, so their contents are never touched.
+Whitespace-sensitive elements (`<pre>`, `<code>`, `<textarea>`, `<script>`, `<style>`, `<svg>`, `<math>`, `<noscript>`, `<title>`, `<iframe>`) are extracted before any whitespace pass and restored verbatim, so their contents are never touched.
+Hwaro matches nested elements through the outer closing tag and ignores closing tags inside quoted attributes, raw text, and CDATA.
 Tag-shaped text inside ordinary HTML comments is treated as comment text when locating these elements.
 
 For more aggressive output shrinking (attribute quoting, entity collapsing, etc.) post-process `public/` with a dedicated tool such as `html-minifier-terser` or `minify-html`.

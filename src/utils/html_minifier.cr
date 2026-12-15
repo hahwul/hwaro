@@ -78,55 +78,26 @@ module Hwaro
       # placeholders before any whitespace pass and restored afterward.
       # `code` is included because inline-code snippets often carry
       # whitespace that authors expect to ship unchanged.
-      PROTECTED_TAGS = %w[pre textarea style script code svg math noscript]
+      PROTECTED_TAGS = %w[pre textarea style script code svg math noscript title iframe xmp noembed noframes]
 
       # Classification of protected tags by default HTML display so
       # the inter-token whitespace pass can treat sealed blocks as if
       # they were their original tag.
-      PROTECTED_INLINE = Set{"code", "svg", "math", "textarea"}
+      PROTECTED_INLINE = Set{"code", "svg", "math", "textarea", "iframe"}
 
       # Protected tags that render nothing (display:none; `noscript` while
       # scripting is on). They take no part in whitespace collapsing, so
       # the space beside one still separates the inline content around
       # it: `<b>a</b> <script>…</script> <b>c</b>` renders "a c", and
       # treating the script as block deleted that gap ("ac").
-      PROTECTED_HIDDEN = Set{"script", "style", "noscript"}
+      PROTECTED_HIDDEN = Set{"script", "style", "noscript", "noembed", "noframes"}
 
-      # One extraction pattern for every protected tag. The backreference
-      # pairs each open tag with a close tag of the same name, and a single
-      # left-to-right gsub takes the blocks in document order: the first
-      # protected element to open wins, so the body of a `<script>` or
-      # `<style>` is never searched for another protected tag. One pass per
-      # tag (pre, textarea, style, script, …) did not have that property —
-      # a `'<pre'` string inside a script was paired with the next real
-      # `</pre>` further down the page, the script's own `</script>` went
-      # into that block, and the script source before the string was left
-      # to the whitespace passes (a template literal lost its blank lines).
-      #
-      # `(?![\w-])`, not `\b`: a custom element such as `<pre-view>` or
-      # `<math-field>` is not the protected tag, and `\b` matched it and
-      # sealed everything up to the next real `</pre>` as one block.
-      private PROTECTED_BLOCK = Regex.new(
-        "<(#{PROTECTED_TAGS.join('|')})(?![\\w-])[^>]*>.*?</\\1\\s*>",
-        Regex::Options::IGNORE_CASE | Regex::Options::MULTILINE
-      )
-
-      # Only protected tag candidates inside removable HTML comments are
-      # masked. Preserve the original bytes when a containing block is saved.
-      private COMMENT_PROTECTED_TAG = Regex.new(
-        "</?(?:#{PROTECTED_TAGS.join('|')})(?![\\w-])",
-        Regex::Options::IGNORE_CASE
-      )
-      private COMMENT_TAG_LT = "\x00HW_HTML_COMMENT_LT\x00"
-
-      # These bodies are opaque to the comment scan. In particular, SVG or
-      # MathML can contain XML comments and CDATA, and a script string can
-      # contain `<!--` without opening an HTML comment.
-      private COMMENT_CONTEXT_CLOSERS = %w[script style textarea title iframe xmp noembed noframes noscript svg math].to_h do |name|
-        {name, Regex.new("</#{name}\\s*>", Regex::Options::IGNORE_CASE)}
+      # Only a matching end tag is markup in raw text or RCDATA.
+      private RAW_CLOSERS = %w[script style textarea title iframe xmp noembed noframes noscript].to_h do |name|
+        {name, Regex.new("</#{name}[ \\t\\r\\n\\f]*>", Regex::Options::IGNORE_CASE)}
       end
-      private COMMENT_CONTEXT_OPEN = Regex.new(
-        "<(#{(COMMENT_CONTEXT_CLOSERS.keys + ["plaintext"]).join('|')})(?=[ \\t\\r\\n\\f/>])",
+      private PROTECTED_TAG = Regex.new(
+        "</?(#{PROTECTED_TAGS.join('|')})(?=[ \\t\\r\\n\\f/>])",
         Regex::Options::IGNORE_CASE
       )
 
@@ -233,93 +204,81 @@ module Hwaro
         result.strip
       end
 
-      # Extract whitespace-sensitive elements into placeholders, in
-      # document order (see PROTECTED_BLOCK).
+      # Walk complete tags so a quoted attribute, comment or raw-text
+      # body cannot close an enclosing block. Only the outer name needs a
+      # depth counter: we save the entire subtree in a single placeholder.
       private def protect_sensitive_blocks(html : String, preserves : Array(String), opts : Regex::MatchOptions) : String
-        result = mask_comment_tag_candidates(html, opts)
-        masked = !result.same?(html)
-        result = result.gsub(PROTECTED_BLOCK, options: opts) do |match, m|
-          # `:fold`, so a LONG S `<ſcript>` is the script it matched as.
-          tag = m[1].downcase(:fold)
-          prefix = if PROTECTED_INLINE.includes?(tag)
+        bytes = html.to_slice
+        n = bytes.size
+        anchored = opts | Regex::MatchOptions::ANCHORED
+        cursor = copied = block_start = depth = 0
+        outer = ""
+        output : String::Builder? = nil
+        loop do
+          break unless start = bytes.index('<'.ord.to_u8, cursor)
+          cursor = start + 1
+          break if cursor >= n
+          if prefix_at?(bytes, start, "<!--")
+            stop = comment_end(bytes, start + 4, n)
+            break if stop < 0
+            # Conditional comments may themselves contain protected HTML.
+            cursor = stop unless depth == 0 && kept_comment?(bytes, start + 4, stop - 3)
+            next
+          end
+          if depth > 0 && prefix_at?(bytes, start, "<![CDATA[")
+            stop = ByteScan.byte_index(html, "]]>", start + 9)
+            break unless stop
+            cursor = stop + 3
+            next
+          end
+          next unless tag_start_byte?(bytes[cursor]) || bytes[cursor] >= 0x80
+          tag_end = find_tag_end(bytes, start, n)
+          break if tag_end < 0
+          cursor = tag_end + 1
+          next unless tag = PROTECTED_TAG.match_at_byte_index(html, start, anchored)
+          name = tag[1].downcase(:fold)
+          if bytes[start + 1] == '/'.ord
+            next unless depth > 0 && name == outer
+            depth -= 1
+            next unless depth == 0
+          else
+            foreign = {"svg", "math"}.includes?(name) || {"svg", "math"}.includes?(outer)
+            if foreign && bytes[tag_end - 1] == '/'.ord && foreign_self_closing?(bytes, tag.byte_end, tag_end - 1)
+              next
+            end
+            if !foreign && (closer = RAW_CLOSERS[name]?)
+              closing = closer.match_at_byte_index(html, cursor, opts)
+              break unless closing
+              cursor = closing.byte_end
+              next if depth > 0
+              block_start = start
+            else
+              if depth == 0
+                outer = name
+                block_start = start
+              end
+              depth += 1 if outer == name
+              next
+            end
+          end
+
+          prefix = if PROTECTED_INLINE.includes?(name)
                      PRESERVE_PREFIX_INLINE
-                   elsif PROTECTED_HIDDEN.includes?(tag)
+                   elsif PROTECTED_HIDDEN.includes?(name)
                      PRESERVE_PREFIX_HIDDEN
                    else
                      PRESERVE_PREFIX_BLOCK
                    end
-          idx = preserves.size
-          preserves << (masked ? match.gsub(COMMENT_TAG_LT, "<") : match)
-          "#{prefix}#{idx}#{PRESERVE_SUFFIX}"
-        end
-        masked ? result.gsub(COMMENT_TAG_LT, "<") : result
-      end
-
-      # A tag in a comment can pair with a real tag outside it. Mask only
-      # those candidate delimiters before the existing block extraction, so a
-      # later comment pass never sees a comment split across a placeholder.
-      private def mask_comment_tag_candidates(html : String, opts : Regex::MatchOptions) : String
-        bytes = html.to_slice
-        return html unless possible_comment_tag_candidate?(html, bytes, opts)
-
-        n = bytes.size
-        anchored = opts | Regex::MatchOptions::ANCHORED
-        cursor = 0
-        copied = 0
-        output : String::Builder? = nil
-        while start = bytes.index('<'.ord.to_u8, cursor)
-          cursor = start + 1
-          if prefix_at?(bytes, start, "<!--")
-            from = start + 4
-            stop = comment_end(bytes, from, n)
-            break if stop < 0
-            cursor = stop
-            body_end = stop - 3
-            next if body_end <= from || kept_comment?(bytes, from, body_end)
-            body = html.byte_slice(from, body_end - from)
-            next unless body.matches?(COMMENT_PROTECTED_TAG, options: opts)
-
-            stream = output ||= String::Builder.new(html.bytesize)
-            stream.write(bytes[copied, from - copied])
-            stream << body.gsub(COMMENT_PROTECTED_TAG, options: opts) { |tag| COMMENT_TAG_LT + tag.byte_slice(1) }
-            copied = body_end
-          elsif cursor < n && tag_start_byte?(bytes[cursor])
-            tag_end = find_tag_end(bytes, start, n)
-            break if tag_end < 0
-            cursor = tag_end + 1
-            if opener = COMMENT_CONTEXT_OPEN.match_at_byte_index(html, start, anchored)
-              name = opener[1].downcase(:fold)
-              break if name == "plaintext"
-              if {"svg", "math"}.includes?(name) && bytes[tag_end - 1] == '/'.ord &&
-                 foreign_self_closing?(bytes, opener.byte_end, tag_end - 1)
-                next
-              end
-              closer = COMMENT_CONTEXT_CLOSERS[name].match_at_byte_index(html, cursor, opts)
-              break unless closer
-              cursor = closer.byte_end
-            end
-          end
+          stream = output ||= String::Builder.new(n)
+          stream.write(bytes[copied, block_start - copied])
+          stream << prefix << preserves.size << PRESERVE_SUFFIX
+          preserves << html.byte_slice(block_start, cursor - block_start)
+          copied = cursor
+          outer = ""
         end
         return html unless output
         output.write(bytes[copied, n - copied])
         output.to_s
-      end
-
-      # A textual probe can overcount comment delimiters in raw text or
-      # attributes. It avoids scanning markup on pages with plain comments.
-      private def possible_comment_tag_candidate?(html : String, bytes : Bytes, opts : Regex::MatchOptions) : Bool
-        cursor = 0
-        while start = ByteScan.byte_index(html, "<!--", cursor)
-          from = start + 4
-          stop = comment_end(bytes, from, bytes.size)
-          return false if stop < 0
-          cursor = stop
-          body_end = stop - 3
-          if (left = bytes.index('<'.ord.to_u8, from)) && left < body_end
-            return true if html.byte_slice(left, body_end - left).matches?(COMMENT_PROTECTED_TAG, options: opts)
-          end
-        end
-        false
       end
 
       # A foreign start tag's final slash is part of the value if it comes

@@ -781,3 +781,22 @@ describe Hwaro::Utils::HtmlMinifier do
     end
   end
 end
+
+describe Hwaro::Utils::HtmlMinifier do
+  it "preserves comment-like text in title and iframe elements" do
+    html = "<title>Guide <!-- example --> 2026</title><iframe><!-- text --></iframe>"
+    Hwaro::Utils::HtmlMinifier.minify(html).should eq(html)
+  end
+
+  it "protects the complete outer element through nested tags and literal closing tags" do
+    [
+      "<svg><svg></svg><text>one  \n\ntwo</text></svg>",
+      "<code><code>foo</code>  \n\nbar</code>",
+      %(<pre><span title="</pre>">one  \n\ntwo</span></pre>),
+      %(<pre><script>const x="</pre>";</script>one  \n\ntwo</pre>),
+      "<svg><svg/><text><![CDATA[</svg>]]>one  \n\ntwo</text></svg>",
+    ].each do |html|
+      Hwaro::Utils::HtmlMinifier.minify("#{html}<!-- drop -->").should eq(html)
+    end
+  end
+end
