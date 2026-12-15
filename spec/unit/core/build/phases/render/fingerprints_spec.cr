@@ -1,4 +1,4 @@
-require "../../../../../spec_helper"
+require "../../../../../support/build_helper"
 require "../../../../../../src/core/build/builder"
 require "../../../../../../src/content/hooks"
 
@@ -243,11 +243,10 @@ describe "warm --cache: pages rendering other pages" do
 
   it "leaves a page alone when it renders nothing of the changed page" do
     with_relations_site do
-      # A sentinel only survives if the file is not written again.
-      File.write("public/plain/index.html", "SENTINEL")
+      mark_cached_output("public/plain/index.html")
       retitle("content/posts/c.md", "Post c", "Post C2")
       relations_cached_build
-      File.read("public/plain/index.html").should eq("SENTINEL")
+      expect_cached_output("public/plain/index.html")
     end
   end
 
@@ -258,9 +257,9 @@ describe "warm --cache: pages rendering other pages" do
       pages = Dir.glob(["public/posts/*/index.html", "public/ko/posts/*/index.html",
                         "public/{about,sc,linker,plain}/index.html"])
       pages.size.should be > 5
-      pages.each { |f| File.write(f, "SENTINEL") }
+      pages.each { |f| mark_cached_output(f) }
       relations_cached_build
-      pages.each { |f| File.read(f).should eq("SENTINEL") }
+      pages.each { |f| expect_cached_output(f) }
     end
   end
 end
@@ -294,30 +293,30 @@ private def with_body_site(neighbour_expr : String, &)
   end
 end
 
-private def plant_post_sentinels : Array(String)
+private def mark_post_outputs : Array(String)
   pages = Dir.glob("public/posts/*/index.html")
   pages.size.should eq(3)
-  pages.each { |f| File.write(f, "SENTINEL") }
+  pages.each { |f| mark_cached_output(f) }
   pages
 end
 
 describe "warm --cache: body edits next to relation readers" do
   it "re-renders only the section index when its body changes" do
     with_body_site("page.lower.title") do
-      pages = plant_post_sentinels
+      pages = mark_post_outputs
       File.write("content/posts/_index.md", File.read("content/posts/_index.md") + "\nMore.")
       relations_cached_build
-      pages.each { |f| File.read(f).should eq("SENTINEL") }
+      pages.each { |f| expect_cached_output(f) }
       File.read("public/posts/index.html").should contain("More.")
     end
   end
 
   it "does not re-render a neighbour that prints only the edited page's title" do
     with_body_site("page.lower.title") do
-      pages = plant_post_sentinels
+      pages = mark_post_outputs
       File.write("content/posts/b.md", File.read("content/posts/b.md") + "\nMore words here.")
       relations_cached_build
-      (pages - ["public/posts/b/index.html"]).each { |f| File.read(f).should eq("SENTINEL") }
+      (pages - ["public/posts/b/index.html"]).each { |f| expect_cached_output(f) }
       File.read("public/posts/b/index.html").should contain("More words here.")
     end
   end
@@ -611,11 +610,11 @@ describe "warm --cache: pages printing their parent section's metadata" do
       Dir.cd(dir) do
         write_section_meta_site
         relations_cached_build
-        File.write("public/posts/a/index.html", "SENTINEL")
+        mark_cached_output("public/posts/a/index.html")
 
         File.write("content/posts/_index.md", File.read("content/posts/_index.md").sub("Section body.", "Edited body."))
         relations_cached_build
-        File.read("public/posts/a/index.html").should eq("SENTINEL")
+        expect_cached_output("public/posts/a/index.html")
       end
     end
   end
@@ -719,9 +718,9 @@ describe "warm --cache: pages printing the clock" do
         FileUtils.mkdir_p("content")
         File.write("content/a.md", "+++\ntitle = \"A\"\n+++\nA")
         relations_cached_build
-        File.write("public/a/index.html", "SENTINEL")
+        mark_cached_output("public/a/index.html")
         relations_cached_build
-        File.read("public/a/index.html").should eq("SENTINEL")
+        expect_cached_output("public/a/index.html")
       end
     end
   end
