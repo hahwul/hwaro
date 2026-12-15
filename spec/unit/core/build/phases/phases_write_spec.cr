@@ -220,6 +220,26 @@ describe Hwaro::Core::Build::Phases::Write do
       end
     end
 
+    it "keeps exact numeric tokens when minifying raw JSON" do
+      build_site(
+        BASIC_CONFIG,
+        content_files: {
+          "numbers.json"  => %({ "values": [0.123456789012345678901, -0] }),
+          "large.json"    => %([ 1e400, 18446744073709551616 ]),
+          "scalar.json"   => "  0.123456789012345678901  ",
+          "trailing.json" => "  123 456  ",
+          "invalid.json"  => "  [],[]  ",
+        },
+        minify: true,
+      ) do
+        File.read("public/numbers.json").should eq(%({"values":[0.123456789012345678901,-0]}))
+        File.read("public/large.json").should eq("[1e400,18446744073709551616]")
+        File.read("public/scalar.json").should eq("0.123456789012345678901")
+        File.read("public/trailing.json").should eq("  123 456  ")
+        File.read("public/invalid.json").should eq("  [],[]  ")
+      end
+    end
+
     it "minifies JSON and XML, passes HTML through, and copies a file that fails to minify" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do
