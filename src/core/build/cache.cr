@@ -325,6 +325,7 @@ module Hwaro
         end
 
         @entries : Hash(String, CacheEntry)
+        @rendered_paths = Set(String).new
         @enabled : Bool
         @cache_path : String
         @metadata : CacheMetadata
@@ -632,7 +633,7 @@ module Hwaro
 
         private def output_matches?(path : String, size : Int64?) : Bool
           info = File.info?(path)
-          !!(info && info.file? && info.size == size)
+          !!(info && info.file? && (size.nil? || info.size == size))
         end
 
         # Check if a file has changed since last build.
@@ -645,13 +646,14 @@ module Hwaro
           return true unless @enabled
           return true unless File.exists?(file_path)
 
-          entry = @mutex.synchronize { @entries[file_path]? }
+          entry, pending = @mutex.synchronize { {@entries[file_path]?, @rendered_paths.includes?(file_path)} }
           return true unless entry
 
           # Use the same stat that detects missing files to catch truncation.
           # Legacy entries have no sizes and re-render once. Compare against
           # this checkout's paths, since the cache can move with the project.
           sizes = entry.output_sizes
+          return true if !pending && sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
           return true unless output_path.empty? || output_matches?(output_path, sizes[0]?)
           extra_outputs.each_with_index do |path, i|
             return true unless output_matches?(path, sizes[i + 1]?)
@@ -859,9 +861,6 @@ module Hwaro
           output_path = anchored(output_path)
           output_paths = output_paths.map { |path| anchored(path) }
           derived_paths = derived_paths.map { |path| anchored(path) }
-          output_sizes = [output_path.empty? ? -1_i64 : (File.info?(output_path).try(&.size) || -1_i64)]
-          output_paths.each { |path| output_sizes << (File.info?(path).try(&.size) || -1_i64) }
-          derived_paths.each { |path| output_sizes << (File.info?(path).try(&.size) || -1_i64) }
           effective_template_hash = template_hash || @current_template_hash
 
           mtime = UNSTABLE_MTIME
@@ -883,7 +882,8 @@ module Hwaro
                  existing.cascade_hash == cascade_hash && existing.template_hash == effective_template_hash &&
                  existing.output_paths == output_paths && existing.assets_hash == assets_hash &&
                  existing.git_hash == git_hash && existing.derived_paths == derived_paths &&
-                 existing.relations_hash == relations_hash && existing.output_sizes == output_sizes
+                 existing.relations_hash == relations_hash
+                @rendered_paths << file_path
                 return
               end
             end
@@ -905,7 +905,6 @@ module Hwaro
             size: size,
             hash: content_hash,
             output_path: output_path,
-            output_sizes: output_sizes,
             template_hash: effective_template_hash,
             config_hash: @current_config_hash,
             cascade_hash: cascade_hash,
@@ -927,6 +926,7 @@ module Hwaro
               end
             end
             @entries[file_path] = entry
+            @rendered_paths << file_path
             @dirty = true
           end
         end
@@ -973,6 +973,7 @@ module Hwaro
             @orphaned_outputs.concat(entry.derived_paths)
           end
           @entries.clear
+          @rendered_paths.clear
         end
 
         # Output files recorded by the remaining entries. Before Finalize,
@@ -991,6 +992,23 @@ module Hwaro
           files
         end
 
+        # AMP, CSP and the 404 template can rewrite a page or alias after
+        # render. Measure only freshly rendered entries, after all writers
+        # finish, so a cache hit never legitimizes a damaged file.
+        private def record_output_sizes : Nil
+          @rendered_paths.each do |path|
+            next unless entry = @entries[path]?
+            sizes = [entry.output_path.empty? ? -1_i64 : (File.info?(entry.output_path).try(&.size) || -1_i64)]
+            entry.output_paths.each { |file| sizes << (File.info?(file).try(&.size) || -1_i64) }
+            entry.derived_paths.each { |file| sizes << (File.info?(file).try(&.size) || -1_i64) }
+            next if entry.output_sizes == sizes
+            entry.output_sizes = sizes
+            @entries[path] = entry
+            @dirty = true
+          end
+          @rendered_paths.clear
+        end
+
         # Save cache to disk using atomic write (temp file + rename)
         # to prevent corruption from partial writes (e.g. disk full, crash).
         # No-op when nothing changed since load — a warm all-hits build
@@ -998,6 +1016,7 @@ module Hwaro
         def save
           return unless @enabled
           @mutex.synchronize do
+            record_output_sizes
             racy_copies = @copies_to_verify.to_a.sort!
             if racy_copies != @metadata.racy_copies
               @metadata.racy_copies = racy_copies
