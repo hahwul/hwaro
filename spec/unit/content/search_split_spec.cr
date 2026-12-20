@@ -48,6 +48,28 @@ private def records(dir : String, file = "public/search.json") : Array(JSON::Any
 end
 
 describe "search split_by_heading" do
+  it "keeps heading fields local when streaming consecutive pages" do
+    config = Hwaro::Models::Config.new
+    config.search.enabled = true
+    config.search.split_by_heading = true
+    config.search.fields = ["url"]
+    pages = ["one", "two"].map do |name|
+      page = Hwaro::Models::Page.new("#{name}.md")
+      page.url = "/#{name}/"
+      page.title = name
+      page.content = %(<h2 id="a">A</h2>First<h2 id="b">B</h2>Second)
+      page
+    end
+    Dir.mktmpdir do |dir|
+      Hwaro::Content::Search.generate(pages, config, dir)
+      result = records(dir, "search.json")
+      result[3].as_h.keys.should eq(%w[url lang])
+      result[4]["title"].should eq("two")
+      result[5]["url"].should eq("/two/#b")
+      result[5]["content"].should eq("Second")
+    end
+  end
+
   it "adds one record per h2/h3 with the real heading id" do
     build_site(SPLIT_CONFIG, content_files: {"guide.md" => SPLIT_PAGE}) do |dir|
       recs = records(dir).select(&.["url"].as_s.starts_with?("/guide/"))

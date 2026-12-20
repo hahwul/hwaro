@@ -569,7 +569,9 @@ module Hwaro
             end
             page_url = data["url"].as(String)
             each_heading_section(html_content) do |section|
-              record = data.dup
+              # In streaming mode the page has already been written, and
+              # each heading replaces the same four fields in the same order.
+              record = group ? data.dup : data
               record["url"] = "#{page_url}##{section[:id]}"
               record["title"] = title
               record["heading"] = plain_text(section[:heading], cjk, 0)
