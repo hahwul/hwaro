@@ -2,6 +2,21 @@ require "../../spec_helper"
 
 describe Hwaro::Content::Search do
   describe ".generate" do
+    it "keeps the first field position for duplicate and mixed-case names" do
+      config = Hwaro::Models::Config.new
+      config.search.enabled = true
+      config.search.fields = %w[URL Content unknown TITLE content url]
+      page = Hwaro::Models::Page.new("p.md")
+      page.content = "<p>Body</p>"
+      page.url = "/p/"
+      Dir.mktmpdir do |dir|
+        Hwaro::Content::Search.generate([page], config, dir)
+        record = JSON.parse(File.read(File.join(dir, "search.json")))[0].as_h
+        record.keys.should eq(%w[url content title lang])
+        record.keys.should eq(Hwaro::Content::Search.entry_fields(config))
+      end
+    end
+
     it "does not generate search index when disabled" do
       config = Hwaro::Models::Config.new
       config.search.enabled = false

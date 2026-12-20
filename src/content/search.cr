@@ -214,11 +214,16 @@ module Hwaro
       # the configured fields (known ones only), then `url` (always
       # present) and `lang` (always appended). Exposed for the manifest.
       def self.entry_fields(config : Models::Config) : Array(String)
-        fields = config.search.fields.map(&.downcase).select { |f| KNOWN_FIELDS.includes?(f) }.uniq!
-        fields << "url" unless fields.includes?("url")
-        fields << "lang" unless fields.includes?("lang")
+        fields = page_fields(config)
+        fields << "lang"
         fields << "heading" if config.search.split_by_heading
         config.search.facets.each { |f| fields << f unless fields.includes?(f) }
+        fields
+      end
+
+      private def self.page_fields(config : Models::Config) : Array(String)
+        fields = config.search.fields.map(&.downcase).select! { |f| KNOWN_FIELDS.includes?(f) }.uniq!
+        fields << "url" unless fields.includes?("url")
         fields
       end
 
@@ -454,7 +459,7 @@ module Hwaro
 
       private def self.build_search_data(pages : Array(Models::Page), config : Models::Config) : Array(Array(Entry))
         # Pre-lowercase field names once instead of per-page per-field
-        fields = config.search.fields.map(&.downcase)
+        fields = page_fields(config)
         cjk = config.search.tokenize_cjk
         max_content = config.search.content_max_length
 
@@ -489,7 +494,7 @@ module Hwaro
             when "tags"
               data["tags"] = page.tags
             when "url"
-              data["url"] = base_path + page.url
+              data["url"] = base_path.empty? ? page.url : base_path + page.url
             when "section"
               data["section"] = page.section
             when "description"
@@ -497,9 +502,6 @@ module Hwaro
               data["description"] = cjk ? Utils::TextUtils.tokenize_cjk(desc) : desc
             end
           end
-
-          # Always include URL even if not in fields list
-          data["url"] = base_path + page.url unless data.has_key?("url")
 
           # Always include the page language so the client can scope results
           # to the current language (mirrors per-language feeds).
