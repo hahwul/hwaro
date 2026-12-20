@@ -179,7 +179,7 @@ module Hwaro
               toc_item = Models::TocHeader.new(
                 level: level,
                 id: id,
-                title: toc_title(inner_html, emoji),
+                title: toc_title(inner_html, emoji, title),
                 permalink: permalink
               )
 
@@ -227,9 +227,11 @@ module Hwaro
         # — `## API {{ badge(text="beta") }}` listed as "API" — so the
         # placeholder is kept for the render pass to fill in
         # (`Builder#resolve_toc_shortcodes`).
-        private def toc_title(inner_html : String, emoji : Bool) : String
+        private def toc_title(inner_html : String, emoji : Bool, title : String) : String
           html = emoji ? apply_emoji(inner_html) : inner_html
-          return heading_text(html) unless Utils::ByteScan.includes?(html, "<!--HWARO-SHORTCODE-PLACEHOLDER-")
+          unless Utils::ByteScan.includes?(html, "<!--HWARO-SHORTCODE-PLACEHOLDER-")
+            return html.same?(inner_html) ? title : heading_text(html)
+          end
           placeholders = [] of String
           masked = html.gsub(InlineMarkdown::SHORTCODE_PLACEHOLDER_RE) do |placeholder|
             placeholders << placeholder
@@ -242,6 +244,7 @@ module Hwaro
         # a `>` inside a quoted attribute value must not end the tag, or the
         # value's tail leaks into the title.
         def heading_text(inner_html : String, shortcode_labels : Hash(String, String)? = nil) : String
+          return inner_html.strip if !inner_html.to_slice.index('<'.ord.to_u8) && inner_html.valid_encoding?
           if shortcode_labels && Utils::ByteScan.includes?(inner_html, "<!--HWARO-SHORTCODE-PLACEHOLDER-")
             # Glossary output is restored after Markdown. Use the escaped
             # label for the slug without including the hidden definition.

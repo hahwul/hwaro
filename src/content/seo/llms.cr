@@ -100,7 +100,18 @@ module Hwaro
               default_lang = (p.language || config.default_language) == config.default_language
               headings[p.section] = p.title if default_lang || !headings.has_key?(p.section)
             else
-              (by_section[p.section] ||= [] of Models::Page) << p
+              group = by_section[p.section] ||= [] of Models::Page
+              group << p unless config.llms.full_enabled
+            end
+          end
+
+          # Both writers use URL order. Decide headings and section order
+          # first, since the original order breaks ties between translations.
+          if config.llms.full_enabled
+            eligible.sort! { |a, b| a.url <=> b.url }
+            eligible.each do |page|
+              next if page.is_a?(Models::Section) && !page.section.empty?
+              by_section[page.section] << page
             end
           end
 
@@ -129,7 +140,9 @@ module Hwaro
                       end
             str << "## " << one_line(heading) << "\n\n"
 
-            by_section[section_name].sort_by!(&.url).each do |p|
+            members = by_section[section_name]
+            members.sort! { |a, b| a.url <=> b.url } unless config.llms.full_enabled
+            members.each do |p|
               # Percent-encode like the sitemap does: a Markdown link
               # destination cannot contain a raw space (`[t](/a b/)` is not
               # a link), and a page whose slug or filename has one used to
@@ -142,11 +155,9 @@ module Hwaro
               # falls through to the site title; without this fallback
               # the homepage rendered as `- [](url)` (no link label).
               raw_label = one_line(p.title.empty? ? config.title : p.title)
-              # Escape link-label metacharacters so a title with a stray
-              # `[`/`]` doesn't break the `- [label](url)` Markdown link.
-              # (escape backslash first, then the brackets)
-              label = raw_label.gsub('\\', "\\\\").gsub('[', "\\[").gsub(']', "\\]")
-              str << "- [" << label << "](" << link << ")"
+              str << "- ["
+              write_label(str, raw_label)
+              str << "](" << link << ")"
               if d = p.description.try { |text| one_line(text) }
                 str << ": " << d unless d.empty?
               end
@@ -156,10 +167,27 @@ module Hwaro
           end
         end
 
+        # Backslashes and brackets all need exactly one escape, including
+        # adjacent ones. Copy the ordinary UTF-8 spans as a unit.
+        private def self.write_label(io : IO, label : String) : Nil
+          bytes = label.to_slice
+          start = 0
+          bytes.each_with_index do |byte, i|
+            next unless byte == '\\'.ord || byte == '['.ord || byte == ']'.ord
+            io.write(bytes[start, i - start])
+            io << '\\'
+            start = i
+          end
+          io.write(bytes[start..])
+        end
+
         # A heading, link label or description is one Markdown line: a line
         # break in front matter text (a `"""` description) would otherwise
         # end the list item, or open a heading/list of its own.
         private def self.one_line(text : String) : String
+          # The excerpt helper has a fast path for already-normalized
+          # text. Preserve the existing regex semantics for Unicode spaces.
+          return Utils::TextUtils.collapse_whitespace(text) if text.ascii_only?
           text.gsub(/\s+/, " ").strip
         end
 
@@ -181,15 +209,15 @@ module Hwaro
           return unless config.llms.enabled
           return unless config.llms.full_enabled
 
-          write_full(eligible_pages(pages, config), config, output_dir, verbose)
+          eligible = eligible_pages(pages, config)
+          eligible.sort! { |a, b| a.url <=> b.url }
+          write_full(eligible, config, output_dir, verbose)
         end
 
         private def self.write_full(pages : Array(Models::Page), config : Models::Config, output_dir : String, verbose : Bool)
           filename = full_output_filename(config)
 
           file_path = File.join(output_dir, filename)
-          # This private array is no longer needed by the index.
-          pages.reject!(&.raw_content.empty?).sort_by!(&.url)
 
           base_url = config.base_url
           base_url = base_url.rstrip('/') unless base_url.empty?
@@ -209,6 +237,7 @@ module Hwaro
             end
 
             pages.each do |page|
+              next if page.raw_content.empty?
               str << "\n---\n\n"
               # Same fallback as the llms.txt index: a root index commonly
               # has `title = ""`.

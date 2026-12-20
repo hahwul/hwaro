@@ -296,6 +296,13 @@ describe Hwaro::Utils::TextUtils do
       enc.call("/x[1]?u=http://y/z[1]").should eq("/x%5B1%5D?u=http://y/z[1]")
     end
 
+    it "keeps a nested scheme inside the path or suffix" do
+      enc = ->(u : String) { Hwaro::Utils::TextUtils.encode_url_path(u) }
+      enc.call("x/[a]://host/end#q[]?a").should eq("x/%5Ba%5D%3A//host/end#q[]?a")
+      enc.call("x[1]#url=https://host/[x]").should eq("x%5B1%5D#url=https://host/[x]")
+      enc.call("https://[::1]").should eq("https://[::1]")
+    end
+
     it "leaves plain ASCII URLs unchanged" do
       Hwaro::Utils::TextUtils.encode_url_path("https://example.com/posts/hello/").should eq("https://example.com/posts/hello/")
     end
@@ -378,6 +385,11 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".strip_html" do
+    it "distinguishes explicit spaces from tag boundaries before punctuation" do
+      text = " \n<p>A</p>。<p>B </p>！ <i>다</i>\n"
+      Hwaro::Utils::TextUtils.strip_html(text).should eq("A。 B ！ 다")
+    end
+
     it "distinguishes mixed-case inline tags from longer names" do
       html = "a<StRoNg>b</STRONG>c<stronger>d</stronger>e"
       Hwaro::Utils::TextUtils.strip_html(html).should eq("abc d e")

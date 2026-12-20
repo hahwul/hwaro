@@ -206,6 +206,19 @@ describe Hwaro::Content::Seo::Llms do
       end
     end
 
+    it "escapes adjacent brackets and backslashes around Unicode text" do
+      config = Hwaro::Models::Config.new
+      config.llms.enabled = true
+      page = Hwaro::Models::Page.new("p.md")
+      page.title = "  [한글]\\[x]  "
+      page.description = "Two  spaces\tand a tab"
+      page.url = "/p/"
+      Dir.mktmpdir do |dir|
+        Hwaro::Content::Seo::Llms.generate(config, [page], dir)
+        File.read(File.join(dir, "llms.txt")).should contain("- [\\[한글\\]\\\\\\[x\\]](/p/): Two spaces and a tab\n")
+      end
+    end
+
     # Regression: a multi-line (`"""`) description was written verbatim, so a
     # blank line ended the list item and `## Notes` opened a new section.
     it "keeps each entry on one line" do

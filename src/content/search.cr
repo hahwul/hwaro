@@ -80,22 +80,45 @@ module Hwaro
       # Used by both Generate and the Render phase's cache hydration.
       def self.outputs_reusable?(config : Models::Config, output_dir : String, *, include_classic : Bool = true) : Bool
         return true unless config.search.enabled
-        return false if include_classic && (path = classic_index_path(config, output_dir)) && !File.file?(path)
+        reusable_outputs?(config, output_dir, include_classic, nil)
+      end
+
+      # Generate needs to claim the files it reuses. Collect them while
+      # validating the manifest, so it only needs to be read once.
+      private def self.reusable_outputs?(config : Models::Config, output_dir : String, include_classic : Bool, outputs : Array(String)?) : Bool
+        if include_classic && (path = classic_index_path(config, output_dir))
+          return false unless File.file?(path)
+          outputs.try(&.push(path))
+        end
         return true unless config.search.sharded?
 
-        manifest = read_shard_manifest(manifest_path(output_dir))
+        file = manifest_path(output_dir)
+        manifest = read_shard_manifest(file)
         return false unless manifest && manifest.current
+        outputs.try(&.push(file))
         shards_dir = File.join(output_dir, SHARDS_DIR)
-        manifest.files.all? do |name|
-          (path = shard_output_path(shards_dir, name)) && File.file?(path)
+        manifest.files.each do |name|
+          return false unless (path = shard_output_path(shards_dir, name)) && File.file?(path)
+          outputs.try(&.push(path))
         end
+        true
       end
 
       # Check the selected filename before walking pages to see whether
       # the classic index will be emitted.
       def self.planned_classic_index(pages : Array(Models::Page), config : Models::Config, output_dir : String, & : String -> Bool) : String?
         return unless config.search.enabled && (path = classic_index_path(config, output_dir)) && yield path
-        path unless indexable_pages(pages, config).empty?
+        path if has_indexable_page?(pages, config)
+      end
+
+      private def self.has_indexable_page?(pages : Array(Models::Page), config : Models::Config) : Bool
+        # Language flags apply to the URL winner, so keep the full selection
+        # order for multilingual sites and for path exclusions.
+        if config.multilingual? || !config.search.exclude.empty?
+          return !indexable_pages(pages, config).empty?
+        end
+        versions = config.versions
+        pages.any? { |p| p.search_index_eligible? && (!versions.enabled? || versions.in_search?(p)) }
       end
 
       private def self.indexable_pages(pages : Array(Models::Page), config : Models::Config) : Array(Models::Page)
@@ -147,15 +170,17 @@ module Hwaro
         sharded = config.search.sharded?
         search_path = classic_index_path(config, output_dir)
 
-        search_pages = indexable_pages(pages, config)
-
-        include_classic = !search_pages.empty?
-        if skip_if_unchanged && (include_classic || search_path.nil? || defer_classic_prune) &&
-           outputs_reusable?(config, output_dir, include_classic: include_classic)
-          Logger.debug "  Search index unchanged (cache hit), skipping."
-          return published_outputs(config, output_dir, include_classic: include_classic)
+        if skip_if_unchanged
+          include_classic = !search_path.nil? && has_indexable_page?(pages, config)
+          outputs = [] of String
+          if (include_classic || search_path.nil? || defer_classic_prune) &&
+             reusable_outputs?(config, output_dir, include_classic, outputs)
+            Logger.debug "  Search index unchanged (cache hit), skipping."
+            return outputs
+          end
         end
 
+        search_pages = indexable_pages(pages, config)
         if search_pages.empty?
           Logger.info "  No pages to include in search index."
           # An empty manifest still tells a sharded client "nothing to
@@ -481,8 +506,11 @@ module Hwaro
         split = config.search.split_by_heading
         facets = config.search.facets
 
+        # The streaming writers consume each entry before yielding control
+        # back. Only dual output keeps entries alive for later shard writes.
+        buffer = Entry.new unless groups
         pages.each do |page|
-          data = Entry.new
+          data = buffer ? buffer.clear : Entry.new
           html_content = nil
 
           fields.each do |field|
@@ -541,7 +569,9 @@ module Hwaro
             end
             page_url = data["url"].as(String)
             each_heading_section(html_content) do |section|
-              record = data.dup
+              # In streaming mode the page has already been written, and
+              # each heading replaces the same four fields in the same order.
+              record = group ? data.dup : data
               record["url"] = "#{page_url}##{section[:id]}"
               record["title"] = title
               record["heading"] = plain_text(section[:heading], cjk, 0)

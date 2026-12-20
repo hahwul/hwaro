@@ -12,6 +12,7 @@ require "../../utils/text_utils"
 require "../../utils/sort_utils"
 require "../../utils/path_utils"
 require "../../utils/output_guard"
+require "../discovery_pages"
 require "../processors/markdown"
 require "../processors/internal_link_resolver"
 
@@ -130,21 +131,17 @@ module Hwaro
             # page's file (another page owns it), so a feed entry pointing at
             # its URL is a dead link.
             site_pages = pages.select { |p| p.published_content? && !p.is_a?(Models::Section) }
-            site_pages = dedupe_by_output_url(site_pages)
+            DiscoveryPages.dedupe_by_url!(site_pages)
 
             # Filter by section if configured for main feed
-            if !config.feeds.sections.empty?
-              site_pages = site_pages.select { |p|
-                config.feeds.sections.any? { |s| p.section == s || p.section.starts_with?("#{s}/") }
-              }
-            end
+            filter_sections!(site_pages, config.feeds.sections)
 
             # When multilingual and default_language_only is true,
             # the main feed only contains default language pages.
             # When false, the main feed includes all languages (original behavior).
             if config.multilingual? && config.feeds.default_language_only
               default_lang = config.default_language
-              site_pages = site_pages.select { |p|
+              site_pages.select! { |p|
                 lang = p.language || default_lang
                 lang == default_lang
               }
@@ -153,7 +150,33 @@ module Hwaro
             yield FeedSpec.new(site_pages, output_dir, config.feeds.filename, config.title, "", nil, "main", nil)
           end
 
-          # 2. Generate Section Feeds — pre-group pages by section for O(1) lookup
+          each_section_feed(pages, config, output_dir) { |feed| yield feed }
+
+          # Generate language-specific feeds for non-default languages.
+          # Global `[feeds] enabled = false` disables these too — per-language
+          # `generate_feed` only opts OUT within a globally-enabled config.
+          if config.feeds.enabled && config.multilingual?
+            each_language_feed(pages, config, output_dir) { |feed| yield feed }
+          end
+        end
+
+        private def self.filter_sections!(pages : Array(Models::Page), sections : Array(String)) : Nil
+          return if sections.empty?
+          prefixes = sections.map { |name| {name, "#{name}/"} }
+          pages.select! do |page|
+            prefixes.any? { |name, prefix| page.section == name || page.section.starts_with?(prefix) }
+          end
+        end
+
+        private def self.each_section_feed(pages : Array(Models::Page), config : Models::Config, output_dir : String, & : FeedSpec ->) : Nil
+          # Only a section that owns the output path may publish its feed.
+          # A redirecting section still owns its path and its entries.
+          sections = pages.compact_map do |page|
+            page if page.is_a?(Models::Section) && page.generate_feeds && page.render && !page.draft && !page.unpublished && !page.output_suppressed
+          end
+          return if sections.empty?
+
+          # Pre-group members only when there is a section feed to write.
           pages_by_section = {} of String => Array(Models::Page)
           pages.each do |p|
             next if !p.published_content? || p.is_a?(Models::Section)
@@ -163,57 +186,46 @@ module Hwaro
           # Sections by parent directory, for the transparent-subsection walk.
           sections_by_parent = {} of String => Array(Models::Section)
           pages.each do |p|
-            next unless p.is_a?(Models::Section)
+            next unless p.is_a?(Models::Section) && p.transparent
             next if p.section.empty?
             parent = (idx = p.section.rindex('/')) ? p.section[0, idx] : ""
             (sections_by_parent[parent] ||= [] of Models::Section) << p
           end
 
-          pages.each do |page|
-            # Only the section that owns this output path may publish its
-            # feed. A redirecting section still owns its path and its entries.
-            if page.is_a?(Models::Section) && page.generate_feeds && page.render && !page.draft && !page.unpublished && !page.output_suppressed
-              section_pages = section_feed_pages(page, pages_by_section, sections_by_parent)
+          sections.each do |page|
+            section_pages = section_feed_pages(page, pages_by_section, sections_by_parent)
 
-              # A section feed is a per-language surface: the section object
-              # for each language carries that language's URL (e.g. /posts/
-              # vs /ko/posts/), so its feed must not interleave other
-              # languages. The default-language section feed follows the
-              # same `default_language_only` rule as the main feed; a
-              # non-default-language section feed only ever carries its own
-              # language.
-              if config.multilingual?
-                default_lang = config.default_language
-                section_lang = page.language || default_lang
-                if section_lang == default_lang
-                  if config.feeds.default_language_only
-                    section_pages = section_pages.select { |p| (p.language || default_lang) == default_lang }
-                  end
-                else
-                  section_pages = section_pages.select { |p| p.language == section_lang }
+            # A section feed is a per-language surface: the section object
+            # for each language carries that language's URL (e.g. /posts/
+            # vs /ko/posts/), so its feed must not interleave other
+            # languages. The default-language section feed follows the
+            # same `default_language_only` rule as the main feed; a
+            # non-default-language section feed only ever carries its own
+            # language.
+            if config.multilingual?
+              default_lang = config.default_language
+              section_lang = page.language || default_lang
+              if section_lang == default_lang
+                if config.feeds.default_language_only
+                  section_pages.select! { |p| (p.language || default_lang) == default_lang }
                 end
+              else
+                section_pages.select! { |p| p.language == section_lang }
               end
-
-              section_pages = dedupe_by_output_url(section_pages)
-
-              # Construct output path for section feed
-              # e.g., output_dir/posts/rss.xml — sanitize + OutputGuard so a
-              # custom_path of `../../outside` cannot escape the public tree
-              # (HTML writers already guard; feed dirs used to skip).
-              section_output_dir = feed_output_dir_for(output_dir, page.url)
-              next unless section_output_dir
-
-              feed_title = "#{config.title} - #{page.title}"
-
-              yield FeedSpec.new(section_pages, section_output_dir, "", feed_title, page.url, feed_language(config, page.language), "section", page.url)
             end
-          end
 
-          # 3. Generate Language-specific Feeds (for non-default languages).
-          # Global `[feeds] enabled = false` disables these too — per-language
-          # `generate_feed` only opts OUT within a globally-enabled config.
-          if config.feeds.enabled && config.multilingual?
-            each_language_feed(pages, config, output_dir) { |feed| yield feed }
+            DiscoveryPages.dedupe_by_url!(section_pages)
+
+            # Construct output path for section feed
+            # e.g., output_dir/posts/rss.xml — sanitize + OutputGuard so a
+            # custom_path of `../../outside` cannot escape the public tree
+            # (HTML writers already guard; feed dirs used to skip).
+            section_output_dir = feed_output_dir_for(output_dir, page.url)
+            next unless section_output_dir
+
+            feed_title = "#{config.title} - #{page.title}"
+
+            yield FeedSpec.new(section_pages, section_output_dir, "", feed_title, page.url, feed_language(config, page.language), "section", page.url)
           end
         end
 
@@ -227,12 +239,12 @@ module Hwaro
           pages_by_section : Hash(String, Array(Models::Page)),
           sections_by_parent : Hash(String, Array(Models::Section)),
         ) : Array(Models::Page)
-          result = (pages_by_section[section.section]? || [] of Models::Page).dup
+          result = pages_by_section[section.section]?.try(&.dup) || [] of Models::Page
+          return result unless sections_by_parent.has_key?(section.section)
           visited = Set{section.section}
           queue = [section.section]
           while name = queue.shift?
             sections_by_parent[name]?.try &.each do |sub|
-              next unless sub.transparent
               next unless sub.language == section.language && sub.version.same?(section.version)
               next unless visited.add?(sub.section)
               pages_by_section[sub.section]?.try { |list| result.concat(list) }
@@ -258,14 +270,10 @@ module Hwaro
             lang_pages = pages.select { |p|
               p.published_content? && !p.is_a?(Models::Section) && p.language == lang_code
             }
-            lang_pages = dedupe_by_output_url(lang_pages)
+            DiscoveryPages.dedupe_by_url!(lang_pages)
 
             # Apply section filter if configured on the main feed
-            if !config.feeds.sections.empty?
-              lang_pages.select! { |p|
-                config.feeds.sections.any? { |s| p.section == s || p.section.starts_with?("#{s}/") }
-              }
-            end
+            filter_sections!(lang_pages, config.feeds.sections)
 
             next if lang_pages.empty?
 
@@ -388,16 +396,7 @@ module Hwaro
         # the URL dedupe alone let `/posts/../../escape/` into every section
         # and taxonomy feed while sitemap/search/llms correctly omitted it.
         def self.dedupe_by_output_url(pages : Array(Models::Page)) : Array(Models::Page)
-          url_winners = {} of String => Models::Page
-          pages.each do |p|
-            next if p.output_suppressed
-            if prev = url_winners[p.url]?
-              url_winners[p.url] = p if p.path < prev.path
-            else
-              url_winners[p.url] = p
-            end
-          end
-          pages.select { |p| (winner = url_winners[p.url]?) && winner.same?(p) }
+          DiscoveryPages.dedupe_by_url!(pages.reject(&.output_suppressed))
         end
 
         # Config `feeds.filename` and empty custom names resolve to a single

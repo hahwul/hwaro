@@ -751,20 +751,17 @@ module Hwaro
       # already present are stepped over so pre-encoded URLs don't get
       # double-encoded.
       def encode_url_path(url : String) : String
-        if url.ascii_only? && !url.includes?(' ')
-          return url unless illegal_ascii_in_path?(url)
-          return encode_illegal_ascii_path(url)
+        if url.ascii_only? && !url.to_slice.index(' '.ord.to_u8)
+          start, stop = path_bounds(url)
+          return url unless illegal_ascii_in_path?(url, start, stop)
+          return encode_path_range(url, start, stop)
         end
 
-        if scheme_end = url.index("://")
-          host_end = url.index('/', scheme_end + 3)
-          return url unless host_end
-          prefix = url[0...host_end]
-          path = url[host_end..]
-          prefix + encode_path_preserving_escapes(path)
-        else
-          encode_path_preserving_escapes(url)
+        start = 0
+        if scheme_end = ByteScan.byte_index(url, "://")
+          start = url.to_slice.index('/'.ord.to_u8, scheme_end + 3) || return url
         end
+        encode_path_range(url, start, url.bytesize)
       end
 
       # Byte index where the path of `url` starts and where it ends (before
@@ -774,19 +771,26 @@ module Hwaro
         # `://` only opens an authority when nothing path-like precedes it: a
         # relative URL whose query carries a URL (`/x?u=http://y/z[1]`) has no
         # host, and its query must not be mistaken for a path.
-        if (scheme_end = url.index("://")) && !url[0, scheme_end].matches?(%r{[/?#]})
-          start = url.index('/', scheme_end + 3) || url.bytesize
+        bytes = url.to_slice
+        if (scheme_end = ByteScan.byte_index(url, "://")) && !url.starts_with?('/')
+          prefix = bytes[0, scheme_end]
+          unless prefix.index('/'.ord.to_u8) || prefix.index('?'.ord.to_u8) || prefix.index('#'.ord.to_u8)
+            start = bytes.index('/'.ord.to_u8, scheme_end + 3) || bytes.size
+          end
         end
-        stop = url.index(/[?#]/, start) || url.bytesize
-        {start, stop}
+        {start, suffix_start(bytes, start)}
+      end
+
+      private def suffix_start(bytes : Bytes, start : Int32 = 0) : Int32
+        query = bytes.index('?'.ord.to_u8, start) || bytes.size
+        bytes[0, query].index('#'.ord.to_u8, start) || query
       end
 
       # RFC 3986 forbids these ASCII characters in a path, and a `%` that does
       # not start a `%XX` escape. `100%`, `[b]`, `{c}` and `a|b` file names
       # used to reach a sitemap `<loc>` / RSS `<link>` raw, while the same
       # characters beside a non-ASCII one were encoded.
-      private def illegal_ascii_in_path?(url : String) : Bool
-        start, stop = path_bounds(url)
+      private def illegal_ascii_in_path?(url : String, start : Int32, stop : Int32) : Bool
         bytes = url.to_slice
         i = start
         while i < stop
@@ -801,11 +805,14 @@ module Hwaro
         false
       end
 
-      # Encode only the path of an all-ASCII URL; the host and any
-      # `?query`/`#fragment` stay as written (`?d[]=1` is a working link).
-      private def encode_illegal_ascii_path(url : String) : String
-        start, stop = path_bounds(url)
-        url[0, start] + encode_path_preserving_escapes(url[start, stop - start]) + url[stop..]
+      # Write the unmodified prefix and suffix from the original URL.
+      private def encode_path_range(url : String, start : Int32, stop : Int32) : String
+        String.build(url.bytesize) do |io|
+          io.write(url.to_slice[0, start])
+          path = start == 0 && stop == url.bytesize ? url : url.byte_slice(start, stop - start)
+          encode_path_preserving_escapes(io, path)
+          io.write(url.to_slice[stop..])
+        end
       end
 
       # `encode_url_path` for a URL that may carry a `?query` or `#fragment`
@@ -814,9 +821,15 @@ module Hwaro
       # written. `encode_url_path` alone escaped the delimiters themselves
       # (`…png%3Fv%3D2`, a 404).
       def encode_url_path_keep_query(url : String) : String
-        cut = url.index(/[?#]/)
-        return encode_url_path(url) unless cut
-        encode_url_path(url[0, cut]) + url[cut..]
+        cut = suffix_start(url.to_slice)
+        return encode_url_path(url) if cut == url.bytesize
+        path = url.byte_slice(0, cut)
+        encoded = encode_url_path(path)
+        return url if encoded.same?(path)
+        String.build do |io|
+          io << encoded
+          io.write(url.to_slice[cut..])
+        end
       end
 
       # `URI.encode_path`, except that a `%XX` escape already in the input is
@@ -829,29 +842,27 @@ module Hwaro
       # passing that straight through emitted raw UTF-8 into a sitemap `<loc>`
       # and an RSS `<link>`, which the sitemap protocol and RFC 3986 forbid.
       # Same for a URL mixing a raw space with an escape (`/a b%20c/`).
-      private def encode_path_preserving_escapes(path : String) : String
-        return URI.encode_path(path) unless path.matches?(/%[0-9A-Fa-f]{2}/)
-
+      private def encode_path_preserving_escapes(io : IO, path : String) : Nil
         bytes = path.to_slice
-        String.build(path.bytesize + 8) do |io|
-          index = 0
-          run_start = 0
-          while index < bytes.size
-            # `%` + two hex digits: an escape to preserve verbatim. Encode the
-            # run of ordinary bytes before it as one chunk so multi-byte UTF-8
-            # characters are never split across two encode calls.
-            if bytes[index] == 0x25 && index + 2 < bytes.size &&
-               bytes[index + 1].unsafe_chr.hex? && bytes[index + 2].unsafe_chr.hex?
-              URI.encode_path(io, String.new(bytes[run_start, index - run_start])) if index > run_start
-              io.write(bytes[index, 3])
-              index += 3
-              run_start = index
-            else
-              index += 1
-            end
+        return URI.encode_path(io, path) unless bytes.index('%'.ord.to_u8)
+
+        index = 0
+        run_start = 0
+        while index < bytes.size
+          # `%` + two hex digits: an escape to preserve verbatim. Encode the
+          # run of ordinary bytes before it as one chunk so multi-byte UTF-8
+          # characters are never split across two encode calls.
+          if bytes[index] == 0x25 && index + 2 < bytes.size &&
+             bytes[index + 1].unsafe_chr.hex? && bytes[index + 2].unsafe_chr.hex?
+            URI.encode_path(io, String.new(bytes[run_start, index - run_start])) if index > run_start
+            io.write(bytes[index, 3])
+            index += 3
+            run_start = index
+          else
+            index += 1
           end
-          URI.encode_path(io, String.new(bytes[run_start, bytes.size - run_start])) if run_start < bytes.size
         end
+        URI.encode_path(io, String.new(bytes[run_start, bytes.size - run_start])) if run_start < bytes.size
       end
 
       # Byte-level scan for the five XML special chars plus XML-illegal C0
@@ -974,8 +985,9 @@ module Hwaro
         text = drop_elements(text, ARIA_HIDDEN_ELEMENT, false) if ByteScan.includes?(text, "aria-hidden")
         size = text.bytesize
         String.build(size) do |io|
-          last_was_space = true # suppress leading space
-          pending_space = false # deferred space from tag boundary
+          started = false
+          whitespace = false
+          boundary = false
           reader = Char::Reader.new(text)
           while reader.pos < size
             char = reader.current_char
@@ -983,41 +995,35 @@ module Hwaro
               tag_end, inline = scan_html_tag(text, reader.pos)
               # A block/void/unknown tag or a comment may separate words;
               # inline markup (`H<sub>2</sub>O`, `**한글**은`) must not.
-              pending_space = true unless inline || last_was_space
+              boundary = true unless inline
               reader.pos = tag_end
               next
             elsif char == '>'
               # A bare `>` outside any tag is dropped (pinned by the specs).
             elsif char.ascii_whitespace?
-              unless last_was_space
-                io << ' '
-                last_was_space = true
-                pending_space = false
-              end
+              # Delay this space until the next word. Rendered HTML usually
+              # ends in a newline, which would force a full copy on strip.
+              whitespace = true
             else
               # Emit the deferred space unless the next char closes the
               # sentence or a bracket ("Visible.<!-- -->" stays "Visible."):
               # an opening quote, bracket or emoji after a block boundary
               # starts a new word (`<li>a</li><li>"b"</li>` was `a"b"`).
-              if pending_space && !closing_punct?(char)
-                io << ' '
+              io << ' ' if started && (whitespace || (boundary && !closing_punct?(char)))
+              started = true
+              whitespace = boundary = false
+              # The raw-text regex above has already validated UTF-8.
+              # A run can only end at an ASCII delimiter, never inside a
+              # multibyte codepoint. Only its first character affects spacing.
+              run_end = reader.pos + 1
+              while run_end < size
+                byte = text.to_unsafe[run_end]
+                break if byte == '<'.ord || byte == '>'.ord || byte.unsafe_chr.ascii_whitespace?
+                run_end += 1
               end
-              pending_space = false
-              last_was_space = false
-              if char.ascii?
-                # The ASCII bytes up to the next `<`, `>`, whitespace or
-                # non-ASCII byte all land here with nothing pending: copy
-                # the run in one write.
-                run_end = reader.pos + 1
-                while run_end < size && (byte = text.to_unsafe[run_end]) < 0x80 &&
-                      byte != '<'.ord && byte != '>'.ord && !byte.unsafe_chr.ascii_whitespace?
-                  run_end += 1
-                end
-                io.write(text.to_slice[reader.pos, run_end - reader.pos])
-                reader.pos = run_end
-                next
-              end
-              io << char
+              io.write(text.to_slice[reader.pos, run_end - reader.pos])
+              reader.pos = run_end
+              next
             end
             reader.next_char
           end
@@ -1053,10 +1059,13 @@ module Hwaro
 
         i += 1 if text.byte_at?(i) == '/'.ord
         name_start = i
+        uppercase = false
         while i < size && (b = text.byte_at(i)) && (b.chr.ascii_alphanumeric? || b == '-'.ord)
+          uppercase = true if b.unsafe_chr.ascii_uppercase?
           i += 1
         end
-        inline = html_inline_tag?(text.to_slice[name_start, i - name_start])
+        inline = html_inline_tag?(text.to_slice[name_start, i - name_start], uppercase)
+        return {i + 1, inline} if text.byte_at?(i) == '>'.ord
 
         quote = 0_u8
         after_eq = false
@@ -1087,13 +1096,15 @@ module Hwaro
       # Phrasing elements that sit inside a word's line without a visual
       # break. Anything else — block, void (`br`, `img`), custom or unknown
       # — keeps the word-separating space.
-      private def html_inline_tag?(name : Bytes) : Bool
-        # Tag names here are ASCII. Fold at most the longest inline name
-        # on the stack, leaving the source bytes untouched.
-        return false unless 1 <= name.size <= 6
-        lower = uninitialized UInt8[6]
-        name.each_with_index { |byte, i| lower[i] = byte.unsafe_chr.downcase(:ascii).ord.to_u8 }
-        tag = lower.to_slice[0, name.size]
+      private def html_inline_tag?(tag : Bytes, uppercase : Bool) : Bool
+        return false unless 1 <= tag.size <= 6
+        if uppercase
+          # Generated tags are lowercase. Fold mixed-case author markup
+          # on the stack, leaving the source bytes untouched.
+          lower = uninitialized UInt8[6]
+          tag.each_with_index { |byte, i| lower[i] = byte.unsafe_chr.downcase(:ascii).ord.to_u8 }
+          tag = lower.to_slice[0, tag.size]
+        end
         case tag.size
         when 1 then tag[0].unsafe_chr.in?('a', 'b', 'i', 'q', 's', 'u')
         when 2 then tag == "em".to_slice
@@ -1220,7 +1231,7 @@ module Hwaro
         !c.ascii_whitespace? && !cjk_char?(c) && (c.alphanumeric? || c == '\'' || c == '_')
       end
 
-      private def collapse_whitespace(text : String) : String
+      def collapse_whitespace(text : String) : String
         return text if collapsed_whitespace?(text)
         String.build(text.bytesize) do |io|
           pending = false
