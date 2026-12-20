@@ -153,7 +153,25 @@ module Hwaro
             yield FeedSpec.new(site_pages, output_dir, config.feeds.filename, config.title, "", nil, "main", nil)
           end
 
-          # 2. Generate Section Feeds — pre-group pages by section for O(1) lookup
+          each_section_feed(pages, config, output_dir) { |feed| yield feed }
+
+          # Generate language-specific feeds for non-default languages.
+          # Global `[feeds] enabled = false` disables these too — per-language
+          # `generate_feed` only opts OUT within a globally-enabled config.
+          if config.feeds.enabled && config.multilingual?
+            each_language_feed(pages, config, output_dir) { |feed| yield feed }
+          end
+        end
+
+        private def self.each_section_feed(pages : Array(Models::Page), config : Models::Config, output_dir : String, & : FeedSpec ->) : Nil
+          # Only a section that owns the output path may publish its feed.
+          # A redirecting section still owns its path and its entries.
+          sections = pages.compact_map do |page|
+            page if page.is_a?(Models::Section) && page.generate_feeds && page.render && !page.draft && !page.unpublished && !page.output_suppressed
+          end
+          return if sections.empty?
+
+          # Pre-group members only when there is a section feed to write.
           pages_by_section = {} of String => Array(Models::Page)
           pages.each do |p|
             next if !p.published_content? || p.is_a?(Models::Section)
@@ -169,51 +187,40 @@ module Hwaro
             (sections_by_parent[parent] ||= [] of Models::Section) << p
           end
 
-          pages.each do |page|
-            # Only the section that owns this output path may publish its
-            # feed. A redirecting section still owns its path and its entries.
-            if page.is_a?(Models::Section) && page.generate_feeds && page.render && !page.draft && !page.unpublished && !page.output_suppressed
-              section_pages = section_feed_pages(page, pages_by_section, sections_by_parent)
+          sections.each do |page|
+            section_pages = section_feed_pages(page, pages_by_section, sections_by_parent)
 
-              # A section feed is a per-language surface: the section object
-              # for each language carries that language's URL (e.g. /posts/
-              # vs /ko/posts/), so its feed must not interleave other
-              # languages. The default-language section feed follows the
-              # same `default_language_only` rule as the main feed; a
-              # non-default-language section feed only ever carries its own
-              # language.
-              if config.multilingual?
-                default_lang = config.default_language
-                section_lang = page.language || default_lang
-                if section_lang == default_lang
-                  if config.feeds.default_language_only
-                    section_pages = section_pages.select { |p| (p.language || default_lang) == default_lang }
-                  end
-                else
-                  section_pages = section_pages.select { |p| p.language == section_lang }
+            # A section feed is a per-language surface: the section object
+            # for each language carries that language's URL (e.g. /posts/
+            # vs /ko/posts/), so its feed must not interleave other
+            # languages. The default-language section feed follows the
+            # same `default_language_only` rule as the main feed; a
+            # non-default-language section feed only ever carries its own
+            # language.
+            if config.multilingual?
+              default_lang = config.default_language
+              section_lang = page.language || default_lang
+              if section_lang == default_lang
+                if config.feeds.default_language_only
+                  section_pages = section_pages.select { |p| (p.language || default_lang) == default_lang }
                 end
+              else
+                section_pages = section_pages.select { |p| p.language == section_lang }
               end
-
-              section_pages = dedupe_by_output_url(section_pages)
-
-              # Construct output path for section feed
-              # e.g., output_dir/posts/rss.xml — sanitize + OutputGuard so a
-              # custom_path of `../../outside` cannot escape the public tree
-              # (HTML writers already guard; feed dirs used to skip).
-              section_output_dir = feed_output_dir_for(output_dir, page.url)
-              next unless section_output_dir
-
-              feed_title = "#{config.title} - #{page.title}"
-
-              yield FeedSpec.new(section_pages, section_output_dir, "", feed_title, page.url, feed_language(config, page.language), "section", page.url)
             end
-          end
 
-          # 3. Generate Language-specific Feeds (for non-default languages).
-          # Global `[feeds] enabled = false` disables these too — per-language
-          # `generate_feed` only opts OUT within a globally-enabled config.
-          if config.feeds.enabled && config.multilingual?
-            each_language_feed(pages, config, output_dir) { |feed| yield feed }
+            section_pages = dedupe_by_output_url(section_pages)
+
+            # Construct output path for section feed
+            # e.g., output_dir/posts/rss.xml — sanitize + OutputGuard so a
+            # custom_path of `../../outside` cannot escape the public tree
+            # (HTML writers already guard; feed dirs used to skip).
+            section_output_dir = feed_output_dir_for(output_dir, page.url)
+            next unless section_output_dir
+
+            feed_title = "#{config.title} - #{page.title}"
+
+            yield FeedSpec.new(section_pages, section_output_dir, "", feed_title, page.url, feed_language(config, page.language), "section", page.url)
           end
         end
 
