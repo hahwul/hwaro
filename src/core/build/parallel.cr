@@ -84,7 +84,7 @@ module Hwaro
         # Map items in parallel, returning only successful results
         def map(items : Array(T), &block : T -> R) : Array(R)
           results = process(items) { |item, _idx| block.call(item) }
-          results.select(&.success).compact_map(&.value)
+          results.compact_map { |result| result.value if result.success }
         end
 
         private def process_sequential(items : Array(T), &block : T, Int32 -> R) : Array(WorkResult(R))
