@@ -89,25 +89,18 @@ module Hwaro
           # title names the group. Last-wins let `_index.zh.md` (which sorts
           # after `_index.md`) retitle an English section in Chinese.
           headings = {} of String => String
+          by_section = {} of String => Array(Models::Page)
           eligible.each do |p|
-            next unless p.is_a?(Models::Section)
-            next if p.section.empty? || p.untitled?
-            default_lang = (p.language || config.default_language) == config.default_language
-            headings[p.section] = p.title if default_lang || !headings.has_key?(p.section)
+            # Fold section headings into their groups. The home page and
+            # leaf bundles (Page, even when is_index) keep their own links.
+            if p.is_a?(Models::Section) && !p.section.empty?
+              next if p.untitled?
+              default_lang = (p.language || config.default_language) == config.default_language
+              headings[p.section] = p.title if default_lang || !headings.has_key?(p.section)
+            else
+              (by_section[p.section] ||= [] of Models::Page) << p
+            end
           end
-
-          # Fold section-level `_index.md` pages (a `Models::Section` with a
-          # non-empty section) into their heading, so they don't get their own
-          # listing. Everything else stays listed — in particular page-bundle
-          # leaves (`foo/index.md`), which are `Models::Page` with
-          # `is_index == true`: they are real content pages. Filtering on
-          # `is_index` here dropped every page-bundle leaf and left only the
-          # home page(s). The root `_index.md` (a `Models::Section` with an
-          # empty section) is the home page and has nowhere else to live, so
-          # the `!section.empty?` guard keeps it under "Pages".
-          by_section = eligible
-            .reject { |p| p.is_a?(Models::Section) && !p.section.empty? }
-            .group_by(&.section)
 
           String.build do |str|
             str << "# " << (config.title.empty? ? "Site" : config.title) << "\n\n"
@@ -135,7 +128,7 @@ module Hwaro
                         end
               str << "## " << one_line(heading) << "\n\n"
 
-              by_section[section_name].sort_by(&.url).each do |p|
+              by_section[section_name].sort_by!(&.url).each do |p|
                 # Percent-encode like the sitemap does: a Markdown link
                 # destination cannot contain a raw space (`[t](/a b/)` is not
                 # a link), and a page whose slug or filename has one used to
