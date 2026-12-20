@@ -269,8 +269,10 @@ module Hwaro::Core::Build::Phases::Render
       # base_url path so they resolve under a subpath deploy. No-op on root deploys;
       # also keeps RSS `<content:encoded>` and the search index subpath-correct
       # because both reuse `page.content` set below.
-      html_content = Content::Processors::InternalLinkResolver.prefix_root_relative_links(html_content, site.config.base_url, site.config.base_path,
-        @pages_by_path.try { |map| pass_link_routes(site, map) })
+      unless (base_path = site.config.base_path).empty?
+        html_content = Content::Processors::InternalLinkResolver.prefix_root_relative_links(html_content, site.config.base_url, base_path,
+          @pages_by_path.try { |map| pass_link_routes(site, map) })
+      end
 
       # Make content images responsive: when image_processing generated width
       # variants for an <img>, add srcset/sizes so browsers pick an appropriate
