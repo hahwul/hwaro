@@ -168,7 +168,11 @@ module Hwaro::Core::Build::Phases::Render
 
       unless page.section.empty?
         # The shared per-section list + url index read by non-paginated pages.
-        cached_section_pages_with_index(page.section, page.language, site)
+        # build_global_vars already populated most section lists. Both
+        # tables are built together before the workers start reading.
+        unless @section_pages_url_index_cache.has_key?({page.section, page.language})
+          cached_section_pages_with_index(page.section, page.language, site)
+        end
 
         if !page.is_a?(Models::Section) && !@section_assets_crinja_cache.has_key?(page.section)
           if section_page = site.section_for(page.section, page.language)
