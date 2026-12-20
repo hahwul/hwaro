@@ -39,13 +39,14 @@ module Hwaro
 
         excluded_paths = exclude.map do |path|
           path = Utils::PathUtils.nfc(path)
-          path.starts_with?('/') ? path : "/#{path}"
+          path = "/#{path}" unless path.starts_with?('/')
+          {path, path.ends_with?('/') ? path : "#{path}/"}
         end
 
         pages.reject! do |page|
           url = Utils::PathUtils.nfc(page.url)
           page_url = url.starts_with?('/') ? url : "/#{url}"
-          excluded_paths.any? { |excluded| page_url == excluded || page_url.starts_with?(excluded.ends_with?("/") ? excluded : excluded + "/") }
+          excluded_paths.any? { |exact, prefix| page_url == exact || page_url.starts_with?(prefix) }
         end
         pages
       end
