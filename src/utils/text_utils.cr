@@ -774,11 +774,19 @@ module Hwaro
         # `://` only opens an authority when nothing path-like precedes it: a
         # relative URL whose query carries a URL (`/x?u=http://y/z[1]`) has no
         # host, and its query must not be mistaken for a path.
-        if (scheme_end = url.index("://")) && !url[0, scheme_end].matches?(%r{[/?#]})
-          start = url.index('/', scheme_end + 3) || url.bytesize
+        bytes = url.to_slice
+        if (scheme_end = ByteScan.byte_index(url, "://")) && !url.starts_with?('/')
+          prefix = bytes[0, scheme_end]
+          unless prefix.index('/'.ord.to_u8) || prefix.index('?'.ord.to_u8) || prefix.index('#'.ord.to_u8)
+            start = bytes.index('/'.ord.to_u8, scheme_end + 3) || bytes.size
+          end
         end
-        stop = url.index(/[?#]/, start) || url.bytesize
-        {start, stop}
+        {start, suffix_start(bytes, start)}
+      end
+
+      private def suffix_start(bytes : Bytes, start : Int32 = 0) : Int32
+        query = bytes.index('?'.ord.to_u8, start) || bytes.size
+        bytes[0, query].index('#'.ord.to_u8, start) || query
       end
 
       # RFC 3986 forbids these ASCII characters in a path, and a `%` that does
