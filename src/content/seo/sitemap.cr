@@ -121,15 +121,17 @@ module Hwaro
           # — an in_sitemap=false page is still written and is a valid
           # alternate) and filter hreflang alternates through it.
           written_urls = Set(String).new
-          pages.each do |p|
-            written_urls << p.url if p.published_content?
+          if sitemap_pages.any? { |p| !p.translations.empty? }
+            pages.each do |p|
+              written_urls << p.url if p.published_content?
+            end
           end
 
           # Multilingual sites benefit from `<xhtml:link rel="alternate"
           # hreflang="...">` entries on every translated URL — Google's
           # recommended way to expose hreflang in sitemaps. Only declare
           # the namespace when we'll actually use it (#486).
-          has_translations = sitemap_pages.any? { |p| p.translations.any? { |t| written_urls.includes?(t.url) } }
+          has_translations = !written_urls.empty? && sitemap_pages.any? { |p| p.translations.any? { |t| written_urls.includes?(t.url) } }
 
           header = String.build do |str|
             str << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
