@@ -1012,20 +1012,18 @@ module Hwaro
               io << ' ' if started && (whitespace || (boundary && !closing_punct?(char)))
               started = true
               whitespace = boundary = false
-              if char.ascii?
-                # The ASCII bytes up to the next `<`, `>`, whitespace or
-                # non-ASCII byte all land here with nothing pending: copy
-                # the run in one write.
-                run_end = reader.pos + 1
-                while run_end < size && (byte = text.to_unsafe[run_end]) < 0x80 &&
-                      byte != '<'.ord && byte != '>'.ord && !byte.unsafe_chr.ascii_whitespace?
-                  run_end += 1
-                end
-                io.write(text.to_slice[reader.pos, run_end - reader.pos])
-                reader.pos = run_end
-                next
+              # The raw-text regex above has already validated UTF-8.
+              # A run can only end at an ASCII delimiter, never inside a
+              # multibyte codepoint. Only its first character affects spacing.
+              run_end = reader.pos + 1
+              while run_end < size
+                byte = text.to_unsafe[run_end]
+                break if byte == '<'.ord || byte == '>'.ord || byte.unsafe_chr.ascii_whitespace?
+                run_end += 1
               end
-              io << char
+              io.write(text.to_slice[reader.pos, run_end - reader.pos])
+              reader.pos = run_end
+              next
             end
             reader.next_char
           end
