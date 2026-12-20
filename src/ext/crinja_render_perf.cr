@@ -264,8 +264,6 @@ class Crinja::Tag::For
     env = renderer.env
     item_vars, collection_expr, if_expr, recursive = parsed_for_arguments(tag_node, env.config)
 
-    runner = Runner.new(renderer, tag_node, item_vars)
-
     collection = env.evaluator.value(collection_expr)
 
     closed = !recursive && closed_loop?(tag_node, item_vars, if_expr, env.config)
@@ -284,6 +282,7 @@ class Crinja::Tag::For
       if !if_expr && item_vars.size == 1 && !raw.empty? && raw.first.raw.is_a?(Dictionary)
         section = env.__section_pages
         section = nil unless section && section.items.same?(raw)
+        runner = Runner.new(renderer, tag_node, item_vars)
         if listing = runner.render_listing(raw, section)
           cache[key] = FragmentEntry.new(tag_node, raw, listing) if cache && !section
           return listing
@@ -291,6 +290,7 @@ class Crinja::Tag::For
       end
     end
 
+    runner ||= Runner.new(renderer, tag_node, item_vars)
     if if_expr
       collection = ConditionalIterator.new(collection.each, if_expr, env, item_vars)
     end
