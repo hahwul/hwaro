@@ -821,9 +821,15 @@ module Hwaro
       # written. `encode_url_path` alone escaped the delimiters themselves
       # (`…png%3Fv%3D2`, a 404).
       def encode_url_path_keep_query(url : String) : String
-        cut = url.index(/[?#]/)
-        return encode_url_path(url) unless cut
-        encode_url_path(url[0, cut]) + url[cut..]
+        cut = suffix_start(url.to_slice)
+        return encode_url_path(url) if cut == url.bytesize
+        path = url.byte_slice(0, cut)
+        encoded = encode_url_path(path)
+        return url if encoded.same?(path)
+        String.build do |io|
+          io << encoded
+          io.write(url.to_slice[cut..])
+        end
       end
 
       # `URI.encode_path`, except that a `%XX` escape already in the input is
