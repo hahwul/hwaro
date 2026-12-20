@@ -206,11 +206,11 @@ module Hwaro::Core::Build::Phases::Render
   # `Page#taxonomies`, so mirror `taxonomy_values`' special-casing — an
   # explicit `[taxonomies] tags = […]` entry still wins.
   private def taxonomies_crinja_for(p : Models::Page) : Crinja::Value
-    h = p.taxonomies.each_with_object({} of String => Crinja::Value) do |(k, v), acc|
-      acc[k] = Crinja::Value.new(v.map { |t| Crinja::Value.new(t) })
+    h = p.taxonomies.each_with_object(Crinja::Dictionary.new) do |(k, v), acc|
+      acc[Crinja::Value.new(k)] = Crinja::Value.new(v.map { |t| Crinja::Value.new(t) })
     end
-    h["tags"] = Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }) unless h.has_key?("tags")
-    h["authors"] = Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) }) unless h.has_key?("authors")
+    h.put_if_absent(Crinja::Value.new("tags")) { Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }) }
+    h.put_if_absent(Crinja::Value.new("authors")) { Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) }) }
     Crinja::Value.new(h)
   end
 
