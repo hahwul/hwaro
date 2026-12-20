@@ -449,7 +449,7 @@ class Crinja::Tag::For
     # plain dictionaries and string values are read here: no callbacks or
     # scope changes to replay if a later row needs the normal evaluator.
     def render_listing(items : Array(Value), section : SectionPages?) : (Renderer::RenderedOutput | SectionOutput)?
-      parts = [] of String | Renderer::RenderedOutput
+      parts = Array(String | Renderer::RenderedOutput).new(@tag_node.block.children.size)
       @tag_node.block.children.each do |node|
         case node
         when AST::FixedString
