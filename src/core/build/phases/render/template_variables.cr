@@ -416,11 +416,7 @@ module Hwaro::Core::Build::Phases::Render
     # - toc_obj.html (same HTML in structured form)
     # - toc_obj.headers (array of structured header objects for custom rendering)
     vars["toc"] = Utils::CrinjaUtils.html_value(toc, ae)
-    toc_obj = {
-      "html"    => vars["toc"],
-      "headers" => Crinja::Value.new(toc_headers_to_crinja(toc_headers, ae)),
-    }
-    vars["toc_obj"] = Crinja::Value.new(toc_obj)
+    vars["toc_obj"] = toc_object(vars["toc"], toc_headers, ae)
 
     vars["pagination"] = Utils::CrinjaUtils.html_value(pagination, ae)
     vars["pagination_seo_links"] = Utils::CrinjaUtils.html_value(pagination_seo_links, ae)

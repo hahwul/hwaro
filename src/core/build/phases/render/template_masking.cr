@@ -331,10 +331,7 @@ module Hwaro::Core::Build::Phases::Render
     vars["content"] = Utils::CrinjaUtils.html_value(content, autoescape)
     vars["section_list"] = Utils::CrinjaUtils.html_value(section_list, autoescape)
     vars["toc"] = Utils::CrinjaUtils.html_value(toc, autoescape)
-    vars["toc_obj"] = Crinja::Value.new({
-      "html"    => vars["toc"],
-      "headers" => Crinja::Value.new(toc_headers_to_crinja(toc_headers, autoescape)),
-    })
+    vars["toc_obj"] = toc_object(vars["toc"], toc_headers, autoescape)
     vars["pagination"] = Utils::CrinjaUtils.html_value(pagination, autoescape)
     vars["pagination_seo_links"] = Utils::CrinjaUtils.html_value(pagination_seo_links, autoescape)
 

@@ -168,6 +168,13 @@ module Hwaro::Core::Build::Phases::Render
     io << "</ul>"
   end
 
+  private def toc_object(html : Crinja::Value, headers : Array(Models::TocHeader), autoescape : Bool) : Crinja::Value
+    Crinja::Value.new({
+      Crinja::Value.new("html")    => html,
+      Crinja::Value.new("headers") => Crinja::Value.new(toc_headers_to_crinja(headers, autoescape)),
+    })
+  end
+
   # Convert TocHeader tree to Crinja-compatible array for toc_obj.headers.
   # `id`, `title` and `permalink` are TEXT (the heading's markup with its
   # tags removed, or an existing id attribute) — escaped for Markdown
