@@ -88,7 +88,7 @@ module Hwaro
         end
 
         private def process_sequential(items : Array(T), &block : T, Int32 -> R) : Array(WorkResult(R))
-          results = [] of WorkResult(R)
+          results = Array(WorkResult(R)).new(items.size)
           items.each_with_index do |item, idx|
             value = block.call(item, idx)
             results << WorkResult(R).success(value, idx)
