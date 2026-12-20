@@ -188,22 +188,13 @@ module Hwaro
           filename = full_output_filename(config)
 
           file_path = File.join(output_dir, filename)
-          content = build_full_document(pages, config)
-          content += "\n" unless content.ends_with?("\n")
-
-          Hwaro::Utils::FileSafe.atomic_write(file_path, content)
-          Logger.action :create, file_path if verbose
-          Logger.info "  Generated #{filename}" if verbose
-        end
-
-        private def self.build_full_document(pages : Array(Models::Page), config : Models::Config) : String
           # This private array is no longer needed by the index.
           pages.reject!(&.raw_content.empty?).sort_by!(&.url)
 
           base_url = config.base_url
           base_url = base_url.rstrip('/') unless base_url.empty?
 
-          String.build do |str|
+          Hwaro::Utils::FileSafe.atomic_write(file_path) do |str|
             str << "# " << config.title << "\n"
             str << config.description << "\n" unless config.description.empty?
             str << "\n" unless config.description.empty?
@@ -245,6 +236,8 @@ module Hwaro
               str << "\n" unless page.raw_content.ends_with?("\n")
             end
           end
+          Logger.action :create, file_path if verbose
+          Logger.info "  Generated #{filename}" if verbose
         end
       end
     end
