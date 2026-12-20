@@ -35,6 +35,7 @@ module Hwaro
       alias Entry = Hash(String, String | Array(String))
       private alias ShardKey = {id: String, language: String?, section: String?}
       private alias ShardGroups = Hash(ShardKey, Array(Entry))
+      private alias ShardPages = Hash(ShardKey, Array(Models::Page))
       private record ShardManifest, files : Array(String), current : Bool
 
       # An h2/h3 element of the rendered page, and the `id` attribute in its
@@ -169,15 +170,19 @@ module Hwaro
           return published_outputs(config, output_dir, include_classic: false)
         end
 
-        groups = ShardGroups.new if sharded
         if search_path
+          # When both formats are requested, reuse the entries we produce
+          # for the classic index instead of processing Markdown twice.
+          groups = ShardGroups.new if sharded
           builder.try(&.reclaim_generated_output_directories([search_path], output_dir))
           Hwaro::Utils::FileSafe.atomic_write(search_path) do |io|
             write_classic(io, search_pages, config, groups)
           end
           Logger.action :create, search_path if verbose
         else
-          each_entry(search_pages, config, groups) { }
+          # Shards alone need only references to pages. Render records
+          # directly into their shard, including all heading records.
+          groups = search_pages.group_by { |page| shard_key(page, config) }
         end
 
         write_shards(groups, config, output_dir, verbose, builder) if groups
@@ -278,7 +283,7 @@ module Hwaro
       # and shards exist to be fetched on demand. Deterministic: shards are
       # written in id order and the manifest lists them the same way;
       # entries keep the order `search.json` uses.
-      private def self.write_shards(groups : ShardGroups, config : Models::Config, output_dir : String, verbose : Bool, builder : Core::Build::Builder?) : Nil
+      private def self.write_shards(groups : ShardGroups | ShardPages, config : Models::Config, output_dir : String, verbose : Bool, builder : Core::Build::Builder?) : Nil
         shards_dir = File.join(output_dir, SHARDS_DIR)
         manifest_file = manifest_path(output_dir)
         previous_files = read_shard_manifest(manifest_file).try(&.files) || [] of String
@@ -308,12 +313,13 @@ module Hwaro
                   name = files[id]
                   shard_file = File.join(shards_dir, name)
                   Hwaro::Utils::FileSafe.mkdir_p(File.dirname(shard_file))
+                  count = 0
                   bytes = 0_i64
                   Hwaro::Utils::FileSafe.atomic_write(shard_file) do |io|
                     # A site may have many tiny sections. Bound their buffers
                     # while retaining normal buffering for large shards.
                     io.buffer_size = Math.min(io.buffer_size, 512 * group.size.clamp(1, 64))
-                    group.to_json(io)
+                    count = write_group(io, group, config)
                     bytes = io.pos
                   end
                   Logger.action :create, shard_file if verbose
@@ -324,7 +330,7 @@ module Hwaro
                     json.field "url", "#{base_path}/#{SHARDS_DIR}/#{URI.encode_path(name)}"
                     json.field "language", key[:language]
                     json.field "section", key[:section]
-                    json.field "count", group.size
+                    json.field "count", count
                     json.field "bytes", bytes
                   end
                 end
@@ -360,6 +366,24 @@ module Hwaro
           end
         end
         builder.try &.prune_unclaimed_outputs(stale, output_dir)
+      end
+
+      private def self.write_group(io : IO, entries : Array(Entry), config : Models::Config) : Int32
+        entries.to_json(io)
+        entries.size
+      end
+
+      private def self.write_group(io : IO, pages : Array(Models::Page), config : Models::Config) : Int32
+        count = 0
+        JSON.build(io) do |json|
+          json.array do
+            each_entry(pages, config, nil) do |entry|
+              entry.to_json(json)
+              count += 1
+            end
+          end
+        end
+        count
       end
 
       private def self.shard_file_names(ids : Array(String)) : Hash(String, String)
