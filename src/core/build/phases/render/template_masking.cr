@@ -53,7 +53,8 @@ module Hwaro::Core::Build::Phases::Render
       # since templates don't contain markdown fenced code blocks). Templates
       # known to contain no shortcode tokens (precomputed in load_templates)
       # skip the scan entirely; unknown sources are processed as before.
-      processed_template = if @template_shortcode_scan[template.hash]? == false
+      source_hash = template.hash
+      processed_template = if @template_shortcode_scan[source_hash]? == false
                              template
                            else
                              # Hide the constructs Crinja owns (raw blocks, macro
@@ -75,7 +76,7 @@ module Hwaro::Core::Build::Phases::Render
       # templates (render-time memos hang off the compiled nodes). A no-op
       # with the switch off (never escapes), so OFF-mode keys — and the
       # cache's behaviour — are unchanged.
-      cache_key = processed_template.hash
+      cache_key = processed_template.same?(template) ? source_hash : processed_template.hash
       cache_key ^= AUTOESCAPE_CACHE_SALT if !text_output && Crinja::Markup.switch?(env)
       crinja_template = if cached = cache[cache_key]?
                           @cache_manager.record_hit("compiled_templates")
@@ -86,7 +87,8 @@ module Hwaro::Core::Build::Phases::Render
                           cache[cache_key] = compiled
                           compiled
                         end
-      crinja_template.render_entry(vars, html: !text_output)
+      bindings = Crinja::OwnedBindings.new(prebuilt_vars ? vars.dup : vars)
+      crinja_template.render_entry(bindings, html: !text_output)
     rescue ex : Crinja::Error
       # Classify as a template error so `hwaro build --json` surfaces a
       # stable HWARO_E_TEMPLATE code (exit 4). Previously these errors

@@ -195,7 +195,6 @@ module Hwaro::Core::Build::Phases::Render
       # contains shortcode syntax ({{ or {%).  This avoids the expensive
       # build_template_variables call for the majority of pages that have no
       # shortcodes.
-      shortcode_results = {} of String => String
       raw = expanded_raw_content(page, site)
       # Use accurate fence + inline-code aware pre-filter instead of naive includes?.
       # This is the main D2 optimization for the shortcode hot path (#562):
@@ -206,6 +205,7 @@ module Hwaro::Core::Build::Phases::Render
       shortcode_context : Hash(String, Crinja::Value)? = nil
 
       processed_content = if has_shortcodes
+                            shortcode_results = {} of String => String
                             shortcode_context = build_template_variables(page, site, "", "", "", global_vars: global_vars)
                             # `warnings:` routes shortcode template errors into
                             # page.build_warnings so the serve error overlay can
@@ -239,7 +239,7 @@ module Hwaro::Core::Build::Phases::Render
       anchor_style = anchors_cfg.in?("left", "before") ? "before" : "after"
       md_start = profiler ? Time.instant : nil
       md_input_bytes = processed_content.bytesize.to_i64
-      heading_labels = glossary_heading_labels(shortcode_results)
+      heading_labels = glossary_heading_labels(shortcode_results) if shortcode_results
       html_content, toc_headers = if anchors_on
                                     Processor::Markdown.render_with_anchors(processed_content, highlight, safe, anchor_style, lazy_loading, emoji,
                                       markdown_config: md_config, hooks: hooks_ctx, heading_labels: heading_labels)
@@ -253,8 +253,10 @@ module Hwaro::Core::Build::Phases::Render
       end
 
       # Replace shortcode placeholders with their rendered HTML content
-      html_content = replace_shortcode_placeholders(html_content, shortcode_results)
-      resolve_toc_shortcodes(toc_headers, shortcode_results) unless shortcode_results.empty?
+      if shortcode_results && !shortcode_results.empty?
+        html_content = replace_shortcode_placeholders(html_content, shortcode_results)
+        resolve_toc_shortcodes(toc_headers, shortcode_results)
+      end
       warn_unpublished_bundle_links(page, html_content)
 
       # Resolve internal @/ links to actual page URLs
@@ -267,8 +269,10 @@ module Hwaro::Core::Build::Phases::Render
       # base_url path so they resolve under a subpath deploy. No-op on root deploys;
       # also keeps RSS `<content:encoded>` and the search index subpath-correct
       # because both reuse `page.content` set below.
-      html_content = Content::Processors::InternalLinkResolver.prefix_root_relative_links(html_content, site.config.base_url, site.config.base_path,
-        @pages_by_path.try { |map| pass_link_routes(site, map) })
+      unless (base_path = site.config.base_path).empty?
+        html_content = Content::Processors::InternalLinkResolver.prefix_root_relative_links(html_content, site.config.base_url, base_path,
+          @pages_by_path.try { |map| pass_link_routes(site, map) })
+      end
 
       # Make content images responsive: when image_processing generated width
       # variants for an <img>, add srcset/sizes so browsers pick an appropriate
@@ -368,7 +372,7 @@ module Hwaro::Core::Build::Phases::Render
     template_cache_override : Hash(UInt64, Crinja::Template)? = nil,
     error_overlay : Bool = false,
     profiler : Profiler? = nil,
-  )
+  ) : String?
     return unless page.render
 
     # Clear warnings from previous renders (important for incremental rebuilds)
@@ -440,6 +444,7 @@ module Hwaro::Core::Build::Phases::Render
 
     generate_aliases(page, site, output_dir, verbose)
     publish_markdown_source(page, output_dir, verbose)
+    template_name
   end
 
   # Builds the per-page render-hook context: the same per-worker Crinja env

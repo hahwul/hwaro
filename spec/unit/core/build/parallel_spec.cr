@@ -229,7 +229,30 @@ describe Hwaro::Core::Build::Parallel do
 end
 
 describe Hwaro::Core::Build::ParallelHelper do
+  describe ".each_indexed" do
+    it "keeps separate slots for equal items and caps excess workers" do
+      slots = Array.new(5, -1)
+      Hwaro::Core::Build::ParallelHelper.each_indexed(Array.new(5, "same"), 12) do |item, worker, idx|
+        Fiber.yield
+        slots[idx] = worker if item == "same"
+      end
+      slots.all? { |worker| (0...5).includes?(worker) }.should be_true
+    end
+  end
+
   describe ".each_concurrently" do
+    it "drains the pass and surfaces the earliest uncaught exception" do
+      visited = Array.new(10, false)
+      expect_raises(Exception, "item 1") do
+        Hwaro::Core::Build::ParallelHelper.each_concurrently((0...10).to_a, 2) do |item, _|
+          visited[item] = true
+          Fiber.yield
+          raise "item #{item}" if item.odd?
+        end
+      end
+      visited.all?.should be_true
+    end
+
     it "handles every item once, on worker ids below the worker count" do
       seen = [] of Int32
       ids = Set(Int32).new

@@ -84,11 +84,11 @@ module Hwaro
         # Map items in parallel, returning only successful results
         def map(items : Array(T), &block : T -> R) : Array(R)
           results = process(items) { |item, _idx| block.call(item) }
-          results.select(&.success).compact_map(&.value)
+          results.compact_map { |result| result.value if result.success }
         end
 
         private def process_sequential(items : Array(T), &block : T, Int32 -> R) : Array(WorkResult(R))
-          results = [] of WorkResult(R)
+          results = Array(WorkResult(R)).new(items.size)
           items.each_with_index do |item, idx|
             value = block.call(item, idx)
             results << WorkResult(R).success(value, idx)
@@ -99,41 +99,14 @@ module Hwaro
         end
 
         private def process_parallel(items : Array(T), worker_count : Int32, &block : T, Int32 -> R) : Array(WorkResult(R))
-          results = Channel(WorkResult(R)).new(items.size)
-          work_queue = Channel({T, Int32}).new(items.size)
-          logs = Array.new(items.size) { Logger::Captured.new }
-
-          # Enqueue all work items
-          items.each_with_index { |item, idx| work_queue.send({item, idx}) }
-          work_queue.close
-
-          # Spawn workers
-          worker_count.times do
-            spawn do
-              while work_item = work_queue.receive?
-                item, idx = work_item
-                # Exactly one result per dequeued item: the rescue handler is
-                # pure construction (nothing in it can raise), so the send
-                # always runs. A skipped send would leave the items.size-times
-                # collector below short and hang the build.
-                result = begin
-                  Logger.capturing(logs[idx]) { WorkResult(R).success(block.call(item, idx), idx) }
-                rescue ex
-                  WorkResult(R).failure(ex.message || "Unknown error", idx)
-                end
-                results.send(result)
-              end
-            end
+          # Each slot has exactly one writer and is read only after the join.
+          results = Array.new(items.size, WorkResult(R).new(nil, false, nil, 0))
+          ParallelHelper.each_indexed(items, worker_count, @config.wake_idle) do |item, _, idx|
+            results[idx] = WorkResult(R).success(block.call(item, idx), idx)
+          rescue ex
+            results[idx] = WorkResult(R).failure(ex.message || "Unknown error", idx)
           end
-          ParallelHelper.wake_workers(worker_count) if @config.wake_idle
-
-          # Collect results
-          collected = [] of WorkResult(R)
-          items.size.times do
-            collected << results.receive
-          end
-          logs.each { |captured| Logger.replay(captured) }
-          collected.sort_by(&.index)
+          results
         end
       end
 
@@ -148,33 +121,51 @@ module Hwaro
           processor.map(items, &block)
         end
 
-        # Run `block` once per item on `workers` fibers pulling from a shared
-        # queue; the block also gets the worker's index (0...workers) so it
-        # can use per-worker state. Returns once every item has been handled.
-        # Callers rescue inside the block: an exception that escapes it still
-        # signals its item (from an `ensure`) but ends that worker fiber.
-        # What the block logs is held back and printed in item order once every
-        # item has finished, so the output does not depend on which worker won.
+        # Each worker owns its state for the entire pass. Keep the input array
+        # stable until all workers have finished reading it.
         def each_concurrently(items : Array(T), workers : Int32, &block : T, Int32 ->) : Nil forall T
-          queue = Channel({T, Int32}).new(items.size)
-          items.each_with_index { |item, idx| queue.send({item, idx}) }
-          queue.close
-          done = Channel(Nil).new(items.size)
-          logs = Array.new(items.size) { Logger::Captured.new }
+          each_indexed(items, workers) { |item, worker, _| block.call(item, worker) }
+        end
+
+        # Only the index needs synchronization. No copy of the work queue is
+        # needed, and a slow page cannot hold up a whole batch of other pages.
+        def each_indexed(items : Array(T), workers : Int32, wake_idle : Bool = false, &block : T, Int32, Int32 ->) : Nil forall T
+          return if items.empty?
+          workers = workers.clamp(1, items.size)
+          cursor = Atomic(Int32).new(0)
+          # A send from each worker publishes all its completed writes.
+          done = Channel(Tuple(Int32, Exception)?).new(workers)
+          logs = Array(Logger::Captured?).new(items.size, nil)
           workers.times do |worker_id|
             spawn do
-              while entry = queue.receive?
-                item, idx = entry
+              capture = Logger::Captured.new
+              failure = nil
+              while (idx = cursor.add(1, :relaxed)) < items.size
                 begin
-                  Logger.capturing(logs[idx]) { block.call(item, worker_id) }
+                  Logger.capturing(capture) { block.call(items[idx], worker_id, idx) }
+                rescue ex
+                  # Drain the pass even if a caller lets an exception escape.
+                  failure ||= {idx, ex}
                 ensure
-                  done.send(nil)
+                  # Only items that logged anything need their own buffer.
+                  unless capture.empty?
+                    logs[idx] = capture
+                    capture = Logger::Captured.new
+                  end
                 end
               end
+              done.send(failure)
             end
           end
-          items.size.times { done.receive }
-          logs.each { |captured| Logger.replay(captured) }
+          wake_workers(workers) if wake_idle
+          first = nil
+          workers.times do
+            if failed = done.receive
+              first = failed if !first || failed[0] < first[0]
+            end
+          end
+          logs.each { |captured| Logger.replay(captured) if captured }
+          raise first[1] if first
         end
 
         @@wake_idle_threads = false

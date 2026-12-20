@@ -23,6 +23,7 @@ module Hwaro
         # for check_broken_anchors. An `@/` link whose page doesn't exist is
         # skipped: [links] broken_internal already reports it.
         private def collect_anchor_links(page : Models::Page, html : String, pages_by_path : Hash(String, Models::Page)) : Nil
+          return unless html.to_slice.index('#'.ord.to_u8)
           found = [] of {String, String, Models::Page, String}
           html.scan(Content::Processors::InternalLinkResolver::FRAGMENT_LINK_REGEX) do |m|
             fragment = m[2]

@@ -43,28 +43,28 @@ module Hwaro::Core::Build::Phases::Render
       })
     end
     hash = {
-      "path"              => Crinja::Value.new(p.path),
-      "title"             => Crinja::Value.new(p.title),
-      "description"       => Crinja::Value.new(p.description || ""),
-      "url"               => Crinja::Value.new(p.url),
-      "date"              => Crinja::Value.new(p.date.try(&.to_s("%Y-%m-%d")) || ""),
-      "image"             => Crinja::Value.new(p.image || ""),
-      "section"           => Crinja::Value.new(p.section),
-      "draft"             => Crinja::Value.new(p.draft),
-      "toc"               => Crinja::Value.new(p.toc),
-      "render"            => Crinja::Value.new(p.render),
-      "is_index"          => Crinja::Value.new(p.is_index),
-      "is_section"        => Crinja::Value.new(p.is_a?(Models::Section)),
-      "generated"         => Crinja::Value.new(p.generated),
-      "synthesized"       => Crinja::Value.new(p.synthesized?),
-      "in_sitemap"        => Crinja::Value.new(p.in_sitemap),
-      "language"          => Crinja::Value.new(p.language || default_language),
-      "translations"      => Crinja::Value.new(translations),
-      "weight"            => Crinja::Value.new(p.weight),
-      "summary"           => summary_crinja(p, template_autoescape?),
-      "summary_truncated" => Crinja::Value.new(p.summary_truncated),
-      "word_count"        => Crinja::Value.new(p.word_count),
-      "reading_time"      => Crinja::Value.new(p.reading_time),
+      Crinja::Value.new("path")              => Crinja::Value.new(p.path),
+      Crinja::Value.new("title")             => Crinja::Value.new(p.title),
+      Crinja::Value.new("description")       => Crinja::Value.new(p.description || ""),
+      Crinja::Value.new("url")               => Crinja::Value.new(p.url),
+      Crinja::Value.new("date")              => Crinja::Value.new(p.date.try(&.to_s("%Y-%m-%d")) || ""),
+      Crinja::Value.new("image")             => Crinja::Value.new(p.image || ""),
+      Crinja::Value.new("section")           => Crinja::Value.new(p.section),
+      Crinja::Value.new("draft")             => Crinja::Value.new(p.draft),
+      Crinja::Value.new("toc")               => Crinja::Value.new(p.toc),
+      Crinja::Value.new("render")            => Crinja::Value.new(p.render),
+      Crinja::Value.new("is_index")          => Crinja::Value.new(p.is_index),
+      Crinja::Value.new("is_section")        => Crinja::Value.new(p.is_a?(Models::Section)),
+      Crinja::Value.new("generated")         => Crinja::Value.new(p.generated),
+      Crinja::Value.new("synthesized")       => Crinja::Value.new(p.synthesized?),
+      Crinja::Value.new("in_sitemap")        => Crinja::Value.new(p.in_sitemap),
+      Crinja::Value.new("language")          => Crinja::Value.new(p.language || default_language),
+      Crinja::Value.new("translations")      => Crinja::Value.new(translations),
+      Crinja::Value.new("weight")            => Crinja::Value.new(p.weight),
+      Crinja::Value.new("summary")           => summary_crinja(p, template_autoescape?),
+      Crinja::Value.new("summary_truncated") => Crinja::Value.new(p.summary_truncated),
+      Crinja::Value.new("word_count")        => Crinja::Value.new(p.word_count),
+      Crinja::Value.new("reading_time")      => Crinja::Value.new(p.reading_time),
       # Leaf fields a full page_obj also exposes, so iterated lists
       # (section.pages / site.pages / term.pages) match the documented Page
       # shape. Only PAGE-LOCAL fields are cached here. `permalink` is omitted
@@ -72,29 +72,29 @@ module Hwaro::Core::Build::Phases::Render
       # omitted because it is recomputed from OTHER pages in the series — a
       # cross-page value @page_crinja_value_cache cannot keep fresh on the
       # incremental `serve` path, where only the changed page is invalidated.
-      "updated"         => Crinja::Value.new(p.updated.try(&.to_s("%Y-%m-%d")) || ""),
-      "git"             => git_crinja_for(p),
-      "source_url"      => Crinja::Value.new(page_source_url(p)),
-      "in_search_index" => Crinja::Value.new(p.in_search_index),
-      "series"          => Crinja::Value.new(p.series || ""),
-      "tags"            => Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }),
-      "authors"         => Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) }),
-      "taxonomies"      => taxonomies_crinja_for(p),
-      "assets"          => Crinja::Value.new(p.assets.map { |a| Crinja::Value.new(a) }),
-      "extra"           => Crinja::Value.new(
-        p.extra.each_with_object({} of String => Crinja::Value) { |(k, v), h|
-          h[k] = Utils::CrinjaUtils.from_extra(v)
+      Crinja::Value.new("updated")         => Crinja::Value.new(p.updated.try(&.to_s("%Y-%m-%d")) || ""),
+      Crinja::Value.new("git")             => git_crinja_for(p),
+      Crinja::Value.new("source_url")      => Crinja::Value.new(page_source_url(p)),
+      Crinja::Value.new("in_search_index") => Crinja::Value.new(p.in_search_index),
+      Crinja::Value.new("series")          => Crinja::Value.new(p.series || ""),
+      Crinja::Value.new("tags")            => Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }),
+      Crinja::Value.new("authors")         => Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) }),
+      Crinja::Value.new("taxonomies")      => taxonomies_crinja_for(p),
+      Crinja::Value.new("assets")          => Crinja::Value.new(p.assets.map { |a| Crinja::Value.new(a) }),
+      Crinja::Value.new("extra")           => Crinja::Value.new(
+        p.extra.each_with_object({} of Crinja::Value => Crinja::Value) { |(k, v), h|
+          h[Crinja::Value.new(k)] = Utils::CrinjaUtils.from_extra(v)
         }),
-    } of String => Crinja::Value
+    } of Crinja::Value => Crinja::Value
     # Only on pages that set it, so other page objects keep their exact key
     # set (`page | tojson`).
-    p.translation_key.try { |key| hash["translation_key"] = Crinja::Value.new(key) }
+    p.translation_key.try { |key| hash[Crinja::Value.new("translation_key")] = Crinja::Value.new(key) }
     # `page.version` / `page.version_links` exist only on versioned sites
     # (`[[versions.list]]`), so unversioned page objects keep their exact
     # key set (a `page | tojson` dump stays byte-identical).
     if (cfg = @config) && cfg.versions.enabled?
-      hash["version"] = Content::Versions.page_version_value(p, cfg)
-      hash["version_links"] = Content::Versions.version_links_value(p)
+      hash[Crinja::Value.new("version")] = Content::Versions.page_version_value(p, cfg)
+      hash[Crinja::Value.new("version_links")] = Content::Versions.version_links_value(p)
     end
     Crinja::Value.new(hash)
   end
@@ -168,7 +168,11 @@ module Hwaro::Core::Build::Phases::Render
 
       unless page.section.empty?
         # The shared per-section list + url index read by non-paginated pages.
-        cached_section_pages_with_index(page.section, page.language, site)
+        # build_global_vars already populated most section lists. Both
+        # tables are built together before the workers start reading.
+        unless @section_pages_url_index_cache.has_key?({page.section, page.language})
+          cached_section_pages_with_index(page.section, page.language, site)
+        end
 
         if !page.is_a?(Models::Section) && !@section_assets_crinja_cache.has_key?(page.section)
           if section_page = site.section_for(page.section, page.language)
@@ -202,11 +206,11 @@ module Hwaro::Core::Build::Phases::Render
   # `Page#taxonomies`, so mirror `taxonomy_values`' special-casing — an
   # explicit `[taxonomies] tags = […]` entry still wins.
   private def taxonomies_crinja_for(p : Models::Page) : Crinja::Value
-    h = p.taxonomies.each_with_object({} of String => Crinja::Value) do |(k, v), acc|
-      acc[k] = Crinja::Value.new(v.map { |t| Crinja::Value.new(t) })
+    h = p.taxonomies.each_with_object(Crinja::Dictionary.new) do |(k, v), acc|
+      acc[Crinja::Value.new(k)] = Crinja::Value.new(v.map { |t| Crinja::Value.new(t) })
     end
-    h["tags"] = Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }) unless h.has_key?("tags")
-    h["authors"] = Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) }) unless h.has_key?("authors")
+    h.put_if_absent(Crinja::Value.new("tags")) { Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }) }
+    h.put_if_absent(Crinja::Value.new("authors")) { Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) }) }
     Crinja::Value.new(h)
   end
 
@@ -315,7 +319,7 @@ module Hwaro::Core::Build::Phases::Render
 
   # Build a lookup map from content path → Page for internal link resolution.
   private def build_pages_by_path(site : Models::Site) : Hash(String, Models::Page)
-    map = {} of String => Models::Page
+    map = Hash(String, Models::Page).new(initial_capacity: site.pages.size + site.sections.size)
     site.pages.each { |p| map[p.path] ||= p }
     site.sections.each { |s| map[s.path] ||= s }
     Content::Processors::InternalLinkResolver.add_default_language_aliases(map, site.config)

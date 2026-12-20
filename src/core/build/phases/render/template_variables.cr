@@ -142,45 +142,45 @@ module Hwaro::Core::Build::Phases::Render
 
     # Page object with all properties
     page_obj = {
-      "path"         => Crinja::Value.new(page.path),
-      "title"        => Crinja::Value.new(page.title),
-      "description"  => Crinja::Value.new(page.description || ""),
-      "url"          => Crinja::Value.new(effective_url),
-      "section"      => Crinja::Value.new(page.section),
-      "date"         => date_crinja,
-      "updated"      => Crinja::Value.new(updated_str),
-      "image"        => Crinja::Value.new(page.image || ""),
-      "draft"        => Crinja::Value.new(page.draft),
-      "toc"          => Crinja::Value.new(page.toc),
-      "render"       => Crinja::Value.new(page.render),
-      "is_index"     => Crinja::Value.new(page.is_index),
-      "is_section"   => Crinja::Value.new(page.is_a?(Models::Section)),
-      "generated"    => Crinja::Value.new(page.generated),
-      "synthesized"  => Crinja::Value.new(page.synthesized?),
-      "in_sitemap"   => Crinja::Value.new(page.in_sitemap),
-      "language"     => Crinja::Value.new(page_language),
-      "translations" => translations_crinja,
+      Crinja::Value.new("path")         => Crinja::Value.new(page.path),
+      Crinja::Value.new("title")        => Crinja::Value.new(page.title),
+      Crinja::Value.new("description")  => Crinja::Value.new(page.description || ""),
+      Crinja::Value.new("url")          => Crinja::Value.new(effective_url),
+      Crinja::Value.new("section")      => Crinja::Value.new(page.section),
+      Crinja::Value.new("date")         => date_crinja,
+      Crinja::Value.new("updated")      => Crinja::Value.new(updated_str),
+      Crinja::Value.new("image")        => Crinja::Value.new(page.image || ""),
+      Crinja::Value.new("draft")        => Crinja::Value.new(page.draft),
+      Crinja::Value.new("toc")          => Crinja::Value.new(page.toc),
+      Crinja::Value.new("render")       => Crinja::Value.new(page.render),
+      Crinja::Value.new("is_index")     => Crinja::Value.new(page.is_index),
+      Crinja::Value.new("is_section")   => Crinja::Value.new(page.is_a?(Models::Section)),
+      Crinja::Value.new("generated")    => Crinja::Value.new(page.generated),
+      Crinja::Value.new("synthesized")  => Crinja::Value.new(page.synthesized?),
+      Crinja::Value.new("in_sitemap")   => Crinja::Value.new(page.in_sitemap),
+      Crinja::Value.new("language")     => Crinja::Value.new(page_language),
+      Crinja::Value.new("translations") => translations_crinja,
       # New properties
-      "authors"           => authors_crinja,
-      "tags"              => tags_crinja,
-      "taxonomies"        => cached_raw["taxonomies"].as(Crinja::Value),
-      "assets"            => assets_crinja,
-      "extra"             => extra_crinja,
-      "summary"           => summary_crinja(page, ae),
-      "summary_truncated" => Crinja::Value.new(page.summary_truncated),
-      "word_count"        => Crinja::Value.new(page.word_count),
-      "reading_time"      => Crinja::Value.new(page.reading_time),
-      "permalink"         => Crinja::Value.new(permalink),
-      "weight"            => Crinja::Value.new(page.weight),
-      "git"               => cached_raw["git"].as(Crinja::Value),
-      "source_url"        => cached_raw["source_url"].as(Crinja::Value),
-      "in_search_index"   => Crinja::Value.new(page.in_search_index),
-      "lower"             => lower_obj || Crinja::Value.new(nil),
-      "higher"            => higher_obj || Crinja::Value.new(nil),
-      "ancestors"         => Crinja::Value.new(ancestors_array),
-      "series"            => Crinja::Value.new(page.series || ""),
-      "series_index"      => Crinja::Value.new(page.series_index),
-      "series_pages"      => if page.series.nil? || page.series_index == 0
+      Crinja::Value.new("authors")           => authors_crinja,
+      Crinja::Value.new("tags")              => tags_crinja,
+      Crinja::Value.new("taxonomies")        => cached_raw["taxonomies"].as(Crinja::Value),
+      Crinja::Value.new("assets")            => assets_crinja,
+      Crinja::Value.new("extra")             => extra_crinja,
+      Crinja::Value.new("summary")           => summary_crinja(page, ae),
+      Crinja::Value.new("summary_truncated") => Crinja::Value.new(page.summary_truncated),
+      Crinja::Value.new("word_count")        => Crinja::Value.new(page.word_count),
+      Crinja::Value.new("reading_time")      => Crinja::Value.new(page.reading_time),
+      Crinja::Value.new("permalink")         => Crinja::Value.new(permalink),
+      Crinja::Value.new("weight")            => Crinja::Value.new(page.weight),
+      Crinja::Value.new("git")               => cached_raw["git"].as(Crinja::Value),
+      Crinja::Value.new("source_url")        => cached_raw["source_url"].as(Crinja::Value),
+      Crinja::Value.new("in_search_index")   => Crinja::Value.new(page.in_search_index),
+      Crinja::Value.new("lower")             => lower_obj || Crinja::Value.new(nil),
+      Crinja::Value.new("higher")            => higher_obj || Crinja::Value.new(nil),
+      Crinja::Value.new("ancestors")         => Crinja::Value.new(ancestors_array),
+      Crinja::Value.new("series")            => Crinja::Value.new(page.series || ""),
+      Crinja::Value.new("series_index")      => Crinja::Value.new(page.series_index),
+      Crinja::Value.new("series_pages")      => if page.series.nil? || page.series_index == 0
         # Mirror related_posts below: series-less pages (the default) must not
         # acquire the cache mutex just to hand back the same empty array. A
         # page left out of its series (series_index 0) reads no group either:
@@ -211,7 +211,7 @@ module Hwaro::Core::Build::Phases::Render
           val
         end
       end,
-      "related_posts" => if page.related_posts.empty?
+      Crinja::Value.new("related_posts") => if page.related_posts.empty?
         # Mirror the early-return that `series_pages` does for series-less
         # pages. Sites without `[related]` enabled (the default) get an
         # empty list on every page, and acquiring the cache mutex 1000+
@@ -246,18 +246,14 @@ module Hwaro::Core::Build::Phases::Render
     # Only with `[content] backlinks`, so templates of sites without it see
     # exactly the page object they always did.
     if config.backlinks
-      page_obj["backlinks"] = Crinja::Value.new(page.backlinks.map { |bp| cached_page_crinja_value(bp, default_lang) })
+      page_obj[Crinja::Value.new("backlinks")] = Crinja::Value.new(page.backlinks.map { |bp| cached_page_crinja_value(bp, default_lang) })
     end
     if versions_enabled
-      page_obj["version"] = cached_raw["version"].as(Crinja::Value)
-      page_obj["version_links"] = cached_raw["version_links"].as(Crinja::Value)
+      page_obj[Crinja::Value.new("version")] = cached_raw["version"].as(Crinja::Value)
+      page_obj[Crinja::Value.new("version_links")] = cached_raw["version_links"].as(Crinja::Value)
     end
-    cached_raw["translation_key"]?.try { |key| page_obj["translation_key"] = key.as(Crinja::Value) }
+    cached_raw["translation_key"]?.try { |key| page_obj[Crinja::Value.new("translation_key")] = key.as(Crinja::Value) }
     vars["page"] = Crinja::Value.new(page_obj)
-    # Which source file is rendering: `resize_image(op=…)` records the
-    # variant it writes as this page's derived output (ImageHooks.op_variant).
-    vars["__page_path__"] = Crinja::Value.new(page.path)
-
     # Flat variables for new properties
     vars["page_summary"] = page_obj["summary"]
     vars["page_word_count"] = Crinja::Value.new(page.word_count)
@@ -395,12 +391,13 @@ module Hwaro::Core::Build::Phases::Render
     # Section object with structured access
     # - section.title, section.description, section.pages (for iteration)
     # - section.list (HTML string, same as section_list for convenience)
+    list = Utils::CrinjaUtils.html_value(section_list, ae)
     section_obj = {
       "title"       => Crinja::Value.new(section_title),
       "description" => Crinja::Value.new(section_description),
       "pages"       => Crinja::Value.new(section_pages_array),
       "pages_count" => Crinja::Value.new(section_pages_array.size),
-      "list"        => Utils::CrinjaUtils.html_value(section_list, ae),
+      "list"        => list,
       # New section properties
       "subsections"   => Crinja::Value.new(subsections_array),
       "assets"        => section_assets_val,
@@ -412,7 +409,7 @@ module Hwaro::Core::Build::Phases::Render
 
     # Content and layout variables
     vars["content"] = Utils::CrinjaUtils.html_value(content, ae)
-    vars["section_list"] = Utils::CrinjaUtils.html_value(section_list, ae)
+    vars["section_list"] = list
 
     # TOC variables - both flat and structured access
     # - toc (HTML string for backward compatibility)
@@ -565,7 +562,7 @@ module Hwaro::Core::Build::Phases::Render
     # take precedence because they were set first; merge! only adds keys
     # that don't already exist when we reverse the direction below.
     gv = global_vars || build_global_vars(site)
-    gv.each { |k, v| vars[k] = v unless vars.has_key?(k) }
+    gv.each { |k, v| vars.put_if_absent(k, v) }
     if (by_lang = gv["__search_tags__"]?.try(&.raw)).is_a?(Hash) && (own = by_lang[page_language]?)
       vars["search_tags"] = own.as(Crinja::Value)
     end

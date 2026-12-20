@@ -51,42 +51,40 @@ module Hwaro::Core::Build::Phases::Render
     # failed" line once per page (7 identical 4-line blocks on a 7-page
     # blog); deduping by normalized error signature collapses that into
     # one summary with the list of affected pages.
-    failures = [] of NamedTuple(page_path: String, message: String)
+    indexed_failures = [] of Tuple(Int32, String)
     io_signatures = {} of String => String
 
     # Each worker renders with its own Crinja env and template cache.
-    ParallelHelper.each_concurrently(pages, worker_count) do |page, worker_id|
+    ParallelHelper.each_indexed(pages, worker_count) do |page, worker_id, idx|
       page_start = profiler ? Time.instant : nil
-      render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars,
+      template_name = render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars,
         crinja_env_override: worker_envs[worker_id], template_cache_override: worker_caches[worker_id], error_overlay: error_overlay, profiler: profiler)
       if profiler && page_start
         elapsed_ms = (Time.instant - page_start).total_milliseconds
-        template_name = determine_template(page, templates, site)
+        template_name ||= determine_template(page, templates, site)
         profiler.record_template(template_name, page.content.bytesize.to_i64, elapsed_ms)
       end
       record_page_cache_entry(page, cache, templates, site, output_dir)
     rescue ex : Hwaro::HwaroError
-      idx = pages.index(&.same?(page)) || Int32::MAX
       error_mutex.synchronize do
         if idx < classified_idx
           classified_idx = idx
           classified_error = ex
         end
-        failures << {page_path: page.path, message: ex.message.to_s}
+        indexed_failures << {idx, ex.message.to_s}
       end
     rescue ex : IO::Error
-      idx = pages.index(&.same?(page)) || Int32::MAX
       error_mutex.synchronize do
         if idx < classified_idx
           classified_idx = idx
           classified_error = output_write_error(page, ex)
         end
-        failures << {page_path: page.path, message: ex.message.to_s}
+        indexed_failures << {idx, ex.message.to_s}
         io_signatures[ex.message.to_s] = io_error_signature(ex)
       end
     rescue ex
       error_mutex.synchronize do
-        failures << {page_path: page.path, message: ex.message.to_s}
+        indexed_failures << {idx, ex.message.to_s}
       end
       # determine_template re-runs template resolution on the same
       # inputs that just failed, so it may raise the same error; keep
@@ -103,10 +101,8 @@ module Hwaro::Core::Build::Phases::Render
     # Which page failed first is a race. Report in page order, and let the
     # lowest failing page pick the exit code and the final error line, so a
     # build with several broken pages says the same thing at every worker count.
-    unless failures.empty?
-      order = {} of String => Int32
-      pages.each_with_index { |page, idx| order[page.path] ||= idx }
-      failures.sort_by! { |failure| order[failure[:page_path]]? || Int32::MAX }
+    failures = indexed_failures.sort_by!(&.first).map do |idx, message|
+      {page_path: pages[idx].path, message: message}
     end
 
     finalize_render_failures(failures, classified_error, verbose, io_signatures)
@@ -278,10 +274,10 @@ module Hwaro::Core::Build::Phases::Render
 
     pages.each do |page|
       page_start = profiler ? Time.instant : nil
-      render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars, error_overlay: error_overlay, profiler: profiler)
+      template_name = render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars, error_overlay: error_overlay, profiler: profiler)
       if profiler && page_start
         elapsed_ms = (Time.instant - page_start).total_milliseconds
-        template_name = determine_template(page, templates, site)
+        template_name ||= determine_template(page, templates, site)
         profiler.record_template(template_name, page.content.bytesize.to_i64, elapsed_ms)
       end
       record_page_cache_entry(page, cache, templates, site, output_dir)

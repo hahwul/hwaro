@@ -591,6 +591,16 @@ end
 # Sized up front it allocates once. Small dictionaries keep the stock path:
 # a presized Hash starts at 8 entries, twice what a 3-key one needs.
 class Crinja
+  # A freshly built page scope can be consumed once. Ordinary render
+  # callers keep their bindings, including the shortcode pre-render path.
+  record OwnedBindings, values : Variables
+
+  def with_scope(bindings : OwnedBindings, &)
+    ctx = Context.new(context)
+    ctx.adopt_scope(bindings.values)
+    with_scope(ctx) { |c| yield c }
+  end
+
   def with_scope(bindings : Variables, &)
     ctx = Context.new(context)
     ctx.adopt_scope(bindings.dup)
