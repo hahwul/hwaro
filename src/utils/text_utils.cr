@@ -1059,10 +1059,13 @@ module Hwaro
 
         i += 1 if text.byte_at?(i) == '/'.ord
         name_start = i
+        uppercase = false
         while i < size && (b = text.byte_at(i)) && (b.chr.ascii_alphanumeric? || b == '-'.ord)
+          uppercase = true if b.unsafe_chr.ascii_uppercase?
           i += 1
         end
-        inline = html_inline_tag?(text.to_slice[name_start, i - name_start])
+        inline = html_inline_tag?(text.to_slice[name_start, i - name_start], uppercase)
+        return {i + 1, inline} if text.byte_at?(i) == '>'.ord
 
         quote = 0_u8
         after_eq = false
@@ -1093,13 +1096,15 @@ module Hwaro
       # Phrasing elements that sit inside a word's line without a visual
       # break. Anything else — block, void (`br`, `img`), custom or unknown
       # — keeps the word-separating space.
-      private def html_inline_tag?(name : Bytes) : Bool
-        # Tag names here are ASCII. Fold at most the longest inline name
-        # on the stack, leaving the source bytes untouched.
-        return false unless 1 <= name.size <= 6
-        lower = uninitialized UInt8[6]
-        name.each_with_index { |byte, i| lower[i] = byte.unsafe_chr.downcase(:ascii).ord.to_u8 }
-        tag = lower.to_slice[0, name.size]
+      private def html_inline_tag?(tag : Bytes, uppercase : Bool) : Bool
+        return false unless 1 <= tag.size <= 6
+        if uppercase
+          # Generated tags are lowercase. Fold mixed-case author markup
+          # on the stack, leaving the source bytes untouched.
+          lower = uninitialized UInt8[6]
+          tag.each_with_index { |byte, i| lower[i] = byte.unsafe_chr.downcase(:ascii).ord.to_u8 }
+          tag = lower.to_slice[0, tag.size]
+        end
         case tag.size
         when 1 then tag[0].unsafe_chr.in?('a', 'b', 'i', 'q', 's', 'u')
         when 2 then tag == "em".to_slice
