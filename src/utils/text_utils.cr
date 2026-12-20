@@ -961,6 +961,11 @@ module Hwaro
       #   strip_html("<p>Hello <b>World</b></p>")  # => "Hello World"
       #
       def strip_html(text : String) : String
+        # Heading text and short labels often have no markup or whitespace
+        # to normalize. A bare '>' still has to pass through the stripper.
+        if !text.to_slice.includes?('<'.ord.to_u8) && !text.to_slice.includes?('>'.ord.to_u8) && collapsed_whitespace?(text)
+          return text
+        end
         # Remove raw-text element bodies (<style>/<script>) before stripping
         # tags so their CSS/JS contents don't leak through as "text".
         text = drop_elements(text, RAW_TEXT_ELEMENT, true)
