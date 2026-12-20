@@ -34,6 +34,7 @@ module Hwaro
 
       alias Entry = Hash(String, String | Array(String))
       private alias ShardKey = {id: String, language: String?, section: String?}
+      private alias ShardGroups = Hash(ShardKey, Array(Entry))
       private record ShardManifest, files : Array(String), current : Bool
 
       # An h2/h3 element of the rendered page, and the `id` attribute in its
@@ -159,7 +160,7 @@ module Hwaro
           # An empty manifest still tells a sharded client "nothing to
           # load" instead of a 404, and pruning drops shards a previous
           # build wrote for pages that no longer exist.
-          write_shards(search_pages, [] of Array(Entry), config, output_dir, verbose, builder) if sharded
+          write_shards(ShardGroups.new, config, output_dir, verbose, builder) if sharded
           # Finalize can retire a previous build's unclaimed index without
           # removing a static file, page or other output at the same path.
           if search_path && !defer_classic_prune
@@ -168,10 +169,9 @@ module Hwaro
           return published_outputs(config, output_dir, include_classic: false)
         end
 
-        # One group per page: its own record, then (split_by_heading) one
-        # record per h2/h3 section. Shards keep a page's group together.
-        groups = build_search_data(search_pages, config)
-        search_data = groups.flat_map(&.itself)
+        groups = ShardGroups.new if sharded
+        search_data = [] of Entry
+        each_entry(search_pages, config, groups) { |entry| search_data << entry if search_path }
 
         if search_path
           # Fuse and Elasticlunr take the same records. The format picks
@@ -195,7 +195,7 @@ module Hwaro
           Logger.action :create, search_path if verbose
         end
 
-        write_shards(search_pages, groups, config, output_dir, verbose, builder) if sharded
+        write_shards(groups, config, output_dir, verbose, builder) if groups
         Logger.info "  Generated search index with #{search_pages.size} pages." if verbose
         published_outputs(config, output_dir)
       end
@@ -293,16 +293,10 @@ module Hwaro
       # and shards exist to be fetched on demand. Deterministic: shards are
       # written in id order and the manifest lists them the same way;
       # entries keep the order `search.json` uses.
-      private def self.write_shards(pages : Array(Models::Page), entries : Array(Array(Entry)), config : Models::Config, output_dir : String, verbose : Bool, builder : Core::Build::Builder?) : Nil
+      private def self.write_shards(groups : ShardGroups, config : Models::Config, output_dir : String, verbose : Bool, builder : Core::Build::Builder?) : Nil
         shards_dir = File.join(output_dir, SHARDS_DIR)
         manifest_file = manifest_path(output_dir)
         previous_files = read_shard_manifest(manifest_file).try(&.files) || [] of String
-
-        groups = {} of ShardKey => Array(Entry)
-        pages.each_with_index do |page, i|
-          key = shard_key(page, config)
-          (groups[key] ||= [] of Entry).concat(entries[i])
-        end
 
         by_id = shard_keys_by_id(groups.keys)
         ids = by_id.keys.sort!
@@ -457,7 +451,7 @@ module Hwaro
         # `static/`) names no file, and building its path raises.
       end
 
-      private def self.build_search_data(pages : Array(Models::Page), config : Models::Config) : Array(Array(Entry))
+      private def self.each_entry(pages : Array(Models::Page), config : Models::Config, groups : ShardGroups?, & : Entry ->) : Nil
         # Pre-lowercase field names once instead of per-page per-field
         fields = page_fields(config)
         cjk = config.search.tokenize_cjk
@@ -472,7 +466,7 @@ module Hwaro
         split = config.search.split_by_heading
         facets = config.search.facets
 
-        pages.map do |page|
+        pages.each do |page|
           data = Entry.new
           html_content = nil
 
@@ -520,7 +514,10 @@ module Hwaro
             end
           end
 
-          group = [data]
+          # All heading records follow the page in both output formats.
+          group = groups.try { |shards| shards[shard_key(page, config)] ||= [] of Entry }
+          group.try(&.push(data))
+          yield data
           if split
             html_content ||= page_html(page, config)
             title = data["title"]? || begin
@@ -534,10 +531,10 @@ module Hwaro
               record["title"] = title
               record["heading"] = plain_text(section[:heading], cjk, 0)
               record["content"] = plain_text(section[:body], cjk, max_content)
-              group << record
+              group.try(&.push(record))
+              yield record
             end
           end
-          group
         end
       end
 
