@@ -442,9 +442,15 @@ module Hwaro::Core::Build::Phases::Render
   # `get_page(path="posts/café.md")` missed a decomposed `café.md`. Index the
   # folded spelling of every key too; an exact key keeps its entry.
   private def add_nfc_keys(map : Hash(String, Crinja::Value)) : Nil
-    map.to_a.each do |key, value|
-      map[key.unicode_normalize(:nfc)] ||= value unless key.ascii_only?
+    # Defer insertion until iteration finishes. ASCII-only sites need
+    # no snapshot, and exact keys still win over normalized aliases.
+    aliases = [] of {String, Crinja::Value}
+    map.each do |key, value|
+      next if key.ascii_only?
+      folded = key.unicode_normalize(:nfc)
+      aliases << {folded, value} unless folded == key
     end
+    aliases.each { |key, value| map.put_if_absent(key, value) }
   end
 
   # Converts a resolved menu `Entry` (see `Content::Menus`) to the Crinja
