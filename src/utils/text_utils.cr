@@ -920,7 +920,7 @@ module Hwaro
       # end for every unclosed opener (quadratic on `<script>` x 20k), so the
       # closer is searched here and a tag with no closer left is not retried.
       private def drop_elements(text : String, opener : Regex, ignore_case : Bool) : String
-        return text unless opener.matches?(text)
+        match = opener.match(text) || return text
         # That match validated the UTF-8 (or raised); PCRE2 would redo it over
         # the whole subject on every later call, quadratic in the match count.
         opts = Regex::MatchOptions::NO_UTF_CHECK
@@ -929,10 +929,12 @@ module Hwaro
         pos = 0
         copied = 0
         String.build do |io|
-          while m = opener.match_at_byte_index(text, pos, opts)
+          loop do
+            m = match
             start = m.byte_begin
-            tag = ignore_case ? m[1].downcase : m[1]
-            closer = closers[tag] ||= Regex.new("</#{Regex.escape(m[1])}\\s*>", ignore_case ? Regex::Options::IGNORE_CASE : Regex::Options::None)
+            name = m[1]
+            tag = ignore_case ? name.downcase : name
+            closer = closers[tag] ||= Regex.new("</#{Regex.escape(name)}\\s*>", ignore_case ? Regex::Options::IGNORE_CASE : Regex::Options::None)
             if !dead.includes?(tag) && (c = closer.match_at_byte_index(text, m.byte_end, opts))
               io.write(text.to_slice[copied, start - copied])
               io << ' '
@@ -941,6 +943,7 @@ module Hwaro
               dead << tag
               pos = start + 1
             end
+            match = opener.match_at_byte_index(text, pos, opts) || break
           end
           io.write(text.to_slice[copied, text.bytesize - copied])
         end
