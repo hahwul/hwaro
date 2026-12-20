@@ -530,16 +530,16 @@ module Hwaro::Core::Build::Phases::Render
       canonical_url = Content::Seo::Tags.canonical_url(page, config, canonical_override)
       seo_image = config.og.resolve_image_url(page.social_image, config.base_url)
       seo_obj = {
-        "canonical_url"   => Crinja::Value.new(canonical_url),
-        "og_type"         => Crinja::Value.new(og_type_override || config.og.og_type),
-        "og_image"        => Crinja::Value.new(seo_image || ""),
-        "twitter_card"    => Crinja::Value.new(config.og.twitter_card_for(seo_image)),
-        "twitter_site"    => Crinja::Value.new(config.og.twitter_site || ""),
-        "twitter_creator" => Crinja::Value.new(config.og.twitter_creator || ""),
-        "fb_app_id"       => Crinja::Value.new(config.og.fb_app_id || ""),
-        "hreflang"        => translations_crinja,
+        Crinja::Value.new("canonical_url")   => Crinja::Value.new(canonical_url),
+        Crinja::Value.new("og_type")         => Crinja::Value.new(og_type_override || config.og.og_type),
+        Crinja::Value.new("og_image")        => Crinja::Value.new(seo_image || ""),
+        Crinja::Value.new("twitter_card")    => Crinja::Value.new(config.og.twitter_card_for(seo_image)),
+        Crinja::Value.new("twitter_site")    => Crinja::Value.new(config.og.twitter_site || ""),
+        Crinja::Value.new("twitter_creator") => Crinja::Value.new(config.og.twitter_creator || ""),
+        Crinja::Value.new("fb_app_id")       => Crinja::Value.new(config.og.fb_app_id || ""),
+        Crinja::Value.new("hreflang")        => translations_crinja,
       }
-      seo_obj["noindex"] = Crinja::Value.new(noindex) if versions_enabled
+      seo_obj[Crinja::Value.new("noindex")] = Crinja::Value.new(noindex) if versions_enabled
       vars["seo"] = Crinja::Value.new(seo_obj)
     end
 
