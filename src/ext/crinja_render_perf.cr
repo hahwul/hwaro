@@ -94,7 +94,18 @@ class Crinja::Renderer
     end
   end
 
+  # Each child contributes one output, including empty delimiters.
+  def render(nodes : Array(AST::TemplateNode))
+    OutputList.new(nodes.size).tap do |output|
+      nodes.each { |node| output << render(node) }
+    end
+  end
+
   class OutputList < Output
+    def initialize(size : Int32 = 0)
+      @nodes = Array(Output).new(size)
+    end
+
     def rendered_bytesize : Int32
       nodes.sum(0, &.rendered_bytesize)
     end
