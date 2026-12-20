@@ -134,18 +134,14 @@ module Hwaro
             DiscoveryPages.dedupe_by_url!(site_pages)
 
             # Filter by section if configured for main feed
-            if !config.feeds.sections.empty?
-              site_pages = site_pages.select { |p|
-                config.feeds.sections.any? { |s| p.section == s || p.section.starts_with?("#{s}/") }
-              }
-            end
+            filter_sections!(site_pages, config.feeds.sections)
 
             # When multilingual and default_language_only is true,
             # the main feed only contains default language pages.
             # When false, the main feed includes all languages (original behavior).
             if config.multilingual? && config.feeds.default_language_only
               default_lang = config.default_language
-              site_pages = site_pages.select { |p|
+              site_pages.select! { |p|
                 lang = p.language || default_lang
                 lang == default_lang
               }
@@ -161,6 +157,14 @@ module Hwaro
           # `generate_feed` only opts OUT within a globally-enabled config.
           if config.feeds.enabled && config.multilingual?
             each_language_feed(pages, config, output_dir) { |feed| yield feed }
+          end
+        end
+
+        private def self.filter_sections!(pages : Array(Models::Page), sections : Array(String)) : Nil
+          return if sections.empty?
+          prefixes = sections.map { |name| {name, "#{name}/"} }
+          pages.select! do |page|
+            prefixes.any? { |name, prefix| page.section == name || page.section.starts_with?(prefix) }
           end
         end
 
@@ -269,11 +273,7 @@ module Hwaro
             DiscoveryPages.dedupe_by_url!(lang_pages)
 
             # Apply section filter if configured on the main feed
-            if !config.feeds.sections.empty?
-              lang_pages.select! { |p|
-                config.feeds.sections.any? { |s| p.section == s || p.section.starts_with?("#{s}/") }
-              }
-            end
+            filter_sections!(lang_pages, config.feeds.sections)
 
             next if lang_pages.empty?
 
