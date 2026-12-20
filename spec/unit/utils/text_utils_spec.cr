@@ -638,6 +638,10 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".tokenize_cjk" do
+    it "restarts overlapping pairs after punctuation and singletons" do
+      Hwaro::Utils::TextUtils.tokenize_cjk("가나다라!中-あいう").should eq("가나 나다 다라!中-あい いう")
+    end
+
     it "splits CJK run into overlapping bigrams" do
       Hwaro::Utils::TextUtils.tokenize_cjk("검색엔진").should eq("검색 색엔 엔진")
     end

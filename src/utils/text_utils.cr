@@ -1271,38 +1271,23 @@ module Hwaro
       #   tokenize_cjk("hello世界测试")  # => "hello世界 界测 测试"
       #
       def tokenize_cjk(text : String) : String
-        builder = String::Builder.new(text.bytesize * 2)
-        cjk_run = [] of Char
+        return text if text.ascii_only?
 
-        text.each_char do |char|
-          if cjk_char?(char)
-            cjk_run << char
-          else
-            unless cjk_run.empty?
-              flush_cjk_run(builder, cjk_run)
-              cjk_run.clear
+        String.build(text.bytesize * 2) do |io|
+          previous = ' '
+          run_length = 0
+          text.each_char do |char|
+            if cjk_char?(char)
+              # The first two characters are already the first bigram.
+              # Every subsequent character overlaps the preceding one.
+              io << ' ' << previous if run_length >= 2
+              previous = char
+              run_length += 1
+            else
+              run_length = 0
             end
-            builder << char
+            io << char
           end
-        end
-
-        unless cjk_run.empty?
-          flush_cjk_run(builder, cjk_run)
-        end
-
-        builder.to_s
-      end
-
-      private def flush_cjk_run(builder : String::Builder, run : Array(Char)) : Nil
-        if run.size == 1
-          builder << run[0]
-          return
-        end
-
-        (run.size - 1).times do |i|
-          builder << ' ' if i > 0
-          builder << run[i]
-          builder << run[i + 1]
         end
       end
     end
