@@ -38,11 +38,24 @@ module Hwaro
 
           filename = index_output_filename(config)
           file_path = File.join(output_dir, filename)
-          Hwaro::Utils::FileSafe.atomic_write(file_path, build_index(config, pages))
+          eligible = eligible_pages(pages, config)
+          Hwaro::Utils::FileSafe.atomic_write(file_path, build_index(config, eligible))
           Logger.action :create, file_path if verbose
           Logger.info "  Generated #{filename}" if verbose
 
-          generate_full(pages, config, output_dir, verbose)
+          write_full(eligible, config, output_dir, verbose) if config.llms.full_enabled
+        end
+
+        # Resolve collisions before filtering raw content so a losing
+        # page can never appear in the full export.
+        private def self.eligible_pages(pages : Array(Models::Page), config : Models::Config) : Array(Models::Page)
+          # Dedupe URL collisions to the page the build actually wrote
+          # (path-sort-first winner, same rule as sitemap/search/feeds) so
+          # the index never lists an unwritten loser.
+          eligible = DiscoveryPages.dedupe_by_url!(pages.select(&.search_index_eligible?))
+          # llms.txt describes the CURRENT docs: latest version only.
+          eligible.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?
+          eligible
         end
 
         # Build the llms.txt body per the proposed [llms.txt][1] format:
@@ -62,15 +75,8 @@ module Hwaro
         # pages are excluded — same filter the search index uses.
         #
         # [1]: https://llmstxt.org/
-        private def self.build_index(config : Models::Config, pages : Array(Models::Page)) : String
+        private def self.build_index(config : Models::Config, eligible : Array(Models::Page)) : String
           base_url = config.base_url.rstrip('/')
-
-          # Dedupe URL collisions to the page the build actually wrote
-          # (path-sort-first winner, same rule as sitemap/search/feeds) so
-          # the index never lists an unwritten loser.
-          eligible = DiscoveryPages.dedupe_by_url!(pages.select(&.search_index_eligible?))
-          # llms.txt describes the CURRENT docs: latest version only.
-          eligible.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?
 
           # Group by section, keyed by display heading. A section's heading
           # comes from its `_index.md`, which is the only page modeled as a
@@ -182,6 +188,10 @@ module Hwaro
           return unless config.llms.enabled
           return unless config.llms.full_enabled
 
+          write_full(eligible_pages(pages, config), config, output_dir, verbose)
+        end
+
+        private def self.write_full(pages : Array(Models::Page), config : Models::Config, output_dir : String, verbose : Bool)
           filename = full_output_filename(config)
 
           file_path = File.join(output_dir, filename)
@@ -194,16 +204,8 @@ module Hwaro
         end
 
         private def self.build_full_document(pages : Array(Models::Page), config : Models::Config) : String
-          # Same eligibility as the index (search_index_eligible?): a page the
-          # author excluded via `in_search_index = false` must not have its
-          # entire raw markdown dumped into llms-full.txt either — previously
-          # only render/draft were checked here, leaking opted-out pages.
-          # Dedupe collisions to the written winner BEFORE the raw-content
-          # filter so an unwritten loser's body never leaks in.
-          eligible_pages = DiscoveryPages.dedupe_by_url!(pages.select(&.search_index_eligible?))
-            .reject!(&.raw_content.empty?)
-            .sort_by!(&.url)
-          eligible_pages.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?
+          # This private array is no longer needed by the index.
+          pages.reject!(&.raw_content.empty?).sort_by!(&.url)
 
           base_url = config.base_url
           base_url = base_url.rstrip('/') unless base_url.empty?
@@ -222,7 +224,7 @@ module Hwaro
               str << "\n" unless instructions.ends_with?("\n")
             end
 
-            eligible_pages.each do |page|
+            pages.each do |page|
               str << "\n---\n\n"
               # Same fallback as the llms.txt index: a root index commonly
               # has `title = ""`.
