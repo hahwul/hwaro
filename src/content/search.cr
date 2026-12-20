@@ -80,15 +80,28 @@ module Hwaro
       # Used by both Generate and the Render phase's cache hydration.
       def self.outputs_reusable?(config : Models::Config, output_dir : String, *, include_classic : Bool = true) : Bool
         return true unless config.search.enabled
-        return false if include_classic && (path = classic_index_path(config, output_dir)) && !File.file?(path)
+        reusable_outputs?(config, output_dir, include_classic, nil)
+      end
+
+      # Generate needs to claim the files it reuses. Collect them while
+      # validating the manifest, so it only needs to be read once.
+      private def self.reusable_outputs?(config : Models::Config, output_dir : String, include_classic : Bool, outputs : Array(String)?) : Bool
+        if include_classic && (path = classic_index_path(config, output_dir))
+          return false unless File.file?(path)
+          outputs.try(&.push(path))
+        end
         return true unless config.search.sharded?
 
-        manifest = read_shard_manifest(manifest_path(output_dir))
+        file = manifest_path(output_dir)
+        manifest = read_shard_manifest(file)
         return false unless manifest && manifest.current
+        outputs.try(&.push(file))
         shards_dir = File.join(output_dir, SHARDS_DIR)
-        manifest.files.all? do |name|
-          (path = shard_output_path(shards_dir, name)) && File.file?(path)
+        manifest.files.each do |name|
+          return false unless (path = shard_output_path(shards_dir, name)) && File.file?(path)
+          outputs.try(&.push(path))
         end
+        true
       end
 
       # Check the selected filename before walking pages to see whether
@@ -150,10 +163,12 @@ module Hwaro
         search_pages = indexable_pages(pages, config)
 
         include_classic = !search_pages.empty?
-        if skip_if_unchanged && (include_classic || search_path.nil? || defer_classic_prune) &&
-           outputs_reusable?(config, output_dir, include_classic: include_classic)
-          Logger.debug "  Search index unchanged (cache hit), skipping."
-          return published_outputs(config, output_dir, include_classic: include_classic)
+        if skip_if_unchanged && (include_classic || search_path.nil? || defer_classic_prune)
+          outputs = [] of String
+          if reusable_outputs?(config, output_dir, include_classic, outputs)
+            Logger.debug "  Search index unchanged (cache hit), skipping."
+            return outputs
+          end
         end
 
         if search_pages.empty?
