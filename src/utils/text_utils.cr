@@ -751,9 +751,10 @@ module Hwaro
       # already present are stepped over so pre-encoded URLs don't get
       # double-encoded.
       def encode_url_path(url : String) : String
-        if url.ascii_only? && !url.includes?(' ')
-          return url unless illegal_ascii_in_path?(url)
-          return encode_illegal_ascii_path(url)
+        if url.ascii_only? && !url.to_slice.index(' '.ord.to_u8)
+          start, stop = path_bounds(url)
+          return url unless illegal_ascii_in_path?(url, start, stop)
+          return encode_illegal_ascii_path(url, start, stop)
         end
 
         if scheme_end = url.index("://")
@@ -793,8 +794,7 @@ module Hwaro
       # not start a `%XX` escape. `100%`, `[b]`, `{c}` and `a|b` file names
       # used to reach a sitemap `<loc>` / RSS `<link>` raw, while the same
       # characters beside a non-ASCII one were encoded.
-      private def illegal_ascii_in_path?(url : String) : Bool
-        start, stop = path_bounds(url)
+      private def illegal_ascii_in_path?(url : String, start : Int32, stop : Int32) : Bool
         bytes = url.to_slice
         i = start
         while i < stop
@@ -811,8 +811,7 @@ module Hwaro
 
       # Encode only the path of an all-ASCII URL; the host and any
       # `?query`/`#fragment` stay as written (`?d[]=1` is a working link).
-      private def encode_illegal_ascii_path(url : String) : String
-        start, stop = path_bounds(url)
+      private def encode_illegal_ascii_path(url : String, start : Int32, stop : Int32) : String
         url[0, start] + encode_path_preserving_escapes(url[start, stop - start]) + url[stop..]
       end
 
