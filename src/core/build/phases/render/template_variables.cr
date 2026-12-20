@@ -393,17 +393,17 @@ module Hwaro::Core::Build::Phases::Render
     # - section.list (HTML string, same as section_list for convenience)
     list = Utils::CrinjaUtils.html_value(section_list, ae)
     section_obj = {
-      "title"       => Crinja::Value.new(section_title),
-      "description" => Crinja::Value.new(section_description),
-      "pages"       => Crinja::Value.new(section_pages_array),
-      "pages_count" => Crinja::Value.new(section_pages_array.size),
-      "list"        => list,
+      Crinja::Value.new("title")       => Crinja::Value.new(section_title),
+      Crinja::Value.new("description") => Crinja::Value.new(section_description),
+      Crinja::Value.new("pages")       => Crinja::Value.new(section_pages_array),
+      Crinja::Value.new("pages_count") => Crinja::Value.new(section_pages_array.size),
+      Crinja::Value.new("list")        => list,
       # New section properties
-      "subsections"   => Crinja::Value.new(subsections_array),
-      "assets"        => section_assets_val,
-      "page_template" => Crinja::Value.new(page_template_var),
-      "paginate_path" => Crinja::Value.new(paginate_path_var),
-      "redirect_to"   => Crinja::Value.new(redirect_to_var),
+      Crinja::Value.new("subsections")   => Crinja::Value.new(subsections_array),
+      Crinja::Value.new("assets")        => section_assets_val,
+      Crinja::Value.new("page_template") => Crinja::Value.new(page_template_var),
+      Crinja::Value.new("paginate_path") => Crinja::Value.new(paginate_path_var),
+      Crinja::Value.new("redirect_to")   => Crinja::Value.new(redirect_to_var),
     }
     vars["section"] = Crinja::Value.new(section_obj)
 
