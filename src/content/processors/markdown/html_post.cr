@@ -84,40 +84,28 @@ module Hwaro
         # Insert anchor links into headings
         # Note: This modifies the HTML string directly since XML node manipulation is limited
         private def insert_anchor_links_to_html(html : String, style : String = "heading") : String
-          return html unless html.includes?("<h")
+          return html unless style == "before" || style == "after"
+          return html unless Utils::ByteScan.includes?(html, "<h")
 
-          result = html
-
-          # A page with no comment at all costs one extra `byte_index` scan
-          # here and an empty array to test against per heading.
           comment_spans = html_comment_spans(html)
-
-          # Match h1-h6 tags with id attributes and insert anchor links
-          result = result.gsub(ANCHOR_LINK_REGEX) do |match|
-            # Never inject a 🔗 anchor into a heading that only exists inside
-            # an HTML comment (see `html_comment_spans`).
-            next match if in_comment?(comment_spans, $~.byte_begin(0))
-
-            tag = $1
-            attrs = $2
-            id = $3
-            content = $4
-
-            anchor = %(<a class="anchor" href="##{id}" aria-hidden="true">🔗</a>)
-
-            new_content = case style
-                          when "before"
-                            "#{anchor} #{content}"
-                          when "after"
-                            "#{content} #{anchor}"
-                          else
-                            content
-                          end
-
-            "<#{tag}#{attrs}>#{new_content}</#{tag}>"
+          before = style == "before"
+          copied = 0
+          output = nil
+          html.scan(ANCHOR_LINK_REGEX) do |match|
+            next if in_comment?(comment_spans, match.byte_begin(0))
+            at = before ? match.byte_begin(4) : match.byte_end(4)
+            io = output ||= String::Builder.new(html.bytesize)
+            io.write(html.to_slice[copied, at - copied])
+            io << ' ' unless before
+            io << %(<a class="anchor" href="#)
+            io.write(html.to_slice[match.byte_begin(3)...match.byte_end(3)])
+            io << %(" aria-hidden="true">🔗</a>)
+            io << ' ' if before
+            copied = at
           end
-
-          result
+          return html unless output
+          output.write(html.to_slice[copied..])
+          output.to_s
         end
 
         # Lightweight regex-based post-processing.
