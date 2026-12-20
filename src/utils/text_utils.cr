@@ -985,8 +985,9 @@ module Hwaro
         text = drop_elements(text, ARIA_HIDDEN_ELEMENT, false) if ByteScan.includes?(text, "aria-hidden")
         size = text.bytesize
         String.build(size) do |io|
-          last_was_space = true # suppress leading space
-          pending_space = false # deferred space from tag boundary
+          started = false
+          whitespace = false
+          boundary = false
           reader = Char::Reader.new(text)
           while reader.pos < size
             char = reader.current_char
@@ -994,27 +995,23 @@ module Hwaro
               tag_end, inline = scan_html_tag(text, reader.pos)
               # A block/void/unknown tag or a comment may separate words;
               # inline markup (`H<sub>2</sub>O`, `**한글**은`) must not.
-              pending_space = true unless inline || last_was_space
+              boundary = true unless inline
               reader.pos = tag_end
               next
             elsif char == '>'
               # A bare `>` outside any tag is dropped (pinned by the specs).
             elsif char.ascii_whitespace?
-              unless last_was_space
-                io << ' '
-                last_was_space = true
-                pending_space = false
-              end
+              # Delay this space until the next word. Rendered HTML usually
+              # ends in a newline, which would force a full copy on strip.
+              whitespace = true
             else
               # Emit the deferred space unless the next char closes the
               # sentence or a bracket ("Visible.<!-- -->" stays "Visible."):
               # an opening quote, bracket or emoji after a block boundary
               # starts a new word (`<li>a</li><li>"b"</li>` was `a"b"`).
-              if pending_space && !closing_punct?(char)
-                io << ' '
-              end
-              pending_space = false
-              last_was_space = false
+              io << ' ' if started && (whitespace || (boundary && !closing_punct?(char)))
+              started = true
+              whitespace = boundary = false
               if char.ascii?
                 # The ASCII bytes up to the next `<`, `>`, whitespace or
                 # non-ASCII byte all land here with nothing pending: copy

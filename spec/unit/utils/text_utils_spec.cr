@@ -385,6 +385,11 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".strip_html" do
+    it "distinguishes explicit spaces from tag boundaries before punctuation" do
+      text = " \n<p>A</p>。<p>B </p>！ <i>다</i>\n"
+      Hwaro::Utils::TextUtils.strip_html(text).should eq("A。 B ！ 다")
+    end
+
     it "distinguishes mixed-case inline tags from longer names" do
       html = "a<StRoNg>b</STRONG>c<stronger>d</stronger>e"
       Hwaro::Utils::TextUtils.strip_html(html).should eq("abc d e")
