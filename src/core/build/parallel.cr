@@ -148,25 +148,26 @@ module Hwaro
           processor.map(items, &block)
         end
 
-        # Run `block` once per item on `workers` fibers pulling from a shared
-        # queue; the block also gets the worker's index (0...workers) so it
-        # can use per-worker state. Returns once every item has been handled.
-        # Callers rescue inside the block: an exception that escapes it still
-        # signals its item (from an `ensure`) but ends that worker fiber.
-        # What the block logs is held back and printed in item order once every
-        # item has finished, so the output does not depend on which worker won.
+        # Each worker owns its state for the entire pass. Keep the input array
+        # stable until all workers have finished reading it.
         def each_concurrently(items : Array(T), workers : Int32, &block : T, Int32 ->) : Nil forall T
-          queue = Channel({T, Int32}).new(items.size)
-          items.each_with_index { |item, idx| queue.send({item, idx}) }
-          queue.close
+          each_indexed(items, workers) { |item, worker, _| block.call(item, worker) }
+        end
+
+        # Only the index needs synchronization. No copy of the work queue is
+        # needed, and a slow page cannot hold up a whole batch of other pages.
+        def each_indexed(items : Array(T), workers : Int32, &block : T, Int32, Int32 ->) : Nil forall T
+          return if items.empty?
+          workers = workers.clamp(1, items.size)
+          cursor = Atomic(Int32).new(0)
           done = Channel(Nil).new(items.size)
           logs = Array.new(items.size) { Logger::Captured.new }
           workers.times do |worker_id|
             spawn do
-              while entry = queue.receive?
-                item, idx = entry
+              while (idx = cursor.add(1, :relaxed)) < items.size
+                item = items[idx]
                 begin
-                  Logger.capturing(logs[idx]) { block.call(item, worker_id) }
+                  Logger.capturing(logs[idx]) { block.call(item, worker_id, idx) }
                 ensure
                   done.send(nil)
                 end
