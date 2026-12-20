@@ -20,6 +20,16 @@ class Crinja::Renderer
   # with autoescape on, HTML-escaped. Return the string itself (or its
   # escaped form) instead of copying it. Non-string values keep the
   # original path.
+  private EMPTY_OUTPUT = RenderedOutput.new("")
+
+  def render(node : AST::EndTagNode)
+    EMPTY_OUTPUT
+  end
+
+  def render(node : AST::Note)
+    EMPTY_OUTPUT
+  end
+
   def render(node : AST::PrintStatement)
     expr = node.expression
     if expr.is_a?(AST::CallExpression) &&
@@ -29,7 +39,8 @@ class Crinja::Renderer
     end
 
     result = env.evaluate(expr)
-    RenderedOutput.new(print_string(result) || env.stringify(result))
+    text = print_string(result) || env.stringify(result)
+    text.empty? ? EMPTY_OUTPUT : RenderedOutput.new(text)
   rescue ex : Crinja::Error
     ex.at(node) unless ex.has_location?
     raise ex
