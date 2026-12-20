@@ -142,11 +142,9 @@ module Hwaro
               # falls through to the site title; without this fallback
               # the homepage rendered as `- [](url)` (no link label).
               raw_label = one_line(p.title.empty? ? config.title : p.title)
-              # Escape link-label metacharacters so a title with a stray
-              # `[`/`]` doesn't break the `- [label](url)` Markdown link.
-              # (escape backslash first, then the brackets)
-              label = raw_label.gsub('\\', "\\\\").gsub('[', "\\[").gsub(']', "\\]")
-              str << "- [" << label << "](" << link << ")"
+              str << "- ["
+              write_label(str, raw_label)
+              str << "](" << link << ")"
               if d = p.description.try { |text| one_line(text) }
                 str << ": " << d unless d.empty?
               end
@@ -154,6 +152,20 @@ module Hwaro
             end
             str << "\n"
           end
+        end
+
+        # Backslashes and brackets all need exactly one escape, including
+        # adjacent ones. Copy the ordinary UTF-8 spans as a unit.
+        private def self.write_label(io : IO, label : String) : Nil
+          bytes = label.to_slice
+          start = 0
+          bytes.each_with_index do |byte, i|
+            next unless byte == '\\'.ord || byte == '['.ord || byte == ']'.ord
+            io.write(bytes[start, i - start])
+            io << '\\'
+            start = i
+          end
+          io.write(bytes[start..])
         end
 
         # A heading, link label or description is one Markdown line: a line
