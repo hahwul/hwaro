@@ -57,11 +57,11 @@ module Hwaro::Core::Build::Phases::Render
     # Each worker renders with its own Crinja env and template cache.
     ParallelHelper.each_indexed(pages, worker_count) do |page, worker_id, idx|
       page_start = profiler ? Time.instant : nil
-      render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars,
+      template_name = render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars,
         crinja_env_override: worker_envs[worker_id], template_cache_override: worker_caches[worker_id], error_overlay: error_overlay, profiler: profiler)
       if profiler && page_start
         elapsed_ms = (Time.instant - page_start).total_milliseconds
-        template_name = determine_template(page, templates, site)
+        template_name ||= determine_template(page, templates, site)
         profiler.record_template(template_name, page.content.bytesize.to_i64, elapsed_ms)
       end
       record_page_cache_entry(page, cache, templates, site, output_dir)
@@ -274,10 +274,10 @@ module Hwaro::Core::Build::Phases::Render
 
     pages.each do |page|
       page_start = profiler ? Time.instant : nil
-      render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars, error_overlay: error_overlay, profiler: profiler)
+      template_name = render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars, error_overlay: error_overlay, profiler: profiler)
       if profiler && page_start
         elapsed_ms = (Time.instant - page_start).total_milliseconds
-        template_name = determine_template(page, templates, site)
+        template_name ||= determine_template(page, templates, site)
         profiler.record_template(template_name, page.content.bytesize.to_i64, elapsed_ms)
       end
       record_page_cache_entry(page, cache, templates, site, output_dir)

@@ -372,7 +372,7 @@ module Hwaro::Core::Build::Phases::Render
     template_cache_override : Hash(UInt64, Crinja::Template)? = nil,
     error_overlay : Bool = false,
     profiler : Profiler? = nil,
-  )
+  ) : String?
     return unless page.render
 
     # Clear warnings from previous renders (important for incremental rebuilds)
@@ -444,6 +444,7 @@ module Hwaro::Core::Build::Phases::Render
 
     generate_aliases(page, site, output_dir, verbose)
     publish_markdown_source(page, output_dir, verbose)
+    template_name
   end
 
   # Builds the per-page render-hook context: the same per-worker Crinja env
