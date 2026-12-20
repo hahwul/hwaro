@@ -181,7 +181,7 @@ module Hwaro
           # Sections by parent directory, for the transparent-subsection walk.
           sections_by_parent = {} of String => Array(Models::Section)
           pages.each do |p|
-            next unless p.is_a?(Models::Section)
+            next unless p.is_a?(Models::Section) && p.transparent
             next if p.section.empty?
             parent = (idx = p.section.rindex('/')) ? p.section[0, idx] : ""
             (sections_by_parent[parent] ||= [] of Models::Section) << p
@@ -202,10 +202,10 @@ module Hwaro
               section_lang = page.language || default_lang
               if section_lang == default_lang
                 if config.feeds.default_language_only
-                  section_pages = section_pages.select { |p| (p.language || default_lang) == default_lang }
+                  section_pages.select! { |p| (p.language || default_lang) == default_lang }
                 end
               else
-                section_pages = section_pages.select { |p| p.language == section_lang }
+                section_pages.select! { |p| p.language == section_lang }
               end
             end
 
@@ -234,12 +234,12 @@ module Hwaro
           pages_by_section : Hash(String, Array(Models::Page)),
           sections_by_parent : Hash(String, Array(Models::Section)),
         ) : Array(Models::Page)
-          result = (pages_by_section[section.section]? || [] of Models::Page).dup
+          result = pages_by_section[section.section]?.try(&.dup) || [] of Models::Page
+          return result unless sections_by_parent.has_key?(section.section)
           visited = Set{section.section}
           queue = [section.section]
           while name = queue.shift?
             sections_by_parent[name]?.try &.each do |sub|
-              next unless sub.transparent
               next unless sub.language == section.language && sub.version.same?(section.version)
               next unless visited.add?(sub.section)
               pages_by_section[sub.section]?.try { |list| result.concat(list) }
