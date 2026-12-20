@@ -39,7 +39,9 @@ module Hwaro
           filename = index_output_filename(config)
           file_path = File.join(output_dir, filename)
           eligible = eligible_pages(pages, config)
-          Hwaro::Utils::FileSafe.atomic_write(file_path, build_index(config, eligible))
+          Hwaro::Utils::FileSafe.atomic_write(file_path) do |io|
+            write_index(io, config, eligible)
+          end
           Logger.action :create, file_path if verbose
           Logger.info "  Generated #{filename}" if verbose
 
@@ -75,7 +77,7 @@ module Hwaro
         # pages are excluded — same filter the search index uses.
         #
         # [1]: https://llmstxt.org/
-        private def self.build_index(config : Models::Config, eligible : Array(Models::Page)) : String
+        private def self.write_index(str : IO, config : Models::Config, eligible : Array(Models::Page)) : Nil
           base_url = config.base_url.rstrip('/')
 
           # Group by section, keyed by display heading. A section's heading
@@ -102,57 +104,55 @@ module Hwaro
             end
           end
 
-          String.build do |str|
-            str << "# " << (config.title.empty? ? "Site" : config.title) << "\n\n"
+          str << "# " << (config.title.empty? ? "Site" : config.title) << "\n\n"
 
-            desc = config.description.strip
-            unless desc.empty?
-              str << "> " << desc << "\n\n"
-            end
+          desc = config.description.strip
+          unless desc.empty?
+            str << "> " << desc << "\n\n"
+          end
 
-            instructions = config.llms.instructions.strip
-            unless instructions.empty?
-              str << instructions << "\n\n"
-            end
+          instructions = config.llms.instructions.strip
+          unless instructions.empty?
+            str << instructions << "\n\n"
+          end
 
-            # Stable, deterministic order: empty section ("Pages") first,
-            # then the rest alphabetically. Mirrors how `site.sections`
-            # surfaces in templates.
-            # Keyed in NFC so an NFD-stored tree orders like an NFC one.
-            section_keys = by_section.keys.sort_by! { |k| k.empty? ? "" : "1#{Utils::PathUtils.nfc(k)}" }
-            section_keys.each do |section_name|
-              heading = if section_name.empty?
-                          "Pages"
-                        else
-                          headings[section_name]? || section_name.split("/").last.capitalize
-                        end
-              str << "## " << one_line(heading) << "\n\n"
+          # Stable, deterministic order: empty section ("Pages") first,
+          # then the rest alphabetically. Mirrors how `site.sections`
+          # surfaces in templates.
+          # Keyed in NFC so an NFD-stored tree orders like an NFC one.
+          section_keys = by_section.keys.sort_by! { |k| k.empty? ? "" : "1#{Utils::PathUtils.nfc(k)}" }
+          section_keys.each do |section_name|
+            heading = if section_name.empty?
+                        "Pages"
+                      else
+                        headings[section_name]? || section_name.split("/").last.capitalize
+                      end
+            str << "## " << one_line(heading) << "\n\n"
 
-              by_section[section_name].sort_by!(&.url).each do |p|
-                # Percent-encode like the sitemap does: a Markdown link
-                # destination cannot contain a raw space (`[t](/a b/)` is not
-                # a link), and a page whose slug or filename has one used to
-                # come out exactly that way.
-                # An unbalanced `)` (`slug = "foo)bar"`) would end the link
-                # destination early, so parentheses are escaped too.
-                link = Utils::TextUtils.encode_url_path(base_url.empty? ? p.url : "#{base_url}#{p.url}")
-                  .gsub('(', "%28").gsub(')', "%29")
-                # The root index commonly has `title = ""` so its heading
-                # falls through to the site title; without this fallback
-                # the homepage rendered as `- [](url)` (no link label).
-                raw_label = one_line(p.title.empty? ? config.title : p.title)
-                # Escape link-label metacharacters so a title with a stray
-                # `[`/`]` doesn't break the `- [label](url)` Markdown link.
-                # (escape backslash first, then the brackets)
-                label = raw_label.gsub('\\', "\\\\").gsub('[', "\\[").gsub(']', "\\]")
-                str << "- [" << label << "](" << link << ")"
-                if d = p.description.try { |text| one_line(text) }
-                  str << ": " << d unless d.empty?
-                end
-                str << "\n"
+            by_section[section_name].sort_by!(&.url).each do |p|
+              # Percent-encode like the sitemap does: a Markdown link
+              # destination cannot contain a raw space (`[t](/a b/)` is not
+              # a link), and a page whose slug or filename has one used to
+              # come out exactly that way.
+              # An unbalanced `)` (`slug = "foo)bar"`) would end the link
+              # destination early, so parentheses are escaped too.
+              link = Utils::TextUtils.encode_url_path(base_url.empty? ? p.url : "#{base_url}#{p.url}")
+                .gsub('(', "%28").gsub(')', "%29")
+              # The root index commonly has `title = ""` so its heading
+              # falls through to the site title; without this fallback
+              # the homepage rendered as `- [](url)` (no link label).
+              raw_label = one_line(p.title.empty? ? config.title : p.title)
+              # Escape link-label metacharacters so a title with a stray
+              # `[`/`]` doesn't break the `- [label](url)` Markdown link.
+              # (escape backslash first, then the brackets)
+              label = raw_label.gsub('\\', "\\\\").gsub('[', "\\[").gsub(']', "\\]")
+              str << "- [" << label << "](" << link << ")"
+              if d = p.description.try { |text| one_line(text) }
+                str << ": " << d unless d.empty?
               end
               str << "\n"
             end
+            str << "\n"
           end
         end
 
