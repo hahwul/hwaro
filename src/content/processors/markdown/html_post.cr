@@ -162,7 +162,7 @@ module Hwaro
               title = heading_text(inner_html, heading_labels)
 
               # Use existing id or generate one
-              existing_id = if id_match = attrs.match(ID_ATTR_REGEX)
+              existing_id = if !attrs.empty? && (id_match = attrs.match(ID_ATTR_REGEX))
                               id_match[1]
                             end
 
