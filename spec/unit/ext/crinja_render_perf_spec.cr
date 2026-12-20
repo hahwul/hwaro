@@ -360,6 +360,21 @@ describe "ext/crinja_render_perf" do
     end
   end
 
+  describe "resolved output size" do
+    it "counts nested blocks in bytes and streams the same text" do
+      inner = Crinja::Renderer::OutputList.new
+      inner << Crinja::Renderer::RenderedOutput.new("다음")
+      block = Crinja::Renderer::BlockOutput.new("body")
+      block.resolve(inner)
+      outer = Crinja::Renderer::OutputList.new
+      outer << block
+      outer << Crinja::Renderer::RenderedOutput.new("!")
+      outer.rendered_bytesize.should eq("다음!".bytesize)
+      outer.value.should eq("다음!")
+      String.build { |io| outer.value(io) }.should eq(outer.value)
+    end
+  end
+
   describe "render bindings" do
     it "does not write template assignments back into the caller's hash" do
       bindings = {"name" => Crinja::Value.new("one")}

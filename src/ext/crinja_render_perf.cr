@@ -77,7 +77,21 @@ class Crinja::Renderer
   # nesting re-copies the page. Recurse with the IO instead so bytes are
   # written exactly once. BlockOutput#value must still be called eagerly
   # (it raises on unresolved placeholders), which `else` covers.
+  abstract class Output
+    def rendered_bytesize : Int32
+      value.bytesize
+    end
+  end
+
   class OutputList < Output
+    def rendered_bytesize : Int32
+      nodes.sum(0, &.rendered_bytesize)
+    end
+
+    def value : String
+      String.build(rendered_bytesize) { |io| value(io) }
+    end
+
     def value(io : IO)
       # Every Output subclass defines `value(io)`, so dispatching to it
       # streams uniformly: OutputList recurses, RenderedOutput writes its
@@ -489,6 +503,14 @@ class Crinja::Renderer
 
     def resolved?
       !@output.nil? || !@resolved_output.nil?
+    end
+
+    def rendered_bytesize : Int32
+      if resolved = @resolved_output
+        resolved.rendered_bytesize
+      else
+        value.bytesize
+      end
     end
 
     def value : String
