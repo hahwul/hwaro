@@ -177,11 +177,11 @@ module Hwaro::Core::Build::Phases::Render
   private def toc_headers_to_crinja(headers : Array(Models::TocHeader), autoescape : Bool = false) : Array(Crinja::Value)
     headers.map do |h|
       Crinja::Value.new({
-        "level"     => Crinja::Value.new(h.level),
-        "id"        => Utils::CrinjaUtils.preescaped_value(h.id, autoescape),
-        "title"     => Utils::CrinjaUtils.preescaped_value(h.title, autoescape),
-        "permalink" => Utils::CrinjaUtils.preescaped_value(h.permalink, autoescape),
-        "children"  => Crinja::Value.new(toc_headers_to_crinja(h.children, autoescape)),
+        Crinja::Value.new("level")     => Crinja::Value.new(h.level),
+        Crinja::Value.new("id")        => Utils::CrinjaUtils.preescaped_value(h.id, autoescape),
+        Crinja::Value.new("title")     => Utils::CrinjaUtils.preescaped_value(h.title, autoescape),
+        Crinja::Value.new("permalink") => Utils::CrinjaUtils.preescaped_value(h.permalink, autoescape),
+        Crinja::Value.new("children")  => Crinja::Value.new(toc_headers_to_crinja(h.children, autoescape)),
       })
     end
   end
