@@ -170,29 +170,14 @@ module Hwaro
         end
 
         groups = ShardGroups.new if sharded
-        search_data = [] of Entry
-        each_entry(search_pages, config, groups) { |entry| search_data << entry if search_path }
-
         if search_path
-          # Fuse and Elasticlunr take the same records. The format picks
-          # JSON or a JavaScript wrapper.
-          content = case config.search.format.downcase
-                    when "fuse_javascript"
-                      generate_javascript(search_data)
-                    when "fuse_json"
-                      search_data.to_json
-                    when "elasticlunr_json"
-                      search_data.to_json
-                    when "elasticlunr_javascript"
-                      generate_javascript(search_data)
-                    else
-                      Logger.warn "Unknown search format '#{config.search.format}'. Defaulting to 'fuse_json'."
-                      search_data.to_json
-                    end
-
           builder.try(&.reclaim_generated_output_directories([search_path], output_dir))
-          Hwaro::Utils::FileSafe.atomic_write(search_path, content)
+          Hwaro::Utils::FileSafe.atomic_write(search_path) do |io|
+            write_classic(io, search_pages, config, groups)
+          end
           Logger.action :create, search_path if verbose
+        else
+          each_entry(search_pages, config, groups) { }
         end
 
         write_shards(groups, config, output_dir, verbose, builder) if groups
@@ -600,14 +585,30 @@ module Hwaro
         {id: id, heading: match[3], body: html.byte_slice(start, stop - start)}
       end
 
-      private def self.generate_javascript(search_data : Array(Entry)) : String
-        json_str = search_data.to_json
-        # Avoid double-alloc: skip gsub when no </script> escape is needed (common case)
-        if json_str.includes?("</")
-          "var searchData = #{json_str.gsub("</", "<\\/")};"
-        else
-          "var searchData = #{json_str};"
+      private def self.write_classic(io : IO, pages : Array(Models::Page), config : Models::Config, groups : ShardGroups?) : Nil
+        javascript = case config.search.format.downcase
+                     when "fuse_javascript", "elasticlunr_javascript" then true
+                     when "fuse_json", "elasticlunr_json"             then false
+                     else
+                       Logger.warn "Unknown search format '#{config.search.format}'. Defaulting to 'fuse_json'."
+                       false
+                     end
+        io << "var searchData = " if javascript
+        JSON.build(io) do |json|
+          json.array do
+            each_entry(pages, config, groups) do |entry|
+              if javascript
+                # Escape inline script terminators in the serialized record.
+                # An array separator cannot be part of a closing tag.
+                row = entry.to_json
+                json.raw(Utils::ByteScan.includes?(row, "</") ? row.gsub("</", "<\\/") : row)
+              else
+                entry.to_json(json)
+              end
+            end
+          end
         end
+        io << ';' if javascript
       end
     end
   end
