@@ -506,8 +506,11 @@ module Hwaro
         split = config.search.split_by_heading
         facets = config.search.facets
 
+        # The streaming writers consume each entry before yielding control
+        # back. Only dual output keeps entries alive for later shard writes.
+        buffer = Entry.new unless groups
         pages.each do |page|
-          data = Entry.new
+          data = buffer ? buffer.clear : Entry.new
           html_content = nil
 
           fields.each do |field|
