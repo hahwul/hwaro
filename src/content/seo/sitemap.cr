@@ -144,7 +144,7 @@ module Hwaro
           footer = "</urlset>\n"
 
           # Every `<url>` entry, back to back; entry i ends at byte `ends[i]`.
-          ends = [] of Int32
+          ends = Array(Int32).new(sitemap_pages.size)
           entries = String.build(sitemap_pages.size * 256) do |str|
             sitemap_pages.each do |page|
               path = page.url.starts_with?('/') ? page.url : "/#{page.url}"
@@ -155,7 +155,7 @@ module Hwaro
               escaped_url = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(full_url))
 
               str << "  <url>\n"
-              str << "    <loc>#{escaped_url}</loc>\n"
+              str << "    <loc>" << escaped_url << "</loc>\n"
 
               # Hreflang alternates — emit one per translation (including
               # the current page itself; Google's spec asks for a self-
@@ -178,11 +178,13 @@ module Hwaro
 
               # Add lastmod if available
               if date = (page.updated || page.date)
-                str << "    <lastmod>#{date.to_s("%Y-%m-%d")}</lastmod>\n"
+                str << "    <lastmod>"
+                date.to_s(str, "%Y-%m-%d")
+                str << "</lastmod>\n"
               end
 
               if has_changefreq
-                str << "    <changefreq>#{escaped_changefreq}</changefreq>\n"
+                str << "    <changefreq>" << escaped_changefreq << "</changefreq>\n"
               end
 
               str << priority_str
