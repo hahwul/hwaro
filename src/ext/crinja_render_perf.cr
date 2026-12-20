@@ -284,7 +284,7 @@ class Crinja::Tag::For
         section = nil unless section && section.items.same?(raw)
         runner = Runner.new(renderer, tag_node, item_vars)
         if listing = runner.render_listing(raw, section)
-          cache[key] = FragmentEntry.new(tag_node, raw, listing) if cache && !section
+          cache[key] = FragmentEntry.new(tag_node, raw, listing) if cache && listing.is_a?(Renderer::RenderedOutput)
           return listing
         end
       end
@@ -423,13 +423,32 @@ class Crinja::Tag::For
     end
   end
 
+  # The rows live for the whole pass. The one unrendered slot can be
+  # filled by a later page, so keep the omission with this output.
+  class SectionOutput < Renderer::Output
+    getter rendered_bytesize : Int32
+
+    def initialize(@rows : Array(String?), @omitted : Int32, @rendered_bytesize : Int32)
+    end
+
+    def value : String
+      String.build(rendered_bytesize) { |io| value(io) }
+    end
+
+    def value(io : IO)
+      @rows.each_with_index do |row, index|
+        io << row if index != @omitted && row
+      end
+    end
+  end
+
   class Runner
     # Each page's section.pages excludes that page, so the collection cache
     # misses even when only one row differs. For literal text interleaved
     # with {{ item.field }} strings, write straight into one buffer. Only
     # plain dictionaries and string values are read here: no callbacks or
     # scope changes to replay if a later row needs the normal evaluator.
-    def render_listing(items : Array(Value), section : SectionPages?) : Renderer::RenderedOutput?
+    def render_listing(items : Array(Value), section : SectionPages?) : (Renderer::RenderedOutput | SectionOutput)?
       parts = [] of String | Renderer::RenderedOutput
       @tag_node.block.children.each do |node|
         case node
@@ -448,20 +467,26 @@ class Crinja::Tag::For
         end
       end
 
-      rows = @renderer.env.section_rows(section.source, @tag_node) if section
-      text = String.build do |io|
+      if section
+        rows = @renderer.env.section_rows(section.source, @tag_node)
+        size = 0
         items.each_with_index do |item, i|
           return unless item.raw.is_a?(Dictionary)
-          if rows && section
-            # Fill lazily: the omitted item may lack a field, and must
-            # never be evaluated until it actually occurs in a listing.
-            index = i < section.omitted ? i : i + 1
-            io << (rows[index] ||= String.build do |row|
-              return unless write_listing_row(row, item, parts)
-            end)
-          else
+          # Only evaluate rows that occur in this listing. The omitted
+          # item may lack a field that the template requires.
+          index = i < section.omitted ? i : i + 1
+          row = rows[index] ||= String.build do |io|
             return unless write_listing_row(io, item, parts)
           end
+          size += row.bytesize
+        end
+        return SectionOutput.new(rows, section.omitted, size)
+      end
+
+      text = String.build do |io|
+        items.each do |item|
+          return unless item.raw.is_a?(Dictionary)
+          return unless write_listing_row(io, item, parts)
         end
       end
       Renderer::RenderedOutput.new(text)
