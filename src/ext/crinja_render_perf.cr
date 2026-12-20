@@ -571,30 +571,20 @@ class Crinja::Renderer
 end
 
 # === 8. Presized page buffer ==========================================
-# `Template#render(bindings)` builds its result with a default `String.build`,
-# which starts at 64 bytes and doubles. A 400 KB page therefore reallocates
-# about thirteen times and memcpys roughly twice its own size before it is
-# finished — per page, on every page.
-#
-# Consecutive renders of the SAME template produce similarly sized output (a
-# listing page is a listing page), so the previous render's size is a good
-# capacity hint. It is only a hint: too small and `String::Builder` grows
-# exactly as it does today, too large and the final `String.build` trims the
-# excess. No byte of output depends on it.
-#
-# `@render_size_hint` is an aligned Int32 shared between render workers, so a
-# concurrent write cannot tear — the worst case is a worker reading a size
-# from a different page, which is the same class of estimate the value is.
+# Use the resolved tree to size this page instead of guessing from the last
+# page rendered by the template. The IO overload still streams directly.
 class Crinja::Template
-  @render_size_hint : Int32 = 0
+  def render(bindings = nil) : String
+    # Passing the environment directly already supplies the active scope.
+    return render_string if bindings.is_a?(Crinja)
+    env.with_scope(bindings) { render_string }
+  end
 
-  def render(bindings = nil)
-    hint = @render_size_hint
-    result = String.build(hint > 0 ? hint : 64) do |io|
-      render(io, bindings)
-    end
-    @render_size_hint = result.bytesize
-    result
+  private def render_string : String
+    Renderer.new(self).render(self)
+  rescue ex : Crinja::Error
+    ex.template ||= self
+    raise ex
   end
 end
 

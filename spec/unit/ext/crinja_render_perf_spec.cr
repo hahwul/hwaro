@@ -361,6 +361,21 @@ describe "ext/crinja_render_perf" do
   end
 
   describe "resolved output size" do
+    it "matches streaming output for changing page sizes and inherited blocks" do
+      env = Crinja.new
+      env.loader = Crinja::Loader::HashLoader.new({
+        "parent" => "start{% block main %}base{% endblock %}end",
+        "child"  => "{% extends 'parent' %}{% block main %}{{ super() }}{{ text }}{% endblock %}",
+      })
+      template = env.get_template("child")
+      ["짧음", "x" * 100_000, ""].each do |text|
+        bindings = {"text" => Crinja::Value.new(text)}
+        direct = template.render(bindings)
+        direct.should eq("startbase#{text}end")
+        String.build { |io| template.render(io, bindings) }.should eq(direct)
+      end
+    end
+
     it "counts nested blocks in bytes and streams the same text" do
       inner = Crinja::Renderer::OutputList.new
       inner << Crinja::Renderer::RenderedOutput.new("다음")
