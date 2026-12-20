@@ -754,18 +754,14 @@ module Hwaro
         if url.ascii_only? && !url.to_slice.index(' '.ord.to_u8)
           start, stop = path_bounds(url)
           return url unless illegal_ascii_in_path?(url, start, stop)
-          return encode_illegal_ascii_path(url, start, stop)
+          return encode_path_range(url, start, stop)
         end
 
-        if scheme_end = url.index("://")
-          host_end = url.index('/', scheme_end + 3)
-          return url unless host_end
-          prefix = url[0...host_end]
-          path = url[host_end..]
-          prefix + encode_path_preserving_escapes(path)
-        else
-          encode_path_preserving_escapes(url)
+        start = 0
+        if scheme_end = ByteScan.byte_index(url, "://")
+          start = url.to_slice.index('/'.ord.to_u8, scheme_end + 3) || return url
         end
+        encode_path_range(url, start, url.bytesize)
       end
 
       # Byte index where the path of `url` starts and where it ends (before
@@ -809,10 +805,14 @@ module Hwaro
         false
       end
 
-      # Encode only the path of an all-ASCII URL; the host and any
-      # `?query`/`#fragment` stay as written (`?d[]=1` is a working link).
-      private def encode_illegal_ascii_path(url : String, start : Int32, stop : Int32) : String
-        url[0, start] + encode_path_preserving_escapes(url[start, stop - start]) + url[stop..]
+      # Write the unmodified prefix and suffix from the original URL.
+      private def encode_path_range(url : String, start : Int32, stop : Int32) : String
+        String.build(url.bytesize) do |io|
+          io.write(url.to_slice[0, start])
+          path = start == 0 && stop == url.bytesize ? url : url.byte_slice(start, stop - start)
+          encode_path_preserving_escapes(io, path)
+          io.write(url.to_slice[stop..])
+        end
       end
 
       # `encode_url_path` for a URL that may carry a `?query` or `#fragment`
@@ -842,29 +842,27 @@ module Hwaro
       # passing that straight through emitted raw UTF-8 into a sitemap `<loc>`
       # and an RSS `<link>`, which the sitemap protocol and RFC 3986 forbid.
       # Same for a URL mixing a raw space with an escape (`/a b%20c/`).
-      private def encode_path_preserving_escapes(path : String) : String
-        return URI.encode_path(path) unless path.matches?(/%[0-9A-Fa-f]{2}/)
-
+      private def encode_path_preserving_escapes(io : IO, path : String) : Nil
         bytes = path.to_slice
-        String.build(path.bytesize + 8) do |io|
-          index = 0
-          run_start = 0
-          while index < bytes.size
-            # `%` + two hex digits: an escape to preserve verbatim. Encode the
-            # run of ordinary bytes before it as one chunk so multi-byte UTF-8
-            # characters are never split across two encode calls.
-            if bytes[index] == 0x25 && index + 2 < bytes.size &&
-               bytes[index + 1].unsafe_chr.hex? && bytes[index + 2].unsafe_chr.hex?
-              URI.encode_path(io, String.new(bytes[run_start, index - run_start])) if index > run_start
-              io.write(bytes[index, 3])
-              index += 3
-              run_start = index
-            else
-              index += 1
-            end
+        return URI.encode_path(io, path) unless bytes.index('%'.ord.to_u8)
+
+        index = 0
+        run_start = 0
+        while index < bytes.size
+          # `%` + two hex digits: an escape to preserve verbatim. Encode the
+          # run of ordinary bytes before it as one chunk so multi-byte UTF-8
+          # characters are never split across two encode calls.
+          if bytes[index] == 0x25 && index + 2 < bytes.size &&
+             bytes[index + 1].unsafe_chr.hex? && bytes[index + 2].unsafe_chr.hex?
+            URI.encode_path(io, String.new(bytes[run_start, index - run_start])) if index > run_start
+            io.write(bytes[index, 3])
+            index += 3
+            run_start = index
+          else
+            index += 1
           end
-          URI.encode_path(io, String.new(bytes[run_start, bytes.size - run_start])) if run_start < bytes.size
         end
+        URI.encode_path(io, String.new(bytes[run_start, bytes.size - run_start])) if run_start < bytes.size
       end
 
       # Byte-level scan for the five XML special chars plus XML-illegal C0
