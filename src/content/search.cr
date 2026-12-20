@@ -249,11 +249,14 @@ module Hwaro
       private def self.shard_key(page : Models::Page, config : Models::Config) : ShardKey
         lang = page.language || config.default_language
         lang = "_default" if lang.empty?
-        # NFC like the page URLs: the shard is an output name.
-        top = Utils::PathUtils.nfc(page.section.split('/', remove_empty: true).first? || "")
+        return {id: lang, language: lang, section: nil} if config.search.shards == "language"
+
+        # NFC like the page URLs. Ignore leading slashes and stop at the
+        # first separator without splitting the rest of a nested path.
+        section = page.section.lstrip('/')
+        stop = section.to_slice.index('/'.ord.to_u8)
+        top = Utils::PathUtils.nfc(stop ? section.byte_slice(0, stop) : section)
         case config.search.shards
-        when "language"
-          {id: lang, language: lang, section: nil}
         when "section-language"
           {id: "#{lang}/#{top.empty? ? ROOT_SHARD_ID : top}", language: lang, section: top}
         else # "section"
