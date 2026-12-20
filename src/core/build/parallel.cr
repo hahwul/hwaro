@@ -162,16 +162,23 @@ module Hwaro
           cursor = Atomic(Int32).new(0)
           # A send from each worker publishes all its completed writes.
           done = Channel(Tuple(Int32, Exception)?).new(workers)
-          logs = Array.new(items.size) { Logger::Captured.new }
+          logs = Array(Logger::Captured?).new(items.size, nil)
           workers.times do |worker_id|
             spawn do
+              capture = Logger::Captured.new
               failure = nil
               while (idx = cursor.add(1, :relaxed)) < items.size
                 begin
-                  Logger.capturing(logs[idx]) { block.call(items[idx], worker_id, idx) }
+                  Logger.capturing(capture) { block.call(items[idx], worker_id, idx) }
                 rescue ex
                   # Drain the pass even if a caller lets an exception escape.
                   failure ||= {idx, ex}
+                ensure
+                  # Only items that logged anything need their own buffer.
+                  unless capture.empty?
+                    logs[idx] = capture
+                    capture = Logger::Captured.new
+                  end
                 end
               end
               done.send(failure)
@@ -183,7 +190,7 @@ module Hwaro
               first = failed if !first || failed[0] < first[0]
             end
           end
-          logs.each { |captured| Logger.replay(captured) }
+          logs.each { |captured| Logger.replay(captured) if captured }
           raise first[1] if first
         end
 
