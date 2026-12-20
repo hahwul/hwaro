@@ -81,7 +81,7 @@ module Hwaro
           versions = site.config.versions
           sitemap_pages.select! { |p| versions.in_search?(p) } if versions.enabled?
 
-          sitemap_pages = DiscoveryPages.dedupe_by_url(sitemap_pages)
+          DiscoveryPages.dedupe_by_url!(sitemap_pages)
           DiscoveryPages.reject_excluded!(sitemap_pages, site.config.sitemap.exclude)
 
           if sitemap_pages.empty?
@@ -93,7 +93,7 @@ module Hwaro
             empty_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" \
                         "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n" \
                         "</urlset>\n"
-            write_files(output_dir, File.basename(site.config.sitemap.filename), [empty_xml], "", verbose, builder)
+            write_files(output_dir, File.basename(site.config.sitemap.filename), 1, "", verbose, builder) { |io, _| io << empty_xml }
             return
           end
 
@@ -121,15 +121,17 @@ module Hwaro
           # — an in_sitemap=false page is still written and is a valid
           # alternate) and filter hreflang alternates through it.
           written_urls = Set(String).new
-          pages.each do |p|
-            written_urls << p.url if p.published_content?
+          if sitemap_pages.any? { |p| !p.translations.empty? }
+            pages.each do |p|
+              written_urls << p.url if p.published_content?
+            end
           end
 
           # Multilingual sites benefit from `<xhtml:link rel="alternate"
           # hreflang="...">` entries on every translated URL — Google's
           # recommended way to expose hreflang in sitemaps. Only declare
           # the namespace when we'll actually use it (#486).
-          has_translations = sitemap_pages.any? { |p| p.translations.any? { |t| written_urls.includes?(t.url) } }
+          has_translations = !written_urls.empty? && sitemap_pages.any? { |p| p.translations.any? { |t| written_urls.includes?(t.url) } }
 
           header = String.build do |str|
             str << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -142,7 +144,7 @@ module Hwaro
           footer = "</urlset>\n"
 
           # Every `<url>` entry, back to back; entry i ends at byte `ends[i]`.
-          ends = [] of Int32
+          ends = Array(Int32).new(sitemap_pages.size)
           entries = String.build(sitemap_pages.size * 256) do |str|
             sitemap_pages.each do |page|
               path = page.url.starts_with?('/') ? page.url : "/#{page.url}"
@@ -153,7 +155,7 @@ module Hwaro
               escaped_url = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(full_url))
 
               str << "  <url>\n"
-              str << "    <loc>#{escaped_url}</loc>\n"
+              str << "    <loc>" << escaped_url << "</loc>\n"
 
               # Hreflang alternates — emit one per translation (including
               # the current page itself; Google's spec asks for a self-
@@ -176,11 +178,13 @@ module Hwaro
 
               # Add lastmod if available
               if date = (page.updated || page.date)
-                str << "    <lastmod>#{date.to_s("%Y-%m-%d")}</lastmod>\n"
+                str << "    <lastmod>"
+                date.to_s(str, "%Y-%m-%d")
+                str << "</lastmod>\n"
               end
 
               if has_changefreq
-                str << "    <changefreq>#{escaped_changefreq}</changefreq>\n"
+                str << "    <changefreq>" << escaped_changefreq << "</changefreq>\n"
               end
 
               str << priority_str
@@ -190,8 +194,13 @@ module Hwaro
             end
           end
 
-          parts = split(ends, header.bytesize + footer.bytesize).map { |(from, to)| "#{header}#{entries.byte_slice(from, to - from)}#{footer}" }
-          write_files(output_dir, File.basename(site.config.sitemap.filename), parts, base, verbose, builder)
+          parts = split(ends, header.bytesize + footer.bytesize)
+          write_files(output_dir, File.basename(site.config.sitemap.filename), parts.size, base, verbose, builder) do |io, i|
+            from, to = parts[i]
+            io << header
+            io.write(entries.to_slice[from, to - from])
+            io << footer
+          end
           Logger.info "  Generated sitemap with #{sitemap_pages.size} URLs#{parts.size > 1 ? " in #{parts.size} files" : ""}." if verbose
         end
 
@@ -217,25 +226,26 @@ module Hwaro
           ranges
         end
 
-        # Write `parts.first` as `filename` when there is one part; otherwise
+        # Write the first part as `filename` when there is one part; otherwise
         # write the parts as `filename-N` and `filename` as the index listing
         # them. Parts an earlier, larger sitemap listed that this one does
         # not need are removed, so a site that shrinks back under the limit
         # stops publishing them. The builder keeps paths with a live owner.
-        private def self.write_files(output_dir : String, filename : String, parts : Array(String), base : String, verbose : Bool, builder : Core::Build::Builder?) : Nil
+        private def self.write_files(output_dir : String, filename : String, count : Int32, base : String, verbose : Bool, builder : Core::Build::Builder?, & : IO, Int32 ->) : Nil
           main = Path[output_dir, filename].to_s
           previous = listed_part_count(main)
-          files = parts.size == 1 ? [] of String : parts
-          files.each_with_index do |xml, i|
-            path = Path[output_dir, part_name(filename, i + 1)].to_s
-            Hwaro::Utils::FileSafe.atomic_write(path, xml)
-            Logger.action :create, path if verbose
-          end
-          content = parts.first
-          unless files.empty?
-            content = String.build do |str|
+          numbered = count == 1 ? 0 : count
+          if numbered == 0
+            Hwaro::Utils::FileSafe.atomic_write(main) { |io| yield io, 0 }
+          else
+            numbered.times do |i|
+              path = Path[output_dir, part_name(filename, i + 1)].to_s
+              Hwaro::Utils::FileSafe.atomic_write(path) { |io| yield io, i }
+              Logger.action :create, path if verbose
+            end
+            Hwaro::Utils::FileSafe.atomic_write(main) do |str|
               str << INDEX_HEADER
-              files.size.times do |i|
+              numbered.times do |i|
                 part = URI.encode_path_segment(part_name(filename, i + 1))
                 loc = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path("#{base}/#{part}"))
                 str << "  <sitemap>\n    <loc>" << loc << "</loc>\n  </sitemap>\n"
@@ -243,9 +253,8 @@ module Hwaro
               str << "</sitemapindex>\n"
             end
           end
-          Hwaro::Utils::FileSafe.atomic_write(main, content)
           Logger.action :create, main if verbose
-          stale = (files.size + 1..previous).map { |i| Path[output_dir, part_name(filename, i)].to_s }
+          stale = (numbered + 1..previous).map { |i| Path[output_dir, part_name(filename, i)].to_s }
           if builder
             stale.select! { |path| !Dir.exists?(path) && Utils::OutputGuard.safe_to_delete_file?(path, output_dir) }
             builder.prune_unclaimed_outputs(stale, output_dir)

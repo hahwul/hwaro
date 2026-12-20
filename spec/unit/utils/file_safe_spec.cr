@@ -164,6 +164,34 @@ describe Hwaro::Utils::FileSafe do
   end
 
   describe ".atomic_write" do
+    it "cleans up an abandoned stream on early exit" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "index.json")
+        Hwaro::Utils::FileSafe.atomic_write(path) do |file|
+          file << "partial"
+          break
+        end
+        Dir.children(dir).should be_empty
+      end
+    end
+
+    it "discards a partial stream on failure" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "index.json")
+        File.write(path, "old")
+        expect_raises(IO::Error, "failed") do
+          Hwaro::Utils::FileSafe.atomic_write(path) do |file|
+            file << "partial"
+            file.flush
+            File.read(path).should eq("old")
+            raise IO::Error.new("failed")
+          end
+        end
+        File.read(path).should eq("old")
+        Dir.children(dir).should eq(["index.json"])
+      end
+    end
+
     it "writes content to a new file" do
       Dir.mktmpdir do |root|
         path = File.join(root, "index.html")

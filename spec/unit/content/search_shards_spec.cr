@@ -242,6 +242,24 @@ describe "Hwaro::Content::Search shards" do
       end
     end
 
+    it "emits the same shards and heading counts with and without the classic index" do
+      config = shard_config
+      config.search.split_by_heading = true
+      pages = sample_pages
+      pages.first.content = %(<h2 id="a">한국어</h2>One<h3 id="b">More</h3>Two)
+      Dir.mktmpdir do |dir|
+        Hwaro::Content::Search.generate(pages, config, dir)
+        manifest = read_manifest(dir)
+        blog = File.join(dir, "search/blog.json")
+        expected = File.read(blog)
+        JSON.parse(expected).as_a.size.should eq(4)
+        config.search.single_file = false
+        Hwaro::Content::Search.generate(pages, config, dir)
+        read_manifest(dir).should eq(manifest)
+        File.read(blog).should eq(expected)
+      end
+    end
+
     it "drops search.json when single_file = false" do
       config = shard_config("section")
       config.search.single_file = false

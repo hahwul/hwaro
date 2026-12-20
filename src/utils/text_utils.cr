@@ -920,7 +920,7 @@ module Hwaro
       # end for every unclosed opener (quadratic on `<script>` x 20k), so the
       # closer is searched here and a tag with no closer left is not retried.
       private def drop_elements(text : String, opener : Regex, ignore_case : Bool) : String
-        return text unless opener.matches?(text)
+        match = opener.match(text) || return text
         # That match validated the UTF-8 (or raised); PCRE2 would redo it over
         # the whole subject on every later call, quadratic in the match count.
         opts = Regex::MatchOptions::NO_UTF_CHECK
@@ -929,10 +929,12 @@ module Hwaro
         pos = 0
         copied = 0
         String.build do |io|
-          while m = opener.match_at_byte_index(text, pos, opts)
+          loop do
+            m = match
             start = m.byte_begin
-            tag = ignore_case ? m[1].downcase : m[1]
-            closer = closers[tag] ||= Regex.new("</#{Regex.escape(m[1])}\\s*>", ignore_case ? Regex::Options::IGNORE_CASE : Regex::Options::None)
+            name = m[1]
+            tag = ignore_case ? name.downcase : name
+            closer = closers[tag] ||= Regex.new("</#{Regex.escape(name)}\\s*>", ignore_case ? Regex::Options::IGNORE_CASE : Regex::Options::None)
             if !dead.includes?(tag) && (c = closer.match_at_byte_index(text, m.byte_end, opts))
               io.write(text.to_slice[copied, start - copied])
               io << ' '
@@ -941,6 +943,7 @@ module Hwaro
               dead << tag
               pos = start + 1
             end
+            match = opener.match_at_byte_index(text, pos, opts) || break
           end
           io.write(text.to_slice[copied, text.bytesize - copied])
         end
@@ -958,6 +961,11 @@ module Hwaro
       #   strip_html("<p>Hello <b>World</b></p>")  # => "Hello World"
       #
       def strip_html(text : String) : String
+        # Heading text and short labels often have no markup or whitespace
+        # to normalize. A bare '>' still has to pass through the stripper.
+        if !text.to_slice.includes?('<'.ord.to_u8) && !text.to_slice.includes?('>'.ord.to_u8) && collapsed_whitespace?(text)
+          return text
+        end
         # Remove raw-text element bodies (<style>/<script>) before stripping
         # tags so their CSS/JS contents don't leak through as "text".
         text = drop_elements(text, RAW_TEXT_ELEMENT, true)
@@ -1048,7 +1056,7 @@ module Hwaro
         while i < size && (b = text.byte_at(i)) && (b.chr.ascii_alphanumeric? || b == '-'.ord)
           i += 1
         end
-        inline = html_inline_tag?(text.byte_slice(name_start, i - name_start))
+        inline = html_inline_tag?(text.to_slice[name_start, i - name_start])
 
         quote = 0_u8
         after_eq = false
@@ -1079,14 +1087,24 @@ module Hwaro
       # Phrasing elements that sit inside a word's line without a visual
       # break. Anything else — block, void (`br`, `img`), custom or unknown
       # — keeps the word-separating space.
-      private def html_inline_tag?(name : String) : Bool
-        case name.downcase
-        when "a", "abbr", "b", "bdi", "cite", "code", "data", "del", "em", "i",
-             "ins", "kbd", "mark", "q", "s", "small", "span", "strong", "sub",
-             "sup", "time", "u", "var", "wbr"
-          true
-        else
-          false
+      private def html_inline_tag?(name : Bytes) : Bool
+        # Tag names here are ASCII. Fold at most the longest inline name
+        # on the stack, leaving the source bytes untouched.
+        return false unless 1 <= name.size <= 6
+        lower = uninitialized UInt8[6]
+        name.each_with_index { |byte, i| lower[i] = byte.unsafe_chr.downcase(:ascii).ord.to_u8 }
+        tag = lower.to_slice[0, name.size]
+        case tag.size
+        when 1 then tag[0].unsafe_chr.in?('a', 'b', 'i', 'q', 's', 'u')
+        when 2 then tag == "em".to_slice
+        when 3
+          tag.in?("bdi".to_slice, "del".to_slice, "ins".to_slice, "kbd".to_slice,
+            "sub".to_slice, "sup".to_slice, "var".to_slice, "wbr".to_slice)
+        when 4
+          tag.in?("span".to_slice, "code".to_slice, "abbr".to_slice, "cite".to_slice,
+            "data".to_slice, "mark".to_slice, "time".to_slice)
+        when 5 then tag == "small".to_slice
+        else        tag == "strong".to_slice
         end
       end
 
@@ -1271,38 +1289,23 @@ module Hwaro
       #   tokenize_cjk("hello世界测试")  # => "hello世界 界测 测试"
       #
       def tokenize_cjk(text : String) : String
-        builder = String::Builder.new(text.bytesize * 2)
-        cjk_run = [] of Char
+        return text if text.ascii_only?
 
-        text.each_char do |char|
-          if cjk_char?(char)
-            cjk_run << char
-          else
-            unless cjk_run.empty?
-              flush_cjk_run(builder, cjk_run)
-              cjk_run.clear
+        String.build(text.bytesize * 2) do |io|
+          previous = ' '
+          run_length = 0
+          text.each_char do |char|
+            if cjk_char?(char)
+              # The first two characters are already the first bigram.
+              # Every subsequent character overlaps the preceding one.
+              io << ' ' << previous if run_length >= 2
+              previous = char
+              run_length += 1
+            else
+              run_length = 0
             end
-            builder << char
+            io << char
           end
-        end
-
-        unless cjk_run.empty?
-          flush_cjk_run(builder, cjk_run)
-        end
-
-        builder.to_s
-      end
-
-      private def flush_cjk_run(builder : String::Builder, run : Array(Char)) : Nil
-        if run.size == 1
-          builder << run[0]
-          return
-        end
-
-        (run.size - 1).times do |i|
-          builder << ' ' if i > 0
-          builder << run[i]
-          builder << run[i + 1]
         end
       end
     end

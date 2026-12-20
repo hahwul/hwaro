@@ -2,6 +2,21 @@ require "../../spec_helper"
 
 describe Hwaro::Content::Search do
   describe ".generate" do
+    it "keeps the first field position for duplicate and mixed-case names" do
+      config = Hwaro::Models::Config.new
+      config.search.enabled = true
+      config.search.fields = %w[URL Content unknown TITLE content url]
+      page = Hwaro::Models::Page.new("p.md")
+      page.content = "<p>Body</p>"
+      page.url = "/p/"
+      Dir.mktmpdir do |dir|
+        Hwaro::Content::Search.generate([page], config, dir)
+        record = JSON.parse(File.read(File.join(dir, "search.json")))[0].as_h
+        record.keys.should eq(%w[url content title lang])
+        record.keys.should eq(Hwaro::Content::Search.entry_fields(config))
+      end
+    end
+
     it "does not generate search index when disabled" do
       config = Hwaro::Models::Config.new
       config.search.enabled = false
@@ -211,6 +226,27 @@ describe Hwaro::Content::Search do
       Dir.mktmpdir do |output_dir|
         Hwaro::Content::Search.generate([page], config, output_dir)
         File.exists?(File.join(output_dir, "custom-search.json")).should be_true
+      end
+    end
+
+    it "escapes closing tags in each JavaScript record while leaving shard JSON intact" do
+      config = Hwaro::Models::Config.new
+      config.search.enabled = true
+      config.search.shards = "language"
+      config.search.format = "elasticlunr_javascript"
+      config.search.fields = ["title"]
+      pages = ["one", "two"].map do |name|
+        page = Hwaro::Models::Page.new("#{name}.md")
+        page.title = "#{name}</script>"
+        page.url = "/#{name}/"
+        page
+      end
+      Dir.mktmpdir do |dir|
+        Hwaro::Content::Search.generate(pages, config, dir)
+        shard = File.read(File.join(dir, "search/en.json"))
+        shard.should contain("two</script>")
+        js = File.read(File.join(dir, "search.json"))
+        js.should eq("var searchData = " + shard.gsub("</", "<\\/") + ";")
       end
     end
 

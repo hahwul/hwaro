@@ -93,7 +93,7 @@ module Hwaro
       # A later Sass error must leave the previous bundles on disk. Preserve
       # sequential publication when a bundle can read another's output.
       private def stage_sass_bundles?(assets_output : String) : Bool
-        return false unless @sass_enabled && @config.bundles.any? { |bundle| bundle.files.any?(&.ends_with?(".scss")) }
+        return false unless @sass_enabled && @config.bundles.any?(&.files.any?(&.ends_with?(".scss")))
         # A bundle named *.scss can also be read through a Sass import.
         return false if @config.bundles.any?(&.name.ends_with?(".scss"))
 

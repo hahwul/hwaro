@@ -378,6 +378,11 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".strip_html" do
+    it "distinguishes mixed-case inline tags from longer names" do
+      html = "a<StRoNg>b</STRONG>c<stronger>d</stronger>e"
+      Hwaro::Utils::TextUtils.strip_html(html).should eq("abc d e")
+    end
+
     it "stays linear on many unclosed raw-text and aria-hidden openers" do
       t = Time.instant
       Hwaro::Utils::TextUtils.strip_html("<script>" * 20_000 + "x").should eq("x")
@@ -638,6 +643,10 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".tokenize_cjk" do
+    it "restarts overlapping pairs after punctuation and singletons" do
+      Hwaro::Utils::TextUtils.tokenize_cjk("가나다라!中-あいう").should eq("가나 나다 다라!中-あい いう")
+    end
+
     it "splits CJK run into overlapping bigrams" do
       Hwaro::Utils::TextUtils.tokenize_cjk("검색엔진").should eq("검색 색엔 엔진")
     end

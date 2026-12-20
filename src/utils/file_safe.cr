@@ -150,18 +150,32 @@ module Hwaro
       # `permissions`, when given, is applied to the temp file before the
       # rename: the replacement is a new file, born with the umask mode.
       def self.atomic_write(path : String | Path, content : String, permissions : File::Permissions? = nil) : Nil
+        replace_atomically(path, permissions) { |tmp| write_unbuffered(tmp, content) }
+      end
+
+      # Stream a large document without retaining the entire result in RAM.
+      # Close (and flush) the file before publishing it.
+      def self.atomic_write(path : String | Path, & : File ->) : Nil
+        replace_atomically(path, nil) do |tmp|
+          File.open(tmp, "w") { |file| yield file }
+        end
+      end
+
+      private def self.replace_atomically(path : String | Path, permissions : File::Permissions?, & : String ->) : Nil
         target = path.to_s
         tmp = temp_path(target)
+        published = false
         begin
-          write_unbuffered(tmp, content)
+          yield tmp
           File.chmod(tmp, permissions) if permissions
           File.rename(tmp, target)
+          published = true
         rescue ex
-          # Never leave the temp file behind — a failed write must look
-          # exactly like the old non-atomic failure (target unchanged).
-          File.delete(tmp) if File.exists?(tmp)
           raise directory_in_the_way_error(target, ex) if Dir.exists?(target)
           raise ex
+        ensure
+          # A streaming writer can also leave via break or return.
+          File.delete?(tmp) unless published
         end
       end
 

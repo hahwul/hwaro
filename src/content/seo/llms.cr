@@ -38,11 +38,26 @@ module Hwaro
 
           filename = index_output_filename(config)
           file_path = File.join(output_dir, filename)
-          Hwaro::Utils::FileSafe.atomic_write(file_path, build_index(config, pages))
+          eligible = eligible_pages(pages, config)
+          Hwaro::Utils::FileSafe.atomic_write(file_path) do |io|
+            write_index(io, config, eligible)
+          end
           Logger.action :create, file_path if verbose
           Logger.info "  Generated #{filename}" if verbose
 
-          generate_full(pages, config, output_dir, verbose)
+          write_full(eligible, config, output_dir, verbose) if config.llms.full_enabled
+        end
+
+        # Resolve collisions before filtering raw content so a losing
+        # page can never appear in the full export.
+        private def self.eligible_pages(pages : Array(Models::Page), config : Models::Config) : Array(Models::Page)
+          # Dedupe URL collisions to the page the build actually wrote
+          # (path-sort-first winner, same rule as sitemap/search/feeds) so
+          # the index never lists an unwritten loser.
+          eligible = DiscoveryPages.dedupe_by_url!(pages.select(&.search_index_eligible?))
+          # llms.txt describes the CURRENT docs: latest version only.
+          eligible.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?
+          eligible
         end
 
         # Build the llms.txt body per the proposed [llms.txt][1] format:
@@ -62,15 +77,8 @@ module Hwaro
         # pages are excluded — same filter the search index uses.
         #
         # [1]: https://llmstxt.org/
-        private def self.build_index(config : Models::Config, pages : Array(Models::Page)) : String
+        private def self.write_index(str : IO, config : Models::Config, eligible : Array(Models::Page)) : Nil
           base_url = config.base_url.rstrip('/')
-
-          # Dedupe URL collisions to the page the build actually wrote
-          # (path-sort-first winner, same rule as sitemap/search/feeds) so
-          # the index never lists an unwritten loser.
-          eligible = DiscoveryPages.dedupe_by_url(pages.select(&.search_index_eligible?))
-          # llms.txt describes the CURRENT docs: latest version only.
-          eligible.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?
 
           # Group by section, keyed by display heading. A section's heading
           # comes from its `_index.md`, which is the only page modeled as a
@@ -83,77 +91,68 @@ module Hwaro
           # title names the group. Last-wins let `_index.zh.md` (which sorts
           # after `_index.md`) retitle an English section in Chinese.
           headings = {} of String => String
+          by_section = {} of String => Array(Models::Page)
           eligible.each do |p|
-            next unless p.is_a?(Models::Section)
-            next if p.section.empty? || p.untitled?
-            default_lang = (p.language || config.default_language) == config.default_language
-            headings[p.section] = p.title if default_lang || !headings.has_key?(p.section)
+            # Fold section headings into their groups. The home page and
+            # leaf bundles (Page, even when is_index) keep their own links.
+            if p.is_a?(Models::Section) && !p.section.empty?
+              next if p.untitled?
+              default_lang = (p.language || config.default_language) == config.default_language
+              headings[p.section] = p.title if default_lang || !headings.has_key?(p.section)
+            else
+              (by_section[p.section] ||= [] of Models::Page) << p
+            end
           end
 
-          # Fold section-level `_index.md` pages (a `Models::Section` with a
-          # non-empty section) into their heading, so they don't get their own
-          # listing. Everything else stays listed — in particular page-bundle
-          # leaves (`foo/index.md`), which are `Models::Page` with
-          # `is_index == true`: they are real content pages. Filtering on
-          # `is_index` here dropped every page-bundle leaf and left only the
-          # home page(s). The root `_index.md` (a `Models::Section` with an
-          # empty section) is the home page and has nowhere else to live, so
-          # the `!section.empty?` guard keeps it under "Pages".
-          by_section = eligible
-            .reject { |p| p.is_a?(Models::Section) && !p.section.empty? }
-            .group_by(&.section)
+          str << "# " << (config.title.empty? ? "Site" : config.title) << "\n\n"
 
-          String.build do |str|
-            str << "# " << (config.title.empty? ? "Site" : config.title) << "\n\n"
+          desc = config.description.strip
+          unless desc.empty?
+            str << "> " << desc << "\n\n"
+          end
 
-            desc = config.description.strip
-            unless desc.empty?
-              str << "> " << desc << "\n\n"
-            end
+          instructions = config.llms.instructions.strip
+          unless instructions.empty?
+            str << instructions << "\n\n"
+          end
 
-            instructions = config.llms.instructions.strip
-            unless instructions.empty?
-              str << instructions << "\n\n"
-            end
+          # Stable, deterministic order: empty section ("Pages") first,
+          # then the rest alphabetically. Mirrors how `site.sections`
+          # surfaces in templates.
+          # Keyed in NFC so an NFD-stored tree orders like an NFC one.
+          section_keys = by_section.keys.sort_by! { |k| k.empty? ? "" : "1#{Utils::PathUtils.nfc(k)}" }
+          section_keys.each do |section_name|
+            heading = if section_name.empty?
+                        "Pages"
+                      else
+                        headings[section_name]? || section_name.split("/").last.capitalize
+                      end
+            str << "## " << one_line(heading) << "\n\n"
 
-            # Stable, deterministic order: empty section ("Pages") first,
-            # then the rest alphabetically. Mirrors how `site.sections`
-            # surfaces in templates.
-            # Keyed in NFC so an NFD-stored tree orders like an NFC one.
-            section_keys = by_section.keys.sort_by! { |k| k.empty? ? "" : "1#{Utils::PathUtils.nfc(k)}" }
-            section_keys.each do |section_name|
-              heading = if section_name.empty?
-                          "Pages"
-                        else
-                          headings[section_name]? || section_name.split("/").last.capitalize
-                        end
-              str << "## " << one_line(heading) << "\n\n"
-
-              by_section[section_name].sort_by(&.url).each do |p|
-                # Percent-encode like the sitemap does: a Markdown link
-                # destination cannot contain a raw space (`[t](/a b/)` is not
-                # a link), and a page whose slug or filename has one used to
-                # come out exactly that way.
-                # An unbalanced `)` (`slug = "foo)bar"`) would end the link
-                # destination early, so parentheses are escaped too.
-                link = Utils::TextUtils.encode_url_path(base_url.empty? ? p.url : "#{base_url}#{p.url}")
-                  .gsub('(', "%28").gsub(')', "%29")
-                # The root index commonly has `title = ""` so its heading
-                # falls through to the site title; without this fallback
-                # the homepage rendered as `- [](url)` (no link label).
-                raw_label = one_line(p.title.empty? ? config.title : p.title)
-                # Escape link-label metacharacters so a title with a stray
-                # `[`/`]` doesn't break the `- [label](url)` Markdown link.
-                # (escape backslash first, then the brackets)
-                label = raw_label.gsub('\\', "\\\\").gsub('[', "\\[").gsub(']', "\\]")
-                str << "- [" << label << "](" << link << ")"
-                if d = p.description.try { |text| one_line(text) }
-                  str << ": " << d unless d.empty?
-                end
-                str << "\n"
+            by_section[section_name].sort_by!(&.url).each do |p|
+              # Percent-encode like the sitemap does: a Markdown link
+              # destination cannot contain a raw space (`[t](/a b/)` is not
+              # a link), and a page whose slug or filename has one used to
+              # come out exactly that way.
+              # An unbalanced `)` (`slug = "foo)bar"`) would end the link
+              # destination early, so parentheses are escaped too.
+              link = Utils::TextUtils.encode_url_path(base_url.empty? ? p.url : "#{base_url}#{p.url}")
+                .gsub('(', "%28").gsub(')', "%29")
+              # The root index commonly has `title = ""` so its heading
+              # falls through to the site title; without this fallback
+              # the homepage rendered as `- [](url)` (no link label).
+              raw_label = one_line(p.title.empty? ? config.title : p.title)
+              # Escape link-label metacharacters so a title with a stray
+              # `[`/`]` doesn't break the `- [label](url)` Markdown link.
+              # (escape backslash first, then the brackets)
+              label = raw_label.gsub('\\', "\\\\").gsub('[', "\\[").gsub(']', "\\]")
+              str << "- [" << label << "](" << link << ")"
+              if d = p.description.try { |text| one_line(text) }
+                str << ": " << d unless d.empty?
               end
               str << "\n"
             end
+            str << "\n"
           end
         end
 
@@ -182,33 +181,20 @@ module Hwaro
           return unless config.llms.enabled
           return unless config.llms.full_enabled
 
+          write_full(eligible_pages(pages, config), config, output_dir, verbose)
+        end
+
+        private def self.write_full(pages : Array(Models::Page), config : Models::Config, output_dir : String, verbose : Bool)
           filename = full_output_filename(config)
 
           file_path = File.join(output_dir, filename)
-          content = build_full_document(pages, config)
-          content += "\n" unless content.ends_with?("\n")
-
-          Hwaro::Utils::FileSafe.atomic_write(file_path, content)
-          Logger.action :create, file_path if verbose
-          Logger.info "  Generated #{filename}" if verbose
-        end
-
-        private def self.build_full_document(pages : Array(Models::Page), config : Models::Config) : String
-          # Same eligibility as the index (search_index_eligible?): a page the
-          # author excluded via `in_search_index = false` must not have its
-          # entire raw markdown dumped into llms-full.txt either — previously
-          # only render/draft were checked here, leaking opted-out pages.
-          # Dedupe collisions to the written winner BEFORE the raw-content
-          # filter so an unwritten loser's body never leaks in.
-          eligible_pages = DiscoveryPages.dedupe_by_url(pages.select(&.search_index_eligible?))
-            .reject!(&.raw_content.empty?)
-            .sort_by!(&.url)
-          eligible_pages.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?
+          # This private array is no longer needed by the index.
+          pages.reject!(&.raw_content.empty?).sort_by!(&.url)
 
           base_url = config.base_url
           base_url = base_url.rstrip('/') unless base_url.empty?
 
-          String.build do |str|
+          Hwaro::Utils::FileSafe.atomic_write(file_path) do |str|
             str << "# " << config.title << "\n"
             str << config.description << "\n" unless config.description.empty?
             str << "\n" unless config.description.empty?
@@ -222,7 +208,7 @@ module Hwaro
               str << "\n" unless instructions.ends_with?("\n")
             end
 
-            eligible_pages.each do |page|
+            pages.each do |page|
               str << "\n---\n\n"
               # Same fallback as the llms.txt index: a root index commonly
               # has `title = ""`.
@@ -250,6 +236,8 @@ module Hwaro
               str << "\n" unless page.raw_content.ends_with?("\n")
             end
           end
+          Logger.action :create, file_path if verbose
+          Logger.info "  Generated #{filename}" if verbose
         end
       end
     end

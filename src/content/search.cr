@@ -34,6 +34,8 @@ module Hwaro
 
       alias Entry = Hash(String, String | Array(String))
       private alias ShardKey = {id: String, language: String?, section: String?}
+      private alias ShardGroups = Hash(ShardKey, Array(Entry))
+      private alias ShardPages = Hash(ShardKey, Array(Models::Page))
       private record ShardManifest, files : Array(String), current : Bool
 
       # An h2/h3 element of the rendered page, and the `id` attribute in its
@@ -109,7 +111,7 @@ module Hwaro
         # carries a `version` field for client-side filtering).
         search_pages.select! { |p| config.versions.in_search?(p) } if config.versions.enabled?
 
-        search_pages = DiscoveryPages.dedupe_by_url(search_pages)
+        DiscoveryPages.dedupe_by_url!(search_pages)
         DiscoveryPages.reject_excluded!(search_pages, config.search.exclude)
 
         # Multilingual: honor each language's `build_search_index` toggle so a
@@ -159,7 +161,7 @@ module Hwaro
           # An empty manifest still tells a sharded client "nothing to
           # load" instead of a 404, and pruning drops shards a previous
           # build wrote for pages that no longer exist.
-          write_shards(search_pages, [] of Array(Entry), config, output_dir, verbose, builder) if sharded
+          write_shards(ShardGroups.new, config, output_dir, verbose, builder) if sharded
           # Finalize can retire a previous build's unclaimed index without
           # removing a static file, page or other output at the same path.
           if search_path && !defer_classic_prune
@@ -168,34 +170,22 @@ module Hwaro
           return published_outputs(config, output_dir, include_classic: false)
         end
 
-        # One group per page: its own record, then (split_by_heading) one
-        # record per h2/h3 section. Shards keep a page's group together.
-        groups = build_search_data(search_pages, config)
-        search_data = groups.flat_map(&.itself)
-
         if search_path
-          # Fuse and Elasticlunr take the same records. The format picks
-          # JSON or a JavaScript wrapper.
-          content = case config.search.format.downcase
-                    when "fuse_javascript"
-                      generate_javascript(search_data)
-                    when "fuse_json"
-                      search_data.to_json
-                    when "elasticlunr_json"
-                      search_data.to_json
-                    when "elasticlunr_javascript"
-                      generate_javascript(search_data)
-                    else
-                      Logger.warn "Unknown search format '#{config.search.format}'. Defaulting to 'fuse_json'."
-                      search_data.to_json
-                    end
-
+          # When both formats are requested, reuse the entries we produce
+          # for the classic index instead of processing Markdown twice.
+          groups = ShardGroups.new if sharded
           builder.try(&.reclaim_generated_output_directories([search_path], output_dir))
-          Hwaro::Utils::FileSafe.atomic_write(search_path, content)
+          Hwaro::Utils::FileSafe.atomic_write(search_path) do |io|
+            write_classic(io, search_pages, config, groups)
+          end
           Logger.action :create, search_path if verbose
+        else
+          # Shards alone need only references to pages. Render records
+          # directly into their shard, including all heading records.
+          groups = search_pages.group_by { |page| shard_key(page, config) }
         end
 
-        write_shards(search_pages, groups, config, output_dir, verbose, builder) if sharded
+        write_shards(groups, config, output_dir, verbose, builder) if groups
         Logger.info "  Generated search index with #{search_pages.size} pages." if verbose
         published_outputs(config, output_dir)
       end
@@ -214,11 +204,16 @@ module Hwaro
       # the configured fields (known ones only), then `url` (always
       # present) and `lang` (always appended). Exposed for the manifest.
       def self.entry_fields(config : Models::Config) : Array(String)
-        fields = config.search.fields.map(&.downcase).select { |f| KNOWN_FIELDS.includes?(f) }.uniq!
-        fields << "url" unless fields.includes?("url")
-        fields << "lang" unless fields.includes?("lang")
+        fields = page_fields(config)
+        fields << "lang"
         fields << "heading" if config.search.split_by_heading
         config.search.facets.each { |f| fields << f unless fields.includes?(f) }
+        fields
+      end
+
+      private def self.page_fields(config : Models::Config) : Array(String)
+        fields = config.search.fields.map(&.downcase).select! { |f| KNOWN_FIELDS.includes?(f) }.uniq!
+        fields << "url" unless fields.includes?("url")
         fields
       end
 
@@ -249,11 +244,14 @@ module Hwaro
       private def self.shard_key(page : Models::Page, config : Models::Config) : ShardKey
         lang = page.language || config.default_language
         lang = "_default" if lang.empty?
-        # NFC like the page URLs: the shard is an output name.
-        top = Utils::PathUtils.nfc(page.section.split('/', remove_empty: true).first? || "")
+        return {id: lang, language: lang, section: nil} if config.search.shards == "language"
+
+        # NFC like the page URLs. Ignore leading slashes and stop at the
+        # first separator without splitting the rest of a nested path.
+        section = page.section.lstrip('/')
+        stop = section.to_slice.index('/'.ord.to_u8)
+        top = Utils::PathUtils.nfc(stop ? section.byte_slice(0, stop) : section)
         case config.search.shards
-        when "language"
-          {id: lang, language: lang, section: nil}
         when "section-language"
           {id: "#{lang}/#{top.empty? ? ROOT_SHARD_ID : top}", language: lang, section: top}
         else # "section"
@@ -285,16 +283,10 @@ module Hwaro
       # and shards exist to be fetched on demand. Deterministic: shards are
       # written in id order and the manifest lists them the same way;
       # entries keep the order `search.json` uses.
-      private def self.write_shards(pages : Array(Models::Page), entries : Array(Array(Entry)), config : Models::Config, output_dir : String, verbose : Bool, builder : Core::Build::Builder?) : Nil
+      private def self.write_shards(groups : ShardGroups | ShardPages, config : Models::Config, output_dir : String, verbose : Bool, builder : Core::Build::Builder?) : Nil
         shards_dir = File.join(output_dir, SHARDS_DIR)
         manifest_file = manifest_path(output_dir)
         previous_files = read_shard_manifest(manifest_file).try(&.files) || [] of String
-
-        groups = {} of ShardKey => Array(Entry)
-        pages.each_with_index do |page, i|
-          key = shard_key(page, config)
-          (groups[key] ||= [] of Entry).concat(entries[i])
-        end
 
         by_id = shard_keys_by_id(groups.keys)
         ids = by_id.keys.sort!
@@ -318,11 +310,18 @@ module Hwaro
                 ids.each do |id|
                   key = by_id[id]
                   group = groups[key]
-                  content = group.to_json
                   name = files[id]
                   shard_file = File.join(shards_dir, name)
                   Hwaro::Utils::FileSafe.mkdir_p(File.dirname(shard_file))
-                  Hwaro::Utils::FileSafe.atomic_write(shard_file, content)
+                  count = 0
+                  bytes = 0_i64
+                  Hwaro::Utils::FileSafe.atomic_write(shard_file) do |io|
+                    # A site may have many tiny sections. Bound their buffers
+                    # while retaining normal buffering for large shards.
+                    io.buffer_size = Math.min(io.buffer_size, 512 * group.size.clamp(1, 64))
+                    count = write_group(io, group, config)
+                    bytes = io.pos
+                  end
                   Logger.action :create, shard_file if verbose
                   json.object do
                     json.field "id", id
@@ -331,8 +330,8 @@ module Hwaro
                     json.field "url", "#{base_path}/#{SHARDS_DIR}/#{URI.encode_path(name)}"
                     json.field "language", key[:language]
                     json.field "section", key[:section]
-                    json.field "count", group.size
-                    json.field "bytes", content.bytesize
+                    json.field "count", count
+                    json.field "bytes", bytes
                   end
                 end
               end
@@ -367,6 +366,24 @@ module Hwaro
           end
         end
         builder.try &.prune_unclaimed_outputs(stale, output_dir)
+      end
+
+      private def self.write_group(io : IO, entries : Array(Entry), config : Models::Config) : Int32
+        entries.to_json(io)
+        entries.size
+      end
+
+      private def self.write_group(io : IO, pages : Array(Models::Page), config : Models::Config) : Int32
+        count = 0
+        JSON.build(io) do |json|
+          json.array do
+            each_entry(pages, config, nil) do |entry|
+              entry.to_json(json)
+              count += 1
+            end
+          end
+        end
+        count
       end
 
       private def self.shard_file_names(ids : Array(String)) : Hash(String, String)
@@ -449,9 +466,9 @@ module Hwaro
         # `static/`) names no file, and building its path raises.
       end
 
-      private def self.build_search_data(pages : Array(Models::Page), config : Models::Config) : Array(Array(Entry))
+      private def self.each_entry(pages : Array(Models::Page), config : Models::Config, groups : ShardGroups?, & : Entry ->) : Nil
         # Pre-lowercase field names once instead of per-page per-field
-        fields = config.search.fields.map(&.downcase)
+        fields = page_fields(config)
         cjk = config.search.tokenize_cjk
         max_content = config.search.content_max_length
 
@@ -464,7 +481,7 @@ module Hwaro
         split = config.search.split_by_heading
         facets = config.search.facets
 
-        pages.map do |page|
+        pages.each do |page|
           data = Entry.new
           html_content = nil
 
@@ -486,7 +503,7 @@ module Hwaro
             when "tags"
               data["tags"] = page.tags
             when "url"
-              data["url"] = base_path + page.url
+              data["url"] = base_path.empty? ? page.url : base_path + page.url
             when "section"
               data["section"] = page.section
             when "description"
@@ -494,9 +511,6 @@ module Hwaro
               data["description"] = cjk ? Utils::TextUtils.tokenize_cjk(desc) : desc
             end
           end
-
-          # Always include URL even if not in fields list
-          data["url"] = base_path + page.url unless data.has_key?("url")
 
           # Always include the page language so the client can scope results
           # to the current language (mirrors per-language feeds).
@@ -515,7 +529,10 @@ module Hwaro
             end
           end
 
-          group = [data]
+          # All heading records follow the page in both output formats.
+          group = groups.try { |shards| shards[shard_key(page, config)] ||= [] of Entry }
+          group.try(&.push(data))
+          yield data
           if split
             html_content ||= page_html(page, config)
             title = data["title"]? || begin
@@ -523,16 +540,16 @@ module Hwaro
               cjk ? Utils::TextUtils.tokenize_cjk(raw_title) : raw_title
             end
             page_url = data["url"].as(String)
-            heading_sections(html_content).each do |section|
+            each_heading_section(html_content) do |section|
               record = data.dup
               record["url"] = "#{page_url}##{section[:id]}"
               record["title"] = title
               record["heading"] = plain_text(section[:heading], cjk, 0)
               record["content"] = plain_text(section[:body], cjk, max_content)
-              group << record
+              group.try(&.push(record))
+              yield record
             end
           end
-          group
         end
       end
 
@@ -566,30 +583,62 @@ module Hwaro
       # anchor to link to.
       def self.heading_sections(html : String) : Array({id: String, heading: String, body: String})
         sections = [] of {id: String, heading: String, body: String}
-        return sections unless html.includes?("<h") || html.includes?("<H")
-        # A heading inside an HTML comment has no anchor on the page.
-        html = html.gsub(HTML_COMMENT, "") if html.includes?("<!--")
-        matches = [] of Regex::MatchData
-        html.scan(SPLIT_HEADING_RE) { |m| matches << m }
-        matches.each_with_index do |m, i|
-          next unless attr = m[2].match(HEADING_ID_ATTR)
-          id = HTML.unescape(attr[1]? || attr[2]? || attr[3]? || "")
-          next if id.empty?
-          start = m.byte_end(0)
-          stop = matches[i + 1]?.try(&.byte_begin(0)) || html.bytesize
-          sections << {id: id, heading: m[3], body: html.byte_slice(start, stop - start)}
-        end
+        each_heading_section(html) { |section| sections << section }
         sections
       end
 
-      private def self.generate_javascript(search_data : Array(Entry)) : String
-        json_str = search_data.to_json
-        # Avoid double-alloc: skip gsub when no </script> escape is needed (common case)
-        if json_str.includes?("</")
-          "var searchData = #{json_str.gsub("</", "<\\/")};"
-        else
-          "var searchData = #{json_str};"
+      private def self.each_heading_section(html : String, & : {id: String, heading: String, body: String} ->) : Nil
+        return unless Utils::ByteScan.includes?(html, "<h") || Utils::ByteScan.includes?(html, "<H")
+        # A heading inside an HTML comment has no anchor on the page.
+        html = html.gsub(HTML_COMMENT, "") if Utils::ByteScan.includes?(html, "<!--")
+        pending = nil
+        html.scan(SPLIT_HEADING_RE) do |match|
+          if previous = pending
+            if section = heading_section(html, previous, match.byte_begin)
+              yield section
+            end
+          end
+          pending = match
         end
+        if last = pending
+          if section = heading_section(html, last, html.bytesize)
+            yield section
+          end
+        end
+      end
+
+      private def self.heading_section(html : String, match : Regex::MatchData, stop : Int32)
+        return unless attr = match[2].match(HEADING_ID_ATTR)
+        id = HTML.unescape(attr[1]? || attr[2]? || attr[3]? || "")
+        return if id.empty?
+        start = match.byte_end
+        {id: id, heading: match[3], body: html.byte_slice(start, stop - start)}
+      end
+
+      private def self.write_classic(io : IO, pages : Array(Models::Page), config : Models::Config, groups : ShardGroups?) : Nil
+        javascript = case config.search.format.downcase
+                     when "fuse_javascript", "elasticlunr_javascript" then true
+                     when "fuse_json", "elasticlunr_json"             then false
+                     else
+                       Logger.warn "Unknown search format '#{config.search.format}'. Defaulting to 'fuse_json'."
+                       false
+                     end
+        io << "var searchData = " if javascript
+        JSON.build(io) do |json|
+          json.array do
+            each_entry(pages, config, groups) do |entry|
+              if javascript
+                # Escape inline script terminators in the serialized record.
+                # An array separator cannot be part of a closing tag.
+                row = entry.to_json
+                json.raw(Utils::ByteScan.includes?(row, "</") ? row.gsub("</", "<\\/") : row)
+              else
+                entry.to_json(json)
+              end
+            end
+          end
+        end
+        io << ';' if javascript
       end
     end
   end
