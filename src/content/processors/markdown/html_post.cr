@@ -84,40 +84,28 @@ module Hwaro
         # Insert anchor links into headings
         # Note: This modifies the HTML string directly since XML node manipulation is limited
         private def insert_anchor_links_to_html(html : String, style : String = "heading") : String
-          return html unless html.includes?("<h")
+          return html unless style == "before" || style == "after"
+          return html unless Utils::ByteScan.includes?(html, "<h")
 
-          result = html
-
-          # A page with no comment at all costs one extra `byte_index` scan
-          # here and an empty array to test against per heading.
           comment_spans = html_comment_spans(html)
-
-          # Match h1-h6 tags with id attributes and insert anchor links
-          result = result.gsub(ANCHOR_LINK_REGEX) do |match|
-            # Never inject a 🔗 anchor into a heading that only exists inside
-            # an HTML comment (see `html_comment_spans`).
-            next match if in_comment?(comment_spans, $~.byte_begin(0))
-
-            tag = $1
-            attrs = $2
-            id = $3
-            content = $4
-
-            anchor = %(<a class="anchor" href="##{id}" aria-hidden="true">🔗</a>)
-
-            new_content = case style
-                          when "before"
-                            "#{anchor} #{content}"
-                          when "after"
-                            "#{content} #{anchor}"
-                          else
-                            content
-                          end
-
-            "<#{tag}#{attrs}>#{new_content}</#{tag}>"
+          before = style == "before"
+          copied = 0
+          output = nil
+          html.scan(ANCHOR_LINK_REGEX) do |match|
+            next if in_comment?(comment_spans, match.byte_begin(0))
+            at = before ? match.byte_begin(4) : match.byte_end(4)
+            io = output ||= String::Builder.new(html.bytesize)
+            io.write(html.to_slice[copied, at - copied])
+            io << ' ' unless before
+            io << %(<a class="anchor" href="#)
+            io.write(html.to_slice[match.byte_begin(3)...match.byte_end(3)])
+            io << %(" aria-hidden="true">🔗</a>)
+            io << ' ' if before
+            copied = at
           end
-
-          result
+          return html unless output
+          output.write(html.to_slice[copied..])
+          output.to_s
         end
 
         # Lightweight regex-based post-processing.
@@ -149,20 +137,22 @@ module Hwaro
             # exactly the string this gsub scans, so the byte offsets line up.
             comment_spans = html_comment_spans(result)
 
-            result = result.gsub(HEADING_TAG_REGEX) do |match|
+            # Keep the original HTML if every heading already has its ID.
+            updated = nil
+            copied = 0
+            result.scan(HEADING_TAG_REGEX) do |match|
               # A commented-out heading is invisible: it gets no id, and no TOC
               # entry (see `html_comment_spans`).
-              next match if in_comment?(comment_spans, $~.byte_begin(0))
+              next if in_comment?(comment_spans, match.byte_begin(0))
 
-              tag_name = $1     # e.g. "h2"
-              level = $2.to_i   # e.g. 2
-              attrs = $3? || "" # existing attributes (may be empty)
-              inner_html = $4   # inner content (may contain inline HTML)
+              level = result.byte_at(match.byte_begin(2)).to_i - '0'.ord
+              attrs = match[3]? || ""
+              inner_html = match[4]
 
               title = heading_text(inner_html, heading_labels)
 
               # Use existing id or generate one
-              existing_id = if id_match = attrs.match(ID_ATTR_REGEX)
+              existing_id = if !attrs.empty? && (id_match = attrs.match(ID_ATTR_REGEX))
                               id_match[1]
                             end
 
@@ -195,26 +185,23 @@ module Hwaro
               end
               stack.push(toc_item)
 
-              # Rebuild the tag. When the heading already had an id and the
-              # dedup loop didn't touch it, the original markup is returned
-              # verbatim. Otherwise we rewrite — either replacing a duplicated
-              # existing id with its suffixed form, or injecting a fresh id.
+              next if existing_id == id
+              io = updated ||= String::Builder.new(result.bytesize)
+              io.write(result.to_slice[copied, match.byte_begin(0) - copied])
+              tag_name = match[1]
+              io << '<' << tag_name
               if existing_id
-                if id == existing_id
-                  match
-                else
-                  # `backreferences: false`: `id` derives from the author's own
-                  # `id="..."` attribute (plus a dedup suffix) and may contain a
-                  # backslash. `String#sub(Regex, String)` expands `\0`-`\9` and
-                  # `\k<name>` inside the REPLACEMENT, so two headings sharing
-                  # an id like `a\k<x>` would raise `IndexError` mid-render and
-                  # abort the build, while `a\1` would silently lose the `\1`.
-                  new_attrs = attrs.sub(ID_ATTR_REGEX, %(id="#{id}"), backreferences: false)
-                  "<#{tag_name}#{new_attrs}>#{inner_html}</#{tag_name}>"
-                end
+                # The author's ID can contain literal backreferences.
+                io << attrs.sub(ID_ATTR_REGEX, %(id="#{id}"), backreferences: false)
               else
-                "<#{tag_name}#{attrs} id=\"#{id}\">#{inner_html}</#{tag_name}>"
+                io << attrs << %( id=") << id << '"'
               end
+              io << '>' << inner_html << "</" << tag_name << '>'
+              copied = match.byte_end(0)
+            end
+            if updated
+              updated.write(result.to_slice[copied..])
+              result = updated.to_s
             end
           end
 

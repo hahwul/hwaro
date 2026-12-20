@@ -155,17 +155,24 @@ module Hwaro::Core::Build::Phases::Render
   private def generate_toc_html(headers : Array(Models::TocHeader)) : String
     return "" if headers.empty?
 
-    String.build do |str|
-      str << "<ul>"
-      headers.each do |header|
-        str << "<li><a href=\"#{header.permalink}\">#{header.title}</a>"
-        unless header.children.empty?
-          str << generate_toc_html(header.children)
-        end
-        str << "</li>"
-      end
-      str << "</ul>"
+    String.build { |io| write_toc_html(io, headers) }
+  end
+
+  private def write_toc_html(io : IO, headers : Array(Models::TocHeader)) : Nil
+    io << "<ul>"
+    headers.each do |header|
+      io << %(<li><a href=") << header.permalink << %(">) << header.title << "</a>"
+      write_toc_html(io, header.children) unless header.children.empty?
+      io << "</li>"
     end
+    io << "</ul>"
+  end
+
+  private def toc_object(html : Crinja::Value, headers : Array(Models::TocHeader), autoescape : Bool) : Crinja::Value
+    Crinja::Value.new({
+      Crinja::Value.new("html")    => html,
+      Crinja::Value.new("headers") => Crinja::Value.new(toc_headers_to_crinja(headers, autoescape)),
+    })
   end
 
   # Convert TocHeader tree to Crinja-compatible array for toc_obj.headers.
@@ -177,11 +184,11 @@ module Hwaro::Core::Build::Phases::Render
   private def toc_headers_to_crinja(headers : Array(Models::TocHeader), autoescape : Bool = false) : Array(Crinja::Value)
     headers.map do |h|
       Crinja::Value.new({
-        "level"     => Crinja::Value.new(h.level),
-        "id"        => Utils::CrinjaUtils.preescaped_value(h.id, autoescape),
-        "title"     => Utils::CrinjaUtils.preescaped_value(h.title, autoescape),
-        "permalink" => Utils::CrinjaUtils.preescaped_value(h.permalink, autoescape),
-        "children"  => Crinja::Value.new(toc_headers_to_crinja(h.children, autoescape)),
+        Crinja::Value.new("level")     => Crinja::Value.new(h.level),
+        Crinja::Value.new("id")        => Utils::CrinjaUtils.preescaped_value(h.id, autoescape),
+        Crinja::Value.new("title")     => Utils::CrinjaUtils.preescaped_value(h.title, autoescape),
+        Crinja::Value.new("permalink") => Utils::CrinjaUtils.preescaped_value(h.permalink, autoescape),
+        Crinja::Value.new("children")  => Crinja::Value.new(toc_headers_to_crinja(h.children, autoescape)),
       })
     end
   end

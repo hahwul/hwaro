@@ -645,6 +645,14 @@ class Crinja::Renderer
   # `Crinja#__text_render` note), and it is undone in `ensure` so no render
   # state outlives its render.
   def render(io : IO, template : Template)
+    with_rendered_output(template, &.value(io))
+  end
+
+  def render(template : Template) : String
+    with_rendered_output(template, &.value)
+  end
+
+  private def with_rendered_output(template : Template, &)
     context = env.context
     previous_autoescape = context.autoescape
     previous_text = env.__text_render
@@ -665,9 +673,9 @@ class Crinja::Renderer
         env.context.extend_path_stack.pop
       end
 
-      resolve_block_stubs(output)
+      resolve_block_stubs(output) if output.has_blocks?
 
-      output.value(io)
+      yield output
     ensure
       context.autoescape = previous_autoescape
       env.__text_render = previous_text

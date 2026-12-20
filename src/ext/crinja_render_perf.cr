@@ -20,6 +20,16 @@ class Crinja::Renderer
   # with autoescape on, HTML-escaped. Return the string itself (or its
   # escaped form) instead of copying it. Non-string values keep the
   # original path.
+  private EMPTY_OUTPUT = RenderedOutput.new("")
+
+  def render(node : AST::EndTagNode)
+    EMPTY_OUTPUT
+  end
+
+  def render(node : AST::Note)
+    EMPTY_OUTPUT
+  end
+
   def render(node : AST::PrintStatement)
     expr = node.expression
     if expr.is_a?(AST::CallExpression) &&
@@ -29,7 +39,8 @@ class Crinja::Renderer
     end
 
     result = env.evaluate(expr)
-    RenderedOutput.new(print_string(result) || env.stringify(result))
+    text = print_string(result) || env.stringify(result)
+    text.empty? ? EMPTY_OUTPUT : RenderedOutput.new(text)
   rescue ex : Crinja::Error
     ex.at(node) unless ex.has_location?
     raise ex
@@ -77,7 +88,34 @@ class Crinja::Renderer
   # nesting re-copies the page. Recurse with the IO instead so bytes are
   # written exactly once. BlockOutput#value must still be called eagerly
   # (it raises on unresolved placeholders), which `else` covers.
+  abstract class Output
+    def rendered_bytesize : Int32
+      value.bytesize
+    end
+  end
+
+  # Each child contributes one output, including empty delimiters.
+  def render(nodes : Array(AST::TemplateNode))
+    OutputList.new(nodes.size).tap do |output|
+      nodes.each { |node| output << render(node) }
+    end
+  end
+
   class OutputList < Output
+    def initialize(size : Int32 = 0)
+      @nodes = Array(Output).new(size)
+    end
+
+    def rendered_bytesize : Int32
+      nodes.sum(0, &.rendered_bytesize)
+    end
+
+    def value : String
+      return "" if nodes.empty?
+      return nodes.first.value if nodes.size == 1
+      String.build(rendered_bytesize) { |io| value(io) }
+    end
+
     def value(io : IO)
       # Every Output subclass defines `value(io)`, so dispatching to it
       # streams uniformly: OutputList recurses, RenderedOutput writes its
@@ -226,8 +264,6 @@ class Crinja::Tag::For
     env = renderer.env
     item_vars, collection_expr, if_expr, recursive = parsed_for_arguments(tag_node, env.config)
 
-    runner = Runner.new(renderer, tag_node, item_vars)
-
     collection = env.evaluator.value(collection_expr)
 
     closed = !recursive && closed_loop?(tag_node, item_vars, if_expr, env.config)
@@ -246,13 +282,15 @@ class Crinja::Tag::For
       if !if_expr && item_vars.size == 1 && !raw.empty? && raw.first.raw.is_a?(Dictionary)
         section = env.__section_pages
         section = nil unless section && section.items.same?(raw)
+        runner = Runner.new(renderer, tag_node, item_vars)
         if listing = runner.render_listing(raw, section)
-          cache[key] = FragmentEntry.new(tag_node, raw, listing) if cache && !section
+          cache[key] = FragmentEntry.new(tag_node, raw, listing) if cache && listing.is_a?(Renderer::RenderedOutput)
           return listing
         end
       end
     end
 
+    runner ||= Runner.new(renderer, tag_node, item_vars)
     if if_expr
       collection = ConditionalIterator.new(collection.each, if_expr, env, item_vars)
     end
@@ -385,14 +423,33 @@ class Crinja::Tag::For
     end
   end
 
+  # The rows live for the whole pass. The one unrendered slot can be
+  # filled by a later page, so keep the omission with this output.
+  class SectionOutput < Renderer::Output
+    getter rendered_bytesize : Int32
+
+    def initialize(@rows : Array(String?), @omitted : Int32, @rendered_bytesize : Int32)
+    end
+
+    def value : String
+      String.build(rendered_bytesize) { |io| value(io) }
+    end
+
+    def value(io : IO)
+      @rows.each_with_index do |row, index|
+        io << row if index != @omitted && row
+      end
+    end
+  end
+
   class Runner
     # Each page's section.pages excludes that page, so the collection cache
     # misses even when only one row differs. For literal text interleaved
     # with {{ item.field }} strings, write straight into one buffer. Only
     # plain dictionaries and string values are read here: no callbacks or
     # scope changes to replay if a later row needs the normal evaluator.
-    def render_listing(items : Array(Value), section : SectionPages?) : Renderer::RenderedOutput?
-      parts = [] of String | Renderer::RenderedOutput
+    def render_listing(items : Array(Value), section : SectionPages?) : (Renderer::RenderedOutput | SectionOutput)?
+      parts = Array(String | Renderer::RenderedOutput).new(@tag_node.block.children.size)
       @tag_node.block.children.each do |node|
         case node
         when AST::FixedString
@@ -410,20 +467,26 @@ class Crinja::Tag::For
         end
       end
 
-      rows = @renderer.env.section_rows(section.source, @tag_node) if section
-      text = String.build do |io|
+      if section
+        rows = @renderer.env.section_rows(section.source, @tag_node)
+        size = 0
         items.each_with_index do |item, i|
           return unless item.raw.is_a?(Dictionary)
-          if rows && section
-            # Fill lazily: the omitted item may lack a field, and must
-            # never be evaluated until it actually occurs in a listing.
-            index = i < section.omitted ? i : i + 1
-            io << (rows[index] ||= String.build do |row|
-              return unless write_listing_row(row, item, parts)
-            end)
-          else
+          # Only evaluate rows that occur in this listing. The omitted
+          # item may lack a field that the template requires.
+          index = i < section.omitted ? i : i + 1
+          row = rows[index] ||= String.build do |io|
             return unless write_listing_row(io, item, parts)
           end
+          size += row.bytesize
+        end
+        return SectionOutput.new(rows, section.omitted, size)
+      end
+
+      text = String.build do |io|
+        items.each do |item|
+          return unless item.raw.is_a?(Dictionary)
+          return unless write_listing_row(io, item, parts)
         end
       end
       Renderer::RenderedOutput.new(text)
@@ -491,6 +554,14 @@ class Crinja::Renderer
       !@output.nil? || !@resolved_output.nil?
     end
 
+    def rendered_bytesize : Int32
+      if resolved = @resolved_output
+        resolved.rendered_bytesize
+      else
+        value.bytesize
+      end
+    end
+
     def value : String
       if resolved = @resolved_output
         return resolved.value
@@ -549,30 +620,20 @@ class Crinja::Renderer
 end
 
 # === 8. Presized page buffer ==========================================
-# `Template#render(bindings)` builds its result with a default `String.build`,
-# which starts at 64 bytes and doubles. A 400 KB page therefore reallocates
-# about thirteen times and memcpys roughly twice its own size before it is
-# finished — per page, on every page.
-#
-# Consecutive renders of the SAME template produce similarly sized output (a
-# listing page is a listing page), so the previous render's size is a good
-# capacity hint. It is only a hint: too small and `String::Builder` grows
-# exactly as it does today, too large and the final `String.build` trims the
-# excess. No byte of output depends on it.
-#
-# `@render_size_hint` is an aligned Int32 shared between render workers, so a
-# concurrent write cannot tear — the worst case is a worker reading a size
-# from a different page, which is the same class of estimate the value is.
+# Use the resolved tree to size this page instead of guessing from the last
+# page rendered by the template. The IO overload still streams directly.
 class Crinja::Template
-  @render_size_hint : Int32 = 0
+  def render(bindings = nil) : String
+    # Passing the environment directly already supplies the active scope.
+    return render_string if bindings.is_a?(Crinja)
+    env.with_scope(bindings) { render_string }
+  end
 
-  def render(bindings = nil)
-    hint = @render_size_hint
-    result = String.build(hint > 0 ? hint : 64) do |io|
-      render(io, bindings)
-    end
-    @render_size_hint = result.bytesize
-    result
+  private def render_string : String
+    Renderer.new(self).render(self)
+  rescue ex : Crinja::Error
+    ex.template ||= self
+    raise ex
   end
 end
 

@@ -393,17 +393,17 @@ module Hwaro::Core::Build::Phases::Render
     # - section.list (HTML string, same as section_list for convenience)
     list = Utils::CrinjaUtils.html_value(section_list, ae)
     section_obj = {
-      "title"       => Crinja::Value.new(section_title),
-      "description" => Crinja::Value.new(section_description),
-      "pages"       => Crinja::Value.new(section_pages_array),
-      "pages_count" => Crinja::Value.new(section_pages_array.size),
-      "list"        => list,
+      Crinja::Value.new("title")       => Crinja::Value.new(section_title),
+      Crinja::Value.new("description") => Crinja::Value.new(section_description),
+      Crinja::Value.new("pages")       => Crinja::Value.new(section_pages_array),
+      Crinja::Value.new("pages_count") => Crinja::Value.new(section_pages_array.size),
+      Crinja::Value.new("list")        => list,
       # New section properties
-      "subsections"   => Crinja::Value.new(subsections_array),
-      "assets"        => section_assets_val,
-      "page_template" => Crinja::Value.new(page_template_var),
-      "paginate_path" => Crinja::Value.new(paginate_path_var),
-      "redirect_to"   => Crinja::Value.new(redirect_to_var),
+      Crinja::Value.new("subsections")   => Crinja::Value.new(subsections_array),
+      Crinja::Value.new("assets")        => section_assets_val,
+      Crinja::Value.new("page_template") => Crinja::Value.new(page_template_var),
+      Crinja::Value.new("paginate_path") => Crinja::Value.new(paginate_path_var),
+      Crinja::Value.new("redirect_to")   => Crinja::Value.new(redirect_to_var),
     }
     vars["section"] = Crinja::Value.new(section_obj)
 
@@ -416,11 +416,7 @@ module Hwaro::Core::Build::Phases::Render
     # - toc_obj.html (same HTML in structured form)
     # - toc_obj.headers (array of structured header objects for custom rendering)
     vars["toc"] = Utils::CrinjaUtils.html_value(toc, ae)
-    toc_obj = {
-      "html"    => vars["toc"],
-      "headers" => Crinja::Value.new(toc_headers_to_crinja(toc_headers, ae)),
-    }
-    vars["toc_obj"] = Crinja::Value.new(toc_obj)
+    vars["toc_obj"] = toc_object(vars["toc"], toc_headers, ae)
 
     vars["pagination"] = Utils::CrinjaUtils.html_value(pagination, ae)
     vars["pagination_seo_links"] = Utils::CrinjaUtils.html_value(pagination_seo_links, ae)
@@ -428,33 +424,33 @@ module Hwaro::Core::Build::Phases::Render
     if paginator
       # Reuse section_pages_array already built above for paginator.pages
       paginator_obj = {
-        "paginate_by"   => Crinja::Value.new(paginator.per_page),
-        "base_url"      => Crinja::Value.new(paginator.base_url),
-        "number_pagers" => Crinja::Value.new(paginator.total_pages),
-        "first"         => Crinja::Value.new(paginator.first_url),
-        "last"          => Crinja::Value.new(paginator.last_url),
-        "previous"      => Crinja::Value.new(paginator.prev_url),
-        "next"          => Crinja::Value.new(paginator.next_url),
-        "pages"         => Crinja::Value.new(section_pages_array),
-        "current_index" => Crinja::Value.new(paginator.page_number),
-        "total_pages"   => Crinja::Value.new(paginator.total_pages),
+        Crinja::Value.new("paginate_by")   => Crinja::Value.new(paginator.per_page),
+        Crinja::Value.new("base_url")      => Crinja::Value.new(paginator.base_url),
+        Crinja::Value.new("number_pagers") => Crinja::Value.new(paginator.total_pages),
+        Crinja::Value.new("first")         => Crinja::Value.new(paginator.first_url),
+        Crinja::Value.new("last")          => Crinja::Value.new(paginator.last_url),
+        Crinja::Value.new("previous")      => Crinja::Value.new(paginator.prev_url),
+        Crinja::Value.new("next")          => Crinja::Value.new(paginator.next_url),
+        Crinja::Value.new("pages")         => Crinja::Value.new(section_pages_array),
+        Crinja::Value.new("current_index") => Crinja::Value.new(paginator.page_number),
+        Crinja::Value.new("total_pages")   => Crinja::Value.new(paginator.total_pages),
       }
       vars["paginator"] = Crinja::Value.new(paginator_obj)
 
       # Structured pagination object for custom markup in themes
       # Allows: {{ pagination_obj.previous_url }}, {{ pagination_obj.current_page }}, etc.
       pagination_obj_hash = {
-        "html"         => vars["pagination"],
-        "previous_url" => Crinja::Value.new(paginator.has_prev ? (paginator.prev_url || "") : ""),
-        "next_url"     => Crinja::Value.new(paginator.has_next ? (paginator.next_url || "") : ""),
-        "first_url"    => Crinja::Value.new(paginator.first_url),
-        "last_url"     => Crinja::Value.new(paginator.last_url),
-        "current_page" => Crinja::Value.new(paginator.page_number),
-        "total_pages"  => Crinja::Value.new(paginator.total_pages),
-        "total_items"  => Crinja::Value.new(paginator.total_items),
-        "per_page"     => Crinja::Value.new(paginator.per_page),
-        "has_previous" => Crinja::Value.new(paginator.has_prev),
-        "has_next"     => Crinja::Value.new(paginator.has_next),
+        Crinja::Value.new("html")         => vars["pagination"],
+        Crinja::Value.new("previous_url") => Crinja::Value.new(paginator.has_prev ? (paginator.prev_url || "") : ""),
+        Crinja::Value.new("next_url")     => Crinja::Value.new(paginator.has_next ? (paginator.next_url || "") : ""),
+        Crinja::Value.new("first_url")    => Crinja::Value.new(paginator.first_url),
+        Crinja::Value.new("last_url")     => Crinja::Value.new(paginator.last_url),
+        Crinja::Value.new("current_page") => Crinja::Value.new(paginator.page_number),
+        Crinja::Value.new("total_pages")  => Crinja::Value.new(paginator.total_pages),
+        Crinja::Value.new("total_items")  => Crinja::Value.new(paginator.total_items),
+        Crinja::Value.new("per_page")     => Crinja::Value.new(paginator.per_page),
+        Crinja::Value.new("has_previous") => Crinja::Value.new(paginator.has_prev),
+        Crinja::Value.new("has_next")     => Crinja::Value.new(paginator.has_next),
       }
       vars["pagination_obj"] = Crinja::Value.new(pagination_obj_hash)
     end
@@ -534,16 +530,16 @@ module Hwaro::Core::Build::Phases::Render
       canonical_url = Content::Seo::Tags.canonical_url(page, config, canonical_override)
       seo_image = config.og.resolve_image_url(page.social_image, config.base_url)
       seo_obj = {
-        "canonical_url"   => Crinja::Value.new(canonical_url),
-        "og_type"         => Crinja::Value.new(og_type_override || config.og.og_type),
-        "og_image"        => Crinja::Value.new(seo_image || ""),
-        "twitter_card"    => Crinja::Value.new(config.og.twitter_card_for(seo_image)),
-        "twitter_site"    => Crinja::Value.new(config.og.twitter_site || ""),
-        "twitter_creator" => Crinja::Value.new(config.og.twitter_creator || ""),
-        "fb_app_id"       => Crinja::Value.new(config.og.fb_app_id || ""),
-        "hreflang"        => translations_crinja,
+        Crinja::Value.new("canonical_url")   => Crinja::Value.new(canonical_url),
+        Crinja::Value.new("og_type")         => Crinja::Value.new(og_type_override || config.og.og_type),
+        Crinja::Value.new("og_image")        => Crinja::Value.new(seo_image || ""),
+        Crinja::Value.new("twitter_card")    => Crinja::Value.new(config.og.twitter_card_for(seo_image)),
+        Crinja::Value.new("twitter_site")    => Crinja::Value.new(config.og.twitter_site || ""),
+        Crinja::Value.new("twitter_creator") => Crinja::Value.new(config.og.twitter_creator || ""),
+        Crinja::Value.new("fb_app_id")       => Crinja::Value.new(config.og.fb_app_id || ""),
+        Crinja::Value.new("hreflang")        => translations_crinja,
       }
-      seo_obj["noindex"] = Crinja::Value.new(noindex) if versions_enabled
+      seo_obj[Crinja::Value.new("noindex")] = Crinja::Value.new(noindex) if versions_enabled
       vars["seo"] = Crinja::Value.new(seo_obj)
     end
 

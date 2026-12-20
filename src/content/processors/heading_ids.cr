@@ -35,18 +35,20 @@ module Hwaro
           # The heading text reaches us entity-escaped (`&` → `&amp;` by
           # Markd); unescape before slugifying so "Tom & Jerry" gets the id
           # "tom-jerry", not "tom-amp-jerry".
-          slug = Utils::TextUtils.slugify(HTML.unescape(title_text))
-          id = existing_id || (slug.empty? ? "heading" : slug)
+          id = existing_id || begin
+            slug = Utils::TextUtils.slugify(HTML.unescape(title_text))
+            slug.empty? ? "heading" : slug
+          end
 
-          if used_ids.includes?(id)
+          unless used_ids.add?(id)
             base_id = id
-            id_counters[base_id] += 1
-            id = "#{base_id}-#{id_counters[base_id]}"
-            # Handle the rare case where the suffixed id also exists
-            while used_ids.includes?(id)
-              id_counters[base_id] += 1
-              id = "#{base_id}-#{id_counters[base_id]}"
+            suffix = id_counters[base_id]
+            loop do
+              suffix += 1
+              id = "#{base_id}-#{suffix}"
+              break if used_ids.add?(id)
             end
+            id_counters[base_id] = suffix
             # Renaming an auto-generated slug is routine (repeated section
             # titles), but renaming an AUTHOR-WRITTEN `{#id}` silently moves
             # the anchor the author explicitly asked for — warn, like menus
@@ -56,7 +58,6 @@ module Hwaro
               Logger.warn "Duplicate explicit heading id '##{base_id}' — this heading was renamed to '##{id}'; links to '##{base_id}' resolve to the first occurrence."
             end
           end
-          used_ids << id
 
           id
         end

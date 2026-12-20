@@ -360,6 +360,36 @@ describe "ext/crinja_render_perf" do
     end
   end
 
+  describe "resolved output size" do
+    it "matches streaming output for changing page sizes and inherited blocks" do
+      env = Crinja.new
+      env.loader = Crinja::Loader::HashLoader.new({
+        "parent" => "start{% block main %}base{% endblock %}end",
+        "child"  => "{% extends 'parent' %}{% block main %}{{ super() }}{{ text }}{% endblock %}",
+      })
+      template = env.get_template("child")
+      ["짧음", "x" * 100_000, ""].each do |text|
+        bindings = {"text" => Crinja::Value.new(text)}
+        direct = template.render(bindings)
+        direct.should eq("startbase#{text}end")
+        String.build { |io| template.render(io, bindings) }.should eq(direct)
+      end
+    end
+
+    it "counts nested blocks in bytes and streams the same text" do
+      inner = Crinja::Renderer::OutputList.new
+      inner << Crinja::Renderer::RenderedOutput.new("다음")
+      block = Crinja::Renderer::BlockOutput.new("body")
+      block.resolve(inner)
+      outer = Crinja::Renderer::OutputList.new
+      outer << block
+      outer << Crinja::Renderer::RenderedOutput.new("!")
+      outer.rendered_bytesize.should eq("다음!".bytesize)
+      outer.value.should eq("다음!")
+      String.build { |io| outer.value(io) }.should eq(outer.value)
+    end
+  end
+
   describe "render bindings" do
     it "does not write template assignments back into the caller's hash" do
       bindings = {"name" => Crinja::Value.new("one")}

@@ -2,6 +2,13 @@ require "../../../../spec_helper"
 
 describe Hwaro::Content::Processors::Markdown do
   describe "heading passes" do
+    it "preserves untouched spans between generated and duplicate IDs" do
+      source = %(<h2 id="x">한글</h2>\n<h2 id="x-1">A</h2>\n<h2>新</h2>\n<!-- <h2>hidden</h2> -->\n<h2 id="x">B</h2>\n)
+      html, toc = Hwaro::Processor::Markdown.render(source)
+      toc.map(&.id).should eq(["x", "x-1", "新", "x-2"])
+      html.should contain(%(<h2 id="新">新</h2>\n<!-- <h2>hidden</h2> -->\n<h2 id="x-2">B</h2>))
+    end
+
     it "leave headings inside script/style/textarea text alone" do
       content = "## Real\n\n<script>\nel.innerHTML = \"<h2>Injected</h2>\";\n</script>\n\n<textarea><h3>Typed</h3></textarea>\n"
       html, toc = Hwaro::Content::Processors::Markdown.new.render_with_anchors(content, anchor_style: "after")
