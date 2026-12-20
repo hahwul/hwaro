@@ -86,7 +86,8 @@ module Hwaro::Core::Build::Phases::Render
                           cache[cache_key] = compiled
                           compiled
                         end
-      crinja_template.render_entry(vars, html: !text_output)
+      bindings = Crinja::OwnedBindings.new(prebuilt_vars ? vars.dup : vars)
+      crinja_template.render_entry(bindings, html: !text_output)
     rescue ex : Crinja::Error
       # Classify as a template error so `hwaro build --json` surfaces a
       # stable HWARO_E_TEMPLATE code (exit 4). Previously these errors

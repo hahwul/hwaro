@@ -370,6 +370,15 @@ describe "ext/crinja_render_perf" do
       bindings["name"].to_s.should eq("one")
     end
 
+    it "isolates assignments across consecutive owned page scopes" do
+      env = Crinja.new
+      template = env.from_string("{% if flag %}{% set local = 'first' %}{% endif %}{{ local | default('next') }}")
+      [true, false].map do |flag|
+        vars = {"flag" => Crinja::Value.new(flag)}
+        template.render_entry(Crinja::OwnedBindings.new(vars), html: true)
+      end.should eq(["first", "next"])
+    end
+
     it "resolves every binding of a large set" do
       bindings = Hash(String, Crinja::Value).new
       100.times { |i| bindings["v#{i}"] = Crinja::Value.new(i) }
