@@ -12,6 +12,7 @@ require "../../utils/text_utils"
 require "../../utils/sort_utils"
 require "../../utils/path_utils"
 require "../../utils/output_guard"
+require "../discovery_pages"
 require "../processors/markdown"
 require "../processors/internal_link_resolver"
 
@@ -130,7 +131,7 @@ module Hwaro
             # page's file (another page owns it), so a feed entry pointing at
             # its URL is a dead link.
             site_pages = pages.select { |p| p.published_content? && !p.is_a?(Models::Section) }
-            site_pages = dedupe_by_output_url(site_pages)
+            DiscoveryPages.dedupe_by_url!(site_pages)
 
             # Filter by section if configured for main feed
             if !config.feeds.sections.empty?
@@ -209,7 +210,7 @@ module Hwaro
               end
             end
 
-            section_pages = dedupe_by_output_url(section_pages)
+            DiscoveryPages.dedupe_by_url!(section_pages)
 
             # Construct output path for section feed
             # e.g., output_dir/posts/rss.xml — sanitize + OutputGuard so a
@@ -265,7 +266,7 @@ module Hwaro
             lang_pages = pages.select { |p|
               p.published_content? && !p.is_a?(Models::Section) && p.language == lang_code
             }
-            lang_pages = dedupe_by_output_url(lang_pages)
+            DiscoveryPages.dedupe_by_url!(lang_pages)
 
             # Apply section filter if configured on the main feed
             if !config.feeds.sections.empty?
@@ -395,16 +396,7 @@ module Hwaro
         # the URL dedupe alone let `/posts/../../escape/` into every section
         # and taxonomy feed while sitemap/search/llms correctly omitted it.
         def self.dedupe_by_output_url(pages : Array(Models::Page)) : Array(Models::Page)
-          url_winners = {} of String => Models::Page
-          pages.each do |p|
-            next if p.output_suppressed
-            if prev = url_winners[p.url]?
-              url_winners[p.url] = p if p.path < prev.path
-            else
-              url_winners[p.url] = p
-            end
-          end
-          pages.select { |p| (winner = url_winners[p.url]?) && winner.same?(p) }
+          DiscoveryPages.dedupe_by_url!(pages.reject(&.output_suppressed))
         end
 
         # Config `feeds.filename` and empty custom names resolve to a single
