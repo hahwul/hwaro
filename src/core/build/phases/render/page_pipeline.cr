@@ -195,7 +195,6 @@ module Hwaro::Core::Build::Phases::Render
       # contains shortcode syntax ({{ or {%).  This avoids the expensive
       # build_template_variables call for the majority of pages that have no
       # shortcodes.
-      shortcode_results = {} of String => String
       raw = expanded_raw_content(page, site)
       # Use accurate fence + inline-code aware pre-filter instead of naive includes?.
       # This is the main D2 optimization for the shortcode hot path (#562):
@@ -206,6 +205,7 @@ module Hwaro::Core::Build::Phases::Render
       shortcode_context : Hash(String, Crinja::Value)? = nil
 
       processed_content = if has_shortcodes
+                            shortcode_results = {} of String => String
                             shortcode_context = build_template_variables(page, site, "", "", "", global_vars: global_vars)
                             # `warnings:` routes shortcode template errors into
                             # page.build_warnings so the serve error overlay can
@@ -239,7 +239,7 @@ module Hwaro::Core::Build::Phases::Render
       anchor_style = anchors_cfg.in?("left", "before") ? "before" : "after"
       md_start = profiler ? Time.instant : nil
       md_input_bytes = processed_content.bytesize.to_i64
-      heading_labels = glossary_heading_labels(shortcode_results)
+      heading_labels = glossary_heading_labels(shortcode_results) if shortcode_results
       html_content, toc_headers = if anchors_on
                                     Processor::Markdown.render_with_anchors(processed_content, highlight, safe, anchor_style, lazy_loading, emoji,
                                       markdown_config: md_config, hooks: hooks_ctx, heading_labels: heading_labels)
@@ -253,8 +253,10 @@ module Hwaro::Core::Build::Phases::Render
       end
 
       # Replace shortcode placeholders with their rendered HTML content
-      html_content = replace_shortcode_placeholders(html_content, shortcode_results)
-      resolve_toc_shortcodes(toc_headers, shortcode_results) unless shortcode_results.empty?
+      if shortcode_results && !shortcode_results.empty?
+        html_content = replace_shortcode_placeholders(html_content, shortcode_results)
+        resolve_toc_shortcodes(toc_headers, shortcode_results)
+      end
       warn_unpublished_bundle_links(page, html_content)
 
       # Resolve internal @/ links to actual page URLs
