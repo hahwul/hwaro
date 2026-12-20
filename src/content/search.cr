@@ -305,11 +305,17 @@ module Hwaro
                 ids.each do |id|
                   key = by_id[id]
                   group = groups[key]
-                  content = group.to_json
                   name = files[id]
                   shard_file = File.join(shards_dir, name)
                   Hwaro::Utils::FileSafe.mkdir_p(File.dirname(shard_file))
-                  Hwaro::Utils::FileSafe.atomic_write(shard_file, content)
+                  bytes = 0_i64
+                  Hwaro::Utils::FileSafe.atomic_write(shard_file) do |io|
+                    # A site may have many tiny sections. Bound their buffers
+                    # while retaining normal buffering for large shards.
+                    io.buffer_size = Math.min(io.buffer_size, 512 * group.size.clamp(1, 64))
+                    group.to_json(io)
+                    bytes = io.pos
+                  end
                   Logger.action :create, shard_file if verbose
                   json.object do
                     json.field "id", id
@@ -319,7 +325,7 @@ module Hwaro
                     json.field "language", key[:language]
                     json.field "section", key[:section]
                     json.field "count", group.size
-                    json.field "bytes", content.bytesize
+                    json.field "bytes", bytes
                   end
                 end
               end
