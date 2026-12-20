@@ -51,7 +51,8 @@ module Hwaro::Core::Build::Phases::Render
     # These are prefixed with __ to indicate they're internal
     default_lang = config.default_language
     all_pages_array = Array(Crinja::Value).new(site.pages.size)
-    pages_by_path = Hash(String, Crinja::Value).new
+    # Path, URL and usually the URL without a trailing slash.
+    pages_by_path = Hash(String, Crinja::Value).new(initial_capacity: site.pages.size * 3)
 
     site.pages.each do |p|
       # Reuse cached per-page Crinja::Value to avoid redundant allocations
