@@ -391,12 +391,13 @@ module Hwaro::Core::Build::Phases::Render
     # Section object with structured access
     # - section.title, section.description, section.pages (for iteration)
     # - section.list (HTML string, same as section_list for convenience)
+    list = Utils::CrinjaUtils.html_value(section_list, ae)
     section_obj = {
       "title"       => Crinja::Value.new(section_title),
       "description" => Crinja::Value.new(section_description),
       "pages"       => Crinja::Value.new(section_pages_array),
       "pages_count" => Crinja::Value.new(section_pages_array.size),
-      "list"        => Utils::CrinjaUtils.html_value(section_list, ae),
+      "list"        => list,
       # New section properties
       "subsections"   => Crinja::Value.new(subsections_array),
       "assets"        => section_assets_val,
@@ -408,7 +409,7 @@ module Hwaro::Core::Build::Phases::Render
 
     # Content and layout variables
     vars["content"] = Utils::CrinjaUtils.html_value(content, ae)
-    vars["section_list"] = Utils::CrinjaUtils.html_value(section_list, ae)
+    vars["section_list"] = list
 
     # TOC variables - both flat and structured access
     # - toc (HTML string for backward compatibility)
