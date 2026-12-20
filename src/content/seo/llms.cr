@@ -100,7 +100,18 @@ module Hwaro
               default_lang = (p.language || config.default_language) == config.default_language
               headings[p.section] = p.title if default_lang || !headings.has_key?(p.section)
             else
-              (by_section[p.section] ||= [] of Models::Page) << p
+              group = by_section[p.section] ||= [] of Models::Page
+              group << p unless config.llms.full_enabled
+            end
+          end
+
+          # Both writers use URL order. Decide headings and section order
+          # first, since the original order breaks ties between translations.
+          if config.llms.full_enabled
+            eligible.sort! { |a, b| a.url <=> b.url }
+            eligible.each do |page|
+              next if page.is_a?(Models::Section) && !page.section.empty?
+              by_section[page.section] << page
             end
           end
 
@@ -129,7 +140,9 @@ module Hwaro
                       end
             str << "## " << one_line(heading) << "\n\n"
 
-            by_section[section_name].sort! { |a, b| a.url <=> b.url }.each do |p|
+            members = by_section[section_name]
+            members.sort! { |a, b| a.url <=> b.url } unless config.llms.full_enabled
+            members.each do |p|
               # Percent-encode like the sitemap does: a Markdown link
               # destination cannot contain a raw space (`[t](/a b/)` is not
               # a link), and a page whose slug or filename has one used to
@@ -196,15 +209,15 @@ module Hwaro
           return unless config.llms.enabled
           return unless config.llms.full_enabled
 
-          write_full(eligible_pages(pages, config), config, output_dir, verbose)
+          eligible = eligible_pages(pages, config)
+          eligible.sort! { |a, b| a.url <=> b.url }
+          write_full(eligible, config, output_dir, verbose)
         end
 
         private def self.write_full(pages : Array(Models::Page), config : Models::Config, output_dir : String, verbose : Bool)
           filename = full_output_filename(config)
 
           file_path = File.join(output_dir, filename)
-          # This private array is no longer needed by the index.
-          pages.reject!(&.raw_content.empty?).sort! { |a, b| a.url <=> b.url }
 
           base_url = config.base_url
           base_url = base_url.rstrip('/') unless base_url.empty?
@@ -224,6 +237,7 @@ module Hwaro
             end
 
             pages.each do |page|
+              next if page.raw_content.empty?
               str << "\n---\n\n"
               # Same fallback as the llms.txt index: a root index commonly
               # has `title = ""`.
