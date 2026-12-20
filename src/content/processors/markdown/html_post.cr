@@ -149,15 +149,17 @@ module Hwaro
             # exactly the string this gsub scans, so the byte offsets line up.
             comment_spans = html_comment_spans(result)
 
-            result = result.gsub(HEADING_TAG_REGEX) do |match|
+            # Keep the original HTML if every heading already has its ID.
+            updated = nil
+            copied = 0
+            result.scan(HEADING_TAG_REGEX) do |match|
               # A commented-out heading is invisible: it gets no id, and no TOC
               # entry (see `html_comment_spans`).
-              next match if in_comment?(comment_spans, $~.byte_begin(0))
+              next if in_comment?(comment_spans, match.byte_begin(0))
 
-              tag_name = $1     # e.g. "h2"
-              level = $2.to_i   # e.g. 2
-              attrs = $3? || "" # existing attributes (may be empty)
-              inner_html = $4   # inner content (may contain inline HTML)
+              level = result.byte_at(match.byte_begin(2)).to_i - '0'.ord
+              attrs = match[3]? || ""
+              inner_html = match[4]
 
               title = heading_text(inner_html, heading_labels)
 
@@ -195,26 +197,23 @@ module Hwaro
               end
               stack.push(toc_item)
 
-              # Rebuild the tag. When the heading already had an id and the
-              # dedup loop didn't touch it, the original markup is returned
-              # verbatim. Otherwise we rewrite — either replacing a duplicated
-              # existing id with its suffixed form, or injecting a fresh id.
+              next if existing_id == id
+              io = updated ||= String::Builder.new(result.bytesize)
+              io.write(result.to_slice[copied, match.byte_begin(0) - copied])
+              tag_name = match[1]
+              io << '<' << tag_name
               if existing_id
-                if id == existing_id
-                  match
-                else
-                  # `backreferences: false`: `id` derives from the author's own
-                  # `id="..."` attribute (plus a dedup suffix) and may contain a
-                  # backslash. `String#sub(Regex, String)` expands `\0`-`\9` and
-                  # `\k<name>` inside the REPLACEMENT, so two headings sharing
-                  # an id like `a\k<x>` would raise `IndexError` mid-render and
-                  # abort the build, while `a\1` would silently lose the `\1`.
-                  new_attrs = attrs.sub(ID_ATTR_REGEX, %(id="#{id}"), backreferences: false)
-                  "<#{tag_name}#{new_attrs}>#{inner_html}</#{tag_name}>"
-                end
+                # The author's ID can contain literal backreferences.
+                io << attrs.sub(ID_ATTR_REGEX, %(id="#{id}"), backreferences: false)
               else
-                "<#{tag_name}#{attrs} id=\"#{id}\">#{inner_html}</#{tag_name}>"
+                io << attrs << %( id=") << id << '"'
               end
+              io << '>' << inner_html << "</" << tag_name << '>'
+              copied = match.byte_end(0)
+            end
+            if updated
+              updated.write(result.to_slice[copied..])
+              result = updated.to_s
             end
           end
 
