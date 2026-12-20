@@ -528,7 +528,7 @@ module Hwaro
               cjk ? Utils::TextUtils.tokenize_cjk(raw_title) : raw_title
             end
             page_url = data["url"].as(String)
-            heading_sections(html_content).each do |section|
+            each_heading_section(html_content) do |section|
               record = data.dup
               record["url"] = "#{page_url}##{section[:id]}"
               record["title"] = title
@@ -571,20 +571,36 @@ module Hwaro
       # anchor to link to.
       def self.heading_sections(html : String) : Array({id: String, heading: String, body: String})
         sections = [] of {id: String, heading: String, body: String}
-        return sections unless html.includes?("<h") || html.includes?("<H")
-        # A heading inside an HTML comment has no anchor on the page.
-        html = html.gsub(HTML_COMMENT, "") if html.includes?("<!--")
-        matches = [] of Regex::MatchData
-        html.scan(SPLIT_HEADING_RE) { |m| matches << m }
-        matches.each_with_index do |m, i|
-          next unless attr = m[2].match(HEADING_ID_ATTR)
-          id = HTML.unescape(attr[1]? || attr[2]? || attr[3]? || "")
-          next if id.empty?
-          start = m.byte_end(0)
-          stop = matches[i + 1]?.try(&.byte_begin(0)) || html.bytesize
-          sections << {id: id, heading: m[3], body: html.byte_slice(start, stop - start)}
-        end
+        each_heading_section(html) { |section| sections << section }
         sections
+      end
+
+      private def self.each_heading_section(html : String, & : {id: String, heading: String, body: String} ->) : Nil
+        return unless Utils::ByteScan.includes?(html, "<h") || Utils::ByteScan.includes?(html, "<H")
+        # A heading inside an HTML comment has no anchor on the page.
+        html = html.gsub(HTML_COMMENT, "") if Utils::ByteScan.includes?(html, "<!--")
+        pending = nil
+        html.scan(SPLIT_HEADING_RE) do |match|
+          if previous = pending
+            if section = heading_section(html, previous, match.byte_begin)
+              yield section
+            end
+          end
+          pending = match
+        end
+        if last = pending
+          if section = heading_section(html, last, html.bytesize)
+            yield section
+          end
+        end
+      end
+
+      private def self.heading_section(html : String, match : Regex::MatchData, stop : Int32)
+        return unless attr = match[2].match(HEADING_ID_ATTR)
+        id = HTML.unescape(attr[1]? || attr[2]? || attr[3]? || "")
+        return if id.empty?
+        start = match.byte_end
+        {id: id, heading: match[3], body: html.byte_slice(start, stop - start)}
       end
 
       private def self.generate_javascript(search_data : Array(Entry)) : String
