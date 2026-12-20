@@ -108,7 +108,17 @@ module Hwaro
       # the classic index will be emitted.
       def self.planned_classic_index(pages : Array(Models::Page), config : Models::Config, output_dir : String, & : String -> Bool) : String?
         return unless config.search.enabled && (path = classic_index_path(config, output_dir)) && yield path
-        path unless indexable_pages(pages, config).empty?
+        path if has_indexable_page?(pages, config)
+      end
+
+      private def self.has_indexable_page?(pages : Array(Models::Page), config : Models::Config) : Bool
+        # Language flags apply to the URL winner, so keep the full selection
+        # order for multilingual sites and for path exclusions.
+        if config.multilingual? || !config.search.exclude.empty?
+          return !indexable_pages(pages, config).empty?
+        end
+        versions = config.versions
+        pages.any? { |p| p.search_index_eligible? && (!versions.enabled? || versions.in_search?(p)) }
       end
 
       private def self.indexable_pages(pages : Array(Models::Page), config : Models::Config) : Array(Models::Page)
@@ -160,17 +170,17 @@ module Hwaro
         sharded = config.search.sharded?
         search_path = classic_index_path(config, output_dir)
 
-        search_pages = indexable_pages(pages, config)
-
-        include_classic = !search_pages.empty?
-        if skip_if_unchanged && (include_classic || search_path.nil? || defer_classic_prune)
+        if skip_if_unchanged
+          include_classic = !search_path.nil? && has_indexable_page?(pages, config)
           outputs = [] of String
-          if reusable_outputs?(config, output_dir, include_classic, outputs)
+          if (include_classic || search_path.nil? || defer_classic_prune) &&
+             reusable_outputs?(config, output_dir, include_classic, outputs)
             Logger.debug "  Search index unchanged (cache hit), skipping."
             return outputs
           end
         end
 
+        search_pages = indexable_pages(pages, config)
         if search_pages.empty?
           Logger.info "  No pages to include in search index."
           # An empty manifest still tells a sharded client "nothing to
