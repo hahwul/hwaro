@@ -1231,7 +1231,7 @@ module Hwaro
         !c.ascii_whitespace? && !cjk_char?(c) && (c.alphanumeric? || c == '\'' || c == '_')
       end
 
-      private def collapse_whitespace(text : String) : String
+      def collapse_whitespace(text : String) : String
         return text if collapsed_whitespace?(text)
         String.build(text.bytesize) do |io|
           pending = false

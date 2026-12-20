@@ -160,6 +160,9 @@ module Hwaro
         # break in front matter text (a `"""` description) would otherwise
         # end the list item, or open a heading/list of its own.
         private def self.one_line(text : String) : String
+          # The excerpt helper has a fast path for already-normalized
+          # text. Preserve the existing regex semantics for Unicode spaces.
+          return Utils::TextUtils.collapse_whitespace(text) if text.ascii_only?
           text.gsub(/\s+/, " ").strip
         end
 
