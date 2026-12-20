@@ -1048,7 +1048,7 @@ module Hwaro
         while i < size && (b = text.byte_at(i)) && (b.chr.ascii_alphanumeric? || b == '-'.ord)
           i += 1
         end
-        inline = html_inline_tag?(text.byte_slice(name_start, i - name_start))
+        inline = html_inline_tag?(text.to_slice[name_start, i - name_start])
 
         quote = 0_u8
         after_eq = false
@@ -1079,11 +1079,18 @@ module Hwaro
       # Phrasing elements that sit inside a word's line without a visual
       # break. Anything else — block, void (`br`, `img`), custom or unknown
       # — keeps the word-separating space.
-      private def html_inline_tag?(name : String) : Bool
-        case name.downcase
-        when "a", "abbr", "b", "bdi", "cite", "code", "data", "del", "em", "i",
-             "ins", "kbd", "mark", "q", "s", "small", "span", "strong", "sub",
-             "sup", "time", "u", "var", "wbr"
+      private def html_inline_tag?(name : Bytes) : Bool
+        # Tag names here are ASCII. Fold at most the longest inline name
+        # on the stack, leaving the source bytes untouched.
+        return false unless 1 <= name.size <= 6
+        lower = uninitialized UInt8[6]
+        name.each_with_index { |byte, i| lower[i] = byte.unsafe_chr.downcase(:ascii).ord.to_u8 }
+        case lower.to_slice[0, name.size]
+        when "a".to_slice, "abbr".to_slice, "b".to_slice, "bdi".to_slice, "cite".to_slice,
+             "code".to_slice, "data".to_slice, "del".to_slice, "em".to_slice, "i".to_slice,
+             "ins".to_slice, "kbd".to_slice, "mark".to_slice, "q".to_slice, "s".to_slice,
+             "small".to_slice, "span".to_slice, "strong".to_slice, "sub".to_slice,
+             "sup".to_slice, "time".to_slice, "u".to_slice, "var".to_slice, "wbr".to_slice
           true
         else
           false
