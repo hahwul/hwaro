@@ -1093,15 +1093,18 @@ module Hwaro
         return false unless 1 <= name.size <= 6
         lower = uninitialized UInt8[6]
         name.each_with_index { |byte, i| lower[i] = byte.unsafe_chr.downcase(:ascii).ord.to_u8 }
-        case lower.to_slice[0, name.size]
-        when "a".to_slice, "abbr".to_slice, "b".to_slice, "bdi".to_slice, "cite".to_slice,
-             "code".to_slice, "data".to_slice, "del".to_slice, "em".to_slice, "i".to_slice,
-             "ins".to_slice, "kbd".to_slice, "mark".to_slice, "q".to_slice, "s".to_slice,
-             "small".to_slice, "span".to_slice, "strong".to_slice, "sub".to_slice,
-             "sup".to_slice, "time".to_slice, "u".to_slice, "var".to_slice, "wbr".to_slice
-          true
-        else
-          false
+        tag = lower.to_slice[0, name.size]
+        case tag.size
+        when 1 then tag[0].unsafe_chr.in?('a', 'b', 'i', 'q', 's', 'u')
+        when 2 then tag == "em".to_slice
+        when 3
+          tag.in?("bdi".to_slice, "del".to_slice, "ins".to_slice, "kbd".to_slice,
+            "sub".to_slice, "sup".to_slice, "var".to_slice, "wbr".to_slice)
+        when 4
+          tag.in?("span".to_slice, "code".to_slice, "abbr".to_slice, "cite".to_slice,
+            "data".to_slice, "mark".to_slice, "time".to_slice)
+        when 5 then tag == "small".to_slice
+        else        tag == "strong".to_slice
         end
       end
 
