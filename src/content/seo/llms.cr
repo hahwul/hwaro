@@ -129,7 +129,7 @@ module Hwaro
                       end
             str << "## " << one_line(heading) << "\n\n"
 
-            by_section[section_name].sort_by!(&.url).each do |p|
+            by_section[section_name].sort! { |a, b| a.url <=> b.url }.each do |p|
               # Percent-encode like the sitemap does: a Markdown link
               # destination cannot contain a raw space (`[t](/a b/)` is not
               # a link), and a page whose slug or filename has one used to
@@ -204,7 +204,7 @@ module Hwaro
 
           file_path = File.join(output_dir, filename)
           # This private array is no longer needed by the index.
-          pages.reject!(&.raw_content.empty?).sort_by!(&.url)
+          pages.reject!(&.raw_content.empty?).sort! { |a, b| a.url <=> b.url }
 
           base_url = config.base_url
           base_url = base_url.rstrip('/') unless base_url.empty?
