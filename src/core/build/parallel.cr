@@ -160,22 +160,31 @@ module Hwaro
           return if items.empty?
           workers = workers.clamp(1, items.size)
           cursor = Atomic(Int32).new(0)
-          done = Channel(Nil).new(items.size)
+          # A send from each worker publishes all its completed writes.
+          done = Channel(Tuple(Int32, Exception)?).new(workers)
           logs = Array.new(items.size) { Logger::Captured.new }
           workers.times do |worker_id|
             spawn do
+              failure = nil
               while (idx = cursor.add(1, :relaxed)) < items.size
-                item = items[idx]
                 begin
-                  Logger.capturing(logs[idx]) { block.call(item, worker_id, idx) }
-                ensure
-                  done.send(nil)
+                  Logger.capturing(logs[idx]) { block.call(items[idx], worker_id, idx) }
+                rescue ex
+                  # Drain the pass even if a caller lets an exception escape.
+                  failure ||= {idx, ex}
                 end
               end
+              done.send(failure)
             end
           end
-          items.size.times { done.receive }
+          first = nil
+          workers.times do
+            if failed = done.receive
+              first = failed if !first || failed[0] < first[0]
+            end
+          end
           logs.each { |captured| Logger.replay(captured) }
+          raise first[1] if first
         end
 
         @@wake_idle_threads = false
