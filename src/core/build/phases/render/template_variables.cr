@@ -254,10 +254,6 @@ module Hwaro::Core::Build::Phases::Render
     end
     cached_raw["translation_key"]?.try { |key| page_obj["translation_key"] = key.as(Crinja::Value) }
     vars["page"] = Crinja::Value.new(page_obj)
-    # Which source file is rendering: `resize_image(op=…)` records the
-    # variant it writes as this page's derived output (ImageHooks.op_variant).
-    vars["__page_path__"] = Crinja::Value.new(page.path)
-
     # Flat variables for new properties
     vars["page_summary"] = page_obj["summary"]
     vars["page_word_count"] = Crinja::Value.new(page.word_count)
@@ -565,7 +561,7 @@ module Hwaro::Core::Build::Phases::Render
     # take precedence because they were set first; merge! only adds keys
     # that don't already exist when we reverse the direction below.
     gv = global_vars || build_global_vars(site)
-    gv.each { |k, v| vars[k] = v unless vars.has_key?(k) }
+    gv.each { |k, v| vars.put_if_absent(k, v) }
     if (by_lang = gv["__search_tags__"]?.try(&.raw)).is_a?(Hash) && (own = by_lang[page_language]?)
       vars["search_tags"] = own.as(Crinja::Value)
     end
