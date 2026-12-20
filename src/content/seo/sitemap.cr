@@ -81,7 +81,7 @@ module Hwaro
           versions = site.config.versions
           sitemap_pages.select! { |p| versions.in_search?(p) } if versions.enabled?
 
-          sitemap_pages = DiscoveryPages.dedupe_by_url(sitemap_pages)
+          DiscoveryPages.dedupe_by_url!(sitemap_pages)
           DiscoveryPages.reject_excluded!(sitemap_pages, site.config.sitemap.exclude)
 
           if sitemap_pages.empty?

@@ -109,7 +109,7 @@ module Hwaro
         # carries a `version` field for client-side filtering).
         search_pages.select! { |p| config.versions.in_search?(p) } if config.versions.enabled?
 
-        search_pages = DiscoveryPages.dedupe_by_url(search_pages)
+        DiscoveryPages.dedupe_by_url!(search_pages)
         DiscoveryPages.reject_excluded!(search_pages, config.search.exclude)
 
         # Multilingual: honor each language's `build_search_index` toggle so a

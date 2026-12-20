@@ -15,7 +15,12 @@ module Hwaro
       # the winner is the page whose `path` sorts FIRST. Original list
       # order is preserved.
       def dedupe_by_url(pages : Array(Models::Page)) : Array(Models::Page)
-        winners = {} of String => Models::Page
+        dedupe_by_url!(pages.dup)
+      end
+
+      # Generators already own a filtered array and can reuse its storage.
+      def dedupe_by_url!(pages : Array(Models::Page)) : Array(Models::Page)
+        winners = Hash(String, Models::Page).new(initial_capacity: pages.size)
         pages.each do |p|
           if prev = winners[p.url]?
             winners[p.url] = p if p.path < prev.path
@@ -23,7 +28,8 @@ module Hwaro
             winners[p.url] = p
           end
         end
-        pages.select { |p| winners[p.url].same?(p) }
+        pages.select! { |p| winners[p.url].same?(p) } if winners.size != pages.size
+        pages
       end
 
       # Drop pages whose URL equals an excluded path or lives under an

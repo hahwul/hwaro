@@ -68,7 +68,7 @@ module Hwaro
           # Dedupe URL collisions to the page the build actually wrote
           # (path-sort-first winner, same rule as sitemap/search/feeds) so
           # the index never lists an unwritten loser.
-          eligible = DiscoveryPages.dedupe_by_url(pages.select(&.search_index_eligible?))
+          eligible = DiscoveryPages.dedupe_by_url!(pages.select(&.search_index_eligible?))
           # llms.txt describes the CURRENT docs: latest version only.
           eligible.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?
 
@@ -200,7 +200,7 @@ module Hwaro
           # only render/draft were checked here, leaking opted-out pages.
           # Dedupe collisions to the written winner BEFORE the raw-content
           # filter so an unwritten loser's body never leaks in.
-          eligible_pages = DiscoveryPages.dedupe_by_url(pages.select(&.search_index_eligible?))
+          eligible_pages = DiscoveryPages.dedupe_by_url!(pages.select(&.search_index_eligible?))
             .reject!(&.raw_content.empty?)
             .sort_by!(&.url)
           eligible_pages.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?

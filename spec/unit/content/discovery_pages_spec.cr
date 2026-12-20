@@ -1,6 +1,19 @@
 require "../../spec_helper"
 
 describe Hwaro::Content::DiscoveryPages do
+  it "keeps path winners in their original positions" do
+    loser = Hwaro::Models::Page.new("z.md")
+    winner = Hwaro::Models::Page.new("a.md")
+    other = Hwaro::Models::Page.new("b.md")
+    loser.url = winner.url = "/shared/"
+    other.url = "/other/"
+    pages = [loser, other, winner]
+    Hwaro::Content::DiscoveryPages.dedupe_by_url(pages).should eq([other, winner])
+    pages.should eq([loser, other, winner])
+    Hwaro::Content::DiscoveryPages.dedupe_by_url!(pages)
+    pages.should eq([other, winner])
+  end
+
   describe ".reject_excluded!" do
     it "drops pages under an excluded prefix" do
       keep = Hwaro::Models::Page.new("b/x.md")
