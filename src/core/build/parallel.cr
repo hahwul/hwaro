@@ -99,41 +99,14 @@ module Hwaro
         end
 
         private def process_parallel(items : Array(T), worker_count : Int32, &block : T, Int32 -> R) : Array(WorkResult(R))
-          results = Channel(WorkResult(R)).new(items.size)
-          work_queue = Channel({T, Int32}).new(items.size)
-          logs = Array.new(items.size) { Logger::Captured.new }
-
-          # Enqueue all work items
-          items.each_with_index { |item, idx| work_queue.send({item, idx}) }
-          work_queue.close
-
-          # Spawn workers
-          worker_count.times do
-            spawn do
-              while work_item = work_queue.receive?
-                item, idx = work_item
-                # Exactly one result per dequeued item: the rescue handler is
-                # pure construction (nothing in it can raise), so the send
-                # always runs. A skipped send would leave the items.size-times
-                # collector below short and hang the build.
-                result = begin
-                  Logger.capturing(logs[idx]) { WorkResult(R).success(block.call(item, idx), idx) }
-                rescue ex
-                  WorkResult(R).failure(ex.message || "Unknown error", idx)
-                end
-                results.send(result)
-              end
-            end
+          # Each slot has exactly one writer and is read only after the join.
+          results = Array.new(items.size, WorkResult(R).new(nil, false, nil, 0))
+          ParallelHelper.each_indexed(items, worker_count, @config.wake_idle) do |item, _, idx|
+            results[idx] = WorkResult(R).success(block.call(item, idx), idx)
+          rescue ex
+            results[idx] = WorkResult(R).failure(ex.message || "Unknown error", idx)
           end
-          ParallelHelper.wake_workers(worker_count) if @config.wake_idle
-
-          # Collect results
-          collected = [] of WorkResult(R)
-          items.size.times do
-            collected << results.receive
-          end
-          logs.each { |captured| Logger.replay(captured) }
-          collected.sort_by(&.index)
+          results
         end
       end
 
@@ -156,7 +129,7 @@ module Hwaro
 
         # Only the index needs synchronization. No copy of the work queue is
         # needed, and a slow page cannot hold up a whole batch of other pages.
-        def each_indexed(items : Array(T), workers : Int32, &block : T, Int32, Int32 ->) : Nil forall T
+        def each_indexed(items : Array(T), workers : Int32, wake_idle : Bool = false, &block : T, Int32, Int32 ->) : Nil forall T
           return if items.empty?
           workers = workers.clamp(1, items.size)
           cursor = Atomic(Int32).new(0)
@@ -184,6 +157,7 @@ module Hwaro
               done.send(failure)
             end
           end
+          wake_workers(workers) if wake_idle
           first = nil
           workers.times do
             if failed = done.receive
