@@ -89,6 +89,8 @@ class Crinja::Renderer
     end
 
     def value : String
+      return "" if nodes.empty?
+      return nodes.first.value if nodes.size == 1
       String.build(rendered_bytesize) { |io| value(io) }
     end
 
