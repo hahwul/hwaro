@@ -673,7 +673,7 @@ class Crinja::Renderer
         env.context.extend_path_stack.pop
       end
 
-      resolve_block_stubs(output)
+      resolve_block_stubs(output) if output.has_blocks?
 
       yield output
     ensure
