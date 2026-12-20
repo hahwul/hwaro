@@ -35,8 +35,10 @@ module Hwaro
           # The heading text reaches us entity-escaped (`&` → `&amp;` by
           # Markd); unescape before slugifying so "Tom & Jerry" gets the id
           # "tom-jerry", not "tom-amp-jerry".
-          slug = Utils::TextUtils.slugify(HTML.unescape(title_text))
-          id = existing_id || (slug.empty? ? "heading" : slug)
+          id = existing_id || begin
+            slug = Utils::TextUtils.slugify(HTML.unescape(title_text))
+            slug.empty? ? "heading" : slug
+          end
 
           if used_ids.includes?(id)
             base_id = id
