@@ -530,8 +530,8 @@ module Hwaro
           # change alone must refresh the diagnostic paths without invalidating pages.
           if previous && !@templates_changed && previous.size == paths.size
             same_paths = paths.all? do |name, path|
-              path = Path[path].to_posix.to_s if File::SEPARATOR == '\\'
-              previous[name]?.try(&.[0]) == path
+              stored = previous[name]?.try(&.[0])
+              stored == path || (path.includes?('\\') && stored == Path[path].to_posix.to_s)
             end
             return if same_paths
           end
