@@ -56,24 +56,12 @@ require "markd"
 module Markd::Rule
   struct List
     private def parse_list_marker(parser : Parser, container : Node) : Node::DataType
-      empty_data = {} of String => Node::DataValue
-      if parser.indent >= 4
-        return empty_data
-      end
-
-      data = {
-        "delimiter"     => 0,
-        "marker_offset" => parser.indent,
-        "bullet_char"   => "",
-        "tight"         => true, # lists are tight by default
-        "start"         => 1,
-      } of String => Node::DataValue
+      return Node::DataType.new if parser.indent >= 4
 
       line = parser.line[parser.next_nonspace..-1]
 
       if BULLET_LIST_MARKERS.includes?(line[0])
-        data["type"] = "bullet"
-        data["bullet_char"] = line[0].to_s
+        bullet = line[0]
         first_match_size = 1
       else
         pos = 0
@@ -85,30 +73,38 @@ module Markd::Rule
         # 9 digits is not an ordered-list marker per CommonMark, so it must
         # never reach the Int32 conversion below.
         unless pos >= 1 && pos <= 9 && ORDERED_LIST_MARKERS.includes?(line[pos]?)
-          return empty_data
+          return Node::DataType.new
         end
 
         # `to_i?`, not `to_i`: at most 9 digits always fits in Int32, so this
         # cannot fail — but a marker we cannot turn into a number is simply
         # not a list, never a crash.
-        number = line[0, pos].to_i? || return empty_data
-        return empty_data if container.type.paragraph? && number != 1
+        number = line[0, pos].to_i? || return Node::DataType.new
+        return Node::DataType.new if container.type.paragraph? && number != 1
 
-        data["type"] = "ordered"
-        data["start"] = number
-        data["delimiter"] = line[pos].to_s
+        delimiter = line[pos]
         first_match_size = pos + 1
       end
 
       next_char = parser.line[parser.next_nonspace + first_match_size]?
       unless next_char.nil? || space_or_tab?(next_char)
-        return empty_data
+        return Node::DataType.new
       end
 
       if container.type.paragraph? &&
          parser.line[(parser.next_nonspace + first_match_size)..-1].each_char.all? &.ascii_whitespace?
-        return empty_data
+        return Node::DataType.new
       end
+
+      # Build the marker only after the whitespace tests accept it.
+      data = {
+        "delimiter"     => delimiter.try(&.to_s) || 0,
+        "marker_offset" => parser.indent,
+        "bullet_char"   => bullet.try(&.to_s) || "",
+        "tight"         => true,
+        "start"         => number || 1,
+        "type"          => bullet ? "bullet" : "ordered",
+      } of String => Node::DataValue
 
       parser.advance_next_nonspace
       parser.advance_offset(first_match_size, true)
