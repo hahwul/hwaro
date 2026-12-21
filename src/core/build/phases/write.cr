@@ -126,8 +126,14 @@ module Hwaro::Core::Build::Phases::Write
   # now, as a static file does (see `copy_changed_static`).
   def content_copy_shadowed_outputs(output_dir : String, *, include_recorded_outputs : Bool = true, current_derived_only : Bool = false) : Set(String)
     cwd = Dir.current
-    shadowed = owned_output_paths(output_dir).map { |path| File.expand_path(path, cwd) }.to_set
-    copies = @generated_claims_mutex.synchronize { @content_copy_claims.map { |path| File.expand_path(path, cwd) }.to_set }
+    owned = owned_output_paths(output_dir)
+    shadowed = Set(String).new(initial_capacity: owned.size)
+    owned.each { |path| shadowed << File.expand_path(path, cwd) }
+    copies = @generated_claims_mutex.synchronize do
+      @content_copy_claims.each_with_object(Set(String).new(initial_capacity: @content_copy_claims.size)) do |path, paths|
+        paths << File.expand_path(path, cwd)
+      end
+    end
     generated_output_paths(output_dir, include_recorded_outputs: include_recorded_outputs, current_derived_only: current_derived_only).each do |path|
       full = File.expand_path(path, cwd)
       shadowed << full unless copies.includes?(full)
@@ -135,7 +141,11 @@ module Hwaro::Core::Build::Phases::Write
     # A `--cache` hit renders nothing, so its alias stubs and `/page/N/`
     # pages are on record only in its cache entry.
     if include_recorded_outputs && (cache = @cache) && cache.enabled? && (site = @site)
-      rendered = @page_derived_mutex.synchronize { @derived_outputs_this_pass.keys.to_set }
+      rendered = @page_derived_mutex.synchronize do
+        keys = Set(String).new(initial_capacity: @derived_outputs_this_pass.size)
+        @derived_outputs_this_pass.each_key { |key| keys << key }
+        keys
+      end
       (site.pages + site.sections).each do |page|
         next if rendered.includes?(page.path)
         next if current_derived_only && (!page.render || page.output_suppressed)
