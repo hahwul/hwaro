@@ -326,7 +326,8 @@ module Hwaro::Core::Build::Phases::Render
       # skip computing its template/asset hashes just to find that out.
       next true if page.synthesized?
       source_path, output_path = cache_paths_for(page, output_dir)
-      fmt_paths = format_output_paths(page, output_dir, effective_output_formats(page, site.config))
+      formats = effective_output_formats(page, site.config)
+      fmt_paths = formats.empty? ? formats : format_output_paths(page, output_dir, formats)
       # Taken for every page, including the ones a gate below re-renders
       # regardless, so each recorded entry carries the comparison-time value.
       relations_hash = page_relations_hash(page, templates, site, link_targets)
@@ -683,8 +684,9 @@ module Hwaro::Core::Build::Phases::Render
   private def fp_date(digest : ::Digest, time : Time?) : Nil
     if time
       fp_value(digest, time.to_unix.to_s)
-      fp_value(digest, time.nanosecond.to_s)
-      fp_value(digest, time.offset.to_s)
+      fp_value(digest, time.nanosecond.zero? ? "0" : time.nanosecond.to_s)
+      offset = time.offset
+      fp_value(digest, offset.zero? ? "0" : offset.to_s)
     else
       fp_value(digest, "")
     end
