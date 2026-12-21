@@ -1015,8 +1015,16 @@ module Hwaro::Core::Build::Phases::ParseContent
     name.try(&.sub(Builder::TEMPLATE_EXTENSION_REGEX, ""))
   end
 
+  # Shared read-only within a parse pass. Incremental parses compute a
+  # fresh pair so a config reload never leaves stale schema keys.
+  private def front_matter_keys
+    config = @config
+    {config.try { |c| Content::FrontMatterSchema.declared_keys(c) },
+     config.try { |c| Content::FrontMatterSchema.taxonomy_names(c).to_set }}
+  end
+
   # Parse a single page: read file, parse frontmatter, assign properties
-  private def parse_single_page(page : Models::Page)
+  private def parse_single_page(page : Models::Page, keys = front_matter_keys)
     source_path = File.join("content", page.path)
     if synthesis = page.synthesis
       # A `[[content.generate]]` page has no disk file: its source document
@@ -1048,10 +1056,7 @@ module Hwaro::Core::Build::Phases::ParseContent
       digest = Digest::MD5.hexdigest(raw_content) if linked || !Cache.stable_mtime?(mtime_ms, now_ms)
       page.source_read = {mtime_ms, info.size.to_i64, digest}
     end
-    config = @config
-    data = Processor::Markdown.parse(raw_content, source_path,
-      config.try { |c| Content::FrontMatterSchema.declared_keys(c) },
-      config.try { |c| Content::FrontMatterSchema.taxonomy_names(c).to_set })
+    data = Processor::Markdown.parse(raw_content, source_path, keys[0], keys[1])
 
     # A serve incremental re-parse works on the LIVE page object, and
     # `og_image:generate` (a BeforeRender hook the incremental paths never
@@ -1195,8 +1200,9 @@ module Hwaro::Core::Build::Phases::ParseContent
   end
 
   private def parse_content_sequential(pages : Array(Models::Page))
+    keys = front_matter_keys
     pages.each do |page|
-      parse_single_page(page)
+      parse_single_page(page, keys)
     rescue ex : Hwaro::HwaroError
       # Classified frontmatter errors (HWARO_E_CONTENT) must abort the
       # build so scripts and CI see a stable exit code, rather than
@@ -1223,8 +1229,9 @@ module Hwaro::Core::Build::Phases::ParseContent
     classified_idx = Int32::MAX
     error_mutex = Mutex.new
 
+    keys = front_matter_keys
     ParallelHelper.each_concurrently(pages, worker_count) do |page, _worker_id|
-      parse_single_page(page)
+      parse_single_page(page, keys)
     rescue ex : Hwaro::HwaroError
       # The failing page that comes first in content order, not the first to
       # finish: with several broken files the one reported (and its exit
