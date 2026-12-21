@@ -1,5 +1,6 @@
 require "json"
 require "html"
+require "xml"
 require "markd"
 require "http/client"
 require "socket"
@@ -25,6 +26,7 @@ require "../../../content/seo/pwa"
 require "../../../core/build/builder"
 
 require "./deadlink_command/scanner"
+require "./deadlink_command/headings"
 require "./deadlink_command/internal_resolver"
 require "./deadlink_command/external_checker"
 
@@ -42,6 +44,8 @@ module Hwaro
           # Flags defined here are used both for OptionParser and completion generation
           FLAGS = [
             CONTENT_DIR_FLAG,
+            FlagInfo.new(short: nil, long: "--compare-headings", description: "Compare heading IDs against a previous build", takes_value: true, value_hint: "DIR"),
+            FlagInfo.new(short: nil, long: "--fail-on-removed-headings", description: "Fail when a previous heading anchor is missing"),
             FlagInfo.new(short: nil, long: "--timeout", description: "HTTP request timeout in seconds (default: 10)", takes_value: true, value_hint: "SECONDS"),
             FlagInfo.new(short: nil, long: "--concurrency", description: "Max concurrent requests (default: 8)", takes_value: true, value_hint: "N"),
             FlagInfo.new(short: nil, long: "--external-only", description: "Check external links only"),
@@ -100,10 +104,14 @@ module Hwaro
             ignore_patterns = [] of Regex
             allowed_statuses = Set(Int32).new
             skip_anchors = false
+            previous_output = nil
+            fail_on_removed = false
 
             OptionParser.parse(args) do |parser|
               parser.banner = "Usage: hwaro tool check-links [options]"
               CLI.register_flag(parser, CONTENT_DIR_FLAG) { |v| target_dir = v }
+              parser.on("--compare-headings DIR", "Compare heading IDs against a previous build") { |v| previous_output = CLI.utf8_flag!("--compare-headings", v) }
+              parser.on("--fail-on-removed-headings", "Fail when a previous heading anchor is missing") { fail_on_removed = true }
               parser.on("--timeout SECONDS", "HTTP request timeout in seconds (default: #{DEFAULT_TIMEOUT})") do |v|
                 parsed = v.to_i?
                 unless parsed && parsed > 0
@@ -182,6 +190,15 @@ module Hwaro
 
             Runner.enable_json_mode! if json_output
 
+            if fail_on_removed && !previous_output
+              raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
+                message: "--fail-on-removed-headings requires --compare-headings DIR")
+            end
+            if previous_output && (external_only || skip_anchors || previous_output.try(&.blank?))
+              raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
+                message: "--compare-headings requires a directory and cannot be combined with --external-only or --skip-anchors")
+            end
+
             if external_only && internal_only
               Logger.warn "--external-only and --internal-only cancel each other out; checking all links"
               external_only = false
@@ -219,7 +236,7 @@ module Hwaro
               ignored_count += anchors_before - anchor_links.size
             end
 
-            if external_links.empty? && internal_links.empty? && anchor_links.empty?
+            if !previous_output && external_links.empty? && internal_links.empty? && anchor_links.empty?
               if json_output
                 # `ignored_count` distinguishes "all healthy" from "an
                 # over-broad --ignore-url pattern checked nothing".
@@ -237,15 +254,6 @@ module Hwaro
                 Logger.outcome("checked", ignored_count > 0 ? "no links to check (#{ignored_count} ignored)" : "no links found", :info)
               end
               return
-            end
-
-            # Check external links
-            external_results = check_links_concurrently(external_links, timeout, concurrency)
-            skipped_external = external_results.select { |r| r.error == "Skipped: private/internal address" }
-            dead_external = external_results.select do |r|
-              !(200..299).includes?(r.status) &&
-                !allowed_statuses.includes?(r.status) &&
-                r.error != "Skipped: private/internal address"
             end
 
             # Check internal links. Load taxonomy names from config.toml so
@@ -275,6 +283,18 @@ module Hwaro
               sources: [target_dir] + %w[config.toml templates static data themes].map { |d| File.join(project_root, d) },
               tool: "check-links",
             )
+            comparison = previous_output.try { |dir| compare_headings(dir, oracle) }
+            failed_comparison = fail_on_removed && comparison && !comparison[:removed_headings].empty?
+
+            # Check external links
+            external_results = check_links_concurrently(external_links, timeout, concurrency)
+            skipped_external = external_results.select { |r| r.error == "Skipped: private/internal address" }
+            dead_external = external_results.select do |r|
+              !(200..299).includes?(r.status) &&
+                !allowed_statuses.includes?(r.status) &&
+                r.error != "Skipped: private/internal address"
+            end
+
             published_routes = plan_internal_routes(project_root, target_dir) if config && internal_links.any? { |link| link.kind != :image }
             dead_internal = check_internal_links(internal_links, target_dir, taxonomy_names, base_path, language_codes, generated_routes, oracle, config, published_routes)
             dead_anchors = check_anchor_links(anchor_links, target_dir, base_path, language_codes, oracle, config)
@@ -291,7 +311,7 @@ module Hwaro
               # contact (private/localhost/.internal hosts). They used to be
               # silently absent from the payload, so a JSON consumer could
               # not tell "checked and healthy" from "never checked".
-              puts({
+              payload = {
                 "dead_internal"    => dead_internal,
                 "dead_external"    => dead_external,
                 "dead_anchors"     => dead_anchors,
@@ -303,10 +323,11 @@ module Hwaro
                 # is suppressed under --json, and CI is exactly where a run
                 # against no build output is easiest to miss.
                 "output_hint" => output_hint,
-              }.to_json)
+              }
+              puts(comparison ? payload.merge(comparison.to_h.transform_keys(&.to_s)).to_json : payload.to_json)
               # Exit non-zero so CI can gate on broken links (the JSON payload
               # has already been emitted to stdout for tooling to consume).
-              exit(Hwaro::Errors::EXIT_GENERIC) if dead_total > 0
+              exit(Hwaro::Errors::EXIT_GENERIC) if dead_total > 0 || failed_comparison
               return
             end
 
@@ -360,6 +381,15 @@ module Hwaro
               end
             end
 
+            if report = comparison
+              removed = report[:removed_headings]
+              Logger.section("headings", "#{report[:compared_files]} shared files · #{removed.size} removed anchors")
+              removed.each do |item|
+                message = "Removed heading anchor: #{sanitize_for_terminal(item[:file])}##{sanitize_for_terminal(item[:id])}"
+                fail_on_removed ? Logger.error(message) : Logger.warn(message)
+              end
+            end
+
             if hint = output_hint
               Logger.info "" if Logger.color_enabled?
               Logger.item(sanitize_for_terminal(hint), glyph: :info)
@@ -368,7 +398,7 @@ module Hwaro
             # A dead-links result must fail the process so `check-links` is
             # usable as a CI gate; previously it always exited 0 regardless of
             # how many broken links were reported.
-            exit(Hwaro::Errors::EXIT_GENERIC) if dead_total > 0
+            exit(Hwaro::Errors::EXIT_GENERIC) if dead_total > 0 || failed_comparison
           end
 
           # Compile an `--ignore-url` pattern: matched as a SUBSTRING of the
