@@ -8,10 +8,10 @@ module Hwaro
     module Processors
       class Markdown
         # Regex for TOML front matter
-        TOML_FRONT_MATTER_REGEX = /\A\+\+\+\s*\n(.*?\n?)^\+\+\+\s*$\n?(.*)\z/m
+        TOML_FRONT_MATTER_REGEX = /\A\+\+\+\s*\n(.*?\n?)^\+\+\+\s*$\n?/m
 
         # Regex for YAML front matter
-        YAML_FRONT_MATTER_REGEX = /\A---\s*\n(.*?\n?)^---\s*$\n?(.*)\z/m
+        YAML_FRONT_MATTER_REGEX = /\A---\s*\n(.*?\n?)^---\s*$\n?/m
 
         # JSON front matter is delimited by balanced braces. The file must begin
         # with `{` (no leading whitespace) and the first balanced `{...}` is the
@@ -85,22 +85,21 @@ module Hwaro
           markdown_content = raw_content
 
           # Try TOML (+++), YAML (---), then JSON ({...}) front matter.
-          # The body is only truncated to match[2] when the fenced block really
+          # Only strip the matched prefix when the fenced block really
           # WAS front matter: `---` doubles as a Markdown thematic break, so a
           # document opening with one (scalar/sequence YAML, or invalid YAML
-          # with no `key:` line) must keep its FULL content — assigning
-          # match[2] up front silently dropped the first block.
+          # with no `key:` line) must keep its full content.
           if raw_content.starts_with?("+++") && (match = raw_content.match(TOML_FRONT_MATTER_REGEX))
             if result = extract_from_toml(match[1], file_path, declared_keys, raw_content, taxonomy_names)
-              markdown_content = match[2]
+              markdown_content = raw_content.byte_slice(match.byte_end(0))
             end
           elsif raw_content.starts_with?("---") && (match = raw_content.match(YAML_FRONT_MATTER_REGEX))
             if result = extract_from_yaml(match[1], file_path, declared_keys, raw_content, taxonomy_names)
-              markdown_content = match[2]
+              markdown_content = raw_content.byte_slice(match.byte_end(0))
             elsif yaml_empty_front_matter?(match[1])
               # `---\n---` / comment-only blocks are EMPTY front matter:
               # strip the fences and fall through to defaults.
-              markdown_content = match[2]
+              markdown_content = raw_content.byte_slice(match.byte_end(0))
             end
           elsif !file_path.empty? && raw_content.starts_with?("+++") && raw_content.matches?(/\A\+\+\+[ \t]*\r?\n/)
             # An opening `+++` with no closing fence: the whole file (fence
