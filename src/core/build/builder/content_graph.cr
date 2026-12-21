@@ -6,7 +6,7 @@ module Hwaro::Core::Build
 
     # Use the URL planner's final owners and the build's body-link resolver.
     # A template need not enable page.backlinks to use this diagnostic.
-    def content_graph(options : Config::Options::BuildOptions, language : String? = nil)
+    def content_graph(options : Config::Options::BuildOptions, language : String? = nil, *, orphans_only : Bool = false)
       routes = plan_urls(options).to_h { |route| {route.url, route} }
       site = @site || raise "Site not initialized"
       config = site.config
@@ -32,7 +32,7 @@ module Hwaro::Core::Build
         route = routes["/#{page.url.lchop('/')}"]?
         next false unless route && route.kind.in?("page", "section")
         url = config.with_base_path(route.url)
-        nodes << GraphNode.new(url, code, page.title, route.kind, route.source)
+        nodes << GraphNode.new(url, code, page.title, route.kind, route.source) unless orphans_only
         by_route[Content::Processors::InternalLinkResolver.route_key(route.url)] = page
         urls[page.path] = url
         true
@@ -41,6 +41,7 @@ module Hwaro::Core::Build
       edges = [] of NamedTuple(from: String, to: String)
       without_incoming = urls.values.to_set
       pages.each do |source|
+        break if orphans_only && without_incoming.empty?
         origin = urls[source.path]
         source_uri = URI.parse(origin)
         targets = outbound_link_targets(source) do |link|
@@ -54,7 +55,7 @@ module Hwaro::Core::Build
         targets.each do |target|
           next if target.same?(source) || target.language != source.language
           next unless destination = urls[target.path]?
-          edges << {from: origin, to: destination}
+          edges << {from: origin, to: destination} unless orphans_only
           without_incoming.delete(destination)
         end
       end

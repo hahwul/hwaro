@@ -140,19 +140,30 @@ module Hwaro
             end
           end
 
-          if reasons = builder.cache.try(&.rebuild_reasons)
-            pages = reasons.to_a.sort_by!(&.first).map { |path, reason| {path: path, reason: reason} }
+          if (cache = builder.cache) && (reasons = cache.rebuild_reasons)
+            changes = cache.page_template_changes
+            pages = reasons.to_a.sort_by!(&.first).map do |path, reason|
+              page = {path: path, reason: reason}
+              files = changes.try(&.[path]?)
+              files ? page.merge({changed_templates: files}) : page
+            end
             counts = pages.tally_by { |page| page[:reason] }
-            explanation = {global_reason: builder.cache.try(&.invalidation_reason), counts: counts, pages: pages}
+            explanation = {global_reason: cache.invalidation_reason, counts: counts, pages: pages}
+            if cache.invalidation_reason == "templates_changed" && (changed = cache.changed_templates)
+              global_files = changed.values.uniq!.sort!
+              explanation = explanation.merge({changed_templates: global_files})
+            end
             unless json_output
               Logger.section("cache", "#{pages.size} selected for rebuild")
               if global = explanation[:global_reason]
                 Logger.item("Global invalidation · #{global}")
+                global_files.try &.each { |file| Logger.item(Utils::TextUtils.strip_control(file), indent: 4) }
               end
               counts.each { |reason, count| Logger.item("#{reason} · #{count}") }
               pages.each do |page|
                 path = page[:path].gsub { |c| c.control? ? "" : c }
                 Logger.item("#{path} · #{page[:reason]}", glyph: :arrow)
+                page[:changed_templates]?.try &.each { |file| Logger.item(Utils::TextUtils.strip_control(file), indent: 4) }
               end
             end
           end

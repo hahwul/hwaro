@@ -142,6 +142,21 @@ module Hwaro
           end
         end
 
+        def source_snapshot(paths : Hash(String, String)) : Hash(String, Tuple(String, String))
+          paths.to_h { |name, path| {name, {Path[path].to_posix.to_s, @content_hashes[name]}} }
+        end
+
+        # Intersect only the changed sources with the same dependency
+        # closures used by closure_hash, including render hooks.
+        def changed_sources(roots : Array(String), changed : Hash(String, String)) : Array(String)
+          roots.concat(@hook_templates)
+          files = Set(String).new
+          roots.each do |root|
+            closure(root).each { |name| changed[name]?.try { |path| files << path } }
+          end
+          files.to_a.sort!
+        end
+
         # All three supported invocation forms contain a parenthesis or
         # a block opener. Plain prose needs no per-page memo or lock.
         def possible_shortcode?(text : String) : Bool

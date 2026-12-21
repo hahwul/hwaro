@@ -179,6 +179,10 @@ module Hwaro
         property template_hash : String
         property config_hash : String
 
+        # One site-wide snapshot for explanations, independent of the page
+        # cache keys. Older caches only know the aggregate template hash.
+        property template_sources : Hash(String, Tuple(String, String))?
+
         # Fingerprints of the global page/section sets. Listing pages (homepage,
         # section indexes, archives, taxonomy widgets) render content derived
         # from these sets even when their own source is unchanged, so a change
@@ -350,6 +354,8 @@ module Hwaro
         # filter records the first gate that selected each page for rendering.
         getter invalidation_reason : String?
         getter rebuild_reasons : Hash(String, String)?
+        getter changed_templates : Hash(String, String)?
+        getter page_template_changes : Hash(String, Array(String))?
 
         # True when in-memory state diverges from what's on disk, so #save
         # can skip rewriting the whole JSON on no-op warm builds. Set under
@@ -514,6 +520,29 @@ module Hwaro
             @metadata.output_dir = output_key
             @metadata.output_target = output_target
           end
+        end
+
+        # Called after set_global_checksums, before the sequential page filter.
+        # Do not hash files again or reconstruct the snapshot on warm hits.
+        def record_template_sources(& : -> Hash(String, Tuple(String, String))) : Nil
+          previous = @metadata.template_sources
+          return if previous && !@templates_changed
+          current = yield
+          if previous && @rebuild_reasons
+            changed = {} of String => String
+            previous.each { |name, pair| changed[name] = pair[0] unless current.has_key?(name) }
+            current.each do |name, (path, digest)|
+              changed[name] = path unless previous[name]?.try(&.[1]) == digest
+            end
+            @changed_templates = changed unless changed.empty?
+          end
+          @metadata.template_sources = current
+          @dirty = true
+        end
+
+        def record_page_template_changes(path : String, files : Array(String)) : Nil
+          return if files.empty?
+          (@page_template_changes ||= {} of String => Array(String))[path] = files
         end
 
         # The render reads the last build recorded (see

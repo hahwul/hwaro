@@ -376,6 +376,8 @@ hwaro build --cache --full
 
 Add `--json` for a `cache_explanation` object with `global_reason` (null unless the entire cache was invalidated), `counts` by reason and `pages` sorted by their `path` relative to `content/`. Each entry has a `path` and `reason`. Pages with `render = false` and pages suppressed by an output collision are excluded. A fully cached build returns an empty page list. Omitting `--explain-cache` preserves the usual JSON format.
 
+For `template_changed`, each affected page lists the changed files in its current template dependencies under `changed_templates`, including nested includes. For site-wide `templates_changed`, the list appears once under `cache_explanation`. Paths are project-relative and sorted. Cached builds save one set of template fingerprints per site, even without `--explain-cache`. The list is omitted when the previous cache lacks these fingerprints or the change cannot be attributed to a loaded template.
+
 Common reasons include `no_entry` for a new file, `source_changed` for an edit, `template_changed` for a template dependency and `relations_changed` for a related page. Missing and resized outputs report `output_missing` and `output_size_changed`. The global `config_changed` reason covers the combined configuration, data and rendering options checksum.
 
 See [Incremental Build](/features/incremental-build/) for details.
