@@ -152,10 +152,10 @@ module Hwaro
             when "output_sizes"
               pull.read_array { output_sizes << pull.read_int }
             when "output_paths"
-              output_paths = [] of String
+              output_paths.clear
               pull.read_array { output_paths << pull.read_string }
             when "derived_paths"
-              derived_paths = [] of String
+              derived_paths.clear
               pull.read_array { derived_paths << pull.read_string }
             else pull.skip
             end
