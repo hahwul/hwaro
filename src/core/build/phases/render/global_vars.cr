@@ -76,18 +76,16 @@ module Hwaro::Core::Build::Phases::Render
     vars["__pages_by_path__"] = Crinja::Value.new(pages_by_path)
     vars["__bundle_asset_urls__"] = Crinja::Value.new(bundle_asset_urls(site).transform_values { |url| Crinja::Value.new(url) })
 
-    all_sections_array = [] of Crinja::Value
+    all_sections_array = Array(Crinja::Value).new(site.sections.size)
     sections_by_key = Crinja::Dictionary.new
     sections_by_key_by_lang = {} of String => Crinja::Dictionary
 
     # `Section#pages` is the model property and is *not* populated by the
     # build pipeline — it stays `[]`. The live page list lives in
     # `site.pages_for_section(name, language)`. Compute the page array
-    # once per section so `get_section(...).pages` and `.pages_count`
-    # match what `section.html` would render. Also stash the live result
-    # so the second pass can copy `pages_count` into each parent's
-    # subsection entry.
-    section_data_by_path = {} of String => {pages: Array(Crinja::Value), hash: Hash(String, Crinja::Value)}
+    # once per section so get_section and section templates agree.
+    # Keep each dictionary for the second pass that links its children.
+    section_data_by_path = Hash(String, Crinja::Dictionary).new(initial_capacity: site.sections.size)
 
     site.sections.each do |s|
       # Reuse the sorted-per-sort_by cached list so `get_section(...).pages`
@@ -96,31 +94,31 @@ module Hwaro::Core::Build::Phases::Render
       # homepage "featured" loop disagree with the section listing.
       section_pages = cached_section_pages_crinja(s.section, s.language, site)
       hash = {
-        "path"               => Crinja::Value.new(s.path),
-        "name"               => Crinja::Value.new(s.section),
-        "top_level"          => Crinja::Value.new(!s.section.includes?("/")),
-        "title"              => Crinja::Value.new(s.title),
-        "description"        => Crinja::Value.new(s.description || ""),
-        "url"                => Crinja::Value.new(s.url),
-        "date"               => Crinja::Value.new(s.date.try(&.to_s("%Y-%m-%d")) || ""),
-        "draft"              => Crinja::Value.new(s.draft),
-        "is_index"           => Crinja::Value.new(s.is_index),
-        "language"           => Crinja::Value.new(s.language || default_lang),
-        "weight"             => Crinja::Value.new(s.weight),
-        "transparent"        => Crinja::Value.new(s.transparent),
-        "sort_by"            => Crinja::Value.new(s.sort_by || ""),
-        "reverse"            => Crinja::Value.new(s.reverse || false),
-        "paginate"           => Crinja::Value.new(s.paginate || 0),
-        "pagination_enabled" => Crinja::Value.new(s.pagination_enabled),
-        "pages"              => Crinja::Value.new(section_pages),
-        "pages_count"        => Crinja::Value.new(section_pages.size),
-        "assets"             => Crinja::Value.new(s.assets.map { |a| Crinja::Value.new(a) }),
-        "subsections"        => Crinja::Value.new([] of Crinja::Value),
-      } of String => Crinja::Value
-      hash["version"] = Content::Versions.page_version_value(s, config) if config.versions.enabled?
-      s.translation_key.try { |key| hash["translation_key"] = Crinja::Value.new(key) }
+        Crinja::Value.new("path")               => Crinja::Value.new(s.path),
+        Crinja::Value.new("name")               => Crinja::Value.new(s.section),
+        Crinja::Value.new("top_level")          => Crinja::Value.new(!s.section.includes?("/")),
+        Crinja::Value.new("title")              => Crinja::Value.new(s.title),
+        Crinja::Value.new("description")        => Crinja::Value.new(s.description || ""),
+        Crinja::Value.new("url")                => Crinja::Value.new(s.url),
+        Crinja::Value.new("date")               => Crinja::Value.new(s.date.try(&.to_s("%Y-%m-%d")) || ""),
+        Crinja::Value.new("draft")              => Crinja::Value.new(s.draft),
+        Crinja::Value.new("is_index")           => Crinja::Value.new(s.is_index),
+        Crinja::Value.new("language")           => Crinja::Value.new(s.language || default_lang),
+        Crinja::Value.new("weight")             => Crinja::Value.new(s.weight),
+        Crinja::Value.new("transparent")        => Crinja::Value.new(s.transparent),
+        Crinja::Value.new("sort_by")            => Crinja::Value.new(s.sort_by || ""),
+        Crinja::Value.new("reverse")            => Crinja::Value.new(s.reverse || false),
+        Crinja::Value.new("paginate")           => Crinja::Value.new(s.paginate || 0),
+        Crinja::Value.new("pagination_enabled") => Crinja::Value.new(s.pagination_enabled),
+        Crinja::Value.new("pages")              => Crinja::Value.new(section_pages),
+        Crinja::Value.new("pages_count")        => Crinja::Value.new(section_pages.size),
+        Crinja::Value.new("assets")             => Crinja::Value.new(s.assets.map { |a| Crinja::Value.new(a) }),
+        Crinja::Value.new("subsections")        => Crinja::Value.new([] of Crinja::Value),
+      }
+      hash[Crinja::Value.new("version")] = Content::Versions.page_version_value(s, config) if config.versions.enabled?
+      s.translation_key.try { |key| hash[Crinja::Value.new("translation_key")] = Crinja::Value.new(key) }
       section_val = Crinja::Value.new(hash)
-      section_data_by_path[s.path] = {pages: section_pages, hash: hash}
+      section_data_by_path[s.path] = hash
       all_sections_array << section_val
 
       # Build O(1) lookup map for get_section() — match by path, name, and URL
@@ -149,11 +147,11 @@ module Hwaro::Core::Build::Phases::Render
       next if s.section.empty?
       data = section_data_by_path[s.path]?
       next unless data
-      subs_array = data[:hash]["subsections"].raw.as(Array)
+      subs_array = data["subsections"].raw.as(Array)
       # Same weight-then-path order as the page's own `section.subsections`.
       s.subsections.sort { |a, b| compare_sections_by_weight(a, b) }.each do |child|
         if child_data = section_data_by_path[child.path]?
-          subs_array << Crinja::Value.new(child_data[:hash])
+          subs_array << Crinja::Value.new(child_data)
         end
       end
     end
