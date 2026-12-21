@@ -70,6 +70,7 @@ module Hwaro
         # binary-search: a linear scan per heading was quadratic on a page
         # with thousands of headings and scripts.
         private def html_comment_spans(html : String) : Array(Range(Int32, Int32))
+          return [] of Range(Int32, Int32) unless Utils::ByteScan.includes?(html, "<!--") || html.matches?(MarkdownExtensions::RAW_TEXT_OPEN_RE)
           MarkdownExtensions.raw_text_spans(html, comments: true)
         end
 
