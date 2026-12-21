@@ -297,6 +297,7 @@ module Hwaro::Core::Build::Phases::Render
     deps = @template_deps
     return NO_SHORTCODE_TEMPLATES if deps.nil? || deps.shortcode_names.empty?
     texts = page_scan_texts(page)
+    return NO_SHORTCODE_TEMPLATES unless texts.any? { |text| deps.possible_shortcode?(text) }
     key = texts.last
     @page_template_hash_mutex.synchronize do
       if (memo = @page_shortcodes_memo[page.path]?) && memo[0].same?(key) && memo[1].same?(deps)
