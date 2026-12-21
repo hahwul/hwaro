@@ -631,7 +631,7 @@ module Hwaro::Core::Build::Phases::Render
     fp_value(digest, p.series || "")
     fp_list(digest, p.authors)
     fp_list(digest, p.tags)
-    fp_list(digest, p.assets.sort)
+    fp_list(digest, p.assets.size < 2 ? p.assets : p.assets.sort)
     # Listings can read `p.git.*` directly (not only the `updated` it feeds),
     # so a new commit must move the set fingerprint; folded only when
     # present so disabled sites keep their pre-feature digest.
@@ -727,7 +727,7 @@ module Hwaro::Core::Build::Phases::Render
         fp_value(digest, s.redirect_to || "")
       end
       fp_value(digest, s.paginate.try(&.to_s) || "-")
-      fp_list(digest, s.assets.sort)
+      fp_list(digest, s.assets.size < 2 ? s.assets : s.assets.sort)
       fp_menus(digest, s.menus)
       # Folded only when set, so sites without keys keep their digest.
       s.translation_key.try { |key| fp_value(digest, "k:#{key}") }
@@ -808,6 +808,7 @@ module Hwaro::Core::Build::Phases::Render
   # Size-prefixed, element-length-prefixed list fold: `["a,b"]` and
   # `["a", "b"]` must digest differently.
   private def fp_list(digest : ::Digest, values : Array(String)) : Nil
+    return fp_value(digest, "a0") if values.empty?
     Utils::DigestUtils.update_length_prefixed(digest, "a#{values.size}")
     values.each { |v| Utils::DigestUtils.update_length_prefixed(digest, v) }
   end
@@ -816,6 +817,7 @@ module Hwaro::Core::Build::Phases::Render
   # change (including a page newly gaining/losing a registration) must bust
   # the cache for pages whose template calls `get_menu` / `site.menus`.
   private def fp_menus(digest : ::Digest, menus : Hash(String, Models::MenuRegistration)) : Nil
+    return fp_value(digest, "m0") if menus.empty?
     Utils::DigestUtils.update_length_prefixed(digest, "m#{menus.size}")
     menus.keys.sort!.each do |k|
       reg = menus[k]
