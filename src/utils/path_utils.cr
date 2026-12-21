@@ -197,17 +197,15 @@ module Hwaro
       end
 
       private def collect_safe_segments(parts : Array(String)) : {Array(String), Bool}
-        segments = [] of String
+        # Both the split and decoded arrays belong to split_safe_segments.
+        # Compact them in place without changing the refusal decision.
         refused = false
-        parts.each do |segment|
-          next if segment.empty?
-          if segment.rstrip(". ").empty?
-            refused = true
-            next
-          end
-          segments << segment
+        parts.reject! do |segment|
+          next true if segment.empty?
+          next false unless segment.rstrip(". ").empty?
+          refused = true
         end
-        {segments, refused}
+        {parts, refused}
       end
 
       # A URL scheme prefix (`https:`, `mailto:`, …) on an alias.
