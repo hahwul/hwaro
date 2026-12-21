@@ -26,6 +26,48 @@ describe "build cache IO" do
     end
   end
 
+  it "loads entries without buffering the entire cache document" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "cache.json")
+      metadata = {template_hash: "a", config_hash: "b", output_dir: "public", generator_version: Hwaro::VERSION}
+      entries = [{path: "글.md", output_paths: ["public/글.json"]}]
+      # A future field can dwarf the data this version needs to retain.
+      File.write(path, {entries: entries, extra: {payload: "x" * CACHE_PAYLOAD_SIZE}, metadata: metadata}.to_json)
+      before = GC.stats.total_bytes
+      cache = DiskCache.new(cache_path: path)
+      (GC.stats.total_bytes - before).should be < CACHE_PAYLOAD_SIZE
+      cache.tracks_output_dir?("public").should be_true
+      cache.output_paths_for("글.md").should eq([File.expand_path("public/글.json")])
+    end
+  end
+
+  it "discards partial entries when the last record is truncated" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "cache.json")
+      File.write(path, %({"metadata":{"template_hash":"a","config_hash":"b","output_dir":"public"},"entries":[{"path":"first.md","output_path":"public/first.html"},{))
+      cache = DiskCache.new(cache_path: path)
+      cache.invalidation_reason.should eq("corrupt_cache")
+      cache.tracks_output_dir?("public").should be_false
+      cache.stats[:total].should eq(0)
+      cache.take_orphaned_outputs.should be_empty
+      File.exists?(path).should be_false
+      cache.save
+      File.exists?(path).should be_true
+    end
+  end
+
+  it "treats invalid UTF-8 as corrupt even in skipped entries" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "cache.json")
+      File.write(path, %({"metadata":{"template_hash":"a","config_hash":"b","output_dir":"public"},"entries":[{"path":"\xff"}]}))
+      DiskCache.discard_if_tracking("public", path)
+      File.exists?(path).should be_true
+      cache = DiskCache.new(cache_path: path)
+      cache.invalidation_reason.should eq("corrupt_cache")
+      File.exists?(path).should be_false
+    end
+  end
+
   it "checks output ownership without materializing unrelated cache data" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "cache.json")

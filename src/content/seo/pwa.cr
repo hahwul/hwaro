@@ -155,7 +155,7 @@ module Hwaro
               # CSP only rewrites .html pages. Stream everything else verbatim,
               # including assets that happen to contain a CSP meta tag.
               if csp && fpath.ends_with?(".html")
-                ctx.update(Core::Build::Csp.strip_meta(File.read(fpath)))
+                Core::Build::Csp.each_without_meta(File.read(fpath)) { |bytes| ctx.update(bytes) }
               else
                 ctx.file(fpath)
               end

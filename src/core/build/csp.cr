@@ -358,9 +358,11 @@ module Hwaro
         def self.inject_meta(html : String, policy : String) : String
           return html unless at = meta_position(html)
           rest = own_meta_end(html, at) || at
-          String.build(html.bytesize + policy.bytesize + 64) do |io|
+          tag = %(#{META_PREFIX}#{Utils::TextUtils.escape_xml(policy)}">)
+          return html if rest - at == tag.bytesize && starts_with?(html.to_slice, at, tag)
+          String.build(html.bytesize - (rest - at) + tag.bytesize) do |io|
             io.write(html.to_slice[0, at])
-            io << META_PREFIX << Utils::TextUtils.escape_xml(policy) << %(">)
+            io << tag
             io.write(html.to_slice[rest, html.bytesize - rest])
           end
         end
@@ -370,8 +372,28 @@ module Hwaro
         # AMP converter, the PWA cache name); stripping it there keeps those
         # outputs identical to a cold build's.
         def self.strip_meta(html : String) : String
-          return html unless (at = meta_position(html)) && (close = own_meta_end(html, at))
-          html.byte_slice(0, at) + html.byte_slice(close, html.bytesize - close)
+          return html unless parts = split_meta(html)
+          before, after = parts
+          String.build(before.size + after.size) do |io|
+            io.write(before)
+            io.write(after)
+          end
+        end
+
+        # A streaming consumer (the PWA cache digest) can use the two
+        # slices directly without allocating a second copy of the page.
+        def self.each_without_meta(html : String, & : Bytes ->) : Nil
+          if parts = split_meta(html)
+            yield parts[0]
+            yield parts[1]
+          else
+            yield html.to_slice
+          end
+        end
+
+        private def self.split_meta(html : String) : {Bytes, Bytes}?
+          return unless (at = meta_position(html)) && (close = own_meta_end(html, at))
+          {html.to_slice[0, at], html.to_slice[close, html.bytesize - close]}
         end
 
         # The end of an injected policy `<meta>` starting at `at`, if any.

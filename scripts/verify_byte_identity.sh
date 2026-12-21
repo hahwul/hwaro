@@ -266,8 +266,15 @@ if ( cd "$REPO" && crystal run scripts/benchmark_run.cr -- --generate-only --for
   b="$WORK/build/bench-cache.base"; c="$WORK/build/bench-cache.cand"
   copy_tree "$WORK/bench" "$b"; copy_tree "$WORK/bench" "$c"
   run_both build1 "$b" "$c" -- build -q -o out --cache
-  compare "build:bench-cache cold" "$b" "$c"
+  # compare normalizes mtimes to "T" in place. Only normalize snapshots:
+  # the warm build must read the original integer timestamps and output bytes.
+  copy_tree "$b" "$b.cold"; copy_tree "$c" "$c.cold"
+  compare "build:bench-cache cold" "$b.cold" "$c.cold"
   run_both build2 "$b" "$c" -- build -q -o out --cache
+  if grep -qF "Cache: corrupt cache file" "$b.build2.out" "$c.build2.out"; then
+    log "  ! benchmark warm build rejected the cold build's cache"
+    FAILURES=$((FAILURES + 1))
+  fi
   compare "build:bench-cache warm" "$b" "$c"
   compare "build:bench-cache (stdout)" "$b.build2.out" "$c.build2.out"
 else

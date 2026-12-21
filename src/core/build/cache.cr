@@ -648,37 +648,38 @@ module Hwaro
           return unless File.file?(cache_path)
           key, target = output_dir_identity(output_dir)
           return if key.empty?
-          metadata = File.open(cache_path) { |io| tracked_output(io) }
-          return unless metadata
+          metadata = File.open(cache_path) do |io|
+            read_cache_object(JSON::PullParser.new(io), TrackedOutput) { |pull| pull.skip }
+          end
           stored = metadata[:output_dir]
           if stored == key || (metadata[:output_target] || stored) == (target || key)
             File.delete(cache_path)
           end
-        rescue JSON::ParseException | JSON::SerializableError | File::Error | IO::Error
+        rescue JSON::ParseException | JSON::SerializableError | InvalidByteSequenceError | IO::Error
           # Unreadable or legacy: tracks_output_dir? is already false for it.
         end
 
         private alias TrackedOutput = NamedTuple(template_hash: String, config_hash: String, output_dir: String, output_target: String?)
 
-        # Validate the cache envelope, skipping page entries and large metadata
-        # tables without constructing them just to decide whether to delete it.
-        private def self.tracked_output(io : IO) : TrackedOutput?
-          pull = JSON::PullParser.new(io)
+        # Both a full load and the output ownership check need the same
+        # envelope. Let the latter skip the entries and large metadata tables.
+        protected def self.read_cache_object(pull : JSON::PullParser, metadata_type : T.class, & : JSON::PullParser ->) : T forall T
           metadata = nil
           has_entries = false
           pull.read_object do |field|
             case field
             when "metadata"
-              metadata = TrackedOutput.new(pull)
+              metadata = metadata_type.new(pull)
             when "entries"
-              return unless pull.kind.begin_array?
+              pull.raise("Expected an entries array") unless pull.kind.begin_array?
               has_entries = true
-              pull.skip
+              yield pull
             else
               pull.skip
             end
           end
-          metadata if has_entries
+          pull.raise("Missing cache entries") unless has_entries
+          metadata || pull.raise("Missing cache metadata")
         end
 
         # Has the global page set (content page metadata that listings render —
@@ -1165,29 +1166,60 @@ module Hwaro
           end
         end
 
+        # Build the index directly from the stream. Keep it local until the
+        # document has parsed so a truncated file cannot publish partial paths.
+        private def read_snapshot(io : IO)
+          pull = JSON::PullParser.new(io)
+          entries = {} of String => CacheEntry
+          if pull.kind.begin_array?
+            # Legacy arrays stored absolute paths and carry no metadata.
+            pull.read_array do
+              entry = CacheEntry.new(pull)
+              entries[entry.path] = entry
+            end
+            return {nil, entries}
+          end
+
+          metadata = Cache.read_cache_object(pull, CacheMetadata) do |array|
+            entries.clear
+            array.read_array do
+              entry = CacheEntry.new(array)
+              entries[entry.path] = reanchored(entry)
+            end
+          end
+          {metadata, entries}
+        end
+
         # Load cache from disk
         def load
           return unless @enabled
           return unless File.exists?(@cache_path)
 
           begin
-            content = File.read(@cache_path)
-          rescue ex
+            metadata, entries = File.open(@cache_path) do |file|
+              return if file.size.zero?
+              read_snapshot(file)
+            end
+          rescue ex : JSON::ParseException | JSON::SerializableError | InvalidByteSequenceError
+            Logger.warn "Cache: corrupt cache file, rebuilding from scratch: #{ex.message}"
+            @invalidation_reason ||= "corrupt_cache"
+            @entries.clear
+            @metadata = CacheMetadata.new
+            @loaded = false
+            @dirty = true
+            delete_corrupt_cache
+            return
+          rescue ex : IO::Error
             Logger.warn "Cache: failed to read cache file: #{ex.message}"
             @invalidation_reason ||= "unreadable_cache"
             delete_corrupt_cache
             return
           end
 
-          return if content.empty?
-
-          begin
-            # Try loading new format with metadata
-            data = CacheData.from_json(content)
-            @metadata = data.metadata
+          @entries = @entries.empty? ? entries : @entries.merge!(entries)
+          if metadata
+            @metadata = metadata
             @copies_to_verify = @metadata.racy_copies.to_set
-            @entries = Hash(String, CacheEntry).new(initial_capacity: data.entries.size) if @entries.empty?
-            data.entries.each { |e| @entries[e.path] = reanchored(e) }
             @loaded = true
             reason = if foreign_outputs?
                        "written for another workspace path"
@@ -1202,22 +1234,10 @@ module Hwaro
               @loaded = false
               @dirty = true
             end
-          rescue JSON::ParseException | JSON::SerializableError
-            # Fall back to legacy format (plain array of entries); mark dirty
-            # so the next save upgrades the file to the metadata format even
-            # on an otherwise no-op build.
-            begin
-              entries = Array(CacheEntry).from_json(content)
-              entries.each { |e| @entries[e.path] = e }
-              @metadata = CacheMetadata.new
-              @dirty = true
-            rescue ex : JSON::ParseException | JSON::SerializableError
-              Logger.warn "Cache: corrupt cache file, rebuilding from scratch: #{ex.message}"
-              @invalidation_reason ||= "corrupt_cache"
-              @entries.clear
-              @metadata = CacheMetadata.new
-              delete_corrupt_cache
-            end
+          else
+            # Upgrade legacy arrays on the next save, even on a no-op build.
+            @metadata = CacheMetadata.new
+            @dirty = true
           end
 
           # A different hwaro wrote this cache: its entries were rendered by a
