@@ -199,6 +199,9 @@ module Hwaro
         # strings that contain no shortcode tokens. A missing key means
         # "unknown": process as before.
         @template_shortcode_scan : Hash(UInt64, Bool) = {} of UInt64 => Bool
+        # Keep the source alive with its hash so an object ID cannot be
+        # recycled for a different template during this render pass.
+        @template_source_hashes = {} of UInt64 => Tuple(String, UInt64)
         # Crinja-owned regions (raw blocks, macro invocations) masked out of a
         # template source, keyed by that source's hash. Masking is a pure
         # function of the string but used to run once per rendered PAGE; like
