@@ -23,7 +23,7 @@ describe Hwaro::CLI::Commands::ToolCommand do
     it "returns 13 subcommands" do
       subs = Hwaro::CLI::Commands::ToolCommand.subcommands
       subs.size.should eq(13)
-      subs.find { |s| s.name == "graph" }.not_nil!.flags.map(&.long).should contain("--language")
+      subs.find! { |s| s.name == "graph" }.flags.map(&.long).should contain("--language")
     end
 
     it "includes convert subcommand" do
