@@ -286,12 +286,15 @@ module Hwaro::Core::Build::Phases::Render
     false
   end
 
+  # Shared only by read-only consumers of page_shortcode_templates.
+  private NO_SHORTCODE_TEMPLATES = Set(String).new
+
   # Shortcode templates (`shortcodes/<name>`) the page's content calls,
   # included text counted (`page_scan_texts`). Empty without a dependency
   # graph — the closure scan then reads every template anyway.
   private def page_shortcode_templates(page : Models::Page) : Set(String)
     deps = @template_deps
-    return Set(String).new unless deps
+    return NO_SHORTCODE_TEMPLATES if deps.nil? || deps.shortcode_names.empty?
     texts = page_scan_texts(page)
     key = texts.last
     @page_template_hash_mutex.synchronize do
