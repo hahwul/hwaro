@@ -270,6 +270,52 @@ describe "hwaro tool unused-assets" do
 end
 
 describe "hwaro tool check-links" do
+  it "compares common HTML files even without source links and fails only on request" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "content"))
+      File.write(File.join(dir, "config.toml"), %([build]\noutput_dir = "dist"\n))
+      %w[previous dist].each { |tree| Dir.mkdir_p(File.join(dir, tree, "ko/v1")) }
+      File.write(File.join(dir, "previous/ko/v1/index.html"), <<-HTML)
+        <h1 id="한글">Title</h1><h2 id="a&amp;b">A</h2><h3 id=old>B</h3>
+        <H4 ID="removed">X</H4><h5 id="removed">Y</h5><h6 id="removed-1">Z</h6>
+        <h2 id="%ED%95%9C%EA%B8%80">Encoded</h2><div id="other"></div>
+        <!-- <h2 id="comment"> --><script>let s = '<h2 id="script">'</script>
+        HTML
+      File.write(File.join(dir, "previous/gone.html"), "<h1 id=gone>Gone</h1>")
+      File.write(File.join(dir, "dist/ko/v1/index.html"), <<-HTML)
+        <h2 id="한글">New title</h2><a name="a&amp;b"></a><span id=old></span>
+        <div data-id="removed"></div><template><p id="removed-1"></p></template>
+        HTML
+      args = %w[tool check-links --internal-only --compare-headings previous]
+      status, output, _ = run_hwaro(args + ["--json"], chdir: dir)
+      status.success?.should be_true
+      report = JSON.parse(output)
+      report["compared_files"].as_i.should eq(1)
+      report["removed_headings"].as_a.map { |h| {h["file"].as_s, h["id"].as_s} }.should eq([
+        {"ko/v1/index.html", "removed"}, {"ko/v1/index.html", "removed-1"},
+      ])
+      strict = args + ["--fail-on-removed-headings"]
+      status, output, _ = run_hwaro(strict + ["--json"], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      JSON.parse(output).should eq(report)
+      status, _, error = run_hwaro(strict + ["-q"], chdir: dir)
+      status.success?.should be_false
+      error.should contain("ko/v1/index.html#removed")
+    end
+  end
+
+  it "rejects absent build output and conflicting comparison flags" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "content"))
+      [%w[--compare-headings missing], %w[--fail-on-removed-headings],
+       %w[--compare-headings old --skip-anchors], %w[--compare-headings old --external-only]].each do |flags|
+        status, output, _ = run_hwaro(%w[tool check-links --json] + flags, chdir: dir)
+        status.success?.should be_false
+        JSON.parse(output)["error"]?.should_not be_nil
+      end
+    end
+  end
+
   it "agrees with validate about links outside code blocks and spans" do
     Dir.mktmpdir do |project_dir|
       Dir.mkdir(File.join(project_dir, "content"))

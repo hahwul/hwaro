@@ -38,6 +38,8 @@ hwaro tool check-links --ignore-url twitter.com --allow-status 403,429
 | --internal-only | 내부 링크만 검사 |
 | --ignore-url PATTERN | URL이 PATTERN과 일치하는 링크는 건너뜀 (반복 가능) |
 | --allow-status CODES | 나열한 HTTP 상태 코드를 정상으로 취급 (쉼표 구분) |
+| --compare-headings DIR | 이전 빌드의 제목 ID와 비교 |
+| --fail-on-removed-headings | 사라진 제목 앵커가 있으면 실패 |
 | --skip-anchors | `#fragment` 링크를 빌드된 HTML과 대조하지 않음 |
 | -j, --json | 결과를 JSON으로 출력 |
 | -h, --help | 도움말 표시 |
@@ -140,6 +142,19 @@ URL은 빌드와 같은 방식으로 원본에서 계산하므로 첫 빌드 전
 없거나 대상 페이지의 HTML 파일이 없으면 프래그먼트는 검사하지 않습니다.
 `--skip-anchors`로 검사를 끌 수 있습니다. 빌드 중에 같은 문제를 잡으려면
 `[links] broken_anchors`를 설정하세요 ([설정](/ko/start/config/#링크) 참고).
+
+### 이전 배포의 제목 링크 확인
+
+외부에서 공유한 링크는 현재 본문에 없어도 깨질 수 있습니다. 이전 배포 결과를 별도 디렉터리에 보관하고 현재 사이트를 빌드한 뒤 비교합니다.
+
+```bash
+hwaro build
+hwaro tool check-links --internal-only --compare-headings previous/public --json
+```
+
+이전 디렉터리와 현재 `[build] output_dir`(기본값 `public`)에 같은 상대 경로로 존재하는 HTML 파일을 검사합니다. 이전 `h1`~`h6`의 ID가 현재 파일의 어떤 `id`나 `<a name>`으로도 남아 있지 않으면 경고합니다. 제목이 바뀌었더라도 `## Custom domains {#custom-domain}`처럼 이전 ID를 유지할 수 있습니다. 페이지 삭제는 `hwaro tool urls --diff`로 확인하세요.
+
+JSON에 `compared_files`와 `removed_headings`(`file`, `id` 목록)가 추가됩니다. 사라진 앵커로 CI를 실패시키려면 `--fail-on-removed-headings`를 추가합니다. 일반 링크 오류는 계속 실패합니다. `--skip-anchors` 및 `--external-only`와 함께 사용할 수 없습니다.
 
 ## 링크 유형
 

@@ -20,7 +20,7 @@ module Hwaro::Core::Build::Phases::Initialize
       verbose = ctx.options.verbose
       cache_enabled = ctx.options.cache
 
-      build_cache = Cache.new(enabled: cache_enabled, cache_path: Cache.path_for(ctx.options.serve_mode))
+      build_cache = Cache.new(enabled: cache_enabled, cache_path: Cache.path_for(ctx.options.serve_mode), explain: ctx.options.explain_cache)
       if ctx.options.preserve_output && (previous_cache = @cache)
         build_cache.inherit_copy_checks(previous_cache)
       end

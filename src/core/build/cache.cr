@@ -346,6 +346,11 @@ module Hwaro
         # changed" only when there were pages to re-render.
         getter? globals_invalidated : Bool = false
 
+        # Diagnostic state lives only for this build. The sequential page
+        # filter records the first gate that selected each page for rendering.
+        getter invalidation_reason : String?
+        getter rebuild_reasons : Hash(String, String)?
+
         # True when in-memory state diverges from what's on disk, so #save
         # can skip rewriting the whole JSON on no-op warm builds. Set under
         # @mutex wherever entries or metadata actually change.
@@ -378,7 +383,8 @@ module Hwaro
         # page stayed published on every later `--cache` build.
         @root : String
 
-        def initialize(@enabled : Bool = true, @cache_path : String = CACHE_FILE)
+        def initialize(@enabled : Bool = true, @cache_path : String = CACHE_FILE, *, explain : Bool = false)
+          @rebuild_reasons = {} of String => String if explain
           @entries = {} of String => CacheEntry
           @metadata = CacheMetadata.new
           @mutex = Mutex.new
@@ -459,17 +465,20 @@ module Hwaro
           if !@metadata.output_dir.empty? && !output_key.empty? &&
              {@metadata.output_dir, @metadata.output_target} != {output_key, output_target}
             Logger.info "  Cache: output directory changed — invalidating all entries."
+            @invalidation_reason ||= "output_directory_changed"
             invalidated = true
             output_dir_changed = true
           end
 
           if invalidate_on_template_change && !@metadata.template_hash.empty? && @metadata.template_hash != template_hash
             Logger.info "  Cache: templates changed — invalidating all entries."
+            @invalidation_reason ||= "templates_changed"
             invalidated = true
           end
 
           if !@metadata.config_hash.empty? && @metadata.config_hash != config_hash
             Logger.info "  Cache: config changed — invalidating all entries."
+            @invalidation_reason ||= "config_changed"
             invalidated = true
           end
 
@@ -528,6 +537,7 @@ module Hwaro
             stored = @metadata.render_inputs_hash
             next false if stored.empty? || stored == digest
             Logger.info "  Cache: template inputs (env, load_data, images, assets) changed — invalidating all entries."
+            @invalidation_reason ||= "render_inputs_changed"
             discard_entries_recording_outputs
             @globals_invalidated = true
             @dirty = true
@@ -631,9 +641,20 @@ module Hwaro
           @metadata.section_set_hash = section_set
         end
 
-        private def output_matches?(path : String, size : Int64?) : Bool
+        private def output_change(path : String, size : Int64?) : String?
           info = File.info?(path)
-          !!(info && info.file? && (size.nil? || info.size == size))
+          return "output_missing" unless info && info.file?
+          "output_size_changed" if size && info.size != size
+        end
+
+        # Return the filter decision so each successful gate can exit immediately.
+        def select_for_rebuild(path : String, reason : String) : Bool
+          @rebuild_reasons.try { |reasons| reasons[path] = reason }
+          true
+        end
+
+        def changed?(*args, **options) : Bool
+          !change_reason(*args, **options).nil?
         end
 
         # Check if a file has changed since last build.
@@ -642,35 +663,35 @@ module Hwaro
         # `extra_outputs` are secondary sibling output files (see `[outputs]`)
         # that must also still exist on disk — a manually deleted `index.json`
         # forces a rebuild just like a deleted `index.html` does.
-        def changed?(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, extra_outputs : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", relations_hash : String = "", *, source_digest : String? = nil) : Bool
-          return true unless @enabled
+        def change_reason(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, extra_outputs : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", relations_hash : String = "", *, source_digest : String? = nil) : String?
+          return "disabled" unless @enabled
 
           entry, pending = @mutex.synchronize { {@entries[file_path]?, @rendered_paths.includes?(file_path)} }
-          return true unless entry
+          return @invalidation_reason || "no_entry" unless entry
 
           # A parent section's [cascade] changed what this page inherits —
           # the source file is unchanged but the rendered output isn't.
-          return true if entry.cascade_hash != cascade_hash
+          return "cascade_changed" if entry.cascade_hash != cascade_hash
 
           # The bundle's colocated asset set changed (file added/removed) —
           # `page.assets` renders differently though the source is untouched.
           # Legacy entries store "" here, so an asset-carrying page rebuilds
           # once after upgrading (same handling as cascade_hash).
-          return true if entry.assets_hash != assets_hash
+          return "assets_changed" if entry.assets_hash != assets_hash
 
           # The file's git history moved (a new commit touched it) — with
           # `[git]` enabled the page's lastmod/commit fields render differently
           # though the source bytes are byte-for-byte the same.
-          return true if entry.git_hash != git_hash
+          return "git_changed" if entry.git_hash != git_hash
 
           # A page this one renders something of (a neighbour's title, a
           # translation, an `@/` link target's URL) changed — see
           # CacheEntry#relations_hash.
-          return true if entry.relations_hash != relations_hash
+          return "relations_changed" if entry.relations_hash != relations_hash
 
           # A template in this page's dependency closure changed.
           if template_hash && entry.template_hash != template_hash
-            return true
+            return "template_changed"
           end
 
           # Use the same stat that detects missing files to catch truncation.
@@ -680,31 +701,33 @@ module Hwaro
           # Source-only lookups have no output to verify, even for a
           # legacy entry with no size metadata.
           unless pending || (output_path.empty? && extra_outputs.empty? && entry.derived_paths.empty?)
-            return true if sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
+            return "output_metadata_missing" if sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
           end
-          return true unless output_path.empty? || output_matches?(output_path, sizes[0]?)
+          unless output_path.empty?
+            output_change(output_path, sizes[0]?).try { |reason| return reason }
+          end
           extra_outputs.each_with_index do |path, i|
-            return true unless output_matches?(path, sizes[i + 1]?)
+            output_change(path, sizes[i + 1]?).try { |reason| return reason }
           end
           entry.derived_paths.each_with_index do |path, i|
-            return true unless output_matches?(path, sizes[1 + entry.output_paths.size + i]?)
+            output_change(path, sizes[1 + entry.output_paths.size + i]?).try { |reason| return reason }
           end
 
           # Fast path: check modification time first
           begin
             now = Time.utc.to_unix_ms
             # The same stat detects a deleted source or dangling link.
-            return true unless info = File.info?(file_path)
+            return "source_missing" unless info = File.info?(file_path)
             current_mtime = info.modification_time.to_unix_ms
             if source_digest || current_mtime != entry.mtime || (entry.size >= 0 && info.size != entry.size)
               current_hash = source_digest || compute_file_hash(file_path)
-              return true if current_hash != entry.hash
+              return "source_changed" if current_hash != entry.hash
 
               # An identical touch can restore the fast path. An observed
               # digest marks a racy or linked read, so check again next time
               # even if a regular file takes over the source path.
               mtime = !source_digest && Cache.stable_mtime?(current_mtime, now) ? current_mtime : UNSTABLE_MTIME
-              return false if entry.mtime == mtime && entry.size == info.size
+              return if entry.mtime == mtime && entry.size == info.size
 
               entry.mtime = mtime
               entry.size = info.size.to_i64
@@ -712,14 +735,14 @@ module Hwaro
                 @entries[file_path] = entry
                 @dirty = true
               end
-              return false
+              return
             end
           rescue ex
             Logger.debug "Cache: failed to read mtime for #{file_path}: #{ex.message}"
-            return true
+            return "source_unreadable"
           end
 
-          false
+          nil
         end
 
         # Secondary output files (beyond the primary HTML output) recorded for
@@ -950,6 +973,7 @@ module Hwaro
         # Clear all cache entries
         def clear
           @mutex.synchronize do
+            @invalidation_reason = "full_rebuild"
             produced = @metadata.generated_outputs
             output_dir = @metadata.output_dir
             output_target = @metadata.output_target
@@ -1096,6 +1120,7 @@ module Hwaro
             content = File.read(@cache_path)
           rescue ex
             Logger.warn "Cache: failed to read cache file: #{ex.message}"
+            @invalidation_reason ||= "unreadable_cache"
             delete_corrupt_cache
             return
           end
@@ -1117,6 +1142,7 @@ module Hwaro
                      end
             if reason
               Logger.info "  Cache: #{reason} — rebuilding from scratch."
+              @invalidation_reason ||= "incompatible_cache"
               @entries.clear
               @metadata = CacheMetadata.new
               @loaded = false
@@ -1133,6 +1159,7 @@ module Hwaro
               @dirty = true
             rescue ex : JSON::ParseException | JSON::SerializableError
               Logger.warn "Cache: corrupt cache file, rebuilding from scratch: #{ex.message}"
+              @invalidation_reason ||= "corrupt_cache"
               @entries.clear
               @metadata = CacheMetadata.new
               delete_corrupt_cache
@@ -1147,6 +1174,7 @@ module Hwaro
             @mutex.synchronize do
               unless @entries.empty?
                 Logger.info "  Cache: hwaro version changed — invalidating all entries."
+                @invalidation_reason ||= "generator_changed"
               end
               # Invalidate the render fingerprints, but keep the previous
               # output claims so Finalize can remove files that this build no

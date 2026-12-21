@@ -307,6 +307,7 @@ hwaro build -i /path/to/my-site -o ./dist
 | --no-parallel | 병렬 처리 끄기 |
 | --jobs N | 동시 렌더 워커 수. 기본값은 자동이며 사이트의 리스팅 fan-out에서 산정 (아래 참고) |
 | --cache | 증분 빌드 캐시 사용 (아래 참고) |
+| --explain-cache | 다시 렌더링할 페이지와 첫 번째 캐시 무효화 사유 표시 |
 | --full | 캐시를 비우고 전체 재빌드 강제 |
 | --skip-highlighting | 구문 강조 끄기 |
 | --skip-og-image | 자동 OG 이미지 생성 생략 |
@@ -373,6 +374,14 @@ hwaro build -i /path/to/my-site -o ./dist
 ```bash
 hwaro build --cache --full
 ```
+
+**재빌드 사유 확인**
+
+`hwaro build --cache --explain-cache`는 렌더링 대상으로 선택한 페이지마다 처음 일치한 사유 한 가지와 사유별 개수를 보여줍니다. `[build] cache = true`라면 `--cache`를 생략할 수 있습니다.
+
+`--json`을 추가하면 `cache_explanation`에 전체 캐시 무효화 사유인 `global_reason`(없으면 `null`), 사유별 `counts`, `content/` 기준 경로순으로 정렬한 `pages`(`path`, `reason`)가 포함됩니다. 캐시가 모두 적중하면 `pages`는 비어 있습니다. 이 옵션을 끄면 기존 JSON 형식이 유지됩니다.
+
+처음 보는 파일은 `no_entry`, 본문 변경은 `source_changed`, 의존 템플릿 변경은 `template_changed`, 관련 페이지 변경은 `relations_changed`로 표시합니다. 출력 파일이 사라지면 `output_missing`, 크기가 바뀌면 `output_size_changed`가 표시됩니다. `config_changed`는 설정, 데이터, 렌더링 옵션을 함께 검사한 결과입니다.
 
 자세한 내용은 [증분 빌드](/ko/features/incremental-build/)를 참고합니다.
 

@@ -35,6 +35,7 @@ module Hwaro
           MINIFY_FLAG,
           FlagInfo.new(short: nil, long: "--no-parallel", description: "Disable parallel file processing"),
           JOBS_FLAG,
+          FlagInfo.new(short: nil, long: "--explain-cache", description: "Show why cached builds re-render pages"),
           FlagInfo.new(short: nil, long: "--cache", description: "Enable build caching (skip unchanged files)"),
           FlagInfo.new(short: nil, long: "--full", description: "Force a complete rebuild (ignore cache)"),
           FlagInfo.new(short: nil, long: "--stream", description: "Enable streaming build to reduce memory usage"),
@@ -139,6 +140,20 @@ module Hwaro
             end
           end
 
+          if reasons = builder.cache.try(&.rebuild_reasons)
+            pages = reasons.to_a.sort_by!(&.first).map { |path, reason| {path: path, reason: reason} }
+            counts = pages.tally_by { |page| page[:reason] }
+            explanation = {global_reason: builder.cache.try(&.invalidation_reason), counts: counts, pages: pages}
+            unless json_output
+              Logger.section("cache", "#{pages.size} selected for rebuild")
+              counts.each { |reason, count| Logger.item("#{reason} · #{count}") }
+              pages.each do |page|
+                path = page[:path].gsub { |c| c.control? ? "" : c }
+                Logger.item("#{path} · #{page[:reason]}", glyph: :arrow)
+              end
+            end
+          end
+
           if json_output
             ctx = builder.context
             stats = ctx.try(&.stats)
@@ -158,7 +173,7 @@ module Hwaro
               "pages_not_published" => stats.try(&.pages_unpublished) || 0,
             }
             payload["publication_at"] = publication_timestamp if publication_timestamp
-            puts payload.to_json
+            puts(explanation ? payload.merge({"cache_explanation" => explanation}).to_json : payload.to_json)
           end
         end
 
@@ -181,6 +196,7 @@ module Hwaro
           parallel = true
           workers = 0
           cache = false
+          explain_cache = false
           full = false
           stream = false
           memory_limit = ENV["HWARO_MEMORYLIMIT"]?.presence
@@ -216,6 +232,7 @@ module Hwaro
             CLI.register_flag(parser, MINIFY_FLAG) { |_| minify = true }
             parser.on("--no-parallel", "Disable parallel file processing") { parallel = false }
             CLI.register_jobs(parser) { |n| workers = n }
+            parser.on("--explain-cache", "Show why cached builds re-render pages") { explain_cache = true }
             parser.on("--cache", "Enable build caching (skip unchanged files)") { cache = true }
             parser.on("--full", "Force a complete rebuild (ignore cache)") { full = true }
             parser.on("--stream", "Enable streaming build to reduce memory usage") { stream = true }
@@ -270,6 +287,7 @@ module Hwaro
             parallel: parallel,
             workers: workers,
             cache: cache,
+            explain_cache: explain_cache,
             full: full,
             highlight: highlight,
             verbose: verbose,

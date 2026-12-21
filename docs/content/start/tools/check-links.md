@@ -38,6 +38,8 @@ hwaro tool check-links --ignore-url twitter.com --allow-status 403,429
 | --internal-only | Check internal links only |
 | --ignore-url PATTERN | Skip links whose URL matches PATTERN (repeatable) |
 | --allow-status CODES | Treat these HTTP status codes as healthy (comma-separated) |
+| --compare-headings DIR | Compare heading IDs with a previous build |
+| --fail-on-removed-headings | Fail if a previous heading anchor is missing |
 | --skip-anchors | Do not check `#fragment` links against the built HTML |
 | -j, --json | Output result as JSON |
 | -h, --help | Show help |
@@ -151,6 +153,19 @@ the target page has no HTML file in it, fragments are not checked. Pass
 `--skip-anchors` to turn the check off. To catch the same mistakes during the
 build itself, set `[links] broken_anchors` (see
 [Configuration](/start/config/#links)).
+
+### Check heading links from a previous deployment
+
+A bookmark can break even when no current page links to it. Keep the previous deployment in a separate directory and compare after building the current site.
+
+```bash
+hwaro build
+hwaro tool check-links --internal-only --compare-headings previous/public --json
+```
+
+The checker compares HTML files at the same relative path in both directories. It reads the current build from `[build] output_dir` (default `public`). It warns when an old `h1`–`h6` ID no longer exists as any `id` or `<a name>` in that file. Preserve a renamed heading’s ID with `## Custom domains {#custom-domain}`. Use `hwaro tool urls --diff` for deleted pages.
+
+JSON adds `compared_files` and `removed_headings` (an array of `file` and `id` pairs). Add `--fail-on-removed-headings` to fail CI on removals. Broken links still fail as usual. The comparison is incompatible with `--skip-anchors` and `--external-only`.
 
 ## Link Types
 

@@ -326,7 +326,7 @@ module Hwaro::Core::Build::Phases::Render
       # A synthesized page has no source file to fingerprint and records no
       # cache entry (see record_page_cache_entry) — it is always dirty, so
       # skip computing its template/asset hashes just to find that out.
-      next true if page.synthesized?
+      next cache.select_for_rebuild(page.path, "synthesized") if page.synthesized?
       source_path, output_path = cache_paths_for(page, output_dir)
       formats = effective_output_formats(page, site.config)
       fmt_paths = formats.empty? ? formats : format_output_paths(page, output_dir, formats)
@@ -345,16 +345,20 @@ module Hwaro::Core::Build::Phases::Render
       # `aliases = ["/legacy/"]` replaced the stub outright on every warm
       # build. The cache entry is the only record of those paths.
       if cwd = static_cwd
-        next true if output_path && static_copied_output?(output_path, cwd)
-        next true if fmt_paths.any? { |path| static_copied_output?(path, cwd) }
-        next true if cache.derived_paths_for(source_path).any? { |path| static_copied_output?(path, cwd) }
+        if (output_path && static_copied_output?(output_path, cwd)) ||
+           fmt_paths.any? { |path| static_copied_output?(path, cwd) } ||
+           cache.derived_paths_for(source_path).any? { |path| static_copied_output?(path, cwd) }
+          next cache.select_for_rebuild(page.path, "static_collision")
+        end
       end
-      next true if cache.changed?(source_path, output_path || "", page.cascade_fingerprint, page_template_hash(page, templates, site),
-                     extra_outputs: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), relations_hash: relations_hash,
-                     source_digest: page.source_read.try(&.[2]))
+      if reason = cache.change_reason(source_path, output_path || "", page.cascade_fingerprint, page_template_hash(page, templates, site),
+           extra_outputs: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), relations_hash: relations_hash,
+           source_digest: page.source_read.try(&.[2]))
+        next cache.select_for_rebuild(page.path, reason)
+      end
       # Another writer can change which aliases this page publishes even
       # though its source stayed the same. Render to update its derived files.
-      next true if alias_outputs_changed?(page, output_dir, cache, source_path, templates, site)
+      next cache.select_for_rebuild(page.path, "aliases_changed") if alias_outputs_changed?(page, output_dir, cache, source_path, templates, site)
       # Page's own source is unchanged: only re-render it if a set it depends on
       # changed. Skip the (cheap) marker scan entirely when nothing moved.
       next false unless page_set_changed || section_set_changed
@@ -367,7 +371,8 @@ module Hwaro::Core::Build::Phases::Render
       # must re-render the parent too, the root `_index.md` included.
       page_dep = pdep || page.is_a?(Models::Section)
       section_dep = sdep || page.is_a?(Models::Section)
-      (page_dep && page_set_changed) || (section_dep && section_set_changed)
+      next cache.select_for_rebuild(page.path, "page_set_changed") if page_dep && page_set_changed
+      section_dep && section_set_changed && cache.select_for_rebuild(page.path, "section_set_changed")
     end
     @page_template_hash_mutex.synchronize { @filter_relations_hashes = relations }
     changed

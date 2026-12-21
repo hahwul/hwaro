@@ -21,6 +21,7 @@ module Hwaro
         # benchmarking wants. Never changes output — only render concurrency.
         property workers : Int32
         property cache : Bool
+        property explain_cache : Bool
         property full : Bool
         property highlight : Bool
         property verbose : Bool
@@ -117,6 +118,7 @@ module Hwaro
           @fast_start_count : Int32 = 20,
           @serve_mode : Bool = false,
           @publication_at : Time? = nil,
+          @explain_cache : Bool = false,
         )
           # Validate NOW, not lazily from `batch_size`. That was first reached
           # in the render phase — after `setup_output_dir` had already wiped
