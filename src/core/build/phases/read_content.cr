@@ -64,7 +64,8 @@ module Hwaro::Core::Build::Phases::ReadContent
       lstat = File.info?(file_path, follow_symlinks: false)
       next if lstat.nil? || lstat.directory?
       # An interrupted atomic write's leftover, never content.
-      next if Utils::FileSafe.temp_name?(File.basename(file_path))
+      basename = File.basename(file_path)
+      next if Utils::FileSafe.temp_name?(basename)
 
       if lstat.symlink?
         # A content symlink whose target lives outside the project would
@@ -101,16 +102,16 @@ module Hwaro::Core::Build::Phases::ReadContent
       # dropped above.
       next unless target.file?
 
-      ext = Path[file_path].extension.downcase
+      written_ext = Path[file_path].extension
+      ext = written_ext.downcase
 
       if PAGE_EXTENSIONS.includes?(ext)
         # Process markdown file
-        basename = Path[relative_path].basename
         # The extension is matched case-insensitively here, but `_index`,
         # `index` bundles and `.<lang>` suffixes (and dozens of consumers
         # comparing against `_index.md`) only know the lowercase spelling, so
         # `_index.MD` quietly became an ordinary page with no section list.
-        if (written_ext = Path[file_path].extension) != ext
+        if written_ext != ext
           Logger.warn "content/#{relative_path}: page extension #{written_ext.inspect} is not lowercase — it builds as an ordinary page, never as a section index (_index), bundle (index) or translation (.<lang>). Rename it to #{ext.inspect}."
         end
         language = extract_language_from_filename(basename, config, ext)
