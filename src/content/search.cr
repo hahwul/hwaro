@@ -523,8 +523,7 @@ module Hwaro
               # XSS safety is the renderer's job — every bundled search UI
               # escapes via escapeHtml() before innerHTML (like feeds escape
               # via escape_xml), so defense belongs there, not in the data.
-              title = Utils::TextUtils.nfc(page.title.empty? ? config.title : page.title)
-              data["title"] = cjk ? Utils::TextUtils.tokenize_cjk(title) : title
+              data["title"] = search_text(page.title.empty? ? config.title : page.title, cjk)
             when "content"
               html_content = page_html(page, config)
               data["content"] = plain_text(html_content, cjk, max_content)
@@ -535,8 +534,7 @@ module Hwaro
             when "section"
               data["section"] = page.section
             when "description"
-              desc = Utils::TextUtils.nfc(page.description || "")
-              data["description"] = cjk ? Utils::TextUtils.tokenize_cjk(desc) : desc
+              data["description"] = search_text(page.description || "", cjk)
             end
           end
 
@@ -563,10 +561,7 @@ module Hwaro
           yield data
           if split
             html_content ||= page_html(page, config)
-            title = data["title"]? || begin
-              raw_title = Utils::TextUtils.nfc(page.title.empty? ? config.title : page.title)
-              cjk ? Utils::TextUtils.tokenize_cjk(raw_title) : raw_title
-            end
+            title = data["title"]? || search_text(page.title.empty? ? config.title : page.title, cjk)
             page_url = data["url"].as(String)
             each_heading_section(html_content) do |section|
               # In streaming mode the page has already been written, and
@@ -601,9 +596,16 @@ module Hwaro
       # stored string. Truncation runs after CJK tokenization so the cap
       # bounds what actually lands in the file.
       private def self.plain_text(html : String, cjk : Bool, max : Int32) : String
-        text = Utils::TextUtils.nfc(HTML.unescape(Utils::TextUtils.strip_html(html)))
-        text = Utils::TextUtils.tokenize_cjk(text) if cjk
-        truncate_words(text, max)
+        text = HTML.unescape(Utils::TextUtils.strip_html(html))
+        truncate_words(search_text(text, cjk), max)
+      end
+
+      # Both normalization and CJK tokenization are identity operations
+      # on ASCII. Check that once per field, including heading records.
+      private def self.search_text(text : String, cjk : Bool) : String
+        return text if text.ascii_only?
+        normalized = text.unicode_normalize(:nfc)
+        cjk ? Utils::TextUtils.tokenize_cjk(normalized) : normalized
       end
 
       # The h2/h3 sections of a rendered page body, in document order: each
