@@ -6,7 +6,7 @@ module Hwaro::Core::Build
 
     # Use the URL planner's final owners and the build's body-link resolver.
     # A template need not enable page.backlinks to use this diagnostic.
-    def content_graph(options : Config::Options::BuildOptions, language : String? = nil, *, orphans_only : Bool = false)
+    def content_graph(options : Config::Options::BuildOptions, language : String? = nil, *, orphans_only : Bool = false, follow_aliases : Bool = false)
       routes = plan_urls(options).to_h { |route| {route.url, route} }
       site = @site || raise "Site not initialized"
       config = site.config
@@ -38,6 +38,7 @@ module Hwaro::Core::Build
         true
       end
 
+      aliases = graph_aliases(routes, by_route) if follow_aliases
       edges = [] of NamedTuple(from: String, to: String)
       without_incoming = urls.values.to_set
       pages.each do |source|
@@ -48,8 +49,9 @@ module Hwaro::Core::Build
           if link.starts_with?("@/")
             path = link.lchop("@/").partition('#')[0].partition('?')[0]
             Content::Processors::InternalLinkResolver.page_for(pages_by_path, path)
-          elsif route = graph_route(link, source_uri, base, base_path, needs_prefix)
-            by_route[route]?
+          elsif path = graph_path(link, source_uri, base, base_path, needs_prefix)
+            by_route[Content::Processors::InternalLinkResolver.route_key(path)]? ||
+              aliases.try { |index| graph_alias_target(path, index) }
           end
         end
         targets.each do |target|
@@ -63,9 +65,36 @@ module Hwaro::Core::Build
        without_incoming: without_incoming.to_a.sort!}
     end
 
+    # The plan has already removed suppressed aliases. Index the winning
+    # output files, including explicit .html/.htm stubs, never raw front matter.
+    private def graph_aliases(routes : Hash(String, PlannedUrl), by_route : Hash(String, Models::Page))
+      aliases = {} of String => Models::Page
+      routes.each_value do |route|
+        next unless file = route.output_file_key
+        # A later writer may publish the same file at a different URL.
+        aliases.delete(file)
+        next unless route.kind == "alias" && (target = route.redirect_target)
+        next unless owner = routes["/#{target.lchop('/')}"]?
+        next unless owner.kind.in?("page", "section") && owner.source == route.source
+        if page = by_route[Content::Processors::InternalLinkResolver.route_key(owner.url)]?
+          aliases[file] = page
+        end
+      end
+      aliases
+    end
+
+    private def graph_alias_target(path : String, aliases : Hash(String, Models::Page)) : Models::Page?
+      return if aliases.empty?
+      return unless key = Utils::PathUtils.output_file_key(path)
+      if !path.ends_with?('/') && (page = aliases[key]?)
+        return page
+      end
+      aliases[Path.posix(key, "index.html").to_s]?
+    end
+
     # The build prefixes root-relative links. Absolute links must already
     # belong to the configured deployment, including its path and port.
-    private def graph_route(link : String, source : URI, base : URI, base_path : String, needs_prefix : Proc(String, Bool)?) : String?
+    private def graph_path(link : String, source : URI, base : URI, base_path : String, needs_prefix : Proc(String, Bool)?) : String?
       resolver = Content::Processors::InternalLinkResolver
       if resolver.has_own_origin?(link)
         return unless base.host
@@ -77,7 +106,7 @@ module Hwaro::Core::Build
         path = source.resolve(link).path
       end
       return unless base_path.empty? || path == base_path || path.starts_with?("#{base_path}/")
-      resolver.route_key(Utils::PathUtils.strip_url_base_path(path, base_path))
+      Utils::PathUtils.strip_url_base_path(path, base_path)
     rescue URI::Error | OverflowError
       nil
     end

@@ -113,6 +113,48 @@ describe "diagnostic reports" do
     end
   end
 
+  it "follows only published aliases and deduplicates links by destination" do
+    with_report_site do
+      Dir.mkdir("content/guide")
+      File.write("content/guide/_index.md", "+++\naliases = [\"/old/\", \"/legacy.html\"]\n+++\nGuide")
+      File.write("content/start.md", <<-MD)
+        +++
+        aliases = ["/self/"]
+        +++
+        [Old](/old/index.html?query=1) [File](https://example.org/docs/legacy.html#part)
+        [Occupied](/taken/) [Redirect](/indirect/) [Self](/self/)
+        MD
+      File.write("content/taken.md", "Taken")
+      File.write("content/other.md", "+++\naliases = [\"/taken/\"]\n+++\nOther")
+      File.write("content/redirect.md", "+++\naliases = [\"/indirect/\"]\nredirect_to = \"/other/\"\n+++\n")
+      args = %w[tool graph --json]
+      original = JSON.parse(run_report(args))
+      original["edges"].as_a.map(&.["to"].as_s).should eq(["/docs/taken/"])
+      report = JSON.parse(run_report(args + ["--follow-aliases"]))
+      report["nodes"].should eq(original["nodes"])
+      report["edges"].as_a.map(&.["to"].as_s).should eq(%w[/docs/guide/ /docs/taken/])
+      report["without_incoming"].as_a.map(&.as_s).should eq(%w[/docs/other/ /docs/start/])
+      compact = JSON.parse(run_report(args + %w[--follow-aliases --orphans-only]))
+      compact["without_incoming"].should eq(report["without_incoming"])
+      Dir.exists?("public").should be_false
+    end
+  end
+
+  it "keeps alias links in their language and deployment" do
+    with_report_site do
+      File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }
+      File.write("content/a.md", "[Cross](/ko/old.html)")
+      File.write("content/b.ko.md", "+++\naliases = [\"/ko/old.html\"]\n+++\n번역")
+      File.write("content/a.ko.md", "[Outside](https://example.org/ko/old.html) [Not a directory](../old.html/)")
+      args = %w[tool graph --follow-aliases --json]
+      JSON.parse(run_report(args))["edges"].as_a.should be_empty
+      File.write("content/a.ko.md", "[Old](../old.html#start)")
+      report = JSON.parse(run_report(args + %w[--language ko]))
+      report["edges"].as_a.map(&.["to"].as_s).should eq(["/docs/ko/b/"])
+      report["without_incoming"].as_a.map(&.as_s).should eq(["/docs/ko/a/"])
+    end
+  end
+
   it "attributes template edits to their rendered dependents after a normal cached build" do
     with_report_site do
       File.write("content/a.md", "A")
