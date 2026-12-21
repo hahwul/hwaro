@@ -882,10 +882,8 @@ module Hwaro::Core::Build::Phases::ParseContent
     # admitted via --include-future / --include-expired keep unpublished=true
     # so sitemap/feeds/search/llms and generated listings can exclude them,
     # mirroring the --drafts contract (preview renders, artifacts don't leak).
-    ctx.pages.each(&.refresh_unpublished!(now))
-    ctx.sections.each(&.refresh_unpublished!(now))
-
     filter = ->(p : Models::Page) do
+      p.refresh_unpublished!(now)
       if p.parse_failed
         failed_count += 1
         true
