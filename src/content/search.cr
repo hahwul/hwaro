@@ -317,9 +317,9 @@ module Hwaro
         ids = by_id.keys.sort!
         root_ids, other_ids = ids.partition { |id| by_id[id][:section] == "" }
         files = shard_file_names(root_ids.concat(other_ids))
+        paths = ids.map { |id| File.join(shards_dir, files[id]) }
         if builder
           builder.reclaim_generated_output_file(shards_dir, output_dir)
-          paths = files.values.map { |name| File.join(shards_dir, name) }
           paths << manifest_file
           builder.reclaim_generated_output_directories(paths, output_dir)
         end
@@ -332,12 +332,12 @@ module Hwaro
             json.field "fields", entry_fields(config)
             json.field "shards" do
               json.array do
-                ids.each do |id|
+                ids.each_with_index do |id, i|
                   key = by_id[id]
                   group = groups[key]
                   name = files[id]
-                  shard_file = File.join(shards_dir, name)
-                  Hwaro::Utils::FileSafe.mkdir_p(File.dirname(shard_file))
+                  shard_file = paths[i]
+                  Hwaro::Utils::FileSafe.mkdir_p(File.dirname(shard_file)) if name.includes?('/')
                   count = 0
                   bytes = 0_i64
                   Hwaro::Utils::FileSafe.atomic_write(shard_file) do |io|
