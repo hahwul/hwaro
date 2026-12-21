@@ -196,6 +196,31 @@ module Hwaro
         {segments, separator_refused || dots_refused || name_refused}
       end
 
+      # Ordinary slugs already contain only nonempty, literal names.
+      # Anything that could require decoding, refusal or collapsing empty
+      # components goes through the same segment policy as other callers.
+      def joined_safe_segments(path : String) : String?
+        if simple_segments?(path)
+          return path.rchop('/')
+        end
+        segments, refused = split_safe_segments(path)
+        segments.join("/") unless refused
+      end
+
+      private def simple_segments?(path : String) : Bool
+        slash = true
+        path.each_byte do |byte|
+          if byte == '/'.ord
+            return false if slash
+            slash = true
+          else
+            return false unless byte.unsafe_chr.ascii_alphanumeric? || byte == '-'.ord || byte == '_'.ord
+            slash = false
+          end
+        end
+        true
+      end
+
       private def collect_safe_segments(parts : Array(String)) : {Array(String), Bool}
         # Both the split and decoded arrays belong to split_safe_segments.
         # Compact them in place without changing the refusal decision.

@@ -2,6 +2,17 @@ require "../../spec_helper"
 require "../../../src/utils/path_utils"
 
 describe Hwaro::Utils::PathUtils do
+  describe ".joined_safe_segments" do
+    it "matches the segment policy for simple, encoded and ambiguous paths" do
+      ["", "/", "post", "a/b_1-2/", "/a//b", "a/..", "a/. ./b", "한글/b",
+       "post.md", "a%20b", "a/%252e%252e/b", "a%2Fb", "a\\b", "a\0b"].each do |path|
+        parts, refused = Hwaro::Utils::PathUtils.split_safe_segments(path)
+        expected = refused ? nil : parts.join("/")
+        Hwaro::Utils::PathUtils.joined_safe_segments(path).should eq(expected)
+      end
+    end
+  end
+
   describe ".chomp_separator" do
     it "drops trailing separators but keeps a filesystem root" do
       Hwaro::Utils::PathUtils.chomp_separator("/srv/site/").should eq("/srv/site")
