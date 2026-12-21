@@ -130,7 +130,7 @@ module Hwaro::Core::Build::Phases::Render
     return [] of String unless blob.includes?("get_page")
     targets = [] of String
     blob.scan(GET_PAGE_LITERAL_RE) { |m| targets << (m[1]? || m[2]? || "") }
-    targets.uniq!.sort!
+    targets.size > 1 ? targets.uniq!.sort! : targets
   end
 
   # Template reads of a page's RELATIONS — values `build_template_variables`
@@ -962,13 +962,14 @@ module Hwaro::Core::Build::Phases::Render
   # page also re-renders once the missing target appears).
   protected def page_relations_hash(page : Models::Page, templates : Hash(String, String), site : Models::Site, link_targets : Hash(String, Models::Page)) : String
     rel = page_template_scan(page, templates, site).relations
-    links = internal_link_targets(page)
+    texts = page_scan_texts(page)
+    links = internal_link_targets(page, texts)
     # An older version's canonical names its latest counterpart (or itself
     # when there is none), whatever the template reads.
     latest = page.version.try { |v| v.latest ? nil : page.version_links.find(&.latest) }
     backlinks = rel.backlinks && site.config.backlinks
-    wikilinks = wikilink_resolutions(page)
-    prefixed = base_path_link_decisions(page, site, link_targets)
+    wikilinks = wikilink_resolutions(page, texts)
+    prefixed = base_path_link_decisions(texts, site, link_targets)
     parent = rel.section_meta && !page.is_a?(Models::Section) && !page.section.empty? ? site.section_for(page.section, page.language) : nil
     return "" if !rel.reads_any? && links.empty? && !backlinks && wikilinks.empty? && prefixed.empty? && latest.nil? && parent.nil?
 
@@ -1134,12 +1135,12 @@ module Hwaro::Core::Build::Phases::Render
   # page or file appears at or leaves either reading. Empty unless a route
   # lives under the base path (pass_link_routes), so other sites keep
   # their hashes. A path a shortcode template spells out is not seen.
-  private def base_path_link_decisions(page : Models::Page, site : Models::Site, link_targets : Hash(String, Models::Page)) : Array(String)
+  private def base_path_link_decisions(texts : Array(String), site : Models::Site, link_targets : Hash(String, Models::Page)) : Array(String)
     return [] of String unless route = pass_link_routes(site, link_targets)
     base_path = site.config.base_path
     prefix = "#{base_path}/"
     found = Set(String).new
-    page_scan_texts(page).each do |text|
+    texts.each do |text|
       next unless Utils::ByteScan.includes?(text, prefix)
       text.scan(/(?<![\w.\/-])#{Regex.escape(prefix)}[^\s"'<>()\[\]]*/) do |m|
         key = Content::Processors::InternalLinkResolver.route_key(m[0])
@@ -1152,16 +1153,15 @@ module Hwaro::Core::Build::Phases::Render
 
   # The `@/` link targets in a page's content (included text counted),
   # sorted and unique.
-  private def internal_link_targets(page : Models::Page) : Array(String)
+  private def internal_link_targets(page : Models::Page, texts : Array(String)) : Array(String)
     targets = [] of String
-    texts = page_scan_texts(page)
     # `redirect_to = "@/…"` resolves like a body link (generate_redirect_page).
-    page.redirect_to.try { |r| texts << r }
+    page.redirect_to.try { |r| texts = texts + [r] }
     texts.each do |text|
       next unless Utils::ByteScan.includes?(text, "@/")
       text.scan(INTERNAL_LINK_TARGET_RE) { |m| targets << (m[1]? || m[2]) }
     end
-    targets.uniq!.sort!
+    targets.size > 1 ? targets.uniq!.sort! : targets
   end
 
   private def fp_backlinks(digest : ::Digest, page : Models::Page, fields : Builder::ListingPageFields) : Nil
@@ -1173,10 +1173,10 @@ module Hwaro::Core::Build::Phases::Render
   # (raw, and include-expanded, so a transcluded note's links count too):
   # the linked page's path and URL, or an embed's file URL. Empty unless
   # `[markdown] wikilinks`.
-  private def wikilink_resolutions(page : Models::Page) : Array(String)
+  private def wikilink_resolutions(page : Models::Page, texts : Array(String)) : Array(String)
     return [] of String unless index = @wikilink_index
     values = Set(String).new
-    page_scan_texts(page).each do |text|
+    texts.each do |text|
       Content::Processors::Wikilinks.each_link(text, math: site_math?) do |link|
         next unless link.is_a?(Content::Processors::Wikilinks::Link)
         next if link.target.empty?
