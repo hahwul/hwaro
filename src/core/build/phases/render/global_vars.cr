@@ -274,20 +274,20 @@ module Hwaro::Core::Build::Phases::Render
           end
         end
         term_obj = {
-          "name"  => Crinja::Value.new(term),
-          "slug"  => Crinja::Value.new(slug),
-          "pages" => Crinja::Value.new(term_pages_array),
-          "count" => Crinja::Value.new(term_pages.size),
+          Crinja::Value.new("name")  => Crinja::Value.new(term),
+          Crinja::Value.new("slug")  => Crinja::Value.new(slug),
+          Crinja::Value.new("pages") => Crinja::Value.new(term_pages_array),
+          Crinja::Value.new("count") => Crinja::Value.new(term_pages.size),
         }
         if has_root && !term_meta.empty? && (meta = term_meta["/#{name}/#{slug}/"]?)
-          term_obj["title"] = Crinja::Value.new(meta.untitled? ? term : meta.title)
-          term_obj["description"] = Crinja::Value.new(meta.description || "")
+          term_obj[Crinja::Value.new("title")] = Crinja::Value.new(meta.untitled? ? term : meta.title)
+          term_obj[Crinja::Value.new("description")] = Crinja::Value.new(meta.description || "")
         end
         Crinja::Value.new(term_obj)
       end
       taxonomies_hash[name] = Crinja::Value.new({
-        "name"  => Crinja::Value.new(name),
-        "items" => Crinja::Value.new(terms_array),
+        Crinja::Value.new("name")  => Crinja::Value.new(name),
+        Crinja::Value.new("items") => Crinja::Value.new(terms_array),
       })
       taxonomy_slugs[name] = Crinja::Value.new(term_slug_values)
     end
