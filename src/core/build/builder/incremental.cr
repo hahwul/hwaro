@@ -989,8 +989,13 @@ module Hwaro
             # Re-read, re-parse front-matter and recalculate URL
             parse_single_page(page)
             page.generate_permalink(config.base_url)
-            # Content (shortcode usage) or front-matter template may have changed
-            @page_template_hash_mutex.synchronize { @page_template_hash_memo.delete(page.path) }
+            # A page that lost its last include or shortcode skips the
+            # corresponding scan, so a cache miss won't replace its old body.
+            @include_sources_mutex.synchronize { @expanded_raw_memo.delete(page.path) }
+            @page_template_hash_mutex.synchronize do
+              @page_template_hash_memo.delete(page.path)
+              @page_shortcodes_memo.delete(page.path)
+            end
 
             # A changed [cascade] affects descendant pages that are NOT in the
             # changed set — incremental bookkeeping can't reach them, so

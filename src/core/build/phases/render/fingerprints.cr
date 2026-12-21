@@ -300,13 +300,13 @@ module Hwaro::Core::Build::Phases::Render
     return NO_SHORTCODE_TEMPLATES unless texts.any? { |text| deps.possible_shortcode?(text) }
     key = texts.last
     @page_template_hash_mutex.synchronize do
-      if (memo = @page_shortcodes_memo[page.path]?) && memo[0].same?(key) && memo[1].same?(deps)
-        return memo[2]
+      if (memo = @page_shortcodes_memo[page.path]?) && memo[0].same?(key)
+        return memo[1]
       end
     end
     used = Set(String).new
     texts.each { |text| deps.shortcodes_used_in(text, used) }
-    @page_template_hash_mutex.synchronize { @page_shortcodes_memo[page.path] = {key, deps, used} }
+    @page_template_hash_mutex.synchronize { @page_shortcodes_memo[page.path] = {key, used} }
     used
   end
 

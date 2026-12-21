@@ -55,7 +55,8 @@ module Hwaro::Core::Build::Phases::Render
       # known to contain no shortcode tokens (precomputed in load_templates)
       # skip the scan entirely; unknown sources are processed as before.
       source_hash = @template_source_hashes[template.object_id]?.try(&.[1]) || template.hash
-      processed_template = if @template_shortcode_scan[source_hash]? == false
+      static_source = @template_shortcode_scan[source_hash]? == false
+      processed_template = if static_source
                              template
                            else
                              # Hide the constructs Crinja owns (raw blocks, macro
@@ -68,18 +69,18 @@ module Hwaro::Core::Build::Phases::Render
                              unmask_template_literals(expanded, literals)
                            end
 
-      # Cache compiled Crinja templates by content hash.
-      # Most pages share the same base template string, so this avoids
-      # re-parsing the template AST on every page render.
-      #
-      # Fold the render's effective escaping into the key, so the same source
-      # rendered for an HTML file and for a text output keeps two compiled
-      # templates (render-time memos hang off the compiled nodes). A no-op
-      # with the switch off (never escapes), so OFF-mode keys — and the
-      # cache's behaviour — are unchanged.
-      cache_key = processed_template.same?(template) ? source_hash : processed_template.hash
+      # One slot per original layout and escape mode. A shortcode can
+      # expand to different markup on every page or serve edit. Keying by
+      # that expansion retained an AST for every version of the page.
+      cache_key = source_hash
       cache_key ^= AUTOESCAPE_CACHE_SALT if !text_output && Crinja::Markup.switch?(env)
-      crinja_template = if cached = cache[cache_key]?
+      cached = cache[cache_key]?
+      if cached && !static_source
+        # Compare what Crinja actually parsed (see crinja_test_argument_fix).
+        source = env.config.keep_trailing_newline ? processed_template : processed_template.chomp
+        cached = nil unless cached.source == source
+      end
+      crinja_template = if cached
                           @cache_manager.record_hit("compiled_templates")
                           cached
                         else

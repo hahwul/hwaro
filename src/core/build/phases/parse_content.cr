@@ -501,6 +501,12 @@ module Hwaro::Core::Build::Phases::ParseContent
   # Rebuild the `[[wikilink]]` lookup over `pages` (the published set).
   # Called wherever that set may have changed before content renders.
   private def refresh_wikilink_index(pages : Array(Models::Page), site : Models::Site) : Nil
+    # A per-entry index reference pins an entire previous page lookup
+    # for each expansion a partial rebuild never revisits. Retire the
+    # expansions together before any worker reads the new index.
+    if @wikilink_index || site.config.markdown.wikilinks
+      @include_sources_mutex.synchronize { @expanded_raw_memo.clear }
+    end
     unless site.config.markdown.wikilinks
       @wikilink_index = nil
       return
@@ -680,11 +686,11 @@ module Hwaro::Core::Build::Phases::ParseContent
     end
     @include_sources_mutex.synchronize do
       memo = @expanded_raw_memo[page.path]?
-      return memo[2] if memo && memo[0].same?(raw) && memo[1] == index
+      return memo[1] if memo && memo[0].same?(raw)
     end
     expanded = expand_includes(raw, page, site)
     warn_duplicate_labels(page, expanded) unless expanded == raw
-    @include_sources_mutex.synchronize { @expanded_raw_memo[page.path] = {raw, index, expanded} }
+    @include_sources_mutex.synchronize { @expanded_raw_memo[page.path] = {raw, expanded} }
     expanded
   end
 
