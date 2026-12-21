@@ -147,7 +147,8 @@ module Hwaro
               # entry (see `html_comment_spans`).
               next if in_comment?(comment_spans, match.byte_begin(0))
 
-              attrs = match[3]? || ""
+              # Group 1 ends immediately before the attributes, if any.
+              attrs = result.byte_at(match.byte_end(1)) == '>'.ord ? "" : match[3]
 
               # Use existing id or generate one
               existing_id = if !attrs.empty? && (id_match = attrs.match(ID_ATTR_REGEX))
