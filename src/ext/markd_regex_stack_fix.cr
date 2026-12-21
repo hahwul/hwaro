@@ -530,7 +530,17 @@ module Markd
       @text = value
     end
 
-    # Append to `text` without copying it (see above).
+    # A single line needs no expandable buffer. Promote to IO::Memory
+    # on continuation, preserving the first newline for setext and refs.
+    def hwaro_append_line(line : String) : Nil
+      if @text.empty? && !@hwaro_buffer
+        @text = line + "\n"
+      else
+        hwaro_append(line)
+        hwaro_append("\n")
+      end
+    end
+
     def hwaro_append(piece : String) : Nil
       buffer = @hwaro_buffer ||= IO::Memory.new.tap { |io| io << @text }
       buffer << piece
@@ -547,8 +557,7 @@ module Markd
         tip.hwaro_append(" " * chars_to_tab)
       end
 
-      tip.hwaro_append(@line[@offset..-1])
-      tip.hwaro_append("\n")
+      tip.hwaro_append_line(@line[@offset..-1])
 
       nil
     end
