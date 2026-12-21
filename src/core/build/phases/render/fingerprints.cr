@@ -303,7 +303,7 @@ module Hwaro::Core::Build::Phases::Render
       end
     end
     used = Set(String).new
-    texts.each { |text| used.concat(deps.shortcodes_used_in(text)) }
+    texts.each { |text| deps.shortcodes_used_in(text, used) }
     @page_template_hash_mutex.synchronize { @page_shortcodes_memo[page.path] = {key, deps, used} }
     used
   end

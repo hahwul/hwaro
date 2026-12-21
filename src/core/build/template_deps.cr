@@ -16,6 +16,7 @@
 # behavior.
 
 require "digest/md5"
+require "../../utils/byte_scan"
 require "set"
 
 module Hwaro
@@ -136,16 +137,15 @@ module Hwaro
             end
             # Templates can invoke shortcodes too (process_shortcodes_in_text
             # runs over template bodies before compilation).
-            @shortcode_names.each do |shortcode|
-              deps << "shortcodes/#{shortcode}" if source.matches?(@shortcode_usage_patterns[shortcode])
-            end
+            shortcodes_used_in(source, deps)
             @direct[name] = deps
           end
         end
 
         # Templates the page's content references via shortcode calls.
-        def shortcodes_used_in(text : String) : Set(String)
-          used = Set(String).new
+        def shortcodes_used_in(text : String, used : Set(String) = Set(String).new) : Set(String)
+          return used if @shortcode_names.empty?
+          return used unless text.includes?('(') || Utils::ByteScan.includes?(text, "{%")
           @shortcode_names.each do |name|
             used << "shortcodes/#{name}" if text.matches?(@shortcode_usage_patterns[name])
           end
