@@ -152,10 +152,10 @@ module Hwaro
             when "output_sizes"
               pull.read_array { output_sizes << pull.read_int }
             when "output_paths"
-              output_paths = [] of String
+              output_paths.clear
               pull.read_array { output_paths << pull.read_string }
             when "derived_paths"
-              derived_paths = [] of String
+              derived_paths.clear
               pull.read_array { derived_paths << pull.read_string }
             else pull.skip
             end
@@ -396,8 +396,8 @@ module Hwaro
         # `entry` (a struct copy) with every output path it records mapped.
         private def map_output_paths(entry : CacheEntry, & : String -> String) : CacheEntry
           entry.output_path = yield entry.output_path
-          entry.output_paths = entry.output_paths.map { |path| yield path }
-          entry.derived_paths = entry.derived_paths.map { |path| yield path }
+          entry.output_paths = entry.output_paths.map { |path| yield path } unless entry.output_paths.empty?
+          entry.derived_paths = entry.derived_paths.map { |path| yield path } unless entry.derived_paths.empty?
           entry
         end
 
@@ -644,27 +644,9 @@ module Hwaro
         # forces a rebuild just like a deleted `index.html` does.
         def changed?(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, extra_outputs : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", relations_hash : String = "", *, source_digest : String? = nil) : Bool
           return true unless @enabled
-          return true unless File.exists?(file_path)
 
           entry, pending = @mutex.synchronize { {@entries[file_path]?, @rendered_paths.includes?(file_path)} }
           return true unless entry
-
-          # Use the same stat that detects missing files to catch truncation.
-          # Legacy entries have no sizes and re-render once. Compare against
-          # this checkout's paths, since the cache can move with the project.
-          sizes = entry.output_sizes
-          # Source-only lookups have no output to verify, even for a
-          # legacy entry with no size metadata.
-          unless pending || (output_path.empty? && extra_outputs.empty? && entry.derived_paths.empty?)
-            return true if sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
-          end
-          return true unless output_path.empty? || output_matches?(output_path, sizes[0]?)
-          extra_outputs.each_with_index do |path, i|
-            return true unless output_matches?(path, sizes[i + 1]?)
-          end
-          entry.derived_paths.each_with_index do |path, i|
-            return true unless output_matches?(path, sizes[1 + entry.output_paths.size + i]?)
-          end
 
           # A parent section's [cascade] changed what this page inherits —
           # the source file is unchanged but the rendered output isn't.
@@ -691,10 +673,28 @@ module Hwaro
             return true
           end
 
+          # Use the same stat that detects missing files to catch truncation.
+          # Legacy entries have no sizes and re-render once. Compare against
+          # this checkout's paths, since the cache can move with the project.
+          sizes = entry.output_sizes
+          # Source-only lookups have no output to verify, even for a
+          # legacy entry with no size metadata.
+          unless pending || (output_path.empty? && extra_outputs.empty? && entry.derived_paths.empty?)
+            return true if sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
+          end
+          return true unless output_path.empty? || output_matches?(output_path, sizes[0]?)
+          extra_outputs.each_with_index do |path, i|
+            return true unless output_matches?(path, sizes[i + 1]?)
+          end
+          entry.derived_paths.each_with_index do |path, i|
+            return true unless output_matches?(path, sizes[1 + entry.output_paths.size + i]?)
+          end
+
           # Fast path: check modification time first
           begin
             now = Time.utc.to_unix_ms
-            info = File.info(file_path)
+            # The same stat detects a deleted source or dangling link.
+            return true unless info = File.info?(file_path)
             current_mtime = info.modification_time.to_unix_ms
             if source_digest || current_mtime != entry.mtime || (entry.size >= 0 && info.size != entry.size)
               current_hash = source_digest || compute_file_hash(file_path)
@@ -921,18 +921,23 @@ module Hwaro
 
           @mutex.synchronize do
             if previous = @entries[file_path]?
-              fresh = output_paths.dup.concat(derived_paths) << output_path
-              (previous.output_paths + previous.derived_paths).each do |old_path|
-                @orphaned_outputs << old_path unless old_path.empty? || fresh.includes?(old_path)
+              # Most pages only own their primary output. Avoid copying
+              # both sets of paths while the other workers wait.
+              {previous.output_paths, previous.derived_paths}.each do |paths|
+                paths.each { |old| retire_output(old, output_path, output_paths, derived_paths) }
               end
-              unless previous.output_path.empty? || fresh.includes?(previous.output_path)
-                @orphaned_outputs << previous.output_path
-              end
+              retire_output(previous.output_path, output_path, output_paths, derived_paths)
             end
             @entries[file_path] = entry
             @rendered_paths << file_path
             @dirty = true
           end
+        end
+
+        # Caller holds @mutex. A file can change roles between renders.
+        private def retire_output(old : String, primary : String, outputs : Array(String), derived : Array(String)) : Nil
+          return if old.empty? || old == primary || outputs.includes?(old) || derived.includes?(old)
+          @orphaned_outputs << old
         end
 
         # Remove entry from cache
@@ -1102,6 +1107,7 @@ module Hwaro
             data = CacheData.from_json(content)
             @metadata = data.metadata
             @copies_to_verify = @metadata.racy_copies.to_set
+            @entries = Hash(String, CacheEntry).new(initial_capacity: data.entries.size) if @entries.empty?
             data.entries.each { |e| @entries[e.path] = reanchored(e) }
             @loaded = true
             reason = if foreign_outputs?

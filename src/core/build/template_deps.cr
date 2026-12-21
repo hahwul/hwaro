@@ -195,9 +195,12 @@ module Hwaro
         # lifetime, which is exactly one template (re)load — invalidation
         # is automatic.
         def closure_hash(entry_template : String, shortcode_templates : Set(String) = Set(String).new) : String
-          memo_key = String.build do |io|
-            io << entry_template
-            shortcode_templates.to_a.sort!.each { |sc| io << '|' << sc }
+          memo_key = entry_template
+          unless shortcode_templates.empty?
+            memo_key = String.build do |io|
+              io << entry_template
+              shortcode_templates.to_a.sort!.each { |sc| io << '|' << sc }
+            end
           end
 
           @lazy_mutex.synchronize do

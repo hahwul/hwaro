@@ -204,11 +204,12 @@ module Hwaro::Core::Build::Phases::Render
   # Scanning the entry template alone missed both. Memoized by those roots.
   protected def page_template_scan(page : Models::Page, templates : Hash(String, String), site : Models::Site) : PageTemplateScan
     roots = [determine_template(page, templates, site)]
-    page_shortcode_templates(page).to_a.sort!.each { |sc| roots << sc }
+    shortcodes = page_shortcode_templates(page)
+    roots.concat(shortcodes.to_a.sort!) unless shortcodes.empty?
     effective_output_formats(page, site.config).each do |fmt|
       roots << determine_format_template(page, fmt, templates, site)
     end
-    key = roots.join('|')
+    key = roots.size == 1 ? roots.first : roots.join('|')
 
     @page_template_scan_mutex.synchronize do
       unless @page_template_scan_memo_key.same?(templates)
@@ -285,12 +286,15 @@ module Hwaro::Core::Build::Phases::Render
     false
   end
 
+  # Shared only by read-only consumers of page_shortcode_templates.
+  private NO_SHORTCODE_TEMPLATES = Set(String).new
+
   # Shortcode templates (`shortcodes/<name>`) the page's content calls,
   # included text counted (`page_scan_texts`). Empty without a dependency
   # graph — the closure scan then reads every template anyway.
   private def page_shortcode_templates(page : Models::Page) : Set(String)
     deps = @template_deps
-    return Set(String).new unless deps
+    return NO_SHORTCODE_TEMPLATES if deps.nil? || deps.shortcode_names.empty?
     texts = page_scan_texts(page)
     key = texts.last
     @page_template_hash_mutex.synchronize do
@@ -310,11 +314,13 @@ module Hwaro::Core::Build::Phases::Render
     # `@/` link targets resolve against every page and section, exactly as
     # the render's InternalLinkResolver pass does.
     link_targets = build_pages_by_path(site)
-    clear_filter_relations_hashes
+    # Filtering is sequential. Publish its comparison snapshot to the
+    # render workers once the full pass has succeeded.
+    relations = Hash(String, String).new(initial_capacity: pages.size)
     # Resolved once for the static-collision gate below; nil (the common warm
     # build, where no static file changed) skips the gate entirely.
     static_cwd = static_copies_recorded? ? Dir.current : nil
-    pages.select do |page|
+    changed = pages.select do |page|
       # A synthesized page has no source file to fingerprint and records no
       # cache entry (see record_page_cache_entry) — it is always dirty, so
       # skip computing its template/asset hashes just to find that out.
@@ -323,7 +329,8 @@ module Hwaro::Core::Build::Phases::Render
       fmt_paths = format_output_paths(page, output_dir, effective_output_formats(page, site.config))
       # Taken for every page, including the ones a gate below re-renders
       # regardless, so each recorded entry carries the comparison-time value.
-      relations_hash = filter_relations_hash(page, templates, site, link_targets)
+      relations_hash = page_relations_hash(page, templates, site, link_targets)
+      relations[page.path] = relations_hash
       # The static copy in the Initialize phase wrote a file this page owns (a
       # `static/` path that collides with the page's URL). A cold build lets
       # the render overwrite it; skipping the page here left the static bytes
@@ -359,6 +366,8 @@ module Hwaro::Core::Build::Phases::Render
       section_dep = sdep || page.is_a?(Models::Section)
       (page_dep && page_set_changed) || (section_dep && section_set_changed)
     end
+    @page_template_hash_mutex.synchronize { @filter_relations_hashes = relations }
+    changed
   end
 
   # Re-render when an alias gains or loses its output. A URL can move from
@@ -622,7 +631,7 @@ module Hwaro::Core::Build::Phases::Render
     fp_value(digest, p.series || "")
     fp_list(digest, p.authors)
     fp_list(digest, p.tags)
-    fp_list(digest, p.assets.sort)
+    fp_list(digest, p.assets.size < 2 ? p.assets : p.assets.sort)
     # Listings can read `p.git.*` directly (not only the `updated` it feeds),
     # so a new commit must move the set fingerprint; folded only when
     # present so disabled sites keep their pre-feature digest.
@@ -718,7 +727,7 @@ module Hwaro::Core::Build::Phases::Render
         fp_value(digest, s.redirect_to || "")
       end
       fp_value(digest, s.paginate.try(&.to_s) || "-")
-      fp_list(digest, s.assets.sort)
+      fp_list(digest, s.assets.size < 2 ? s.assets : s.assets.sort)
       fp_menus(digest, s.menus)
       # Folded only when set, so sites without keys keep their digest.
       s.translation_key.try { |key| fp_value(digest, "k:#{key}") }
@@ -799,6 +808,7 @@ module Hwaro::Core::Build::Phases::Render
   # Size-prefixed, element-length-prefixed list fold: `["a,b"]` and
   # `["a", "b"]` must digest differently.
   private def fp_list(digest : ::Digest, values : Array(String)) : Nil
+    return fp_value(digest, "a0") if values.empty?
     Utils::DigestUtils.update_length_prefixed(digest, "a#{values.size}")
     values.each { |v| Utils::DigestUtils.update_length_prefixed(digest, v) }
   end
@@ -807,6 +817,7 @@ module Hwaro::Core::Build::Phases::Render
   # change (including a page newly gaining/losing a registration) must bust
   # the cache for pages whose template calls `get_menu` / `site.menus`.
   private def fp_menus(digest : ::Digest, menus : Hash(String, Models::MenuRegistration)) : Nil
+    return fp_value(digest, "m0") if menus.empty?
     Utils::DigestUtils.update_length_prefixed(digest, "m#{menus.size}")
     menus.keys.sort!.each do |k|
       reg = menus[k]
@@ -922,15 +933,6 @@ module Hwaro::Core::Build::Phases::Render
       @page_derived_mutex.synchronize { @rendered_derived_outputs[page.path] ||= previous } unless previous.empty?
     end
     cache.update(source_path, output_path, page.cascade_fingerprint, page_template_hash(page, templates, site), output_paths: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), derived_paths: derived, relations_hash: relations_hash, source_read: page.source_read)
-  end
-
-  # `page_relations_hash` as of the cache comparison, remembered so the
-  # entry recorded after the render stores the same value the next build's
-  # comparison computes (see @filter_relations_hashes).
-  private def filter_relations_hash(page : Models::Page, templates : Hash(String, String), site : Models::Site, link_targets : Hash(String, Models::Page)) : String
-    hash = page_relations_hash(page, templates, site, link_targets)
-    @page_template_hash_mutex.synchronize { @filter_relations_hashes[page.path] = hash }
-    hash
   end
 
   # Drop the hashes of pages the render skipped, so a later serve rebuild

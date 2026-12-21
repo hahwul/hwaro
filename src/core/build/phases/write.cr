@@ -546,7 +546,11 @@ module Hwaro::Core::Build::Phases::Write
     end
 
     content = privacy_rewrite(content, page.path)
-    ensure_dir(Path[output_path].dirname.to_s)
+    # Each winning page owns one index.html. Its directory is normally
+    # unique, so bypass both memo locks on fresh non-serve builds. The
+    # mkdir helper still tolerates an existing or concurrently created dir.
+    dir = Path[output_path].dirname.to_s
+    @output_tree_fresh ? mkdir_output(dir) : ensure_dir(dir)
     publish_output(output_path, content)
     record_html_stats(content, output_path)
     note_published_page

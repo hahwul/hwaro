@@ -37,12 +37,23 @@ module Hwaro::Core::Build::Phases::ReadContent
     # Keyed by the NFC spelling, so an NFD-stored tree reads (and lists) in
     # the order an NFC one does; raw bytes only order two spellings of one
     # name.
-    content_paths = Dir.glob("content/**/*").sort_by! { |path| {Utils::PathUtils.nfc(path), path} }
+    content_paths = Dir.glob("content/**/*")
+    if content_paths.all?(&.ascii_only?)
+      content_paths.sort!
+    else
+      content_paths.sort_by! { |path| {Utils::PathUtils.nfc(path), path} }
+    end
     Utils::DeniedDirs.warn("content")
     content_paths.each do |file_path|
       # `[content] ignore` first: a matched path is invisible to the build —
       # no page, section, raw file, and no symlink warning either.
-      relative_path = Path[file_path].relative_to("content").to_s
+      # This glob always starts at the literal content directory. Keep
+      # Windows path construction for native separators.
+      relative_path = {% if flag?(:windows) %}
+                        Path[file_path].relative_to("content").to_s
+                      {% else %}
+                        file_path.lchop("content/")
+                      {% end %}
       next if config && config.content_files.ignored?(relative_path)
 
       # lstat, not `File.directory?`: that follows symlinks, and following a
@@ -53,7 +64,8 @@ module Hwaro::Core::Build::Phases::ReadContent
       lstat = File.info?(file_path, follow_symlinks: false)
       next if lstat.nil? || lstat.directory?
       # An interrupted atomic write's leftover, never content.
-      next if Utils::FileSafe.temp_name?(File.basename(file_path))
+      basename = File.basename(file_path)
+      next if Utils::FileSafe.temp_name?(basename)
 
       if lstat.symlink?
         # A content symlink whose target lives outside the project would
@@ -90,16 +102,16 @@ module Hwaro::Core::Build::Phases::ReadContent
       # dropped above.
       next unless target.file?
 
-      ext = Path[file_path].extension.downcase
+      written_ext = Path[file_path].extension
+      ext = written_ext.downcase
 
       if PAGE_EXTENSIONS.includes?(ext)
         # Process markdown file
-        basename = Path[relative_path].basename
         # The extension is matched case-insensitively here, but `_index`,
         # `index` bundles and `.<lang>` suffixes (and dozens of consumers
         # comparing against `_index.md`) only know the lowercase spelling, so
         # `_index.MD` quietly became an ordinary page with no section list.
-        if (written_ext = Path[file_path].extension) != ext
+        if written_ext != ext
           Logger.warn "content/#{relative_path}: page extension #{written_ext.inspect} is not lowercase — it builds as an ordinary page, never as a section index (_index), bundle (index) or translation (.<lang>). Rename it to #{ext.inspect}."
         end
         language = extract_language_from_filename(basename, config, ext)
@@ -125,19 +137,13 @@ module Hwaro::Core::Build::Phases::ReadContent
           ctx.pages << page
         end
 
-        path_parts = Path[relative_path].parts
-        if is_section_index
-          page.section = path_parts.size > 1 ? path_parts[0..-2].join("/") : ""
-        elsif is_index
-          page.section = path_parts.size > 2 ? path_parts[0..-3].join("/") : ""
-        else
-          page.section = path_parts.size > 1 ? path_parts[0..-2].join("/") : ""
-        end
+        # Glob results have no dot segments. Only bundle indexes move up
+        # an extra level for section membership.
+        directory = Path[relative_path].to_posix.to_s.rpartition('/')[0]
+        page.section = is_index && !is_section_index ? directory.rpartition('/')[0] : directory
         page.is_index = is_index
         # The root directory is never a bundle (Page#collect_assets).
-        if is_index && path_parts.size > 1
-          @content_index_dirs << path_parts[0..-2].join("/")
-        end
+        @content_index_dirs << directory if is_index && !directory.empty?
         # Default-language content carries `nil` whether or not the file
         # spells the suffix out (`about.md` vs `about.en.md`): section
         # listings, per-language feeds and lookups compare `language`

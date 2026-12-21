@@ -1047,7 +1047,11 @@ module Hwaro::Core::Build::Phases::ParseContent
         return
       end
 
-      raw_content = File.read(source_path)
+      # Reuse the pre-read size as a capacity hint instead of asking the
+      # open file for its size again. Always read to EOF if a save raced us.
+      raw_content = File.open(source_path) do |file|
+        String.build(info.size > 0 ? info.size.to_i : 256) { |io| IO.copy(file, io) }
+      end
       mtime_ms = info.modification_time.to_unix_ms
       # Must equal Cache#compute_file_hash of the same bytes.
       digest = Digest::MD5.hexdigest(raw_content) if linked || !Cache.stable_mtime?(mtime_ms, now_ms)
