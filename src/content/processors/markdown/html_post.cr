@@ -148,9 +148,6 @@ module Hwaro
               next if in_comment?(comment_spans, match.byte_begin(0))
 
               attrs = match[3]? || ""
-              inner_html = match[4]
-
-              title = heading_text(inner_html, heading_labels)
 
               # Use existing id or generate one
               existing_id = if !attrs.empty? && (id_match = attrs.match(ID_ATTR_REGEX))
@@ -161,6 +158,8 @@ module Hwaro
               # (generate_toc_html and Crinja with autoescape off)
               # interpolate it into HTML verbatim; slugify/unescape happen
               # inside HeadingIds.assign.
+              inner_html = match[4] if stack || !existing_id
+              title = inner_html ? heading_text(inner_html, heading_labels) : ""
               id = HeadingIds.assign(title, existing_id, used_ids, id_counters)
 
               if stack
@@ -172,7 +171,7 @@ module Hwaro
                 toc_item = Models::TocHeader.new(
                   level: level,
                   id: id,
-                  title: toc_title(inner_html, emoji, title),
+                  title: toc_title(inner_html || match[4], emoji, title),
                   permalink: permalink
                 )
 
@@ -200,7 +199,7 @@ module Hwaro
               else
                 io << attrs << %( id=") << id << '"'
               end
-              io << '>' << inner_html << "</"
+              io << '>' << (inner_html || match[4]) << "</"
               io.write(result.to_slice[match.byte_begin(1)...match.byte_end(1)])
               io << '>'
               copied = match.byte_end(0)
