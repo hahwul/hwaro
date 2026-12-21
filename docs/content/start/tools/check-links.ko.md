@@ -154,6 +154,8 @@ hwaro tool check-links --internal-only --compare-headings previous/public --json
 
 이전 디렉터리와 현재 `[build] output_dir`(기본값 `public`)에 같은 상대 경로로 존재하는 HTML 파일을 검사합니다. 이전 `h1`~`h6`의 ID가 현재 파일의 어떤 `id`나 `<a name>`으로도 남아 있지 않으면 경고합니다. 제목이 바뀌었더라도 `## Custom domains {#custom-domain}`처럼 이전 ID를 유지할 수 있습니다. 페이지 삭제는 `hwaro tool urls --diff`로 확인하세요.
 
+두 파일의 내용이 바이트 단위로 같으면 `compared_files`에 포함하고 제목 비교용 HTML 파싱을 생략합니다.
+
 JSON에 `compared_files`와 `removed_headings`(`file`, `id` 목록)가 추가됩니다. 사라진 앵커로 CI를 실패시키려면 `--fail-on-removed-headings`를 추가합니다. 일반 링크 오류는 계속 실패합니다. `--skip-anchors` 및 `--external-only`와 함께 사용할 수 없습니다.
 
 ## 링크 유형

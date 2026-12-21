@@ -78,6 +78,22 @@ describe "diagnostic reports" do
     end
   end
 
+  it "counts unchanged HTML and checks same-size edits even with matching timestamps" do
+    with_report_site do
+      %w[old public].each do |dir|
+        Dir.mkdir(dir)
+        File.write("#{dir}/same.html", %(<h2 id="same">Unchanged</h2>))
+        File.write("#{dir}/empty.html", "")
+        id = dir == "old" ? "before" : "after1"
+        File.write("#{dir}/edit.html", %(<h2 id="#{id}">Title</h2>))
+        File.touch("#{dir}/edit.html", Time.unix(1_700_000_000))
+      end
+      report = JSON.parse(run_report(%w[tool check-links --internal-only --compare-headings old --json]))
+      report["compared_files"].as_i.should eq(3)
+      report["removed_headings"].as_a.map(&.["id"].as_s).should eq(["before"])
+    end
+  end
+
   it "discards previous pairs and review markers when a doctor collector is reused" do
     with_report_site do
       File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }

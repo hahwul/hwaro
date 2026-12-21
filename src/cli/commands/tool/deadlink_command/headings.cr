@@ -28,9 +28,14 @@ module Hwaro
             removed = [] of NamedTuple(file: String, id: String)
             common.to_a.sort!.each do |file|
               current.exists?(file, file_only: true) # Include this file in the staleness hint.
-              ids = fragment_targets(File.join(old.base, file), headings_only: true)
+              before = File.join(old.base, file)
+              after = File.join(current.base, file)
+              # Same-size edits and preserved mtimes are common in deployments.
+              # Equal bytes cannot lose an anchor. Still count the shared file.
+              next if File.same_content?(before, after)
+              ids = fragment_targets(before, headings_only: true)
               next if ids.empty?
-              targets = fragment_targets(File.join(current.base, file), headings_only: false)
+              targets = fragment_targets(after, headings_only: false)
               ids.each do |id|
                 next if targets.includes?(id) || targets.includes?(URI.decode(id))
                 removed << {file: file, id: id}
