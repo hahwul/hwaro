@@ -42,7 +42,13 @@ module Hwaro::Core::Build::Phases::ReadContent
     content_paths.each do |file_path|
       # `[content] ignore` first: a matched path is invisible to the build —
       # no page, section, raw file, and no symlink warning either.
-      relative_path = Path[file_path].relative_to("content").to_s
+      # This glob always starts at the literal content directory. Keep
+      # Windows path construction for native separators.
+      relative_path = {% if flag?(:windows) %}
+                        Path[file_path].relative_to("content").to_s
+                      {% else %}
+                        file_path.lchop("content/")
+                      {% end %}
       next if config && config.content_files.ignored?(relative_path)
 
       # lstat, not `File.directory?`: that follows symlinks, and following a
