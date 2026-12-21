@@ -1230,13 +1230,12 @@ module Hwaro::Core::Build::Phases::ParseContent
     error_mutex = Mutex.new
 
     keys = front_matter_keys
-    ParallelHelper.each_concurrently(pages, worker_count) do |page, _worker_id|
+    ParallelHelper.each_indexed(pages, worker_count) do |page, _worker_id, idx|
       parse_single_page(page, keys)
     rescue ex : Hwaro::HwaroError
       # The failing page that comes first in content order, not the first to
       # finish: with several broken files the one reported (and its exit
       # code) must not depend on scheduling.
-      idx = pages.index(&.same?(page)) || Int32::MAX
       error_mutex.synchronize do
         if idx < classified_idx
           classified_idx = idx
