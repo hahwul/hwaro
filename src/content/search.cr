@@ -370,10 +370,14 @@ module Hwaro
         # A surviving id can move to another file when the set of names
         # changes. Prune by the previous manifest's files, even in that case.
         # A build may still publish a static copy at a retired path.
-        current = files.values.to_h { |name| {Utils::PathUtils.output_fold_key(name), name} }
+        return if previous_files.empty?
+        names = files.values
+        retired = previous_files - names
+        return if retired.empty?
+        current = names.to_h { |name| {Utils::PathUtils.output_fold_key(name), name} }
         current[MANIFEST_FILENAME] = MANIFEST_FILENAME
         stale = [] of String
-        (previous_files - files.values).each do |name|
+        retired.each do |name|
           if replacement = current[Utils::PathUtils.output_fold_key(name)]?
             old_info = File.info?(File.join(shards_dir, name))
             new_info = File.info?(File.join(shards_dir, replacement))
