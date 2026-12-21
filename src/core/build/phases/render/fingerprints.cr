@@ -637,10 +637,19 @@ module Hwaro::Core::Build::Phases::Render
     # so a new commit must move the set fingerprint; folded only when
     # present so disabled sites keep their pre-feature digest.
     fp_value(digest, page_git_hash(p)) if p.git
-    fp_value(digest, "t#{p.taxonomies.size}")
-    p.taxonomies.keys.sort!.each do |k|
-      fp_value(digest, k)
-      fp_list(digest, p.taxonomies[k])
+    # An empty or singleton taxonomy table is already in key order.
+    if p.taxonomies.size <= 1
+      fp_value(digest, p.taxonomies.empty? ? "t0" : "t1")
+      p.taxonomies.each do |key, terms|
+        fp_value(digest, key)
+        fp_list(digest, terms)
+      end
+    else
+      fp_value(digest, "t#{p.taxonomies.size}")
+      p.taxonomies.keys.sort!.each do |key|
+        fp_value(digest, key)
+        fp_list(digest, p.taxonomies[key])
+      end
     end
     fp_menus(digest, p.menus)
     # Version membership and resolved switcher links both affect the pages
