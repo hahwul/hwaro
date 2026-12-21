@@ -90,11 +90,11 @@ module Hwaro
           # document opening with one (scalar/sequence YAML, or invalid YAML
           # with no `key:` line) must keep its FULL content — assigning
           # match[2] up front silently dropped the first block.
-          if match = raw_content.match(TOML_FRONT_MATTER_REGEX)
+          if raw_content.starts_with?("+++") && (match = raw_content.match(TOML_FRONT_MATTER_REGEX))
             if result = extract_from_toml(match[1], file_path, declared_keys, raw_content, taxonomy_names)
               markdown_content = match[2]
             end
-          elsif match = raw_content.match(YAML_FRONT_MATTER_REGEX)
+          elsif raw_content.starts_with?("---") && (match = raw_content.match(YAML_FRONT_MATTER_REGEX))
             if result = extract_from_yaml(match[1], file_path, declared_keys, raw_content, taxonomy_names)
               markdown_content = match[2]
             elsif yaml_empty_front_matter?(match[1])
@@ -102,7 +102,7 @@ module Hwaro
               # strip the fences and fall through to defaults.
               markdown_content = match[2]
             end
-          elsif !file_path.empty? && raw_content.matches?(/\A\+\+\+[ \t]*\r?\n/)
+          elsif !file_path.empty? && raw_content.starts_with?("+++") && raw_content.matches?(/\A\+\+\+[ \t]*\r?\n/)
             # An opening `+++` with no closing fence: the whole file (fence
             # and keys included) would be published as body text, title
             # "Untitled", with no hint why.
