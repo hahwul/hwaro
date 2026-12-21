@@ -201,6 +201,19 @@ describe "diagnostic reports" do
     end
   end
 
+  it "ignores markup in iframe fallback text but keeps the frame's own ID" do
+    with_report_site do
+      %w[old public].each { |path| Dir.mkdir(path) }
+      File.write("old/index.html", %(<iframe><h2 id="fake">Text</h2></iframe><h2 id="kept">Title</h2>))
+      File.write("public/index.html", %(<iframe id="kept"></iframe>))
+      args = %w[tool check-links --internal-only --compare-headings old --fail-on-removed-headings --json]
+      JSON.parse(run_report(args))["removed_headings"].as_a.should be_empty
+      File.write("old/index.html", %(<h2 id="gone">Title</h2>))
+      File.write("public/index.html", %(<iframe><span id="gone"></span></iframe>))
+      JSON.parse(run_report(args, 1))["removed_headings"][0]["id"].as_s.should eq("gone")
+    end
+  end
+
   it "discards previous pairs and review markers when a doctor collector is reused" do
     with_report_site do
       File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }

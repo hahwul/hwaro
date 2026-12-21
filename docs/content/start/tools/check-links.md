@@ -165,6 +165,8 @@ hwaro tool check-links --internal-only --compare-headings previous/public --json
 
 The checker compares HTML files at the same relative path in both directories. It reads the current build from `[build] output_dir` (default `public`). It warns when an old `h1`–`h6` ID no longer exists as any `id` or `<a name>` in that file. Preserve a renamed heading’s ID with `## Custom domains {#custom-domain}`. Use `hwaro tool urls --diff` for deleted pages.
 
+Markup inside an `iframe` does not count as a heading or anchor in the parent page. The frame’s own `id` still counts as an anchor.
+
 Byte-identical files count toward `compared_files` and skip HTML parsing for this comparison.
 
 JSON adds `compared_files` and `removed_headings` (an array of `file` and `id` pairs). Add `--fail-on-removed-headings` to fail CI on removals. Broken links still fail as usual. The comparison is incompatible with `--skip-anchors` and `--external-only`.
