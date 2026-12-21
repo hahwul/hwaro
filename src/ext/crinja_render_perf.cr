@@ -470,6 +470,16 @@ class Crinja::Tag::For
     # plain dictionaries and string values are read here: no callbacks or
     # scope changes to replay if a later row needs the normal evaluator.
     def render_listing(items : Array(Value), section : SectionPages?) : (Renderer::RenderedOutput | SectionOutput)?
+      if section
+        return unless section.source.size == items.size + 1
+        cache = @renderer.env.section_rows(section.source, @tag_node)
+        omitted = cache.rows[section.omitted]
+        # A complete cache already proved this loop is a simple listing.
+        if omitted && (total = cache.total_bytes)
+          return SectionOutput.new(cache.rows, section.omitted, (total - omitted.bytesize).to_i)
+        end
+      end
+
       parts = Array(String | Renderer::RenderedOutput).new(@tag_node.block.children.size)
       @tag_node.block.children.each do |node|
         case node
@@ -488,15 +498,8 @@ class Crinja::Tag::For
         end
       end
 
-      if section
-        return unless section.source.size == items.size + 1
-        cache = @renderer.env.section_rows(section.source, @tag_node)
+      if section && cache
         rows = cache.rows
-        omitted = rows[section.omitted]
-        if omitted && (total = cache.total_bytes)
-          return SectionOutput.new(rows, section.omitted, (total - omitted.bytesize).to_i)
-        end
-
         size = 0
         items.each_with_index do |item, i|
           return unless item.raw.is_a?(Dictionary)
