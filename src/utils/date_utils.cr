@@ -136,7 +136,11 @@ module Hwaro
       # or an offset past ±23:59.
       def parse_content_date(time_str : String?) : Time?
         return unless time_str
-        m = CONTENT_DATE_SHAPE.match(time_str.strip) || return
+        text = time_str.strip
+        m = CONTENT_DATE_SHAPE.match(text) || return
+        # A ten-byte date already has both leading zeros when needed.
+        # Keep Time.parse for calendar validation and local zone handling.
+        return Time.parse(text, "%Y-%m-%d", Time::Location.local) if text.bytesize == 10
         day = "%04d-%02d-%02d" % {m[1].to_i, m[2].to_i, m[3].to_i}
         return Time.parse(day, "%Y-%m-%d", Time::Location.local) unless m[4]?
 
