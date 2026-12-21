@@ -76,7 +76,7 @@ module Hwaro::Core::Build::Phases::OutputFormats
     end
 
     base = page.is_a?(Models::Section) ? config.outputs.section : config.outputs.page
-    return [] of String if base.empty?
+    return base if base.empty?
     # The `sections` allowlist scopes *section* output only (the documented
     # contract); page-level output is unscoped. Gating pages on it too meant
     # `sections = ["posts"]` silently dropped `page` formats everywhere
