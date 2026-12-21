@@ -238,8 +238,50 @@ describe "diagnostic reports" do
       args = %w[tool graph --follow-aliases --json]
       report = JSON.parse(run_report(args))
       report["edges"].as_a.map(&.["from"].as_s).should eq(%w[/docs/first/ /docs/second/ /docs/third/])
-      report["edges"].as_a.map(&.["to"].as_s).uniq.should eq(["/docs/new/"])
+      report["edges"].as_a.map(&.["to"].as_s).uniq!.should eq(["/docs/new/"])
       JSON.parse(run_report(args + ["--orphans-only"]))["without_incoming"].should eq(report["without_incoming"])
+    end
+  end
+
+  it "counts navigable Markdown links but skips images and unused reference definitions" do
+    with_report_site do
+      %w[image unused inline reference linked].each { |name| File.write("content/#{name}.md", name) }
+      File.write("content/start.md", <<-MD)
+        ![image](/image/) ![alt][picture] [used][guide] [inline](/inline/)
+        [![alt](/image/)](/linked/)
+
+        [picture]: /image/
+        [guide]: /reference/
+        [unused]: /unused/
+        MD
+      graph = JSON.parse(run_report(%w[tool graph --json]))
+      graph["edges"].as_a.map(&.["to"].as_s).should eq(%w[/docs/inline/ /docs/linked/ /docs/reference/])
+      graph["without_incoming"].as_a.map(&.as_s).should eq(%w[/docs/image/ /docs/start/ /docs/unused/])
+    end
+  end
+
+  it "recognizes autolinks and uppercase anchor attributes without counting data-href" do
+    with_report_site do
+      %w[html auto ignored block].each { |name| File.write("content/#{name}.md", name) }
+      File.write("content/from.md", %(<A HREF="/html/">HTML</A>))
+      File.write("content/auto-link.md", "<https://example.org/docs/auto/>")
+      File.write("content/block-link.md", %(<div><a HREF='/block/'>B</a><span data-href="/ignored/"></span></div>))
+      File.write("content/code.md", "`<https://example.org/docs/ignored/>`")
+      graph = JSON.parse(run_report(%w[tool graph --json]))
+      graph["edges"].as_a.map(&.["to"].as_s).sort!.should eq(%w[/docs/auto/ /docs/block/ /docs/html/])
+    end
+  end
+
+  it "preserves wiki and content links alongside images and respects safe HTML mode" do
+    with_report_site do
+      File.open("config.toml", "a") { |io| io.puts "[markdown]\nwikilinks = true\nsafe = true\nmath = true" }
+      %w[wiki target ignored].each { |name| File.write("content/#{name}.md", name) }
+      File.write("content/mixed.md", <<-MD)
+        [[wiki]] [target](@/target.md) ![image](/ignored/)
+        <a href="/ignored/">HTML</a> $[math](/ignored/)$
+        MD
+      graph = JSON.parse(run_report(%w[tool graph --json]))
+      graph["edges"].as_a.map(&.["to"].as_s).should eq(%w[/docs/target/ /docs/wiki/])
     end
   end
 

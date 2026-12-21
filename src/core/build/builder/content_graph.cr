@@ -45,7 +45,7 @@ module Hwaro::Core::Build
         break if orphans_only && without_incoming.empty?
         origin = urls[source.path]
         source_uri = URI.parse(origin)
-        targets = graph_link_targets(source) do |link|
+        targets = graph_link_targets(source, config.markdown) do |link|
           if link.starts_with?("@/")
             path = link.lchop("@/").partition('#')[0].partition('?')[0]
             Content::Processors::InternalLinkResolver.page_for(pages_by_path, path)
@@ -65,11 +65,63 @@ module Hwaro::Core::Build
        without_incoming: without_incoming.to_a.sort!}
     end
 
-    private def graph_link_targets(source : Models::Page, & : String -> Models::Page?) : Set(Models::Page)
-      # Decode authored entities before resolving the URL so page and alias
-      # lookup see the same path, including any query or fragment delimiter.
-      outbound_link_targets(source) do |link|
-        yield link.includes?('&') ? HTML.unescape(link) : link
+    private def graph_link_targets(source : Models::Page, markdown : Models::MarkdownConfig, & : String -> Models::Page?) : Set(Models::Page)
+      raw = source.raw_content
+      # Keep the build's lightweight scanner for simple links. Only graph
+      # needs the parser to distinguish images, reference uses and autolinks.
+      unless raw.includes?('<') || Utils::ByteScan.includes?(raw, "![") || Utils::ByteScan.includes?(raw, "]:")
+        return outbound_link_targets(source) do |link|
+          yield link.includes?('&') ? HTML.unescape(link) : link
+        end
+      end
+
+      raw = strip_shortcode_spans(raw) if content_may_contain_shortcodes?(raw)
+      if index = @wikilink_index
+        raw = Content::Processors::Wikilinks.rewrite(raw, source, index, safe: markdown.safe, warn: false, math: markdown.math)
+      end
+      if markdown.math
+        raw = Content::Processors::MarkdownExtensions.protect_math(raw) do |stashed, _|
+          stashed.gsub(Content::Processors::MarkdownExtensions::MATH_PLACEHOLDER_RE, " ")
+        end
+        raw = raw.gsub(Content::Processors::Wikilinks::TEX_TOKEN, " ")
+      end
+
+      targets = Set(Models::Page).new
+      walker = Markd::Parser.parse(raw).walker
+      while step = walker.next
+        node, entering = step
+        next unless entering
+        case node.type
+        when .image?
+          walker.resume_at(node, false) # Alt text cannot contain navigable links.
+        when .link?
+          # Markd already resolved references and decoded entities.
+          target = yield node.data["destination"].as(String)
+          targets << target if target
+        when .html_inline?, .html_block?
+          next if markdown.safe
+          each_graph_href(node.text) do |href|
+            target = yield href
+            targets << target if target
+          end
+        end
+      end
+      targets
+    end
+
+    private def each_graph_href(html : String, & : String ->) : Nil
+      html = html.gsub(/<!--.*?(?:-->|\z)/m, "") if html.includes?("<!--")
+      Content::Processors::MarkdownExtensions.outside_raw_text(html) do |chunk|
+        chunk.scan(Content::Processors::InternalLinkResolver::TAG_REGEX) do |tag|
+          next unless tag[1].downcase.in?("a", "area")
+          tag[2].scan(Utils::TextUtils::HTML_ATTRIBUTE_RE) do |attr|
+            next unless attr[1].compare("href", case_insensitive: true) == 0
+            value = attr[2]? || attr[3]? || attr[4]?
+            yield HTML.unescape(value).strip if value
+            break
+          end
+        end
+        chunk
       end
     end
 
