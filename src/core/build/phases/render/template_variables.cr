@@ -459,9 +459,10 @@ module Hwaro::Core::Build::Phases::Render
     # global_vars (computed once in build_global_vars).
 
     # OG/Twitter tags (page-specific — depend on page title/description/url/image).
-    # og_type_override stays unconditional: the JSON-LD block below reads it.
-    og_type_override = og_type_for(page, effective_url)
-    if features.nil? || features.needs_seo
+    needs_seo = features.nil? || features.needs_seo
+    needs_jsonld = features.nil? || features.needs_jsonld
+    og_type_override = og_type_for(page, effective_url) if needs_seo || needs_jsonld
+    if needs_seo
       # Fall back to the site title when the page itself has no title — most
       # often the homepage, where authors deliberately leave `title = ""` so
       # the section/page heading doesn't duplicate the site name. Without
@@ -550,7 +551,7 @@ module Hwaro::Core::Build::Phases::Render
     # invalid empty `headline`. Use the WebSite schema for the homepage, and
     # for any other untitled page skip the Article entirely rather than emit
     # one with an empty headline.
-    if features.nil? || features.needs_jsonld
+    if needs_jsonld
       build_jsonld_vars(vars, page, site, config, page_url_override, og_type_override)
     end
 
