@@ -648,23 +648,6 @@ module Hwaro
           entry, pending = @mutex.synchronize { {@entries[file_path]?, @rendered_paths.includes?(file_path)} }
           return true unless entry
 
-          # Use the same stat that detects missing files to catch truncation.
-          # Legacy entries have no sizes and re-render once. Compare against
-          # this checkout's paths, since the cache can move with the project.
-          sizes = entry.output_sizes
-          # Source-only lookups have no output to verify, even for a
-          # legacy entry with no size metadata.
-          unless pending || (output_path.empty? && extra_outputs.empty? && entry.derived_paths.empty?)
-            return true if sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
-          end
-          return true unless output_path.empty? || output_matches?(output_path, sizes[0]?)
-          extra_outputs.each_with_index do |path, i|
-            return true unless output_matches?(path, sizes[i + 1]?)
-          end
-          entry.derived_paths.each_with_index do |path, i|
-            return true unless output_matches?(path, sizes[1 + entry.output_paths.size + i]?)
-          end
-
           # A parent section's [cascade] changed what this page inherits —
           # the source file is unchanged but the rendered output isn't.
           return true if entry.cascade_hash != cascade_hash
@@ -688,6 +671,23 @@ module Hwaro
           # A template in this page's dependency closure changed.
           if template_hash && entry.template_hash != template_hash
             return true
+          end
+
+          # Use the same stat that detects missing files to catch truncation.
+          # Legacy entries have no sizes and re-render once. Compare against
+          # this checkout's paths, since the cache can move with the project.
+          sizes = entry.output_sizes
+          # Source-only lookups have no output to verify, even for a
+          # legacy entry with no size metadata.
+          unless pending || (output_path.empty? && extra_outputs.empty? && entry.derived_paths.empty?)
+            return true if sizes.size != 1 + entry.output_paths.size + entry.derived_paths.size
+          end
+          return true unless output_path.empty? || output_matches?(output_path, sizes[0]?)
+          extra_outputs.each_with_index do |path, i|
+            return true unless output_matches?(path, sizes[i + 1]?)
+          end
+          entry.derived_paths.each_with_index do |path, i|
+            return true unless output_matches?(path, sizes[1 + entry.output_paths.size + i]?)
           end
 
           # Fast path: check modification time first
