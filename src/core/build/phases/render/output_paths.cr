@@ -72,14 +72,15 @@ module Hwaro::Core::Build::Phases::Render
   # collision resolved (or introduced) during a serve session doesn't leave
   # a stale winner suppressing writes until restart.
   private def compute_output_url_winners(all_pages : Array(Models::Page)) : Hash(String, String)
-    winners = Hash(String, String).new
+    writers = output_writers(all_pages)
+    winners = Hash(String, String).new(initial_capacity: writers.size)
     @suppressed_aliases.clear
 
     # Second index, keyed by the output FILE rather than the URL string. Two
     # different URLs can name one file — `/foo/` and `/foo//`, or a pair whose
     # difference decodes away — and keying only on the string let the second
     # page overwrite the first with no warning and an exit code of 0.
-    by_file = Hash(String, String).new
+    by_file = Hash(String, String).new(initial_capacity: writers.size)
 
     # Third index, case- and NFC-folded, because `/Foo/` and `/foo/` ARE the
     # same file on macOS and Windows. The WARNING fires everywhere (a
@@ -87,9 +88,7 @@ module Hwaro::Core::Build::Phases::Render
     # page on a contributor's Mac), but the write is only suppressed where the
     # filesystem actually folds — suppressing on a case-sensitive host would
     # stop publishing a page that legitimately has both spellings there.
-    by_fold = Hash(String, String).new
-
-    writers = output_writers(all_pages)
+    by_fold = Hash(String, String).new(initial_capacity: writers.size)
 
     # Cleared before every pass, not just set: this runs again on incremental
     # and serve rerenders, so a collision the author has since resolved must
