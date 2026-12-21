@@ -90,7 +90,6 @@ module Hwaro::Core::Build::Phases::Render
     by_fold = Hash(String, String).new
 
     writers = output_writers(all_pages)
-    page_by_path = writers.index_by(&.path)
 
     # Cleared before every pass, not just set: this runs again on incremental
     # and serve rerenders, so a collision the author has since resolved must
@@ -98,7 +97,10 @@ module Hwaro::Core::Build::Phases::Render
     all_pages.each(&.output_suppressed=(false))
 
     suppressed, folds_case = claim_page_urls(writers, winners, by_file, by_fold)
-    suppressed.each { |path| page_by_path[path].output_suppressed = true } unless suppressed.empty?
+    unless suppressed.empty?
+      page_by_path = writers.index_by(&.path)
+      suppressed.each { |path| page_by_path[path].output_suppressed = true }
+    end
 
     # Snapshot before the alias pass: only a page's own HTML counts as
     # authored output for the generated writers (see `page_output_owner`).
