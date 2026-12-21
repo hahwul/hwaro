@@ -873,8 +873,11 @@ module Hwaro::Core::Build::Phases::Initialize
     # Rebuilt together with the templates hash so serve-mode template edits
     # can't read a stale decision.
     @template_shortcode_scan.clear
+    @template_source_hashes.clear
     templates.each_value do |source|
-      @template_shortcode_scan[source.hash] = shortcode_scan_needed?(source)
+      source_hash = source.hash
+      @template_source_hashes[source.object_id] = {source, source_hash}
+      @template_shortcode_scan[source_hash] = shortcode_scan_needed?(source)
     end
 
     # Precompute the Crinja-owned regions masked out of each template that the

@@ -230,6 +230,17 @@ end
 
 describe Hwaro::Core::Build::ParallelHelper do
   describe ".each_indexed" do
+    it "drains a single worker after errors and raises the first failure" do
+      seen = [] of Int32
+      expect_raises(Exception, "error 0") do
+        Hwaro::Core::Build::ParallelHelper.each_indexed([4, 4, 4], 1) do |_, worker, index|
+          seen << worker + index
+          raise "error #{index}" unless index == 2
+        end
+      end
+      seen.should eq([0, 1, 2])
+    end
+
     it "keeps separate slots for equal items and caps excess workers" do
       slots = Array.new(5, -1)
       Hwaro::Core::Build::ParallelHelper.each_indexed(Array.new(5, "same"), 12) do |item, worker, idx|

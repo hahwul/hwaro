@@ -218,7 +218,7 @@ module Hwaro::Core::Build::Phases::ParseContent
 
         # The body's render hooks too: the summary is the body's opening HTML.
         hooks = Content::Processors::RenderHooks.registry.try { |reg| build_hook_render_context(reg, page, site, nil, nil) }
-        html, _ = Processor::Markdown.render(processed, use_highlight, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config, hooks: hooks)
+        html, _ = Processor::Markdown.render(processed, use_highlight, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config, hooks: hooks, collect_toc: false)
         html = replace_shortcode_placeholders(html, shortcode_results)
 
         page.summary_html = finish_summary_html(html, page, site, link_map.call, images_ready)
@@ -233,7 +233,7 @@ module Hwaro::Core::Build::Phases::ParseContent
         unless rerender || (page.render && ex.is_a?(Content::Processors::Includes::IncludeError))
           Logger.warn "Summary render failed for #{page.path} — falling back to plain Markdown: #{ex.message}"
         end
-        fallback, _ = Processor::Markdown.render(rewrite_wikilinks(summary_md.to_s, page, site), use_highlight, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config)
+        fallback, _ = Processor::Markdown.render(rewrite_wikilinks(summary_md.to_s, page, site), use_highlight, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config, collect_toc: false)
         page.summary_html = finish_summary_html(fallback, page, site, link_map.call, images_ready)
         recomputed_paths << page.path
       end
@@ -398,7 +398,7 @@ module Hwaro::Core::Build::Phases::ParseContent
                 end
     # Only text survives, and the body render reports any broken link.
     processed = rewrite_wikilinks(processed, page, site, report: false)
-    html, _ = Processor::Markdown.render(processed, false, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config)
+    html, _ = Processor::Markdown.render(processed, false, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config, collect_toc: false)
     html = replace_shortcode_placeholders(html, shortcode_results)
 
     text = Utils::TextUtils.excerpt_text(html)
@@ -882,10 +882,8 @@ module Hwaro::Core::Build::Phases::ParseContent
     # admitted via --include-future / --include-expired keep unpublished=true
     # so sitemap/feeds/search/llms and generated listings can exclude them,
     # mirroring the --drafts contract (preview renders, artifacts don't leak).
-    ctx.pages.each(&.refresh_unpublished!(now))
-    ctx.sections.each(&.refresh_unpublished!(now))
-
     filter = ->(p : Models::Page) do
+      p.refresh_unpublished!(now)
       if p.parse_failed
         failed_count += 1
         true
@@ -1015,8 +1013,16 @@ module Hwaro::Core::Build::Phases::ParseContent
     name.try(&.sub(Builder::TEMPLATE_EXTENSION_REGEX, ""))
   end
 
+  # Shared read-only within a parse pass. Incremental parses compute a
+  # fresh pair so a config reload never leaves stale schema keys.
+  private def front_matter_keys
+    config = @config
+    {config.try { |c| Content::FrontMatterSchema.declared_keys(c) },
+     config.try { |c| Content::FrontMatterSchema.taxonomy_names(c).to_set }}
+  end
+
   # Parse a single page: read file, parse frontmatter, assign properties
-  private def parse_single_page(page : Models::Page)
+  private def parse_single_page(page : Models::Page, keys = front_matter_keys)
     source_path = File.join("content", page.path)
     if synthesis = page.synthesis
       # A `[[content.generate]]` page has no disk file: its source document
@@ -1025,7 +1031,13 @@ module Hwaro::Core::Build::Phases::ParseContent
       # URL resolution — runs on it unchanged, which is the whole design.
       raw_content = synthesis.markdown
     else
-      unless File.exists?(source_path)
+      # Stat before reading to catch edits between the stamp and the
+      # read. Use the same probe to detect missing sources.
+      now_ms = Time.utc.to_unix_ms
+      info = File.info?(source_path, follow_symlinks: false)
+      linked = info.try(&.symlink?)
+      info = File.info?(source_path) if linked
+      unless info
         # A dangling symlink (or a file deleted mid-rebuild) must be filtered
         # like any parse failure. Returning silently left a ghost page with
         # url "" whose output path resolves to <output>/index.html — silently
@@ -1035,23 +1047,13 @@ module Hwaro::Core::Build::Phases::ParseContent
         return
       end
 
-      # Stat BEFORE the read: a save between the two then shows up as a
-      # stamp mismatch in Cache#update instead of being recorded as the
-      # bytes this render used (#859).
-      now_ms = Time.utc.to_unix_ms
-      info = File.info(source_path, follow_symlinks: false)
-      linked = info.symlink?
-      info = File.info(source_path) if linked
       raw_content = File.read(source_path)
       mtime_ms = info.modification_time.to_unix_ms
       # Must equal Cache#compute_file_hash of the same bytes.
       digest = Digest::MD5.hexdigest(raw_content) if linked || !Cache.stable_mtime?(mtime_ms, now_ms)
       page.source_read = {mtime_ms, info.size.to_i64, digest}
     end
-    config = @config
-    data = Processor::Markdown.parse(raw_content, source_path,
-      config.try { |c| Content::FrontMatterSchema.declared_keys(c) },
-      config.try { |c| Content::FrontMatterSchema.taxonomy_names(c).to_set })
+    data = Processor::Markdown.parse(raw_content, source_path, keys[0], keys[1])
 
     # A serve incremental re-parse works on the LIVE page object, and
     # `og_image:generate` (a BeforeRender hook the incremental paths never
@@ -1195,8 +1197,9 @@ module Hwaro::Core::Build::Phases::ParseContent
   end
 
   private def parse_content_sequential(pages : Array(Models::Page))
+    keys = front_matter_keys
     pages.each do |page|
-      parse_single_page(page)
+      parse_single_page(page, keys)
     rescue ex : Hwaro::HwaroError
       # Classified frontmatter errors (HWARO_E_CONTENT) must abort the
       # build so scripts and CI see a stable exit code, rather than
@@ -1223,13 +1226,13 @@ module Hwaro::Core::Build::Phases::ParseContent
     classified_idx = Int32::MAX
     error_mutex = Mutex.new
 
-    ParallelHelper.each_concurrently(pages, worker_count) do |page, _worker_id|
-      parse_single_page(page)
+    keys = front_matter_keys
+    ParallelHelper.each_indexed(pages, worker_count) do |page, _worker_id, idx|
+      parse_single_page(page, keys)
     rescue ex : Hwaro::HwaroError
       # The failing page that comes first in content order, not the first to
       # finish: with several broken files the one reported (and its exit
       # code) must not depend on scheduling.
-      idx = pages.index(&.same?(page)) || Int32::MAX
       error_mutex.synchronize do
         if idx < classified_idx
           classified_idx = idx

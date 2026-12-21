@@ -53,7 +53,7 @@ module Hwaro::Core::Build::Phases::Render
       # since templates don't contain markdown fenced code blocks). Templates
       # known to contain no shortcode tokens (precomputed in load_templates)
       # skip the scan entirely; unknown sources are processed as before.
-      source_hash = template.hash
+      source_hash = @template_source_hashes[template.object_id]?.try(&.[1]) || template.hash
       processed_template = if @template_shortcode_scan[source_hash]? == false
                              template
                            else

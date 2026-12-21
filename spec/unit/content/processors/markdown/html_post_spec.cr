@@ -2,6 +2,16 @@ require "../../../../spec_helper"
 
 describe Hwaro::Content::Processors::Markdown do
   describe "heading passes" do
+    it "keeps heading IDs and anchors identical without a table of contents" do
+      source = %(## 한글 *link*\n\n## 한글 link\n\n<h2 id="x"><b>A</b></h2>\n<h2 id="x">B</h2>\n)
+      renderer = Hwaro::Content::Processors::Markdown.new
+      expected, headers = renderer.render_with_anchors(source, anchor_style: "before")
+      headers.size.should eq(4)
+      html, omitted = renderer.render_with_anchors(source, anchor_style: "before", collect_toc: false)
+      html.should eq(expected)
+      omitted.should be_empty
+    end
+
     it "preserves untouched spans between generated and duplicate IDs" do
       source = %(<h2 id="x">한글</h2>\n<h2 id="x-1">A</h2>\n<h2>新</h2>\n<!-- <h2>hidden</h2> -->\n<h2 id="x">B</h2>\n)
       html, toc = Hwaro::Processor::Markdown.render(source)

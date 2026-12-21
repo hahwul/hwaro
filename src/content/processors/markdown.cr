@@ -45,7 +45,7 @@ module Hwaro
         # @param hooks - render-hook context; nil (the default) renders exactly
         #   as before this parameter existed.
         def render(content : String, highlight : Bool = true, safe : Bool = false, lazy_loading : Bool = false, emoji : Bool = false, markdown_config : Models::MarkdownConfig? = nil,
-                   hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, *, heading_labels : Hash(String, String)? = nil) : Tuple(String, Array(Models::TocHeader))
+                   hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, *, heading_labels : Hash(String, String)? = nil, collect_toc : Bool = true) : Tuple(String, Array(Models::TocHeader))
           # Tables are converted FIRST: cell bodies render through
           # InlineMarkdown, which HTML-escapes — so the HTML-injecting
           # extension passes (strikethrough/footnote refs/math) must not have
@@ -92,7 +92,7 @@ module Hwaro
             return {result_html, [] of Models::TocHeader}
           end
 
-          result_html, toc = post_process_html(html, has_headers, has_images, emoji, heading_labels)
+          result_html, toc = post_process_html(html, has_headers, has_images, emoji, heading_labels, collect_toc)
           result_html = apply_emoji(result_html) if emoji
           {result_html, toc}
         rescue ex : XML::Error
@@ -168,7 +168,7 @@ module Hwaro
           end
         end
 
-        html, _ = render(content, safe: safe, lazy_loading: lazy_loading, emoji: emoji, markdown_config: markdown_config, hooks: hooks)
+        html, _ = render(content, safe: safe, lazy_loading: lazy_loading, emoji: emoji, markdown_config: markdown_config, hooks: hooks, collect_toc: false)
 
         @@body_cache_mutex.synchronize do
           unless @@body_cache.has_key?(key) || @@body_cache_bytes + html.bytesize > BODY_CACHE_MAX_BYTES

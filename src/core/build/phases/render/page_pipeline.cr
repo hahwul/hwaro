@@ -187,6 +187,7 @@ module Hwaro::Core::Build::Phases::Render
     crinja_env_override : Crinja? = nil,
     template_cache_override : Hash(UInt64, Crinja::Template)? = nil,
     profiler : Profiler? = nil,
+    collect_toc : Bool = false,
   ) : {String, Array(Models::TocHeader), Hash(String, Crinja::Value)?}
     # Warnings the summary pass already printed for this page are not
     # repeated; the set is emptied for the next build.
@@ -242,10 +243,10 @@ module Hwaro::Core::Build::Phases::Render
       heading_labels = glossary_heading_labels(shortcode_results) if shortcode_results
       html_content, toc_headers = if anchors_on
                                     Processor::Markdown.render_with_anchors(processed_content, highlight, safe, anchor_style, lazy_loading, emoji,
-                                      markdown_config: md_config, hooks: hooks_ctx, heading_labels: heading_labels)
+                                      markdown_config: md_config, hooks: hooks_ctx, heading_labels: heading_labels, collect_toc: collect_toc)
                                   else
                                     Processor::Markdown.render(processed_content, highlight, safe, lazy_loading, emoji,
-                                      markdown_config: md_config, hooks: hooks_ctx, heading_labels: heading_labels)
+                                      markdown_config: md_config, hooks: hooks_ctx, heading_labels: heading_labels, collect_toc: collect_toc)
                                   end
       if profiler && md_start
         md_elapsed = (Time.instant - md_start).total_milliseconds
@@ -390,15 +391,9 @@ module Hwaro::Core::Build::Phases::Render
     end
 
     html_content, toc_headers, shortcode_context = render_page_content(page, site, templates, highlight, safe, global_vars,
-      crinja_env_override: crinja_env_override, template_cache_override: template_cache_override, profiler: profiler)
+      crinja_env_override: crinja_env_override, template_cache_override: template_cache_override, profiler: profiler, collect_toc: page.toc)
 
-    # Only expose TOC data when page.toc is enabled
-    if page.toc && !toc_headers.empty?
-      toc_html = generate_toc_html(toc_headers)
-    else
-      toc_html = ""
-      toc_headers = [] of Models::TocHeader
-    end
+    toc_html = toc_headers.empty? ? "" : generate_toc_html(toc_headers)
 
     template_name = determine_template(page, templates, site, warn: true)
     template_content = templates[template_name]? || templates["page"]?

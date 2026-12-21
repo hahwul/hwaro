@@ -627,15 +627,18 @@ module Hwaro
         # so it is named in a warning (quote it to keep it) instead of
         # vanishing silently.
         def taxonomy_terms(arr : Array(TOML::Any) | Array(YAML::Any) | Array(JSON::Any) | Array(String) | Array(Models::ExtraValue), key : String, file_path : String = "") : Array(String)
-          terms = [] of String
+          terms = Array(String).new(arr.size)
           arr.each do |item|
             raw = case item
                   when TOML::Any, YAML::Any, JSON::Any then item.raw
                   else                                      item
                   end
             case raw
-            when String then terms << raw
-            when Int64  then terms << raw.to_s
+            when String
+              term = Utils::TextUtils.normalize_term(raw)
+              terms << term unless term.empty?
+            when Int64
+              terms << raw.to_s
             else
               unless file_path.empty? || raw.nil?
                 Logger.warn "#{file_path}: `#{key}` has a non-string value (#{raw.inspect}) — ignored; quote it to keep it as a term."
@@ -644,7 +647,7 @@ module Hwaro
           end
           # `uniq`: `tags = ["a", "a"]` is one term — a repeat must not list
           # the page twice under it or double its get_taxonomy count.
-          terms.map { |term| Utils::TextUtils.normalize_term(term) }.reject(&.empty?).uniq!
+          terms.uniq!
         end
 
         # Build the front matter result NamedTuple from any front matter source.

@@ -45,8 +45,18 @@ module Hwaro
       # EEXIST is still absorbed per component, so the concurrency argument
       # above is unchanged: another fiber may materialize any of these
       # directories between our stat and our mkdir.
-      def self.mkdir_p(path : String | Path, mode : Int32 = 0o777) : Nil
+      def self.mkdir_p(path : String | Path, mode : Int32 = 0o777, *, fresh : Bool = false) : Nil
         path = Path.new(path)
+        # A fresh output tree typically needs one new leaf per page under
+        # an existing section. Try that single syscall before walking up.
+        if fresh
+          begin
+            mkdir_tolerant(path, mode)
+            return
+          rescue File::NotFoundError
+            # Missing parents still need the normal recursive walk.
+          end
+        end
         return if Dir.exists?(path)
 
         missing = [] of Path

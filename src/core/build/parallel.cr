@@ -132,6 +132,28 @@ module Hwaro
         def each_indexed(items : Array(T), workers : Int32, wake_idle : Bool = false, &block : T, Int32, Int32 ->) : Nil forall T
           return if items.empty?
           workers = workers.clamp(1, items.size)
+          if workers == 1
+            # Keep the worker fiber isolated from its caller. With no
+            # competing consumers, both work and logs are already ordered.
+            done_one = Channel(Exception?).new(1)
+            captured = Logger::Captured.new
+            spawn do
+              first_error = nil
+              Logger.capturing(captured) do
+                items.each_with_index do |item, index|
+                  block.call(item, 0, index)
+                rescue ex
+                  first_error ||= ex
+                end
+              end
+              done_one.send(first_error)
+            end
+            wake_workers(1) if wake_idle
+            error = done_one.receive
+            Logger.replay(captured) unless captured.empty?
+            raise error if error
+            return
+          end
           cursor = Atomic(Int32).new(0)
           # A send from each worker publishes all its completed writes.
           done = Channel(Tuple(Int32, Exception)?).new(workers)

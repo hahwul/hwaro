@@ -76,7 +76,7 @@ module Hwaro::Core::Build::Phases::OutputFormats
     end
 
     base = page.is_a?(Models::Section) ? config.outputs.section : config.outputs.page
-    return [] of String if base.empty?
+    return base if base.empty?
     # The `sections` allowlist scopes *section* output only (the documented
     # contract); page-level output is unscoped. Gating pages on it too meant
     # `sections = ["posts"]` silently dropped `page` formats everywhere
@@ -281,6 +281,7 @@ module Hwaro::Core::Build::Phases::OutputFormats
   # fail the OutputGuard check. Used by the cache (to detect a deleted sibling
   # file) and by stale-output removal (when a page's source disappears).
   def format_output_paths(page : Models::Page, output_dir : String, formats : Array(String)) : Array(String)
+    return [] of String if formats.empty?
     url_path = url_output_path(page.url.lchop("/"))
     return [] of String unless url_path
     formats.compact_map do |fmt|
