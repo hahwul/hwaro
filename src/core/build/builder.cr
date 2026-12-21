@@ -331,11 +331,9 @@ module Hwaro
         @page_template_scan_memo : Hash(String, Phases::Render::PageTemplateScan) = {} of String => Phases::Render::PageTemplateScan
         @page_template_scan_memo_key : Hash(String, String)? = nil
         @page_template_scan_mutex : Mutex = Mutex.new
-        # Shortcode templates a page's content calls, keyed by page path and
-        # validated against the raw_content String it was scanned from (a
-        # re-parse replaces that String, and a template reload the graph, so
-        # the entry self-invalidates).
-        @page_shortcodes_memo : Hash(String, {String, TemplateDeps, Set(String)}) = {} of String => {String, TemplateDeps, Set(String)}
+        # Page path => {scanned text, shortcode templates used}. Cleared
+        # when load_templates replaces the dependency graph.
+        @page_shortcodes_memo = {} of String => {String, Set(String)}
         # Relations hashes `filter_changed_pages` compared, by page path, for
         # `record_page_cache_entry` to store. The BeforeRender hooks run in
         # between and fill in page fields (the auto OG image path), so a
@@ -370,13 +368,11 @@ module Hwaro
         # Project-relative SCSS paths probed by the synchronous Sass compilers,
         # including missing imports that the developer can add while serving.
         @sass_imports = {} of String => String?
-        # page path => {raw content, wikilink index, include-expanded raw}:
-        # `expanded_raw_content`, shared by the render and the per-page scans
-        # (fingerprints, serve's template-change selection). Valid while the
-        # page's raw string and the index are the same objects; cleared with
-        # @include_sources by every full build, the only strategy serve runs
-        # after an include source changed. Guarded by @include_sources_mutex.
-        @expanded_raw_memo : Hash(String, {String, Content::Processors::Wikilinks::Index?, String}) = {} of String => {String, Content::Processors::Wikilinks::Index?, String}
+        # Page path => {raw content, include-expanded raw}, shared by
+        # rendering and dependency scans. Cleared on full builds (include
+        # source changes) and when the wikilink index is replaced.
+        # Guarded by @include_sources_mutex.
+        @expanded_raw_memo = {} of String => {String, String}
         @unpublished_pages : Atomic(Int32) = Atomic(Int32).new(0)
         # Pages that actually wrote a file. `process_files_*` returns a delta of
         # this, so every caller (render phase, incremental rebuild, serve

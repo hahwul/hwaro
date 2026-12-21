@@ -405,13 +405,8 @@ module Hwaro::Core::Build::Phases::Render
           "related_posts_crinja",
           reset_stats: false,
         )
-        # Also drop the per-worker compiled-template caches: a layout whose
-        # shortcodes expand per page compiles a distinct AST per page, and a
-        # pool shared across ALL batches would grow O(total pages) — exactly
-        # the unbounded footprint streaming exists to avoid. Clearing every
-        # Nth batch keeps cross-batch reuse for the common shared templates
-        # while re-bounding growth (base templates recompile once per
-        # interval per worker — negligible).
+        # Workers can each retain one AST per distinct layout and escape
+        # mode, even for templates only used by an earlier batch.
         template_cache_pool.try(&.each(&.clear))
         GC.collect
       end

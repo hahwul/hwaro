@@ -10,11 +10,13 @@ end
 describe "streaming template cache" do
   it "drops per-page layouts across sequential batches without changing the output" do
     pages = {} of String => String
-    9.times { |i| pages["p#{i}.md"] = "+++\ntitle = \"Post #{i}\"\n+++\nBody" }
-    templates = {
-      "page.html"             => "<main>{{ stamp() }}</main>",
-      "shortcodes/stamp.html" => "{{ page.title }}",
-    }
+    # Distinct layouts exercise batch eviction independently of the
+    # one-expansion-per-layout cache.
+    templates = {} of String => String
+    9.times do |i|
+      pages["p#{i}.md"] = "+++\ntemplate = \"layout#{i}\"\n+++\nBody"
+      templates["layout#{i}.html"] = "<main>Post #{i}</main>"
+    end
 
     # One page per batch takes the sequential path even with workers enabled.
     build_site(BASIC_CONFIG, pages, templates, parallel: true, memory_limit: "50K") do |_, builder|

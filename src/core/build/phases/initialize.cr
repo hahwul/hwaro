@@ -866,6 +866,7 @@ module Hwaro::Core::Build::Phases::Initialize
     # loader cannot serve (shadowed extension variants etc.) — see
     # TemplateDeps#snapshot_escaping_refs.
     @template_deps = TemplateDeps.new(templates, template_paths)
+    @page_template_hash_mutex.synchronize { @page_shortcodes_memo.clear }
 
     # (Re)build the render-hook registry — nil when no templates/hooks/render-*
     # template exists, which is the zero-cost gate the render path checks
