@@ -480,9 +480,12 @@ module Hwaro
 
         @unpublished_assets = nil
         @assets = Dir.glob(File.join(Utils::PathUtils.glob_escape(page_dir), "**", "*")).sort!.compact_map do |file|
-          next unless Utils::PathUtils.file?(file)
+          # Section bundles often contain thousands of Markdown sources.
+          # Reject these names before doing a filesystem lookup for assets.
+          ext = File.extname(file).downcase
+          next if Core::Build::Phases::ReadContent::PAGE_EXTENSIONS.includes?(ext)
           next if Utils::FileSafe.temp_name?(File.basename(file))
-          next if Core::Build::Phases::ReadContent::PAGE_EXTENSIONS.includes?(File.extname(file).downcase)
+          next unless Utils::PathUtils.file?(file)
           next if nested_bundle?(page_dir, file, content_dir, bundle_dirs, content_files)
 
           relative = Path[file].relative_to(content_dir).to_s
@@ -494,7 +497,6 @@ module Hwaro
           # allowlist entry — dropping them here left a slugged bundle's
           # `data.json` at its source path only, 404ing from the page.
           if content_files
-            ext = File.extname(relative).downcase
             if content_files.denied?(relative) || (content_files.enabled? && ext != ".json" && ext != ".xml" && !content_files.publish?(relative))
               (@unpublished_assets ||= [] of String) << Path[file].relative_to(page_dir).to_posix.to_s
               next
