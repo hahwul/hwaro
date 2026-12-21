@@ -9,6 +9,10 @@ module Hwaro
     module DigestUtils
       extend self
 
+      # Page fingerprints repeat the same short field sizes thousands of
+      # times. Include the separator so each prefix takes one update.
+      private LENGTH_PREFIXES = StaticArray(String, 128).new { |n| "#{n}:" }
+
       # Fold `value` into `digest` with a length prefix so adjacent fields
       # can't produce identical byte streams across boundaries (the
       # "a"+"bc" vs "ab"+"c" ambiguity, which would make two different
@@ -17,9 +21,14 @@ module Hwaro
       # checksums, the data-directory digest, and cascade fingerprints —
       # so the prefixing scheme can't drift between cache layers.
       def update_length_prefixed(digest : ::Digest, value : String) : Nil
-        digest.update(value.bytesize.to_s)
-        digest.update(":")
-        digest.update(value)
+        size = value.bytesize
+        if size < LENGTH_PREFIXES.size
+          digest.update(LENGTH_PREFIXES[size])
+        else
+          digest.update(size.to_s)
+          digest.update(":")
+        end
+        digest.update(value) unless value.empty?
       end
 
       # Subresource Integrity value (`sha384-<base64>`) of `data`.
