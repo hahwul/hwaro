@@ -52,7 +52,7 @@ module Hwaro::Core::Build::Phases::Render
     default_lang = config.default_language
     all_pages_array = Array(Crinja::Value).new(site.pages.size)
     # Path, URL and usually the URL without a trailing slash.
-    pages_by_path = Hash(String, Crinja::Value).new(initial_capacity: site.pages.size * 3)
+    pages_by_path = Crinja::Dictionary.new(initial_capacity: site.pages.size * 3)
 
     site.pages.each do |p|
       # Reuse cached per-page Crinja::Value to avoid redundant allocations
@@ -61,13 +61,13 @@ module Hwaro::Core::Build::Phases::Render
       all_pages_array << page_val
 
       # Build O(1) lookup map
-      # Use ||= to preserve first-match behavior (consistent with linear search)
-      pages_by_path[p.path] ||= page_val
-      pages_by_path[p.url] ||= page_val
+      # First match wins, including collisions with trailing-slash aliases.
+      pages_by_path.put_if_absent(Crinja::Value.new(p.path), page_val)
+      pages_by_path.put_if_absent(Crinja::Value.new(p.url), page_val)
 
       # Handle URL without trailing slash for flexible matching
-      if p.url.ends_with?("/") && p.url.size > 1
-        pages_by_path[p.url.rstrip("/")] ||= page_val
+      if p.url.ends_with?('/') && p.url.bytesize > 1
+        pages_by_path.put_if_absent(Crinja::Value.new(p.url.rstrip("/")), page_val)
       end
     end
 
@@ -77,8 +77,8 @@ module Hwaro::Core::Build::Phases::Render
     vars["__bundle_asset_urls__"] = Crinja::Value.new(bundle_asset_urls(site).transform_values { |url| Crinja::Value.new(url) })
 
     all_sections_array = [] of Crinja::Value
-    sections_by_key = {} of String => Crinja::Value
-    sections_by_key_by_lang = {} of String => Hash(String, Crinja::Value)
+    sections_by_key = Crinja::Dictionary.new
+    sections_by_key_by_lang = {} of String => Crinja::Dictionary
 
     # `Section#pages` is the model property and is *not* populated by the
     # build pipeline — it stays `[]`. The live page list lives in
@@ -124,15 +124,15 @@ module Hwaro::Core::Build::Phases::Render
       all_sections_array << section_val
 
       # Build O(1) lookup map for get_section() — match by path, name, and URL
-      sections_by_key[s.path] ||= section_val
-      sections_by_key[s.section] ||= section_val unless s.section.empty?
-      sections_by_key[s.url] ||= section_val
+      sections_by_key.put_if_absent(Crinja::Value.new(s.path), section_val)
+      sections_by_key.put_if_absent(Crinja::Value.new(s.section), section_val) unless s.section.empty?
+      sections_by_key.put_if_absent(Crinja::Value.new(s.url), section_val)
 
       language = s.language || default_lang
-      language_map = sections_by_key_by_lang[language] ||= {} of String => Crinja::Value
-      language_map[s.path] ||= section_val
-      language_map[s.section] ||= section_val unless s.section.empty?
-      language_map[s.url] ||= section_val
+      language_map = sections_by_key_by_lang[language] ||= Crinja::Dictionary.new
+      language_map.put_if_absent(Crinja::Value.new(s.path), section_val)
+      language_map.put_if_absent(Crinja::Value.new(s.section), section_val) unless s.section.empty?
+      language_map.put_if_absent(Crinja::Value.new(s.url), section_val)
     end
 
     # Second pass: link each section's `subsections` to its children so
@@ -441,16 +441,17 @@ module Hwaro::Core::Build::Phases::Render
   # decomposed (NFD) file names while templates are typed precomposed, so
   # `get_page(path="posts/café.md")` missed a decomposed `café.md`. Index the
   # folded spelling of every key too; an exact key keeps its entry.
-  private def add_nfc_keys(map : Hash(String, Crinja::Value)) : Nil
+  private def add_nfc_keys(map : Crinja::Dictionary) : Nil
     # Defer insertion until iteration finishes. ASCII-only sites need
     # no snapshot, and exact keys still win over normalized aliases.
     aliases = [] of {String, Crinja::Value}
-    map.each do |key, value|
+    map.each do |name, value|
+      key = name.raw.as(String)
       next if key.ascii_only?
       folded = key.unicode_normalize(:nfc)
       aliases << {folded, value} unless folded == key
     end
-    aliases.each { |key, value| map.put_if_absent(key, value) }
+    aliases.each { |key, value| map.put_if_absent(Crinja::Value.new(key), value) }
   end
 
   # Converts a resolved menu `Entry` (see `Content::Menus`) to the Crinja
@@ -463,8 +464,8 @@ module Hwaro::Core::Build::Phases::Render
   # `__pages_by_path__` map `get_page`/internal-link-resolution use — a
   # section's `_index.md` isn't in that map (it's page-only), so a menu
   # entry registered on a section resolves `page` to `nil`.
-  private def menu_entry_to_crinja(entry : Content::Menus::Entry, config : Models::Config, pages_by_path : Hash(String, Crinja::Value)) : Crinja::Value
-    page_value = entry.page_path.try { |pp| pages_by_path[pp]? }
+  private def menu_entry_to_crinja(entry : Content::Menus::Entry, config : Models::Config, pages_by_path : Crinja::Dictionary) : Crinja::Value
+    page_value = entry.page_path.try { |pp| pages_by_path[Crinja::Value.new(pp)]? }
     Crinja::Value.new({
       "name"       => Crinja::Value.new(entry.name),
       "url"        => Crinja::Value.new(entry.url),
