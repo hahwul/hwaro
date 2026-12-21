@@ -3,6 +3,24 @@ require "../../../../src/content/processors/syntax_highlighter"
 
 describe Hwaro::Content::Processors::SyntaxHighlighter do
   describe ".render" do
+    it "matches Markd for prose, heading boundaries and inline markup" do
+      inputs = [
+        "", "\n\n", "Hello", "Hello  \n\nWorld", "한글 café\n\n第二段",
+        "## Heading\nBody\n### Next\n\nText", "# \n\n###### Final\n", "### Header ###",
+        "####### Too many", "#No space", "Body\ncontinued", "Title\n===",
+        "First\n\n    Code", "A\tB", "### A\r\n\r\nB", "A\0B",
+        "Body <script>bad</script>", "A &amp; B", "A > B", "A \"quote\"",
+        "Some *markup*", "[link](https://example.org)", "A\\*B", "1. list",
+      ]
+      inputs.each do |input|
+        [false, true].each do |safe|
+          options = Markd::Options.new(safe: safe)
+          expected = Markd::HTMLRenderer.new(options).render(Markd::Parser.parse(input, options))
+          Hwaro::Content::Processors::SyntaxHighlighter.render(input, safe: safe).should eq(expected)
+        end
+      end
+    end
+
     it "renders markdown to HTML" do
       content = "# Hello\n\nWorld"
       html = Hwaro::Content::Processors::SyntaxHighlighter.render(content)
