@@ -393,7 +393,10 @@ module Hwaro::Core::Build::Phases::Render
       # while still preventing unbounded growth of cached Crinja values on
       # extremely large sites.
       if batch_num % STREAMING_CLEAR_INTERVAL == 0
+        # Sequential batches (including singletons with parallel enabled)
+        # compile into the builder's cache instead of the worker pool.
         @cache_manager.clear(
+          "compiled_templates",
           "page_crinja_value",
           "section_pages_crinja",
           "section_assets_crinja",
