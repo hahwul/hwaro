@@ -1102,6 +1102,7 @@ module Hwaro
             data = CacheData.from_json(content)
             @metadata = data.metadata
             @copies_to_verify = @metadata.racy_copies.to_set
+            @entries = Hash(String, CacheEntry).new(initial_capacity: data.entries.size) if @entries.empty?
             data.entries.each { |e| @entries[e.path] = reanchored(e) }
             @loaded = true
             reason = if foreign_outputs?
