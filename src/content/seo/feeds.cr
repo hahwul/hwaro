@@ -942,12 +942,17 @@ module Hwaro
         # while preserving order so the feed mirrors how the post
         # advertises itself.
         private def self.feed_categories(page : Models::Page) : Array(String)
-          (page.tags + page.taxonomies.values.flatten).reject!(&.empty?).uniq!
+          categories = page.tags.dup
+          page.taxonomies.each_value { |terms| categories.concat(terms) }
+          categories.reject!(&.empty?)
+          categories.size > 1 ? categories.uniq! : categories
         end
 
         # Plain text as HTML text (`&`, `<`, `>` only, so quotes keep their
         # bytes): an RSS `<description>` is HTML once the XML is decoded.
         private def self.html_text(text : String) : String
+          bytes = text.to_slice
+          return text unless bytes.index('&'.ord.to_u8) || bytes.index('<'.ord.to_u8) || bytes.index('>'.ord.to_u8)
           text.gsub({'&' => "&amp;", '<' => "&lt;", '>' => "&gt;"})
         end
 

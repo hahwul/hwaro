@@ -540,7 +540,7 @@ module Hwaro::Core::Build::Phases::Write
     Logger.warn "Not publishing #{page.path}: its URL #{page.url.inspect} cannot be written inside the output directory (a path segment traverses or escapes it). Rename the file or set an explicit `slug`/`path` in its front matter."
   end
 
-  private def write_output(page : Models::Page, output_dir : String, content : String, verbose : Bool)
+  private def write_output(page : Models::Page, output_dir : String, content : String | Bytes, verbose : Bool)
     # A page that lost an output-path collision renders normally (its content
     # still feeds listings/feeds/search) but must not race the winner on disk.
     return if collision_suppressed?(page, page.url)
@@ -555,14 +555,17 @@ module Hwaro::Core::Build::Phases::Write
       return
     end
 
-    content = privacy_rewrite(content, page.path)
+    # Byte slices are only borrowed for the duration of this synchronous
+    # write. A privacy rewrite or stats collector requires an owned string.
+    content = String.new(content) if content.is_a?(Bytes) && (@privacy || @html_stats)
+    content = privacy_rewrite(content, page.path) if content.is_a?(String)
     # Each winning page owns one index.html. Its directory is normally
     # unique, so bypass both memo locks on fresh non-serve builds. The
     # mkdir helper still tolerates an existing or concurrently created dir.
     dir = Path[output_path].dirname.to_s
     @output_tree_fresh ? mkdir_output(dir) : ensure_dir(dir)
     publish_output(output_path, content)
-    record_html_stats(content, output_path)
+    record_html_stats(content, output_path) if content.is_a?(String)
     note_published_page
     Logger.action :create, output_path if verbose
   end
@@ -576,7 +579,7 @@ module Hwaro::Core::Build::Phases::Write
   # read-only, or a symlink): replacing it stays a rename, so the result and
   # its permissions are exactly what `atomic_write` produces. Public: the
   # taxonomy generator writes through it too.
-  def publish_output(path : String, content : String) : Nil
+  def publish_output(path : String, content : String | Bytes) : Nil
     if @output_tree_fresh && File.info?(path, follow_symlinks: false).nil?
       Hwaro::Utils::FileSafe.write_new(path, content)
     else

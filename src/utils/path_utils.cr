@@ -196,6 +196,31 @@ module Hwaro
         {segments, separator_refused || dots_refused || name_refused}
       end
 
+      # Ordinary slugs already contain only nonempty, literal names.
+      # Anything that could require decoding, refusal or collapsing empty
+      # components goes through the same segment policy as other callers.
+      def joined_safe_segments(path : String) : String?
+        if simple_segments?(path)
+          return path.rchop('/')
+        end
+        segments, refused = split_safe_segments(path)
+        segments.join("/") unless refused
+      end
+
+      private def simple_segments?(path : String) : Bool
+        slash = true
+        path.each_byte do |byte|
+          if byte == '/'.ord
+            return false if slash
+            slash = true
+          else
+            return false unless byte.unsafe_chr.ascii_alphanumeric? || byte == '-'.ord || byte == '_'.ord
+            slash = false
+          end
+        end
+        true
+      end
+
       private def collect_safe_segments(parts : Array(String)) : {Array(String), Bool}
         # Both the split and decoded arrays belong to split_safe_segments.
         # Compact them in place without changing the refusal decision.
@@ -397,8 +422,7 @@ module Hwaro
       def within?(path : String, root : String) : Bool
         path = comparable_path(path)
         root = chomp_separator(comparable_path(root))
-        return true if path == root
-        path.starts_with?(root.ends_with?(File::SEPARATOR) ? root : root + File::SEPARATOR)
+        !relative_offset(path, root).nil?
       end
 
       # Import and export may write into a subtree of their input. Resolve
@@ -418,11 +442,17 @@ module Hwaro
       def relative_path(path : String, root : String) : String?
         path = comparable_path(path)
         root = chomp_separator(comparable_path(root))
-        return "" if path == root
+        return unless offset = relative_offset(path, root)
+        path.byte_slice(offset)
+      end
 
-        prefix = root.ends_with?(File::SEPARATOR) ? root : root + File::SEPARATOR
-        return unless path.starts_with?(prefix)
-        path[prefix.size..]
+      # Both paths already have comparable separators. Check the component
+      # boundary in place instead of allocating a prefix for every file.
+      private def relative_offset(path : String, root : String) : Int32?
+        return unless path.starts_with?(root)
+        size = root.bytesize
+        return size if path.bytesize == size || root.ends_with?(File::SEPARATOR)
+        size + 1 if path.byte_at(size) == File::SEPARATOR.ord
       end
 
       private def comparable_path(path : String) : String

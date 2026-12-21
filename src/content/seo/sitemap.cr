@@ -210,6 +210,9 @@ module Hwaro
         # on its own still gets a file). One range, the whole sitemap, when
         # everything fits.
         def self.split(ends : Array(Int32), overhead : Int32) : Array({Int32, Int32})
+          total = ends.last? || 0
+          return [{0, total}] if ends.size <= MAX_URLS && total <= MAX_BYTES - overhead
+
           ranges = [] of {Int32, Int32}
           from = 0
           count = 0
@@ -222,7 +225,7 @@ module Hwaro
             end
             count += 1
           end
-          ranges << {from, ends.last? || 0}
+          ranges << {from, total}
           ranges
         end
 

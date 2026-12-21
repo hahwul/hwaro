@@ -23,7 +23,8 @@ module Hwaro::Core::Build::Phases::Render
     prebuilt_vars : Hash(String, Crinja::Value)? = nil,
     template_name : String? = nil,
     text_output : Bool = false,
-  ) : String
+    output = nil,
+  )
     # `text_output`: the file this render writes is JSON/text/CSV (an
     # `[outputs]` format). Otherwise it is HTML or XML, and the entry template
     # escapes under `[templates] autoescape` whatever its name says — front
@@ -88,7 +89,7 @@ module Hwaro::Core::Build::Phases::Render
                           compiled
                         end
       bindings = Crinja::OwnedBindings.new(prebuilt_vars ? vars.dup : vars)
-      crinja_template.render_entry(bindings, html: !text_output)
+      crinja_template.render_entry(bindings, html: !text_output, output: output)
     rescue ex : Crinja::Error
       # Classify as a template error so `hwaro build --json` surfaces a
       # stable HWARO_E_TEMPLATE code (exit 4). Previously these errors

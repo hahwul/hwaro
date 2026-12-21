@@ -116,18 +116,16 @@ module Hwaro::Core::Build::Phases::ReadContent
         end
         language = extract_language_from_filename(basename, config, ext)
 
-        clean_basename = if language
-                           # basename is guaranteed to end with
-                           # ".<language><ext>" (extract_language_from_filename
-                           # just matched it), so plain string surgery replaces
-                           # what was a per-file interpolated Regex compile.
-                           "#{basename.rchop(".#{language}#{ext}")}#{ext}"
-                         else
-                           basename
-                         end
-
-        is_section_index = clean_basename == "_index#{ext}"
-        is_index = clean_basename == "index#{ext}" || is_section_index
+        # Only the two index prefixes can be bundle or section roots.
+        # Keep matching the entire suffix, including the original extension
+        # case and any configured language.
+        is_section_index = false
+        is_index = false
+        if basename.starts_with?("_index.") || basename.starts_with?("index.")
+          suffix = language ? ".#{language}#{ext}" : ext
+          is_section_index = basename == "_index#{suffix}"
+          is_index = is_section_index || basename == "index#{suffix}"
+        end
 
         if is_section_index
           page = Models::Section.new(relative_path)

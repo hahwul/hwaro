@@ -9,9 +9,7 @@ module Hwaro::Core::Build::Phases::Render
   # there for why dropping a segment is not an option for a writer: it
   # relocates the page onto whatever already occupies the shortened path).
   private def url_output_path(url_path : String) : String?
-    segments, refused = Utils::PathUtils.split_safe_segments(url_path)
-    return if refused
-    segments.join("/")
+    Utils::PathUtils.joined_safe_segments(url_path)
   end
 
   private def alias_output_file(alias_path : String) : String?

@@ -217,6 +217,18 @@ class Crinja
   record SectionPages, items : Array(Value), source : Array(Value), omitted : Int32
   property __section_pages : SectionPages?
 
+  # One scratch buffer per render worker, never shared with imports or
+  # nested render calls. A large outlier must not pin its storage in serve.
+  @page_buffer : IO::Memory?
+
+  def page_buffer : IO::Memory
+    if (buffer = @page_buffer) && buffer.bytesize <= 1_048_576
+      buffer.clear
+      return buffer
+    end
+    @page_buffer = IO::Memory.new(4096)
+  end
+
   # Retain only the last simple section loop per worker. Pin the source
   # and tag themselves so a rebuilt section or template cannot hit by ID.
   class SectionRows
@@ -224,7 +236,25 @@ class Crinja
     getter tag : AST::TagNode
     getter escape : Bool
     getter rows : Array(String?)
-    property total_bytes : Int64?
+    getter total_bytes : Int64?
+    getter packed : String?
+    getter offsets : Array(Int32)?
+
+    # Once every row exists, two writes can emit any sibling's listing.
+    # Bound the extra copy and avoid it for small or sparse sections.
+    def complete(total : Int64) : Nil
+      @total_bytes = total
+      return unless 16 <= @rows.size <= 16_384 && total <= 1_048_576
+      offsets = Array(Int32).new(@rows.size + 1)
+      offsets << 0
+      @packed = String.build(total.to_i) do |io|
+        @rows.each do |row|
+          io << row
+          offsets << io.bytesize
+        end
+      end
+      @offsets = offsets
+    end
 
     def initialize(@source, @tag, @escape)
       @rows = Array(String?).new(@source.size, nil)
@@ -437,7 +467,7 @@ class Crinja::Tag::For
   class SectionOutput < Renderer::Output
     getter rendered_bytesize : Int32
 
-    def initialize(@rows : Array(String?), @omitted : Int32, @rendered_bytesize : Int32)
+    def initialize(@cache : Crinja::SectionRows, @omitted : Int32, @rendered_bytesize : Int32)
     end
 
     def value : String
@@ -445,7 +475,12 @@ class Crinja::Tag::For
     end
 
     def value(io : IO)
-      @rows.each_with_index do |row, index|
+      if (packed = @cache.packed) && (offsets = @cache.offsets)
+        io.write(packed.to_slice[0, offsets[@omitted]])
+        io.write(packed.to_slice[offsets[@omitted + 1]..])
+        return
+      end
+      @cache.rows.each_with_index do |row, index|
         io << row if index != @omitted && row
       end
     end
@@ -458,6 +493,16 @@ class Crinja::Tag::For
     # plain dictionaries and string values are read here: no callbacks or
     # scope changes to replay if a later row needs the normal evaluator.
     def render_listing(items : Array(Value), section : SectionPages?) : (Renderer::RenderedOutput | SectionOutput)?
+      if section
+        return unless section.source.size == items.size + 1
+        cache = @renderer.env.section_rows(section.source, @tag_node)
+        omitted = cache.rows[section.omitted]
+        # A complete cache already proved this loop is a simple listing.
+        if omitted && (total = cache.total_bytes)
+          return SectionOutput.new(cache, section.omitted, (total - omitted.bytesize).to_i)
+        end
+      end
+
       parts = Array(String | Renderer::RenderedOutput).new(@tag_node.block.children.size)
       @tag_node.block.children.each do |node|
         case node
@@ -476,15 +521,8 @@ class Crinja::Tag::For
         end
       end
 
-      if section
-        return unless section.source.size == items.size + 1
-        cache = @renderer.env.section_rows(section.source, @tag_node)
+      if section && cache
         rows = cache.rows
-        omitted = rows[section.omitted]
-        if omitted && (total = cache.total_bytes)
-          return SectionOutput.new(rows, section.omitted, (total - omitted.bytesize).to_i)
-        end
-
         size = 0
         items.each_with_index do |item, i|
           return unless item.raw.is_a?(Dictionary)
@@ -498,8 +536,8 @@ class Crinja::Tag::For
         end
         # A successful pass covers every row except this page. Only
         # publish the sum once a sibling has supplied that last row.
-        cache.total_bytes = size.to_i64 + omitted.bytesize if omitted
-        return SectionOutput.new(rows, section.omitted, size)
+        cache.complete(size.to_i64 + omitted.bytesize) if omitted
+        return SectionOutput.new(cache, section.omitted, size)
       end
 
       text = String.build do |io|

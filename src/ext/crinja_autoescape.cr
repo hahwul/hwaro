@@ -628,12 +628,17 @@ class Crinja::Template
   # Render as the entry template of an output file whose type hwaro knows:
   # HTML/XML escapes under the switch whatever the template's name says;
   # text never escapes.
-  def render_entry(bindings, html : Bool) : String
+  def render_entry(bindings, html : Bool, output = nil)
     return render_text(bindings) unless html
     previous = env.__entry_html
     env.__entry_html = true
     begin
-      render(bindings)
+      if output
+        render(output, bindings)
+        output.to_slice
+      else
+        render(bindings)
+      end
     ensure
       env.__entry_html = previous
     end

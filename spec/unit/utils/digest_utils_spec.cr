@@ -12,6 +12,12 @@ end
 
 describe Hwaro::Utils::DigestUtils do
   describe ".update_length_prefixed" do
+    it "keeps the exact byte framing across the prefix table boundary" do
+      values = {"", "한", "a" * 127, "b" * 128, "c" * 129}
+      bytes = values.join { |value| "#{value.bytesize}:#{value}" }
+      digest_of(*values).should eq(Digest::SHA256.hexdigest(bytes))
+    end
+
     it "is deterministic for the same input" do
       digest_of("a", "bc").should eq(digest_of("a", "bc"))
     end

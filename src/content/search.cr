@@ -317,9 +317,9 @@ module Hwaro
         ids = by_id.keys.sort!
         root_ids, other_ids = ids.partition { |id| by_id[id][:section] == "" }
         files = shard_file_names(root_ids.concat(other_ids))
+        paths = ids.map { |id| File.join(shards_dir, files[id]) }
         if builder
           builder.reclaim_generated_output_file(shards_dir, output_dir)
-          paths = files.values.map { |name| File.join(shards_dir, name) }
           paths << manifest_file
           builder.reclaim_generated_output_directories(paths, output_dir)
         end
@@ -332,12 +332,12 @@ module Hwaro
             json.field "fields", entry_fields(config)
             json.field "shards" do
               json.array do
-                ids.each do |id|
+                ids.each_with_index do |id, i|
                   key = by_id[id]
                   group = groups[key]
                   name = files[id]
-                  shard_file = File.join(shards_dir, name)
-                  Hwaro::Utils::FileSafe.mkdir_p(File.dirname(shard_file))
+                  shard_file = paths[i]
+                  Hwaro::Utils::FileSafe.mkdir_p(File.dirname(shard_file)) if name.includes?('/')
                   count = 0
                   bytes = 0_i64
                   Hwaro::Utils::FileSafe.atomic_write(shard_file) do |io|
@@ -370,10 +370,14 @@ module Hwaro
         # A surviving id can move to another file when the set of names
         # changes. Prune by the previous manifest's files, even in that case.
         # A build may still publish a static copy at a retired path.
-        current = files.values.to_h { |name| {Utils::PathUtils.output_fold_key(name), name} }
+        return if previous_files.empty?
+        names = files.values
+        retired = previous_files - names
+        return if retired.empty?
+        current = names.to_h { |name| {Utils::PathUtils.output_fold_key(name), name} }
         current[MANIFEST_FILENAME] = MANIFEST_FILENAME
         stale = [] of String
-        (previous_files - files.values).each do |name|
+        retired.each do |name|
           if replacement = current[Utils::PathUtils.output_fold_key(name)]?
             old_info = File.info?(File.join(shards_dir, name))
             new_info = File.info?(File.join(shards_dir, replacement))
@@ -523,8 +527,7 @@ module Hwaro
               # XSS safety is the renderer's job — every bundled search UI
               # escapes via escapeHtml() before innerHTML (like feeds escape
               # via escape_xml), so defense belongs there, not in the data.
-              title = Utils::TextUtils.nfc(page.title.empty? ? config.title : page.title)
-              data["title"] = cjk ? Utils::TextUtils.tokenize_cjk(title) : title
+              data["title"] = search_text(page.title.empty? ? config.title : page.title, cjk)
             when "content"
               html_content = page_html(page, config)
               data["content"] = plain_text(html_content, cjk, max_content)
@@ -535,8 +538,7 @@ module Hwaro
             when "section"
               data["section"] = page.section
             when "description"
-              desc = Utils::TextUtils.nfc(page.description || "")
-              data["description"] = cjk ? Utils::TextUtils.tokenize_cjk(desc) : desc
+              data["description"] = search_text(page.description || "", cjk)
             end
           end
 
@@ -563,10 +565,7 @@ module Hwaro
           yield data
           if split
             html_content ||= page_html(page, config)
-            title = data["title"]? || begin
-              raw_title = Utils::TextUtils.nfc(page.title.empty? ? config.title : page.title)
-              cjk ? Utils::TextUtils.tokenize_cjk(raw_title) : raw_title
-            end
+            title = data["title"]? || search_text(page.title.empty? ? config.title : page.title, cjk)
             page_url = data["url"].as(String)
             each_heading_section(html_content) do |section|
               # In streaming mode the page has already been written, and
@@ -601,9 +600,16 @@ module Hwaro
       # stored string. Truncation runs after CJK tokenization so the cap
       # bounds what actually lands in the file.
       private def self.plain_text(html : String, cjk : Bool, max : Int32) : String
-        text = Utils::TextUtils.nfc(HTML.unescape(Utils::TextUtils.strip_html(html)))
-        text = Utils::TextUtils.tokenize_cjk(text) if cjk
-        truncate_words(text, max)
+        text = HTML.unescape(Utils::TextUtils.strip_html(html))
+        truncate_words(search_text(text, cjk), max)
+      end
+
+      # Both normalization and CJK tokenization are identity operations
+      # on ASCII. Check that once per field, including heading records.
+      private def self.search_text(text : String, cjk : Bool) : String
+        return text if text.ascii_only?
+        normalized = text.unicode_normalize(:nfc)
+        cjk ? Utils::TextUtils.tokenize_cjk(normalized) : normalized
       end
 
       # The h2/h3 sections of a rendered page body, in document order: each
@@ -638,8 +644,17 @@ module Hwaro
       end
 
       private def self.heading_section(html : String, match : Regex::MatchData, stop : Int32)
-        return unless attr = match[2].match(HEADING_ID_ATTR)
-        id = HTML.unescape(attr[1]? || attr[2]? || attr[3]? || "")
+        # Generated headings normally have exactly one quoted id. Keep
+        # the attribute parser for authored HTML and additional fields.
+        start = match.byte_begin(2)
+        attrs = html.to_slice[start...match.byte_end(2)]
+        id = if attrs.size >= 6 && attrs[0, 5] == " id=\"".to_slice && attrs.index('"'.ord.to_u8, 5) == attrs.size - 1
+               html.byte_slice(start + 5, attrs.size - 6)
+             else
+               attr = match[2].match(HEADING_ID_ATTR) || return
+               attr[1]? || attr[2]? || attr[3]? || ""
+             end
+        id = HTML.unescape(id)
         return if id.empty?
         start = match.byte_end
         {id: id, heading: match[3], body: html.byte_slice(start, stop - start)}

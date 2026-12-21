@@ -159,7 +159,7 @@ module Hwaro
       #
       # `permissions`, when given, is applied to the temp file before the
       # rename: the replacement is a new file, born with the umask mode.
-      def self.atomic_write(path : String | Path, content : String, permissions : File::Permissions? = nil) : Nil
+      def self.atomic_write(path : String | Path, content : String | Bytes, permissions : File::Permissions? = nil) : Nil
         replace_atomically(path, permissions) { |tmp| write_unbuffered(tmp, content) }
       end
 
@@ -209,7 +209,7 @@ module Hwaro
       # `atomic_write` for a target that does not exist yet and that no
       # reader can be watching: a plain create-and-write. Same classified
       # error when a directory stands where the file must go.
-      def self.write_new(path : String | Path, content : String) : Nil
+      def self.write_new(path : String | Path, content : String | Bytes) : Nil
         write_unbuffered(path, content)
       rescue ex
         target = path.to_s
@@ -224,7 +224,7 @@ module Hwaro
       # stops all render workers on the GC lock. A Bytes payload makes
       # `File.write` set `sync` and skip the buffer; the bytes on disk are
       # the same.
-      private def self.write_unbuffered(path : String | Path, content : String) : Nil
+      private def self.write_unbuffered(path : String | Path, content : String | Bytes) : Nil
         File.write(path, content.to_slice)
       end
 

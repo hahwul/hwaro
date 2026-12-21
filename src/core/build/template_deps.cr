@@ -142,10 +142,16 @@ module Hwaro
           end
         end
 
+        # All three supported invocation forms contain a parenthesis or
+        # a block opener. Plain prose needs no per-page memo or lock.
+        def possible_shortcode?(text : String) : Bool
+          text.includes?('(') || Utils::ByteScan.includes?(text, "{%")
+        end
+
         # Templates the page's content references via shortcode calls.
         def shortcodes_used_in(text : String, used : Set(String) = Set(String).new) : Set(String)
           return used if @shortcode_names.empty?
-          return used unless text.includes?('(') || Utils::ByteScan.includes?(text, "{%")
+          return used unless possible_shortcode?(text)
           @shortcode_names.each do |name|
             used << "shortcodes/#{name}" if text.matches?(@shortcode_usage_patterns[name])
           end
