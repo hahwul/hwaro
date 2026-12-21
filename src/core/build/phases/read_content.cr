@@ -137,19 +137,13 @@ module Hwaro::Core::Build::Phases::ReadContent
           ctx.pages << page
         end
 
-        path_parts = Path[relative_path].parts
-        if is_section_index
-          page.section = path_parts.size > 1 ? path_parts[0..-2].join("/") : ""
-        elsif is_index
-          page.section = path_parts.size > 2 ? path_parts[0..-3].join("/") : ""
-        else
-          page.section = path_parts.size > 1 ? path_parts[0..-2].join("/") : ""
-        end
+        # Glob results have no dot segments. Only bundle indexes move up
+        # an extra level for section membership.
+        directory = Path[relative_path].to_posix.to_s.rpartition('/')[0]
+        page.section = is_index && !is_section_index ? directory.rpartition('/')[0] : directory
         page.is_index = is_index
         # The root directory is never a bundle (Page#collect_assets).
-        if is_index && path_parts.size > 1
-          @content_index_dirs << path_parts[0..-2].join("/")
-        end
+        @content_index_dirs << directory if is_index && !directory.empty?
         # Default-language content carries `nil` whether or not the file
         # spells the suffix out (`about.md` vs `about.en.md`): section
         # listings, per-language feeds and lookups compare `language`

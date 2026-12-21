@@ -94,6 +94,22 @@ describe Hwaro::Core::Build::Phases::ReadContent do
   end
 
   describe "#collect_content_paths" do
+    it "assigns nested indexes, bundles and regular pages to their owning section" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("content/문서/v1/post")
+          %w[about.md 문서/v1/_index.md 문서/v1/page.md 문서/v1/post/index.md].each do |path|
+            File.write(File.join("content", path), "body")
+          end
+
+          ctx = make_ctx(Hwaro::Models::Config.new)
+          Hwaro::Core::Build::Builder.new.test_collect_content_paths(ctx)
+          ctx.sections.map(&.section).should eq(["문서/v1"])
+          ctx.pages.map(&.section).should eq(["", "문서/v1", "문서/v1"])
+        end
+      end
+    end
+
     it "does not read a content symlink to an in-project dotenv file" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do
