@@ -202,7 +202,7 @@ module Hwaro::Core::Build::Phases::Initialize
           invalidate_on_template_change: !@per_page_template_hash,
           output_dir: output_dir)
         if deps = @template_deps
-          build_cache.record_template_sources { deps.source_snapshot(@template_paths) }
+          build_cache.record_template_sources(@template_paths) { deps.source_snapshot(@template_paths) }
         end
       end
     end

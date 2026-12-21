@@ -214,6 +214,21 @@ describe "diagnostic reports" do
     end
   end
 
+  it "remembers a template's new filename across a content-identical cache hit" do
+    with_report_site do
+      File.open("config.toml", "a") { |io| io.puts "[build]\ntemplate_deps = false" }
+      File.write("content/a.md", "A")
+      File.write("templates/part.html", "Same")
+      args = %w[build --cache --json]
+      run_report(args)
+      File.rename("templates/part.html", "templates/part.j2")
+      JSON.parse(run_report(args))["cache_hits"].as_i.should eq(1)
+      File.delete("templates/part.j2")
+      report = JSON.parse(run_report(args + ["--explain-cache"]))["cache_explanation"]
+      report["changed_templates"].as_a.map(&.as_s).should eq(["templates/part.j2"])
+    end
+  end
+
   it "discards previous pairs and review markers when a doctor collector is reused" do
     with_report_site do
       File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }

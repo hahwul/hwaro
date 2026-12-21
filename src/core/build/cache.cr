@@ -524,9 +524,17 @@ module Hwaro
 
         # Called after set_global_checksums, before the sequential page filter.
         # Do not hash files again or reconstruct the snapshot on warm hits.
-        def record_template_sources(& : -> Hash(String, Tuple(String, String))) : Nil
+        def record_template_sources(paths : Hash(String, String), & : -> Hash(String, Tuple(String, String))) : Nil
           previous = @metadata.template_sources
-          return if previous && !@templates_changed
+          # The renderer hashes logical names and contents. An extension
+          # change alone must refresh the diagnostic paths without invalidating pages.
+          if previous && !@templates_changed && previous.size == paths.size
+            same_paths = paths.all? do |name, path|
+              path = Path[path].to_posix.to_s if File::SEPARATOR == '\\'
+              previous[name]?.try(&.[0]) == path
+            end
+            return if same_paths
+          end
           current = yield
           if previous && @rebuild_reasons
             changed = {} of String => String
