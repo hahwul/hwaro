@@ -49,9 +49,9 @@ module Hwaro
             return ids if File.empty?(path)
             document = File.open(path) { |io| XML.parse_html(io, HEADING_PARSE_OPTIONS) }
             # HTML parsing decodes entities and ignores markup in comments
-            # and scripts. libxml can parse text inside textarea/title as
-            # markup. Keep the host element's own ID but skip descendants.
-            document.xpath_nodes("//*[@id or (self::a and @name)][not(ancestor::template or ancestor::textarea or ancestor::title)]").each do |node|
+            # and scripts. libxml can expose raw text as markup. Keep the
+            # host element's own ID but skip inert and text-only descendants.
+            document.xpath_nodes("//*[@id or (self::a and @name)][not(ancestor::template or ancestor::textarea or ancestor::title or ancestor::iframe or ancestor::xmp or ancestor::noembed or ancestor::noframes)]").each do |node|
               next if headings_only && !node.name.in?("h1", "h2", "h3", "h4", "h5", "h6")
               if id = node["id"]?
                 ids << id unless id.empty?

@@ -201,6 +201,90 @@ describe "diagnostic reports" do
     end
   end
 
+  it "ignores markup in iframe fallback text but keeps the frame's own ID" do
+    with_report_site do
+      %w[old public].each { |path| Dir.mkdir(path) }
+      File.write("old/index.html", %(<iframe><h2 id="fake">Text</h2></iframe><h2 id="kept">Title</h2>))
+      File.write("public/index.html", %(<iframe id="kept"></iframe>))
+      args = %w[tool check-links --internal-only --compare-headings old --fail-on-removed-headings --json]
+      JSON.parse(run_report(args))["removed_headings"].as_a.should be_empty
+      File.write("old/index.html", %(<h2 id="gone">Title</h2>))
+      File.write("public/index.html", %(<iframe><span id="gone"></span></iframe>))
+      JSON.parse(run_report(args, 1))["removed_headings"][0]["id"].as_s.should eq("gone")
+    end
+  end
+
+  it "remembers a template's new filename across a content-identical cache hit" do
+    with_report_site do
+      File.open("config.toml", "a") { |io| io.puts "[build]\ntemplate_deps = false" }
+      File.write("content/a.md", "A")
+      File.write("templates/part.html", "Same")
+      args = %w[build --cache --json]
+      run_report(args)
+      File.rename("templates/part.html", "templates/part.j2")
+      JSON.parse(run_report(args))["cache_hits"].as_i.should eq(1)
+      File.delete("templates/part.j2")
+      report = JSON.parse(run_report(args + ["--explain-cache"]))["cache_explanation"]
+      report["changed_templates"].as_a.map(&.as_s).should eq(["templates/part.j2"])
+    end
+  end
+
+  it "resolves entity-encoded HTML and Markdown links to the same alias" do
+    with_report_site do
+      File.write("content/new.md", "+++\naliases = [\"/a&b/\"]\n+++\nNew")
+      File.write("content/first.md", %(<a href="/a&amp;b/">First</a>))
+      File.write("content/second.md", "[Second](/docs/a&amp;b/?q=1#x)")
+      File.write("content/third.md", "[Third](/a&b/)")
+      args = %w[tool graph --follow-aliases --json]
+      report = JSON.parse(run_report(args))
+      report["edges"].as_a.map(&.["from"].as_s).should eq(%w[/docs/first/ /docs/second/ /docs/third/])
+      report["edges"].as_a.map(&.["to"].as_s).uniq!.should eq(["/docs/new/"])
+      JSON.parse(run_report(args + ["--orphans-only"]))["without_incoming"].should eq(report["without_incoming"])
+    end
+  end
+
+  it "counts navigable Markdown links but skips images and unused reference definitions" do
+    with_report_site do
+      %w[image unused inline reference linked].each { |name| File.write("content/#{name}.md", name) }
+      File.write("content/start.md", <<-MD)
+        ![image](/image/) ![alt][picture] [used][guide] [inline](/inline/)
+        [![alt](/image/)](/linked/)
+
+        [picture]: /image/
+        [guide]: /reference/
+        [unused]: /unused/
+        MD
+      graph = JSON.parse(run_report(%w[tool graph --json]))
+      graph["edges"].as_a.map(&.["to"].as_s).should eq(%w[/docs/inline/ /docs/linked/ /docs/reference/])
+      graph["without_incoming"].as_a.map(&.as_s).should eq(%w[/docs/image/ /docs/start/ /docs/unused/])
+    end
+  end
+
+  it "recognizes autolinks and uppercase anchor attributes without counting data-href" do
+    with_report_site do
+      %w[html auto ignored block].each { |name| File.write("content/#{name}.md", name) }
+      File.write("content/from.md", %(<A HREF="/html/">HTML</A>))
+      File.write("content/auto-link.md", "<https://example.org/docs/auto/>")
+      File.write("content/block-link.md", %(<div><a HREF='/block/'>B</a><span data-href="/ignored/"></span></div>))
+      File.write("content/code.md", "`<https://example.org/docs/ignored/>`")
+      graph = JSON.parse(run_report(%w[tool graph --json]))
+      graph["edges"].as_a.map(&.["to"].as_s).sort!.should eq(%w[/docs/auto/ /docs/block/ /docs/html/])
+    end
+  end
+
+  it "preserves wiki and content links alongside images and respects safe HTML mode" do
+    with_report_site do
+      File.open("config.toml", "a") { |io| io.puts "[markdown]\nwikilinks = true\nsafe = true\nmath = true" }
+      %w[wiki target ignored].each { |name| File.write("content/#{name}.md", name) }
+      File.write("content/mixed.md", <<-MD)
+        [[wiki]] [target](@/target.md) ![image](/ignored/)
+        <a href="/ignored/">HTML</a> $[math](/ignored/)$
+        MD
+      graph = JSON.parse(run_report(%w[tool graph --json]))
+      graph["edges"].as_a.map(&.["to"].as_s).should eq(%w[/docs/target/ /docs/wiki/])
+    end
+  end
+
   it "discards previous pairs and review markers when a doctor collector is reused" do
     with_report_site do
       File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }
