@@ -156,6 +156,20 @@ describe "ext/crinja_render_perf" do
   end
 
   describe "simple dictionary listings" do
+    it "omits first, middle and final UTF-8 rows in a packed listing" do
+      env = Crinja.new
+      template = env.from_string("{% for p in pages %}{{ p.title }}{% endfor %}")
+      titles = Array.new(32) { |i| "한글#{i}" }
+      source = titles.map { |title| Crinja::Value.new({"title" => title}) }
+      [0, 12, 31, 0].each do |omitted|
+        items = source.dup
+        items.delete_at(omitted)
+        env.__section_pages = Crinja::SectionPages.new(items, source, omitted)
+        rendered = template.render({"pages" => Crinja::Value.new(items)})
+        rendered.should eq(titles.reject(titles[omitted]).join)
+      end
+    end
+
     it "preserves trimming, escaping and row order across overlapping page lists" do
       env = Hwaro::Content::Processors::TemplateEngine.new(true).env
       template = env.from_string("{% for p in pages -%}  [{{ p.title }}{# note #}:{{ p.url }}]  {%- endfor %}")
