@@ -921,18 +921,23 @@ module Hwaro
 
           @mutex.synchronize do
             if previous = @entries[file_path]?
-              fresh = output_paths.dup.concat(derived_paths) << output_path
-              (previous.output_paths + previous.derived_paths).each do |old_path|
-                @orphaned_outputs << old_path unless old_path.empty? || fresh.includes?(old_path)
+              # Most pages only own their primary output. Avoid copying
+              # both sets of paths while the other workers wait.
+              {previous.output_paths, previous.derived_paths}.each do |paths|
+                paths.each { |old| retire_output(old, output_path, output_paths, derived_paths) }
               end
-              unless previous.output_path.empty? || fresh.includes?(previous.output_path)
-                @orphaned_outputs << previous.output_path
-              end
+              retire_output(previous.output_path, output_path, output_paths, derived_paths)
             end
             @entries[file_path] = entry
             @rendered_paths << file_path
             @dirty = true
           end
+        end
+
+        # Caller holds @mutex. A file can change roles between renders.
+        private def retire_output(old : String, primary : String, outputs : Array(String), derived : Array(String)) : Nil
+          return if old.empty? || old == primary || outputs.includes?(old) || derived.includes?(old)
+          @orphaned_outputs << old
         end
 
         # Remove entry from cache

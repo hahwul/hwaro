@@ -737,6 +737,18 @@ describe Hwaro::Core::Build::Cache do
       end
     end
 
+    it "keeps files that move between primary, sibling and derived outputs" do
+      Dir.mktmpdir do |dir|
+        cache = Hwaro::Core::Build::Cache.new(cache_path: File.join(dir, "cache.json"))
+        source = File.join(dir, "post.md")
+        File.write(source, "body")
+        primary, sibling, stub, stale = %w[index.html index.json alias.html gone.html].map { |name| File.join(dir, name) }
+        cache.update(source, primary, output_paths: [sibling], derived_paths: [stub, stale])
+        cache.update(source, stub, output_paths: [primary], derived_paths: [sibling])
+        cache.take_orphaned_outputs.should eq([stale])
+      end
+    end
+
     it "stores output_paths with the entry and returns them via output_paths_for" do
       Dir.mktmpdir do |dir|
         cache_path = File.join(dir, ".hwaro_cache.json")
