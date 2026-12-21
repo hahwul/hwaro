@@ -106,7 +106,7 @@ module Hwaro::Core::Build::Phases::Finalize
         # Claims are diffed relative to the output directory (see
         # `stale_generated_outputs`), while page output paths are absolute.
         root = File.expand_path(output_dir, cwd)
-        collect_page_output_paths(page, output_dir).each do |path|
+        each_page_output_path(page, output_dir) do |path|
           relative = Path[File.expand_path(path, cwd)].relative_to(root).to_s
           claim_generated_output(File.join(output_dir, relative)) unless Utils::PathUtils.escapes_parent?(relative)
         end
@@ -188,7 +188,7 @@ module Hwaro::Core::Build::Phases::Finalize
   private def cached_prune_owned_outputs(pages : Array(Models::Page), output_dir : String, cwd : String) : Set(String)
     owned = Set(String).new
     pages.each do |page|
-      collect_page_output_paths(page, output_dir).each { |path| owned << protected_output_key(path, cwd) }
+      each_page_output_path(page, output_dir) { |path| owned << protected_output_key(path, cwd) }
     end
     owned
   end
