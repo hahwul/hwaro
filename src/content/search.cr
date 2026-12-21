@@ -640,8 +640,17 @@ module Hwaro
       end
 
       private def self.heading_section(html : String, match : Regex::MatchData, stop : Int32)
-        return unless attr = match[2].match(HEADING_ID_ATTR)
-        id = HTML.unescape(attr[1]? || attr[2]? || attr[3]? || "")
+        # Generated headings normally have exactly one quoted id. Keep
+        # the attribute parser for authored HTML and additional fields.
+        start = match.byte_begin(2)
+        attrs = html.to_slice[start...match.byte_end(2)]
+        id = if attrs.size >= 6 && attrs[0, 5] == " id=\"".to_slice && attrs.index('"'.ord.to_u8, 5) == attrs.size - 1
+               html.byte_slice(start + 5, attrs.size - 6)
+             else
+               attr = match[2].match(HEADING_ID_ATTR) || return
+               attr[1]? || attr[2]? || attr[3]? || ""
+             end
+        id = HTML.unescape(id)
         return if id.empty?
         start = match.byte_end
         {id: id, heading: match[3], body: html.byte_slice(start, stop - start)}
