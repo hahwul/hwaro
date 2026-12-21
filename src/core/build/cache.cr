@@ -396,8 +396,8 @@ module Hwaro
         # `entry` (a struct copy) with every output path it records mapped.
         private def map_output_paths(entry : CacheEntry, & : String -> String) : CacheEntry
           entry.output_path = yield entry.output_path
-          entry.output_paths = entry.output_paths.map { |path| yield path }
-          entry.derived_paths = entry.derived_paths.map { |path| yield path }
+          entry.output_paths = entry.output_paths.map { |path| yield path } unless entry.output_paths.empty?
+          entry.derived_paths = entry.derived_paths.map { |path| yield path } unless entry.derived_paths.empty?
           entry
         end
 
