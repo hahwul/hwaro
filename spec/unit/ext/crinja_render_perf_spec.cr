@@ -194,6 +194,18 @@ describe "ext/crinja_render_perf" do
       other.render({"pages" => Crinja::Value.new(source)}).should eq("(&lt;A&gt;)(한글 &amp; B)(C)")
     end
 
+    it "keeps partial row caches usable across a fallback" do
+      env = Crinja.new
+      template = env.from_string("{% for p in pages %}{{ p.title }}{% endfor %}")
+      source = [Crinja::Value.new({"title" => "가"}), Crinja::Value.new({"title" => 12}), Crinja::Value.new({"title" => "Z"})]
+      { {1, "가Z"}, {2, "가12"}, {0, "12Z"}, {1, "가Z"} }.each do |omitted, expected|
+        items = source.dup
+        items.delete_at(omitted)
+        env.__section_pages = Crinja::SectionPages.new(items, source, omitted)
+        template.render({"pages" => Crinja::Value.new(items)}).should eq(expected)
+      end
+    end
+
     it "falls back without duplicating earlier rows for missing and non-string fields" do
       template = Crinja.new.from_string("{% for p in pages %}[{{ p.title }}]{% endfor %}")
       a = Crinja::Value.new({"title" => "A"})

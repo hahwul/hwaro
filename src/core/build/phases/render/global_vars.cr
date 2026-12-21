@@ -52,7 +52,7 @@ module Hwaro::Core::Build::Phases::Render
     default_lang = config.default_language
     all_pages_array = Array(Crinja::Value).new(site.pages.size)
     # Path, URL and usually the URL without a trailing slash.
-    pages_by_path = Hash(String, Crinja::Value).new(initial_capacity: site.pages.size * 3)
+    pages_by_path = Crinja::Dictionary.new(initial_capacity: site.pages.size * 3)
 
     site.pages.each do |p|
       # Reuse cached per-page Crinja::Value to avoid redundant allocations
@@ -61,13 +61,13 @@ module Hwaro::Core::Build::Phases::Render
       all_pages_array << page_val
 
       # Build O(1) lookup map
-      # Use ||= to preserve first-match behavior (consistent with linear search)
-      pages_by_path[p.path] ||= page_val
-      pages_by_path[p.url] ||= page_val
+      # First match wins, including collisions with trailing-slash aliases.
+      pages_by_path.put_if_absent(Crinja::Value.new(p.path), page_val)
+      pages_by_path.put_if_absent(Crinja::Value.new(p.url), page_val)
 
       # Handle URL without trailing slash for flexible matching
-      if p.url.ends_with?("/") && p.url.size > 1
-        pages_by_path[p.url.rstrip("/")] ||= page_val
+      if p.url.ends_with?('/') && p.url.bytesize > 1
+        pages_by_path.put_if_absent(Crinja::Value.new(p.url.rstrip("/")), page_val)
       end
     end
 
@@ -76,18 +76,16 @@ module Hwaro::Core::Build::Phases::Render
     vars["__pages_by_path__"] = Crinja::Value.new(pages_by_path)
     vars["__bundle_asset_urls__"] = Crinja::Value.new(bundle_asset_urls(site).transform_values { |url| Crinja::Value.new(url) })
 
-    all_sections_array = [] of Crinja::Value
-    sections_by_key = {} of String => Crinja::Value
-    sections_by_key_by_lang = {} of String => Hash(String, Crinja::Value)
+    all_sections_array = Array(Crinja::Value).new(site.sections.size)
+    sections_by_key = Crinja::Dictionary.new
+    sections_by_key_by_lang = {} of String => Crinja::Dictionary
 
     # `Section#pages` is the model property and is *not* populated by the
     # build pipeline — it stays `[]`. The live page list lives in
     # `site.pages_for_section(name, language)`. Compute the page array
-    # once per section so `get_section(...).pages` and `.pages_count`
-    # match what `section.html` would render. Also stash the live result
-    # so the second pass can copy `pages_count` into each parent's
-    # subsection entry.
-    section_data_by_path = {} of String => {pages: Array(Crinja::Value), hash: Hash(String, Crinja::Value)}
+    # once per section so get_section and section templates agree.
+    # Keep each dictionary for the second pass that links its children.
+    section_data_by_path = Hash(String, Crinja::Dictionary).new(initial_capacity: site.sections.size)
 
     site.sections.each do |s|
       # Reuse the sorted-per-sort_by cached list so `get_section(...).pages`
@@ -96,43 +94,43 @@ module Hwaro::Core::Build::Phases::Render
       # homepage "featured" loop disagree with the section listing.
       section_pages = cached_section_pages_crinja(s.section, s.language, site)
       hash = {
-        "path"               => Crinja::Value.new(s.path),
-        "name"               => Crinja::Value.new(s.section),
-        "top_level"          => Crinja::Value.new(!s.section.includes?("/")),
-        "title"              => Crinja::Value.new(s.title),
-        "description"        => Crinja::Value.new(s.description || ""),
-        "url"                => Crinja::Value.new(s.url),
-        "date"               => Crinja::Value.new(s.date.try(&.to_s("%Y-%m-%d")) || ""),
-        "draft"              => Crinja::Value.new(s.draft),
-        "is_index"           => Crinja::Value.new(s.is_index),
-        "language"           => Crinja::Value.new(s.language || default_lang),
-        "weight"             => Crinja::Value.new(s.weight),
-        "transparent"        => Crinja::Value.new(s.transparent),
-        "sort_by"            => Crinja::Value.new(s.sort_by || ""),
-        "reverse"            => Crinja::Value.new(s.reverse || false),
-        "paginate"           => Crinja::Value.new(s.paginate || 0),
-        "pagination_enabled" => Crinja::Value.new(s.pagination_enabled),
-        "pages"              => Crinja::Value.new(section_pages),
-        "pages_count"        => Crinja::Value.new(section_pages.size),
-        "assets"             => Crinja::Value.new(s.assets.map { |a| Crinja::Value.new(a) }),
-        "subsections"        => Crinja::Value.new([] of Crinja::Value),
-      } of String => Crinja::Value
-      hash["version"] = Content::Versions.page_version_value(s, config) if config.versions.enabled?
-      s.translation_key.try { |key| hash["translation_key"] = Crinja::Value.new(key) }
+        Crinja::Value.new("path")               => Crinja::Value.new(s.path),
+        Crinja::Value.new("name")               => Crinja::Value.new(s.section),
+        Crinja::Value.new("top_level")          => Crinja::Value.new(!s.section.includes?("/")),
+        Crinja::Value.new("title")              => Crinja::Value.new(s.title),
+        Crinja::Value.new("description")        => Crinja::Value.new(s.description || ""),
+        Crinja::Value.new("url")                => Crinja::Value.new(s.url),
+        Crinja::Value.new("date")               => Crinja::Value.new(s.date.try(&.to_s("%Y-%m-%d")) || ""),
+        Crinja::Value.new("draft")              => Crinja::Value.new(s.draft),
+        Crinja::Value.new("is_index")           => Crinja::Value.new(s.is_index),
+        Crinja::Value.new("language")           => Crinja::Value.new(s.language || default_lang),
+        Crinja::Value.new("weight")             => Crinja::Value.new(s.weight),
+        Crinja::Value.new("transparent")        => Crinja::Value.new(s.transparent),
+        Crinja::Value.new("sort_by")            => Crinja::Value.new(s.sort_by || ""),
+        Crinja::Value.new("reverse")            => Crinja::Value.new(s.reverse || false),
+        Crinja::Value.new("paginate")           => Crinja::Value.new(s.paginate || 0),
+        Crinja::Value.new("pagination_enabled") => Crinja::Value.new(s.pagination_enabled),
+        Crinja::Value.new("pages")              => Crinja::Value.new(section_pages),
+        Crinja::Value.new("pages_count")        => Crinja::Value.new(section_pages.size),
+        Crinja::Value.new("assets")             => Crinja::Value.new(s.assets.map { |a| Crinja::Value.new(a) }),
+        Crinja::Value.new("subsections")        => Crinja::Value.new([] of Crinja::Value),
+      }
+      hash[Crinja::Value.new("version")] = Content::Versions.page_version_value(s, config) if config.versions.enabled?
+      s.translation_key.try { |key| hash[Crinja::Value.new("translation_key")] = Crinja::Value.new(key) }
       section_val = Crinja::Value.new(hash)
-      section_data_by_path[s.path] = {pages: section_pages, hash: hash}
+      section_data_by_path[s.path] = hash
       all_sections_array << section_val
 
       # Build O(1) lookup map for get_section() — match by path, name, and URL
-      sections_by_key[s.path] ||= section_val
-      sections_by_key[s.section] ||= section_val unless s.section.empty?
-      sections_by_key[s.url] ||= section_val
+      sections_by_key.put_if_absent(Crinja::Value.new(s.path), section_val)
+      sections_by_key.put_if_absent(Crinja::Value.new(s.section), section_val) unless s.section.empty?
+      sections_by_key.put_if_absent(Crinja::Value.new(s.url), section_val)
 
       language = s.language || default_lang
-      language_map = sections_by_key_by_lang[language] ||= {} of String => Crinja::Value
-      language_map[s.path] ||= section_val
-      language_map[s.section] ||= section_val unless s.section.empty?
-      language_map[s.url] ||= section_val
+      language_map = sections_by_key_by_lang[language] ||= Crinja::Dictionary.new
+      language_map.put_if_absent(Crinja::Value.new(s.path), section_val)
+      language_map.put_if_absent(Crinja::Value.new(s.section), section_val) unless s.section.empty?
+      language_map.put_if_absent(Crinja::Value.new(s.url), section_val)
     end
 
     # Second pass: link each section's `subsections` to its children so
@@ -149,11 +147,11 @@ module Hwaro::Core::Build::Phases::Render
       next if s.section.empty?
       data = section_data_by_path[s.path]?
       next unless data
-      subs_array = data[:hash]["subsections"].raw.as(Array)
+      subs_array = data["subsections"].raw.as(Array)
       # Same weight-then-path order as the page's own `section.subsections`.
       s.subsections.sort { |a, b| compare_sections_by_weight(a, b) }.each do |child|
         if child_data = section_data_by_path[child.path]?
-          subs_array << Crinja::Value.new(child_data[:hash])
+          subs_array << Crinja::Value.new(child_data)
         end
       end
     end
@@ -276,20 +274,20 @@ module Hwaro::Core::Build::Phases::Render
           end
         end
         term_obj = {
-          "name"  => Crinja::Value.new(term),
-          "slug"  => Crinja::Value.new(slug),
-          "pages" => Crinja::Value.new(term_pages_array),
-          "count" => Crinja::Value.new(term_pages.size),
+          Crinja::Value.new("name")  => Crinja::Value.new(term),
+          Crinja::Value.new("slug")  => Crinja::Value.new(slug),
+          Crinja::Value.new("pages") => Crinja::Value.new(term_pages_array),
+          Crinja::Value.new("count") => Crinja::Value.new(term_pages.size),
         }
         if has_root && !term_meta.empty? && (meta = term_meta["/#{name}/#{slug}/"]?)
-          term_obj["title"] = Crinja::Value.new(meta.untitled? ? term : meta.title)
-          term_obj["description"] = Crinja::Value.new(meta.description || "")
+          term_obj[Crinja::Value.new("title")] = Crinja::Value.new(meta.untitled? ? term : meta.title)
+          term_obj[Crinja::Value.new("description")] = Crinja::Value.new(meta.description || "")
         end
         Crinja::Value.new(term_obj)
       end
       taxonomies_hash[name] = Crinja::Value.new({
-        "name"  => Crinja::Value.new(name),
-        "items" => Crinja::Value.new(terms_array),
+        Crinja::Value.new("name")  => Crinja::Value.new(name),
+        Crinja::Value.new("items") => Crinja::Value.new(terms_array),
       })
       taxonomy_slugs[name] = Crinja::Value.new(term_slug_values)
     end
@@ -369,9 +367,12 @@ module Hwaro::Core::Build::Phases::Render
     ae = config.templates.autoescape
 
     # Highlight tags
-    vars["highlight_css"] = Utils::CrinjaUtils.html_value(config.highlight.css_tag(cache_bust, sri_root, config.base_path), ae)
-    vars["highlight_js"] = Utils::CrinjaUtils.html_value(config.highlight.js_tag(cache_bust, sri_root, config.base_path), ae)
-    vars["highlight_tags"] = Utils::CrinjaUtils.html_value(config.highlight.tags(cache_bust, sri_root, config.base_path), ae)
+    highlight_css = config.highlight.css_tag(cache_bust, sri_root, config.base_path)
+    highlight_js = config.highlight.js_tag(cache_bust, sri_root, config.base_path)
+    highlight_tags = highlight_js.empty? ? highlight_css : "#{highlight_css}\n#{highlight_js}"
+    vars["highlight_css"] = Utils::CrinjaUtils.html_value(highlight_css, ae)
+    vars["highlight_js"] = Utils::CrinjaUtils.html_value(highlight_js, ae)
+    vars["highlight_tags"] = Utils::CrinjaUtils.html_value(highlight_tags, ae)
 
     # `use_cdn = false` emits <script src="/assets/js/highlight.min.js"> (+ css),
     # but Hwaro doesn't ship those files — if the user hasn't placed them under
@@ -405,9 +406,11 @@ module Hwaro::Core::Build::Phases::Render
     end
 
     # Auto includes
-    vars["auto_includes_css"] = Utils::CrinjaUtils.html_value(config.auto_includes.css_tags(config.base_url, cache_bust, sri_root, config.static), ae)
-    vars["auto_includes_js"] = Utils::CrinjaUtils.html_value(config.auto_includes.js_tags(config.base_url, cache_bust, sri_root, config.static), ae)
-    vars["auto_includes"] = Utils::CrinjaUtils.html_value(config.auto_includes.all_tags(config.base_url, cache_bust, sri_root, config.static), ae)
+    css = config.auto_includes.css_tags(config.base_url, cache_bust, sri_root, config.static)
+    js = config.auto_includes.js_tags(config.base_url, cache_bust, sri_root, config.static)
+    vars["auto_includes_css"] = Utils::CrinjaUtils.html_value(css, ae)
+    vars["auto_includes_js"] = Utils::CrinjaUtils.html_value(js, ae)
+    vars["auto_includes"] = Utils::CrinjaUtils.html_value(Models.join_tags(css, js), ae)
 
     # JSON-LD: site-wide WebSite and Organization schemas
     vars["jsonld_website"] = Utils::CrinjaUtils.html_value(Content::Seo::JsonLd.website(config), ae)
@@ -441,16 +444,17 @@ module Hwaro::Core::Build::Phases::Render
   # decomposed (NFD) file names while templates are typed precomposed, so
   # `get_page(path="posts/café.md")` missed a decomposed `café.md`. Index the
   # folded spelling of every key too; an exact key keeps its entry.
-  private def add_nfc_keys(map : Hash(String, Crinja::Value)) : Nil
+  private def add_nfc_keys(map : Crinja::Dictionary) : Nil
     # Defer insertion until iteration finishes. ASCII-only sites need
     # no snapshot, and exact keys still win over normalized aliases.
     aliases = [] of {String, Crinja::Value}
-    map.each do |key, value|
+    map.each do |name, value|
+      key = name.raw.as(String)
       next if key.ascii_only?
       folded = key.unicode_normalize(:nfc)
       aliases << {folded, value} unless folded == key
     end
-    aliases.each { |key, value| map.put_if_absent(key, value) }
+    aliases.each { |key, value| map.put_if_absent(Crinja::Value.new(key), value) }
   end
 
   # Converts a resolved menu `Entry` (see `Content::Menus`) to the Crinja
@@ -463,8 +467,8 @@ module Hwaro::Core::Build::Phases::Render
   # `__pages_by_path__` map `get_page`/internal-link-resolution use — a
   # section's `_index.md` isn't in that map (it's page-only), so a menu
   # entry registered on a section resolves `page` to `nil`.
-  private def menu_entry_to_crinja(entry : Content::Menus::Entry, config : Models::Config, pages_by_path : Hash(String, Crinja::Value)) : Crinja::Value
-    page_value = entry.page_path.try { |pp| pages_by_path[pp]? }
+  private def menu_entry_to_crinja(entry : Content::Menus::Entry, config : Models::Config, pages_by_path : Crinja::Dictionary) : Crinja::Value
+    page_value = entry.page_path.try { |pp| pages_by_path[Crinja::Value.new(pp)]? }
     Crinja::Value.new({
       "name"       => Crinja::Value.new(entry.name),
       "url"        => Crinja::Value.new(entry.url),

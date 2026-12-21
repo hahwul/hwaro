@@ -530,7 +530,17 @@ module Markd
       @text = value
     end
 
-    # Append to `text` without copying it (see above).
+    # A single line needs no expandable buffer. Promote to IO::Memory
+    # on continuation, preserving the first newline for setext and refs.
+    def hwaro_append_line(line : String) : Nil
+      if @text.empty? && !@hwaro_buffer
+        @text = line + "\n"
+      else
+        hwaro_append(line)
+        hwaro_append("\n")
+      end
+    end
+
     def hwaro_append(piece : String) : Nil
       buffer = @hwaro_buffer ||= IO::Memory.new.tap { |io| io << @text }
       buffer << piece
@@ -547,8 +557,7 @@ module Markd
         tip.hwaro_append(" " * chars_to_tab)
       end
 
-      tip.hwaro_append(@line[@offset..-1])
-      tip.hwaro_append("\n")
+      tip.hwaro_append_line(@line[@offset..-1])
 
       nil
     end
@@ -580,19 +589,33 @@ module Markd::Rule
     end
   end
 
-  struct CodeBlock
-    # Upstream body; only the fence regex is hwaro's (see CODE_FENCE).
+  struct Heading
+    # Markd tests both heading regexes on every possible block starter.
+    # Only ATX markers and setext underlines can reach either one.
     def match(parser : Parser, container : Node) : MatchValue
-      if !parser.indented &&
+      return MatchValue::None if parser.indented
+      case parser.line[parser.next_nonspace]?
+      when '#', '=', '-'
+        previous_def
+      else
+        MatchValue::None
+      end
+    end
+  end
+
+  struct CodeBlock
+    # Only slice and run CODE_FENCE for a possible opener.
+    def match(parser : Parser, container : Node) : MatchValue
+      if !parser.indented && {'`', '~'}.includes?(parser.line[parser.next_nonspace]?) &&
          (match = parser.line[parser.next_nonspace..-1].match(Hwaro::MarkdRegexStackFix::CODE_FENCE))
         # fenced
-        fence_length = match[0].size
+        fence_length = match.byte_end(0)
 
         parser.close_unmatched_blocks
         node = parser.add_child(Node::Type::CodeBlock, parser.next_nonspace)
         node.fenced = true
         node.fence_length = fence_length
-        node.fence_char = match[0][0].to_s
+        node.fence_char = parser.line[parser.next_nonspace].to_s
         node.fence_offset = parser.indent
 
         parser.advance_next_nonspace

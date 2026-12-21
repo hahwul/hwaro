@@ -24,6 +24,19 @@ private def render_within(markdown : String, seconds : Float64) : String
 end
 
 describe Hwaro::MarkdRegexStackFix do
+  it "preserves line boundaries when a block grows after its first read" do
+    node = Markd::Node.new(Markd::Node::Type::Paragraph)
+    node.hwaro_append_line("하나")
+    node.text.should eq("하나\n")
+    node.hwaro_append_line("two")
+    node.text.should eq("하나\ntwo\n")
+    node.hwaro_append_line("")
+    node.text.should eq("하나\ntwo\n\n")
+    node.text = ""
+    node.hwaro_append_line("new")
+    node.text.should eq("new\n")
+  end
+
   describe "equivalence with the upstream regexes (short input)" do
     title_alphabet = ["\\", ")", "(", "\"", "'", "a", " ", "\\)", "\\\"", "\\'", "\\\\", "\u0000", "\n", "é", "\u00A0", "\u3000", "\u2003", "\u202F", "\u0085", "\u2028", "\u1680", "\u205F"]
 

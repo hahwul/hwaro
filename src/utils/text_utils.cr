@@ -541,7 +541,7 @@ module Hwaro
           # surrounding words together ("日本語　テスト" → "日本語テスト").
           text.each_char do |char|
             if char.ascii_letter? || char.ascii_number?
-              io << char.downcase
+              io.write_byte(char.downcase.ord.to_u8)
               last_was_sep = false
             elsif char.whitespace? || char == '-' || char == '_' || slug_separator?(char)
               unless last_was_sep
@@ -558,7 +558,9 @@ module Hwaro
             # All other characters (punctuation, symbols) are dropped
             prev = char
           end
-        end.rstrip('-')
+          # Runs collapse to one separator, so trim it before finalizing.
+          io.chomp!('-'.ord.to_u8)
+        end
       end
 
       # Punctuation that joins two words WITHOUT surrounding spaces and so

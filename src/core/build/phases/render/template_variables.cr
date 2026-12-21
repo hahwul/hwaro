@@ -271,7 +271,7 @@ module Hwaro::Core::Build::Phases::Render
     # Section variables
     section_title = ""
     section_description = ""
-    section_pages_array = [] of Crinja::Value
+    section_pages_array = nil
     current_section = ""
     # Whether a section context was resolved. Not `!current_section.empty?`:
     # the root `_index.md` is a real section whose name is "", and gating on
@@ -280,8 +280,8 @@ module Hwaro::Core::Build::Phases::Render
     in_section = false
 
     # Section-specific variables
-    subsections_array = [] of Crinja::Value
-    section_assets_val = Crinja::Value.new([] of Crinja::Value)
+    subsections_array = nil
+    section_assets_val = nil
     page_template_var = ""
     paginate_path_var = "page"
     redirect_to_var = ""
@@ -373,8 +373,12 @@ module Hwaro::Core::Build::Phases::Render
         all_section, url_index = cached_section_pages_with_index(current_section, page.language, site)
         skip_idx = url_index[page.url]?
         section_pages_array = if skip_idx
-                                arr = all_section.dup
-                                arr.delete_at(skip_idx)
+                                # Copy each retained range once. The cached array
+                                # is read-only for the lifetime of this view.
+                                source = Slice.new(all_section.to_unsafe, all_section.size, read_only: true)
+                                arr = Array(Crinja::Value).new(source.size - 1)
+                                arr.concat(source[0, skip_idx])
+                                arr.concat(source[skip_idx + 1..])
                                 listing_env.__section_pages = Crinja::SectionPages.new(arr, all_section, skip_idx) if listing_env
                                 arr
                               else
@@ -385,6 +389,7 @@ module Hwaro::Core::Build::Phases::Render
                               end
       end
     end
+    section_pages_array ||= [] of Crinja::Value
     vars["section_title"] = Crinja::Value.new(section_title)
     vars["section_description"] = Crinja::Value.new(section_description)
 
@@ -399,8 +404,8 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("pages_count") => Crinja::Value.new(section_pages_array.size),
       Crinja::Value.new("list")        => list,
       # New section properties
-      Crinja::Value.new("subsections")   => Crinja::Value.new(subsections_array),
-      Crinja::Value.new("assets")        => section_assets_val,
+      Crinja::Value.new("subsections")   => Crinja::Value.new(subsections_array || [] of Crinja::Value),
+      Crinja::Value.new("assets")        => section_assets_val || Crinja::Value.new([] of Crinja::Value),
       Crinja::Value.new("page_template") => Crinja::Value.new(page_template_var),
       Crinja::Value.new("paginate_path") => Crinja::Value.new(paginate_path_var),
       Crinja::Value.new("redirect_to")   => Crinja::Value.new(redirect_to_var),
@@ -459,9 +464,10 @@ module Hwaro::Core::Build::Phases::Render
     # global_vars (computed once in build_global_vars).
 
     # OG/Twitter tags (page-specific — depend on page title/description/url/image).
-    # og_type_override stays unconditional: the JSON-LD block below reads it.
-    og_type_override = og_type_for(page, effective_url)
-    if features.nil? || features.needs_seo
+    needs_seo = features.nil? || features.needs_seo
+    needs_jsonld = features.nil? || features.needs_jsonld
+    og_type_override = og_type_for(page, effective_url) if needs_seo || needs_jsonld
+    if needs_seo
       # Fall back to the site title when the page itself has no title — most
       # often the homepage, where authors deliberately leave `title = ""` so
       # the section/page heading doesn't duplicate the site name. Without
@@ -550,7 +556,7 @@ module Hwaro::Core::Build::Phases::Render
     # invalid empty `headline`. Use the WebSite schema for the homepage, and
     # for any other untitled page skip the Article entirely rather than emit
     # one with an empty headline.
-    if features.nil? || features.needs_jsonld
+    if needs_jsonld
       build_jsonld_vars(vars, page, site, config, page_url_override, og_type_override)
     end
 

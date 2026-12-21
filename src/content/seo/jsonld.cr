@@ -364,15 +364,20 @@ module Hwaro
 
         # Auto-detect and generate schema based on page.extra["schema_type"]
         def for_page(page : Models::Page, config : Models::Config) : String
-          schema_type = page.extra["schema_type"]?.try(&.as?(String)) || ""
+          faq, howto = extended_schemas(page, config)
+          faq.empty? ? howto : faq
+        end
 
-          case schema_type.downcase
+        # The individual template variables and the combined JSON-LD block
+        # use the same markup. A page can declare only one schema type.
+        def extended_schemas(page : Models::Page, config : Models::Config) : {String, String}
+          case page.extra["schema_type"]?.try(&.as?(String)).try(&.downcase)
           when "faq", "faqpage"
-            faq_page(page, config)
+            {faq_page(page, config), ""}
           when "howto", "how-to"
-            how_to(page, config)
+            {"", how_to(page, config)}
           else
-            "" # No extra schema; Article is always generated separately
+            {"", ""}
           end
         end
 

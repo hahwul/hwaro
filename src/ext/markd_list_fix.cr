@@ -7,7 +7,7 @@
 # BEFORE it checks whether that run could be a list marker at all:
 #
 #   number = pos >= 1 ? line[0..pos - 1].to_i : -1
-#   if pos >= 1 && pos <= 9 && ORDERED_LIST_MARKERS.includes?(line[pos]?) &&
+#   if pos >= 1 && pos <= 9 && ORDERED_LIST_MARKERS.includes?(line[start + pos]?) &&
 #      (!container.type.paragraph? || number == 1)
 #
 # `String#to_i` is the raising form, so a digit run whose VALUE exceeds
@@ -26,18 +26,10 @@
 #
 # The fix is to run the shape check first. CommonMark 0.31.2 ("List items")
 # caps an ordered-list marker at 9 digits, which upstream already encodes as
-# `pos <= 9`; a longer run is not a marker at all and must simply fall
-# through to `empty_data` ("this line does not start a list item"), which is
-# what leaves the line as the paragraph text it is. Nine digits can never
-# exceed Int32::MAX, so the conversion below cannot fail today — it stays in
-# the `to_i?` form anyway so that any future change to the digit cap
-# degrades into "not a list" instead of aborting a build.
-#
-# Nothing else in the method changes: the marker set, the paragraph
-# condition (`start` must be 1 to interrupt a paragraph), the data hash and
-# every early return are copied verbatim from upstream, so documents that
-# already rendered are unaffected — `1. x` is still an ordered list and
-# `999999999. x` still starts at 999999999.
+# `pos <= 9`; a longer run is not a marker at all and must simply
+# fall through as a non-marker. List#match accepts nil for that case.
+# Limit the scan to ten characters even for very long numeric runs and
+# allocate the data hash only after the spacing checks succeed.
 #
 # Remove when: upstream bounds the digit run before converting it, or
 # converts with `to_i?`.
@@ -50,65 +42,63 @@ require "markd"
 # that method quietly undone. Fail the build loudly instead; re-verify the copy
 # against the new source, then bump the pin here.
 {% if Markd::VERSION != "0.5.0" %}
-  {% raise "src/ext/markd_list_fix.cr replaces Markd::Rule::List#parse_list_marker verbatim from markd 0.5.0, but markd #{Markd::VERSION} is vendored. Re-check the patch against the new upstream source and update the version pin." %}
+  {% raise "src/ext/markd_list_fix.cr replaces Markd::Rule::List#parse_list_marker from markd 0.5.0, but markd #{Markd::VERSION} is vendored. Re-check the patch against the new upstream source and update the version pin." %}
 {% end %}
 
 module Markd::Rule
   struct List
-    private def parse_list_marker(parser : Parser, container : Node) : Node::DataType
-      empty_data = {} of String => Node::DataValue
-      if parser.indent >= 4
-        return empty_data
-      end
+    private def parse_list_marker(parser : Parser, container : Node) : Node::DataType?
+      return if parser.indent >= 4
 
-      data = {
-        "delimiter"     => 0,
-        "marker_offset" => parser.indent,
-        "bullet_char"   => "",
-        "tight"         => true, # lists are tight by default
-        "start"         => 1,
-      } of String => Node::DataValue
+      line = parser.line
+      start = parser.next_nonspace
+      first = line[start]? || return
 
-      line = parser.line[parser.next_nonspace..-1]
-
-      if BULLET_LIST_MARKERS.includes?(line[0])
-        data["type"] = "bullet"
-        data["bullet_char"] = line[0].to_s
+      if BULLET_LIST_MARKERS.includes?(first)
+        bullet = first
         first_match_size = 1
       else
         pos = 0
-        while line[pos]?.try &.ascii_number?
+        while pos < 10 && line[start + pos]?.try(&.ascii_number?)
           pos += 1
         end
 
         # Shape first, conversion second (see the header): a run of more than
         # 9 digits is not an ordered-list marker per CommonMark, so it must
         # never reach the Int32 conversion below.
-        unless pos >= 1 && pos <= 9 && ORDERED_LIST_MARKERS.includes?(line[pos]?)
-          return empty_data
+        unless pos >= 1 && pos <= 9 && ORDERED_LIST_MARKERS.includes?(line[start + pos]?)
+          return
         end
 
         # `to_i?`, not `to_i`: at most 9 digits always fits in Int32, so this
         # cannot fail — but a marker we cannot turn into a number is simply
         # not a list, never a crash.
-        number = line[0, pos].to_i? || return empty_data
-        return empty_data if container.type.paragraph? && number != 1
+        number = line[start, pos].to_i? || return
+        return if container.type.paragraph? && number != 1
 
-        data["type"] = "ordered"
-        data["start"] = number
-        data["delimiter"] = line[pos].to_s
+        delimiter = line[start + pos]
         first_match_size = pos + 1
       end
 
       next_char = parser.line[parser.next_nonspace + first_match_size]?
       unless next_char.nil? || space_or_tab?(next_char)
-        return empty_data
+        return
       end
 
       if container.type.paragraph? &&
          parser.line[(parser.next_nonspace + first_match_size)..-1].each_char.all? &.ascii_whitespace?
-        return empty_data
+        return
       end
+
+      # Build the marker only after the whitespace tests accept it.
+      data = {
+        "delimiter"     => delimiter.try(&.to_s) || 0,
+        "marker_offset" => parser.indent,
+        "bullet_char"   => bullet.try(&.to_s) || "",
+        "tight"         => true,
+        "start"         => number || 1,
+        "type"          => bullet ? "bullet" : "ordered",
+      } of String => Node::DataValue
 
       parser.advance_next_nonspace
       parser.advance_offset(first_match_size, true)

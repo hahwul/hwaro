@@ -128,8 +128,7 @@ module Hwaro::Core::Build::Phases::Transform
       section = sections_by_path[section_name]? || lookup_ancestor_section(all_sections, section_name, lang, default_lang)
       sort_by = section.try(&.sort_by) || "date"
       reverse = section.try(&.reverse) || false
-      sorted = Utils::SortUtils.sort_pages(section_pages, sort_by, reverse)
-      pages_by_section[section_name] = sorted
+      Utils::SortUtils.sort_pages!(section_pages, sort_by, reverse)
     end
 
     # Find top-level sections (no parent) and sort by weight (path tiebreaker
@@ -799,7 +798,7 @@ module Hwaro::Core::Build::Phases::Transform
     # 3. Convert to Crinja Values and store in site.authors
     temp_authors.each do |id, data|
       # Sort pages by date descending
-      sorted_pages = Utils::SortUtils.sort_pages(data[:pages], "date")
+      sorted_pages = Utils::SortUtils.sort_pages!(data[:pages], "date")
 
       page_values = sorted_pages.map do |p|
         # Expose the same common leaf fields a section/term page list provides,

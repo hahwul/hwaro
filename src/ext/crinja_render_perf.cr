@@ -219,17 +219,26 @@ class Crinja
 
   # Retain only the last simple section loop per worker. Pin the source
   # and tag themselves so a rebuilt section or template cannot hit by ID.
-  record SectionRows, source : Array(Value), tag : AST::TagNode, escape : Bool, rows : Array(String?)
+  class SectionRows
+    getter source : Array(Value)
+    getter tag : AST::TagNode
+    getter escape : Bool
+    getter rows : Array(String?)
+    property total_bytes : Int64?
+
+    def initialize(@source, @tag, @escape)
+      @rows = Array(String?).new(@source.size, nil)
+    end
+  end
+
   @section_rows : SectionRows?
 
-  def section_rows(source : Array(Value), tag : AST::TagNode) : Array(String?)
+  def section_rows(source : Array(Value), tag : AST::TagNode) : SectionRows
     escape = context.autoescape?
     if cached = @section_rows
-      return cached.rows if cached.source.same?(source) && cached.tag.same?(tag) && cached.escape == escape
+      return cached if cached.source.same?(source) && cached.tag.same?(tag) && cached.escape == escape
     end
-    rows = Array(String?).new(source.size, nil)
-    @section_rows = SectionRows.new(source, tag, escape, rows)
-    rows
+    @section_rows = SectionRows.new(source, tag, escape)
   end
 
   # Fragment cache: {tag node id, collection array id, autoescape} →
@@ -468,7 +477,14 @@ class Crinja::Tag::For
       end
 
       if section
-        rows = @renderer.env.section_rows(section.source, @tag_node)
+        return unless section.source.size == items.size + 1
+        cache = @renderer.env.section_rows(section.source, @tag_node)
+        rows = cache.rows
+        omitted = rows[section.omitted]
+        if omitted && (total = cache.total_bytes)
+          return SectionOutput.new(rows, section.omitted, (total - omitted.bytesize).to_i)
+        end
+
         size = 0
         items.each_with_index do |item, i|
           return unless item.raw.is_a?(Dictionary)
@@ -480,6 +496,9 @@ class Crinja::Tag::For
           end
           size += row.bytesize
         end
+        # A successful pass covers every row except this page. Only
+        # publish the sum once a sibling has supplied that last row.
+        cache.total_bytes = size.to_i64 + omitted.bytesize if omitted
         return SectionOutput.new(rows, section.omitted, size)
       end
 
