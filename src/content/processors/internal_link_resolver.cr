@@ -247,6 +247,16 @@ module Hwaro
           end
         end
 
+        # The renderer and content graph must interpret ambiguous subpaths alike.
+        def root_prefix_predicate(base_path : String, route : Proc(String, Bool)?) : Proc(String, Bool)
+          prefix_slash = "#{base_path}/"
+          ->(value : String) do
+            value.starts_with?('/') && !value.starts_with?("//") && value != base_path &&
+              (!value.starts_with?(prefix_slash) ||
+                (!route.nil? && route.call(route_key(value)) && !route.call(route_key(value[base_path.size..]))))
+          end
+        end
+
         # Prefix plain root-relative links in rendered content (e.g. a scaffold
         # or author-written `[Posts](/posts/)` -> `<a href="/posts/">`) with the
         # base_url path component so they resolve under a subpath deployment
@@ -282,12 +292,7 @@ module Hwaro
           base_path ||= URI.parse(base_url).path.rstrip("/")
           return html if base_path.empty?
 
-          prefix_slash = "#{base_path}/"
-          needs_prefix = ->(value : String) do
-            value.starts_with?('/') && !value.starts_with?("//") && value != base_path &&
-            (!value.starts_with?(prefix_slash) ||
-             (!route.nil? && route.call(route_key(value)) && !route.call(route_key(value[base_path.size..]))))
-          end
+          needs_prefix = root_prefix_predicate(base_path, route)
 
           # Leave values that already carry the base_path (e.g. links the
           # InternalLinkResolver pass above already resolved) untouched,

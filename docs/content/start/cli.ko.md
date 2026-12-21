@@ -379,7 +379,7 @@ hwaro build --cache --full
 
 `hwaro build --cache --explain-cache`는 렌더링 대상으로 선택한 페이지마다 처음 일치한 사유 한 가지와 사유별 개수를 보여줍니다. `[build] cache = true`라면 `--cache`를 생략할 수 있습니다.
 
-`--json`을 추가하면 `cache_explanation`에 전체 캐시 무효화 사유인 `global_reason`(없으면 `null`), 사유별 `counts`, `content/` 기준 경로순으로 정렬한 `pages`(`path`, `reason`)가 포함됩니다. 캐시가 모두 적중하면 `pages`는 비어 있습니다. 이 옵션을 끄면 기존 JSON 형식이 유지됩니다.
+`--json`을 추가하면 `cache_explanation`에 전체 캐시 무효화 사유인 `global_reason`(없으면 `null`), 사유별 `counts`, `content/` 기준 경로순으로 정렬한 `pages`(`path`, `reason`)가 포함됩니다. `render = false`인 페이지와 출력 경로 충돌로 제외된 페이지는 집계하지 않습니다. 캐시가 모두 적중하면 `pages`는 비어 있습니다. 이 옵션을 끄면 기존 JSON 형식이 유지됩니다.
 
 처음 보는 파일은 `no_entry`, 본문 변경은 `source_changed`, 의존 템플릿 변경은 `template_changed`, 관련 페이지 변경은 `relations_changed`로 표시합니다. 출력 파일이 사라지면 `output_missing`, 크기가 바뀌면 `output_size_changed`가 표시됩니다. `config_changed`는 설정, 데이터, 렌더링 옵션을 함께 검사한 결과입니다.
 

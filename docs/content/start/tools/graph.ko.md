@@ -14,6 +14,8 @@ hwaro tool graph --json | jq -r '.without_incoming[]'
 
 빌드의 URL 계획으로 공개되는 페이지와 섹션을 찾고 백링크 규칙으로 같은 언어의 본문 링크를 연결합니다. `@/` 링크, 페이지 URL을 가리키는 Markdown·HTML 링크, `[markdown] wikilinks = true`인 경우 위키 링크를 인식합니다. 같은 대상에 여러 번 링크해도 한 번만 집계합니다. 자기 링크, 초안, 리디렉션, 메뉴, 템플릿과 숏코드가 생성한 링크는 제외합니다.
 
+그래프는 퍼센트 인코딩된 경로, `index.html` 링크, 사이트의 `base_url` 범위 안에 있는 절대 URL도 인식합니다.
+
 `[content] backlinks`를 따로 켤 필요가 없습니다. 사이트를 렌더링하거나 원격 데이터를 가져오지 않습니다. `--language CODE`로 기본 언어 또는 설정된 언어를 선택합니다.
 
 JSON의 `nodes`에는 URL, 언어, 제목, 종류와 원본 파일(있는 경우)이 담깁니다. `edges`는 `from`에서 `to`로 향하는 링크입니다. `without_incoming`은 다른 본문에서 참조하지 않은 URL 목록입니다. 세 목록은 URL 순서로 정렬됩니다.

@@ -1143,7 +1143,10 @@ module Hwaro::Core::Build::Phases::Transform
     pages.each do |source|
       # A `redirect_to` stub publishes no body, so it links nowhere.
       next if !source.render || source.has_redirect? || losers.includes?(source.path)
-      outbound_link_targets(source, pages_by_path, by_url, site.config.base_path).each do |target|
+      targets = outbound_link_targets(source) do |link|
+        page_for_link_url(link, source, pages_by_path, by_url, site.config.base_path)
+      end
+      targets.each do |target|
         next if target.same?(source) || target.language != source.language
         (incoming[target.path] ||= [] of Models::Page) << source
       end
@@ -1153,12 +1156,9 @@ module Hwaro::Core::Build::Phases::Transform
     end
   end
 
-  private def outbound_link_targets(
-    source : Models::Page,
-    pages_by_path : Hash(String, Models::Page),
-    by_url : Hash(String, Models::Page),
-    base_path : String,
-  ) : Set(Models::Page)
+  # Share the body scanner and wiki resolver with tool graph. Only the
+  # diagnostic needs to resolve alternate spellings of deployed URLs.
+  private def outbound_link_targets(source : Models::Page, & : String -> Models::Page?) : Set(Models::Page)
     targets = Set(Models::Page).new
     index = @wikilink_index
     raw = source.raw_content
@@ -1168,7 +1168,7 @@ module Hwaro::Core::Build::Phases::Transform
                in Content::Processors::Wikilinks::Link
                  index.try(&.resolve(link.target, source)) unless link.image? || link.target.empty?
                in String
-                 page_for_link_url(link, source, pages_by_path, by_url, base_path)
+                 yield link
                end
       targets << target if target
     end

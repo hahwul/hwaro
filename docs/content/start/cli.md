@@ -374,7 +374,7 @@ hwaro build --cache --full
 
 `hwaro build --cache --explain-cache` lists each page selected for rendering, the first matching reason and totals by reason. You can omit `--cache` when `[build] cache = true`.
 
-Add `--json` for a `cache_explanation` object with `global_reason` (null unless the entire cache was invalidated), `counts` by reason and `pages` sorted by their `path` relative to `content/`. Each entry has a `path` and `reason`. A fully cached build returns an empty page list. Omitting `--explain-cache` preserves the usual JSON format.
+Add `--json` for a `cache_explanation` object with `global_reason` (null unless the entire cache was invalidated), `counts` by reason and `pages` sorted by their `path` relative to `content/`. Each entry has a `path` and `reason`. Pages with `render = false` and pages suppressed by an output collision are excluded. A fully cached build returns an empty page list. Omitting `--explain-cache` preserves the usual JSON format.
 
 Common reasons include `no_entry` for a new file, `source_changed` for an edit, `template_changed` for a template dependency and `relations_changed` for a related page. Missing and resized outputs report `output_missing` and `output_size_changed`. The global `config_changed` reason covers the combined configuration, data and rendering options checksum.
 
