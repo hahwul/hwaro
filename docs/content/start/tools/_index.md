@@ -22,6 +22,7 @@ The `hwaro tool` command provides utility subcommands for working with content f
 | [unused-assets](/start/tools/unused-assets/) | Find unreferenced static files |
 | [urls](/start/tools/urls/) | Preview the URLs a build would publish |
 | [explain-template](/start/tools/explain-template/) | Show which template a page uses and why |
+| [graph](/start/tools/graph/) | List body links and pages with no incoming links |
 | [platform](/start/tools/platform/) | Generate hosting platform config files |
 | [import](/start/tools/import/) | Import content from various platforms |
 | [export](/start/tools/export/) | Export content to other platforms |

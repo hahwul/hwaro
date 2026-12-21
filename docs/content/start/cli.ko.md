@@ -707,6 +707,7 @@ hwaro tool export hugo --dry-run
 | 콘텐츠 | [unused-assets](/ko/start/tools/unused-assets/) | 참조되지 않는 정적 파일 찾기 |
 | 콘텐츠 | [urls](/ko/start/tools/urls/) | 빌드가 게시할 URL 미리보기 |
 | 콘텐츠 | [explain-template](/ko/start/tools/explain-template/) | 페이지에 적용되는 템플릿과 선택 이유 표시 |
+| 콘텐츠 | [graph](/ko/start/tools/graph/) | 본문 링크와 다른 글에서 참조하지 않은 페이지 확인 |
 | 사이트 | [platform](/ko/start/tools/platform/) | 플랫폼 설정과 CI/CD 워크플로 파일 생성 |
 | 사이트 | [import](/ko/start/tools/import/) | WordPress, Jekyll, Hugo, Notion, Obsidian, Hexo, Astro, Eleventy에서 콘텐츠 가져오기 |
 | 사이트 | [export](/ko/start/tools/export/) | 콘텐츠를 Hugo 또는 Jekyll로 내보내기 |

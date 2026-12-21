@@ -10,6 +10,7 @@
 #   check-links   - Check for dead links
 #   stats         - Show content statistics
 #   urls          - Preview the URLs a build would publish
+#   graph         - List body links and pages with no incoming links
 #   explain-template - Explain which layout a page uses
 #   validate      - Validate content frontmatter and markup
 #   unused-assets - Find unreferenced static files
@@ -32,6 +33,7 @@ require "./tool/unused_assets_command"
 require "./tool/agents_md_command"
 require "./tool/urls_command"
 require "./tool/explain_template_command"
+require "./tool/graph_command"
 require "../../utils/errors"
 require "../../utils/logger"
 require "../../utils/command_suggester"
@@ -73,6 +75,7 @@ module Hwaro
         register_sub(Tool::AgentsMdCommand.metadata) { |args| Tool::AgentsMdCommand.new.run(args) }
         register_sub(Tool::UrlsCommand.metadata) { |args| Tool::UrlsCommand.new.run(args) }
         register_sub(Tool::ExplainTemplateCommand.metadata) { |args| Tool::ExplainTemplateCommand.new.run(args) }
+        register_sub(Tool::GraphCommand.metadata) { |args| Tool::GraphCommand.new.run(args) }
 
         def self.subcommands : Array(CommandInfo)
           @@sub_metadata
@@ -138,7 +141,7 @@ module Hwaro
 
         # Category display order and membership for help output
         CATEGORIES = {
-          "Content" => ["list", "convert", "check-links", "stats", "validate", "unused-assets", "urls", "explain-template"],
+          "Content" => ["list", "convert", "check-links", "stats", "validate", "unused-assets", "urls", "explain-template", "graph"],
           "Site"    => ["platform", "import", "export", "agents-md"],
         }
 
