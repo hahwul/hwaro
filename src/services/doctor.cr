@@ -20,6 +20,7 @@ require "../core/build/parallel"
 require "../core/build/shortcode_processor"
 require "./config_snippets"
 require "./content_lister"
+require "./translation_review"
 require "./generated_content"
 require "../content/front_matter_schema"
 require "../core/build/builder"
@@ -105,7 +106,7 @@ module Hwaro
       def initialize(@content_dir : String = "content", @config_path : String = "config.toml", @templates_dir : String = "templates", @static_dir : String = "static", @env : String? = nil)
       end
 
-      def run : Array(Issue)
+      def run(*, translation_review : TranslationReview? = nil) : Array(Issue)
         @term_metadata = nil
         @content_ignore = ContentWalk::Ignore.none
         issues = [] of Issue
@@ -115,7 +116,7 @@ module Hwaro
         check_content_frontmatter(issues, config, template_names)
         if config
           check_content_schema(issues, config)
-          check_translations(issues, config)
+          check_translations(issues, config, translation_review)
           check_referenced_paths(issues, config)
           check_lexers(issues, config)
           check_sass(issues, config)

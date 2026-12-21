@@ -42,6 +42,7 @@ hwaro doctor --json
 | --full | `--fix`와 `--approve`를 모두 수행 |
 | --dry-run | `config.toml`을 수정하지 않고 변경 사항 미리 보기 |
 | --strict | 종료 코드 계산 시 경고를 오류로 취급 |
+| --translation-review | 마지막 검토 이후 원문이 바뀐 번역 확인 |
 | --max-warnings N | 경고 수가 N을 초과하면 0이 아닌 코드로 종료 |
 | -j, --json | 결과를 JSON으로 출력 |
 | -q, --quiet | 정보 출력과 배너 숨김. 경고와 오류는 stderr에 `[level] file: message` 형식으로 한 줄씩 출력 |
@@ -153,6 +154,21 @@ Translations:
 언어마다 처음 10개 항목만 보여 주고 나머지는 `… and N more (use --json for all)`로
 줄입니다. `--json`에는 모든 항목이 `language` 필드와 함께 들어갑니다. 두 종류 모두
 `[doctor] ignore`로 숨길 수 있습니다.
+
+## 번역 갱신 검토
+
+`hwaro doctor --translation-review`는 기존 번역 검사와 같은 규칙으로 공개되는 원문과 번역을 연결합니다. 언어별로 원문과 번역 파일 경로, 현재 원문의 지문을 확인할 수 있습니다.
+
+1. 번역에서 검토 기록이 없거나 형식이 잘못된 경우 `unknown`으로 표시됩니다.
+2. 번역을 검토한 뒤 보고서의 `reviewed_source` 줄을 **번역 파일**의 프런트 매터 `[extra]`에 복사합니다. 원문이 같은 동안은 `current`입니다.
+3. 원문의 제목, 설명 또는 Markdown 본문이 바뀌면 `changed`로 표시됩니다. 번역을 다시 검토하고 값을 교체합니다. 날짜, 순서, 줄바꿈 형식(LF/CRLF)은 결과에 영향을 주지 않습니다.
+
+```toml
+[extra]
+reviewed_source = "v1:여기에_보고서의_64자리_16진수_값을_입력"
+```
+
+Git 이력과 파일 수정 시각은 사용하지 않습니다. 이 옵션은 번역을 수정하거나 종료 코드를 바꾸지 않습니다. 사람용 출력은 언어별 집계와 `changed`, `unknown` 쌍을 보여 줍니다. `--json`을 함께 쓰면 스키마 버전 2의 `translation_review`에 언어별로 모든 쌍의 `source`, `translation`, `status`, `fingerprint`가 포함됩니다. 옵션을 생략하면 기존 버전 1 형식을 유지합니다.
 
 ## 출력 예시
 

@@ -620,6 +620,7 @@ hwaro doctor --approve     # Add recommended config sections to config.toml
 hwaro doctor --full        # Both (equivalent to --fix --approve)
 hwaro doctor --fix --dry-run  # Preview the config.toml changes without writing
 hwaro doctor -e production    # Check config.toml merged with config.production.toml
+hwaro doctor --translation-review  # Compare translations with the source last reviewed
 hwaro doctor -c site/content  # Check a non-default content directory
 ```
 
