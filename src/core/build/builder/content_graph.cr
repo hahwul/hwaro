@@ -45,7 +45,7 @@ module Hwaro::Core::Build
         break if orphans_only && without_incoming.empty?
         origin = urls[source.path]
         source_uri = URI.parse(origin)
-        targets = outbound_link_targets(source) do |link|
+        targets = graph_link_targets(source) do |link|
           if link.starts_with?("@/")
             path = link.lchop("@/").partition('#')[0].partition('?')[0]
             Content::Processors::InternalLinkResolver.page_for(pages_by_path, path)
@@ -63,6 +63,14 @@ module Hwaro::Core::Build
       end
       {nodes: nodes.sort_by!(&.url), edges: edges.sort_by! { |edge| {edge[:from], edge[:to]} },
        without_incoming: without_incoming.to_a.sort!}
+    end
+
+    private def graph_link_targets(source : Models::Page, & : String -> Models::Page?) : Set(Models::Page)
+      # Decode authored entities before resolving the URL so page and alias
+      # lookup see the same path, including any query or fragment delimiter.
+      outbound_link_targets(source) do |link|
+        yield link.includes?('&') ? HTML.unescape(link) : link
+      end
     end
 
     # The plan has already removed suppressed aliases. Index the winning

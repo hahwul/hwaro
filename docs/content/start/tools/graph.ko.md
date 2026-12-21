@@ -20,7 +20,7 @@ hwaro tool graph --orphans-only --language ko --json
 
 빌드의 URL 계획으로 공개되는 페이지와 섹션을 찾고 백링크 규칙으로 같은 언어의 본문 링크를 연결합니다. `@/` 링크, 페이지 URL을 가리키는 Markdown·HTML 링크, `[markdown] wikilinks = true`인 경우 위키 링크를 인식합니다. 같은 대상에 여러 번 링크해도 한 번만 집계합니다. 자기 링크, 초안, 리디렉션, 메뉴, 템플릿과 숏코드가 생성한 링크는 제외합니다.
 
-그래프는 퍼센트 인코딩된 경로, `index.html` 링크, 사이트의 `base_url` 범위 안에 있는 절대 URL도 인식합니다.
+그래프는 링크와 별칭의 HTML 문자 참조, 퍼센트 인코딩된 경로, `index.html` 링크, 사이트의 `base_url` 범위 안에 있는 절대 URL도 인식합니다.
 
 `[content] backlinks`를 따로 켤 필요가 없습니다. 사이트를 렌더링하거나 원격 데이터를 가져오지 않습니다. `--language CODE`로 기본 언어 또는 설정된 언어를 선택합니다.
 

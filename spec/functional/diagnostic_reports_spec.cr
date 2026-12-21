@@ -229,6 +229,20 @@ describe "diagnostic reports" do
     end
   end
 
+  it "resolves entity-encoded HTML and Markdown links to the same alias" do
+    with_report_site do
+      File.write("content/new.md", "+++\naliases = [\"/a&b/\"]\n+++\nNew")
+      File.write("content/first.md", %(<a href="/a&amp;b/">First</a>))
+      File.write("content/second.md", "[Second](/docs/a&amp;b/?q=1#x)")
+      File.write("content/third.md", "[Third](/a&b/)")
+      args = %w[tool graph --follow-aliases --json]
+      report = JSON.parse(run_report(args))
+      report["edges"].as_a.map(&.["from"].as_s).should eq(%w[/docs/first/ /docs/second/ /docs/third/])
+      report["edges"].as_a.map(&.["to"].as_s).uniq.should eq(["/docs/new/"])
+      JSON.parse(run_report(args + ["--orphans-only"]))["without_incoming"].should eq(report["without_incoming"])
+    end
+  end
+
   it "discards previous pairs and review markers when a doctor collector is reused" do
     with_report_site do
       File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }
