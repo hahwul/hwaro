@@ -198,7 +198,7 @@ module Hwaro::Core::Build::Phases::Render
         # the mode. A `[links] broken_anchors` check reads them too: anchor
         # links are collected by this content pass.
         if cache_enabled && pages_to_build.size < all_pages.size
-          skipped = all_pages - pages_to_build
+          skipped = pages_to_build.empty? ? all_pages : all_pages - pages_to_build
           if deferred = @deferred_pages
             skipped -= deferred unless deferred.empty?
           end
