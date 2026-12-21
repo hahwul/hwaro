@@ -3,6 +3,17 @@ require "../../../src/utils/file_safe"
 
 describe Hwaro::Utils::FileSafe do
   describe ".mkdir_p" do
+    it "handles missing parents and existing leaves in fresh trees" do
+      Dir.mktmpdir do |root|
+        target = File.join(root, "section", "post")
+        2.times { Hwaro::Utils::FileSafe.mkdir_p(target, fresh: true) }
+        Dir.exists?(target).should be_true
+        sibling = File.join(root, "section", "other")
+        Hwaro::Utils::FileSafe.mkdir_p(sibling, fresh: true)
+        Dir.exists?(sibling).should be_true
+      end
+    end
+
     it "creates a nested directory" do
       Dir.mktmpdir do |root|
         target = File.join(root, "a", "b", "c")

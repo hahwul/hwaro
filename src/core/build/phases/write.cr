@@ -632,7 +632,7 @@ module Hwaro::Core::Build::Phases::Write
   # removed the file (and made its own directory) since mkdir failed here,
   # so whether the walk found anything, the retry decides.
   private def mkdir_output(dir : String) : Nil
-    Hwaro::Utils::FileSafe.mkdir_p(dir)
+    Hwaro::Utils::FileSafe.mkdir_p(dir, fresh: @output_tree_fresh)
   rescue ex : File::AlreadyExistsError
     if kept = @kept_output_dir
       remove_stale_file_in_the_way(dir, &retired_output_check(kept, Set(String).new))
