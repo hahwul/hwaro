@@ -310,11 +310,13 @@ module Hwaro::Core::Build::Phases::Render
     # `@/` link targets resolve against every page and section, exactly as
     # the render's InternalLinkResolver pass does.
     link_targets = build_pages_by_path(site)
-    clear_filter_relations_hashes
+    # Filtering is sequential. Publish its comparison snapshot to the
+    # render workers once the full pass has succeeded.
+    relations = Hash(String, String).new(initial_capacity: pages.size)
     # Resolved once for the static-collision gate below; nil (the common warm
     # build, where no static file changed) skips the gate entirely.
     static_cwd = static_copies_recorded? ? Dir.current : nil
-    pages.select do |page|
+    changed = pages.select do |page|
       # A synthesized page has no source file to fingerprint and records no
       # cache entry (see record_page_cache_entry) — it is always dirty, so
       # skip computing its template/asset hashes just to find that out.
@@ -323,7 +325,8 @@ module Hwaro::Core::Build::Phases::Render
       fmt_paths = format_output_paths(page, output_dir, effective_output_formats(page, site.config))
       # Taken for every page, including the ones a gate below re-renders
       # regardless, so each recorded entry carries the comparison-time value.
-      relations_hash = filter_relations_hash(page, templates, site, link_targets)
+      relations_hash = page_relations_hash(page, templates, site, link_targets)
+      relations[page.path] = relations_hash
       # The static copy in the Initialize phase wrote a file this page owns (a
       # `static/` path that collides with the page's URL). A cold build lets
       # the render overwrite it; skipping the page here left the static bytes
@@ -359,6 +362,8 @@ module Hwaro::Core::Build::Phases::Render
       section_dep = sdep || page.is_a?(Models::Section)
       (page_dep && page_set_changed) || (section_dep && section_set_changed)
     end
+    @page_template_hash_mutex.synchronize { @filter_relations_hashes = relations }
+    changed
   end
 
   # Re-render when an alias gains or loses its output. A URL can move from
@@ -922,15 +927,6 @@ module Hwaro::Core::Build::Phases::Render
       @page_derived_mutex.synchronize { @rendered_derived_outputs[page.path] ||= previous } unless previous.empty?
     end
     cache.update(source_path, output_path, page.cascade_fingerprint, page_template_hash(page, templates, site), output_paths: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), derived_paths: derived, relations_hash: relations_hash, source_read: page.source_read)
-  end
-
-  # `page_relations_hash` as of the cache comparison, remembered so the
-  # entry recorded after the render stores the same value the next build's
-  # comparison computes (see @filter_relations_hashes).
-  private def filter_relations_hash(page : Models::Page, templates : Hash(String, String), site : Models::Site, link_targets : Hash(String, Models::Page)) : String
-    hash = page_relations_hash(page, templates, site, link_targets)
-    @page_template_hash_mutex.synchronize { @filter_relations_hashes[page.path] = hash }
-    hash
   end
 
   # Drop the hashes of pages the render skipped, so a later serve rebuild
