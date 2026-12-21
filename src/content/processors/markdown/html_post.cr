@@ -134,7 +134,7 @@ module Hwaro
             id_counters = Hash(String, Int32).new(0)
 
             # Spans are measured against the post-lazy-load `result`, which is
-            # exactly the string this gsub scans, so the byte offsets line up.
+            # exactly the string the heading scan reads, so the byte offsets line up.
             comment_spans = html_comment_spans(result)
 
             # Keep the original HTML if every heading already has its ID.
@@ -187,16 +187,18 @@ module Hwaro
 
               next if existing_id == id
               io = updated ||= String::Builder.new(result.bytesize)
-              io.write(result.to_slice[copied, match.byte_begin(0) - copied])
-              tag_name = match[1]
-              io << '<' << tag_name
+              # Copy through the opening tag name. Preserve its spelling
+              # on the closing tag too, including mixed-case raw HTML.
+              io.write(result.to_slice[copied...match.byte_end(1)])
               if existing_id
                 # The author's ID can contain literal backreferences.
                 io << attrs.sub(ID_ATTR_REGEX, %(id="#{id}"), backreferences: false)
               else
                 io << attrs << %( id=") << id << '"'
               end
-              io << '>' << inner_html << "</" << tag_name << '>'
+              io << '>' << inner_html << "</"
+              io.write(result.to_slice[match.byte_begin(1)...match.byte_end(1)])
+              io << '>'
               copied = match.byte_end(0)
             end
             if updated
