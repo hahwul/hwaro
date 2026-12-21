@@ -14,13 +14,14 @@ module Hwaro::Core::Build
         raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
           message: "Unknown language: #{language.inspect}")
       end
-      # Planning skips the summary pass that normally populates both.
-      refresh_wikilink_index((site.pages + site.sections).as(Array(Models::Page)), site)
-      compute_backlinks(site)
-
+      all_pages = (site.pages + site.sections).as(Array(Models::Page))
+      refresh_wikilink_index(all_pages, site)
+      pages_by_path = build_pages_by_path(site)
+      base = URI.parse(config.base_url)
       nodes = [] of GraphNode
       urls = {} of String => String
-      pages = (site.pages + site.sections).select do |page|
+      by_route = {} of String => Models::Page
+      pages = all_pages.select do |page|
         next false unless page.published_content?
         code = page.language || config.default_language
         next false if language && code != language
@@ -28,24 +29,57 @@ module Hwaro::Core::Build
         next false unless route && route.kind.in?("page", "section")
         url = config.with_base_path(route.url)
         nodes << GraphNode.new(url, code, page.title, route.kind, route.source)
+        by_route[Content::Processors::InternalLinkResolver.route_key(route.url)] = page
         urls[page.path] = url
         true
       end
 
       edges = [] of NamedTuple(from: String, to: String)
-      without_incoming = [] of String
-      pages.each do |page|
-        target = urls[page.path]
-        before = edges.size
-        page.backlinks.each do |source|
-          if origin = urls[source.path]?
-            edges << {from: origin, to: target}
+      without_incoming = urls.values.to_set
+      pages.each do |source|
+        origin = urls[source.path]
+        targets = outbound_link_targets(source) do |link|
+          if link.starts_with?("@/")
+            path = link.lchop("@/").partition('#')[0].partition('?')[0]
+            Content::Processors::InternalLinkResolver.page_for(pages_by_path, path)
+          elsif route = graph_route(link, origin, base, config.base_path)
+            by_route[route]?
           end
         end
-        without_incoming << target if edges.size == before
+        targets.each do |target|
+          next if target.same?(source) || target.language != source.language
+          next unless destination = urls[target.path]?
+          edges << {from: origin, to: destination}
+          without_incoming.delete(destination)
+        end
       end
       {nodes: nodes.sort_by!(&.url), edges: edges.sort_by! { |edge| {edge[:from], edge[:to]} },
-       without_incoming: without_incoming.sort!}
+       without_incoming: without_incoming.to_a.sort!}
+    end
+
+    # The build prefixes root-relative links. Absolute links must already
+    # belong to the configured deployment, including its path and port.
+    private def graph_route(link : String, source : String, base : URI, base_path : String) : String?
+      resolver = Content::Processors::InternalLinkResolver
+      if resolver.has_own_origin?(link)
+        return unless base.host
+        uri = base.resolve(link)
+        return unless graph_origin(uri) == graph_origin(base)
+        path = uri.path.presence || "/"
+        return unless base_path.empty? || path == base_path || path.starts_with?("#{base_path}/")
+      elsif link.starts_with?('/')
+        path = link.partition('#')[0].partition('?')[0]
+      else
+        path = URI.parse(source).resolve(link).path
+      end
+      resolver.route_key(Utils::PathUtils.strip_url_base_path(path, base_path))
+    rescue URI::Error | OverflowError
+      nil
+    end
+
+    private def graph_origin(uri : URI)
+      scheme = uri.scheme.try(&.downcase)
+      {scheme, uri.host.try(&.downcase), uri.port || (scheme == "https" ? 443 : 80)}
     end
   end
 end

@@ -48,4 +48,22 @@ describe "diagnostic reports" do
       warm["cache_explanation"]["counts"].as_h.should be_empty
     end
   end
+
+  it "recognizes published URL spellings and excludes links outside the configured site" do
+    with_report_site do
+      %w[한글 guide local outside].each { |name| File.write("content/#{name}.md", name) }
+      File.write("content/_index.md", <<-MD)
+        [Korean](/docs/%ED%95%9C%EA%B8%80/#start)
+        [Index](guide/index.html?x=1)
+        [Absolute](https://example.org/docs/local/)
+        [Same](//example.org/docs/local/#a)
+        [Other host](https://example.org.evil.test/docs/outside/)
+        [Other port](https://example.org:8443/docs/outside/)
+        [Other site](https://example.org/outside/)
+        MD
+      graph = JSON.parse(run_report(%w[tool graph --json]))
+      graph["edges"].as_a.map(&.["to"].as_s).should eq(%w[/docs/guide/ /docs/local/ /docs/한글/])
+      graph["without_incoming"].as_a.map(&.as_s).should eq(%w[/docs/ /docs/outside/])
+    end
+  end
 end
