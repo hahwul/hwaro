@@ -6,7 +6,7 @@ module Hwaro::Services
   # A single doctor run. Only the review flag creates this collector.
   # Use the parsed content already in hand, independent of checkout history.
   class TranslationReview
-    record Pair, source : String, translation : String, status : String, fingerprint : String do
+    record Pair, source : String, translation : String, status : String, fingerprint : String, reason : String? = nil do
       include JSON::Serializable
     end
 
@@ -26,8 +26,10 @@ module Hwaro::Services
 
     def observe(file : String, language : String?, data) : Nil
       if language
-        if marker = data[:extra]["reviewed_source"]?.as?(String)
-          @markers[file] = marker
+        # A present non-string marker (including false) is malformed,
+        # distinct from a translation with no review marker yet.
+        if data[:extra].has_key?("reviewed_source")
+          @markers[file] = data[:extra]["reviewed_source"].as?(String) || ""
         end
       else
         # v1 tracks authored text. Ignore dates, ordering, locale-specific
@@ -61,7 +63,17 @@ module Hwaro::Services
                else
                  "unknown"
                end
-      (@by_language[language] ||= [] of Pair) << Pair.new(source, translation, status, fingerprint)
+      reason = unknown_reason(marker) if status == "unknown"
+      (@by_language[language] ||= [] of Pair) << Pair.new(source, translation, status, fingerprint, reason)
+    end
+
+    private def unknown_reason(marker : String?) : String
+      return "unreviewed" unless marker
+      # A future version may use a different payload format.
+      if !marker.starts_with?("v1:") && marker.matches?(/\Av(?:0|[1-9][0-9]*):\S+\z/)
+        return "unsupported_version"
+      end
+      "invalid_marker"
     end
   end
 end
