@@ -18,6 +18,10 @@ module Hwaro::Core::Build
       refresh_wikilink_index(all_pages, site)
       pages_by_path = build_pages_by_path(site)
       base = URI.parse(config.base_url)
+      base_path = config.base_path
+      unless base_path.empty?
+        needs_prefix = Content::Processors::InternalLinkResolver.root_prefix_predicate(base_path, pass_link_routes(site, pages_by_path))
+      end
       nodes = [] of GraphNode
       urls = {} of String => String
       by_route = {} of String => Models::Page
@@ -38,11 +42,12 @@ module Hwaro::Core::Build
       without_incoming = urls.values.to_set
       pages.each do |source|
         origin = urls[source.path]
+        source_uri = URI.parse(origin)
         targets = outbound_link_targets(source) do |link|
           if link.starts_with?("@/")
             path = link.lchop("@/").partition('#')[0].partition('?')[0]
             Content::Processors::InternalLinkResolver.page_for(pages_by_path, path)
-          elsif route = graph_route(link, origin, base, config.base_path)
+          elsif route = graph_route(link, source_uri, base, base_path, needs_prefix)
             by_route[route]?
           end
         end
@@ -59,19 +64,18 @@ module Hwaro::Core::Build
 
     # The build prefixes root-relative links. Absolute links must already
     # belong to the configured deployment, including its path and port.
-    private def graph_route(link : String, source : String, base : URI, base_path : String) : String?
+    private def graph_route(link : String, source : URI, base : URI, base_path : String, needs_prefix : Proc(String, Bool)?) : String?
       resolver = Content::Processors::InternalLinkResolver
       if resolver.has_own_origin?(link)
         return unless base.host
         uri = base.resolve(link)
         return unless graph_origin(uri) == graph_origin(base)
         path = uri.path.presence || "/"
-        return unless base_path.empty? || path == base_path || path.starts_with?("#{base_path}/")
-      elsif link.starts_with?('/')
-        path = link.partition('#')[0].partition('?')[0]
       else
-        path = URI.parse(source).resolve(link).path
+        link = base_path + link if needs_prefix.try(&.call(link))
+        path = source.resolve(link).path
       end
+      return unless base_path.empty? || path == base_path || path.starts_with?("#{base_path}/")
       resolver.route_key(Utils::PathUtils.strip_url_base_path(path, base_path))
     rescue URI::Error | OverflowError
       nil

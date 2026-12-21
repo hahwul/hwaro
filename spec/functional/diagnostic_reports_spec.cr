@@ -67,6 +67,17 @@ describe "diagnostic reports" do
     end
   end
 
+  it "honors the deployment boundary and the build's prefix disambiguation" do
+    with_report_site do
+      Dir.mkdir("content/docs")
+      File.write("content/docs/nested.md", "Nested")
+      File.write("content/outside.md", "Outside")
+      File.write("content/start.md", "[External](../../outside/) [Nested](/docs/nested/)")
+      graph = JSON.parse(run_report(%w[tool graph --json]))
+      graph["edges"].as_a.map(&.["to"].as_s).should eq(["/docs/docs/nested/"])
+    end
+  end
+
   it "discards previous pairs and review markers when a doctor collector is reused" do
     with_report_site do
       File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }
