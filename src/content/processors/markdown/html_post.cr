@@ -42,8 +42,8 @@ module Hwaro
 
         # Render with anchor links inserted into headings
         def render_with_anchors(content : String, highlight : Bool = true, safe : Bool = false, anchor_style : String = "heading", lazy_loading : Bool = false, emoji : Bool = false, markdown_config : Models::MarkdownConfig? = nil,
-                                hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, *, heading_labels : Hash(String, String)? = nil) : Tuple(String, Array(Models::TocHeader))
-          html, toc = render(content, highlight, safe, lazy_loading, emoji, markdown_config, hooks: hooks, heading_labels: heading_labels)
+                                hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, *, heading_labels : Hash(String, String)? = nil, collect_toc : Bool = true) : Tuple(String, Array(Models::TocHeader))
+          html, toc = render(content, highlight, safe, lazy_loading, emoji, markdown_config, hooks: hooks, heading_labels: heading_labels, collect_toc: collect_toc)
           html_with_anchors = insert_anchor_links_to_html(html, anchor_style)
           {html_with_anchors, toc}
         end
@@ -111,7 +111,7 @@ module Hwaro
         # Lightweight regex-based post-processing.
         # Replaces the previous XML.parse_html approach which constructed a full
         # DOM tree for every page — very expensive for large sites.
-        private def post_process_html(html : String, generate_toc : Bool, process_images : Bool, emoji : Bool, heading_labels : Hash(String, String)?) : Tuple(String, Array(Models::TocHeader))
+        private def post_process_html(html : String, has_headers : Bool, process_images : Bool, emoji : Bool, heading_labels : Hash(String, String)?, collect_toc : Bool) : Tuple(String, Array(Models::TocHeader))
           result = html
 
           # 1. Lazy-load images: add loading="lazy" to <img> tags missing it
@@ -128,8 +128,9 @@ module Hwaro
           # 2. Extract TOC headers and inject missing id attributes
           roots = [] of Models::TocHeader
 
-          if generate_toc
-            stack = [] of Models::TocHeader
+          if has_headers
+            # Heading IDs are part of the body even when no one uses the tree.
+            stack = [] of Models::TocHeader if collect_toc
             used_ids = Set(String).new
             id_counters = Hash(String, Int32).new(0)
 
@@ -145,7 +146,6 @@ module Hwaro
               # entry (see `html_comment_spans`).
               next if in_comment?(comment_spans, match.byte_begin(0))
 
-              level = result.byte_at(match.byte_begin(2)).to_i - '0'.ord
               attrs = match[3]? || ""
               inner_html = match[4]
 
@@ -162,28 +162,31 @@ module Hwaro
               # inside HeadingIds.assign.
               id = HeadingIds.assign(title, existing_id, used_ids, id_counters)
 
-              permalink = "##{id}"
+              if stack
+                level = result.byte_at(match.byte_begin(2)).to_i - '0'.ord
+                permalink = "##{id}"
 
-              # The id slugs the source text (stable anchors); the TOC title
-              # shows what the heading shows, emoji included.
-              toc_item = Models::TocHeader.new(
-                level: level,
-                id: id,
-                title: toc_title(inner_html, emoji, title),
-                permalink: permalink
-              )
+                # The id slugs the source text (stable anchors); the TOC title
+                # shows what the heading shows, emoji included.
+                toc_item = Models::TocHeader.new(
+                  level: level,
+                  id: id,
+                  title: toc_title(inner_html, emoji, title),
+                  permalink: permalink
+                )
 
-              # Build tree structure
-              while stack.present? && stack.last.level >= level
-                stack.pop
+                # Build tree structure
+                while stack.present? && stack.last.level >= level
+                  stack.pop
+                end
+
+                if stack.empty?
+                  roots << toc_item
+                else
+                  stack.last.children << toc_item
+                end
+                stack.push(toc_item)
               end
-
-              if stack.empty?
-                roots << toc_item
-              else
-                stack.last.children << toc_item
-              end
-              stack.push(toc_item)
 
               next if existing_id == id
               io = updated ||= String::Builder.new(result.bytesize)
