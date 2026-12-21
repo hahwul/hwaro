@@ -61,7 +61,8 @@ module Hwaro::Core::Build::Phases::Initialize
         if ctx.options.full
           build_cache.clear
           Logger.info "  Cache: full rebuild requested — cleared all entries."
-        else
+        elsif !Logger.quiet? && Logger.level <= Logger::Level::Info
+          # Counting valid entries probes every source on disk.
           stats = build_cache.stats
           Logger.info "  Cache enabled (#{stats[:valid]} valid entries)"
         end
