@@ -104,7 +104,7 @@ module Hwaro::Core::Build::Phases::Render
 
     # Snapshot before the alias pass: only a page's own HTML counts as
     # authored output for the generated writers (see `page_output_owner`).
-    @page_output_files = by_file.dup
+    @page_output_files = by_file
     warn_static_dir_case(by_file)
 
     # A term `_index.md` writes no page, but its aliases redirect to its term
@@ -201,6 +201,8 @@ module Hwaro::Core::Build::Phases::Render
             by_fold[fold_key] = page.path
           end
 
+          # Copy only on the first alias that actually claims a file.
+          by_file = by_file.dup if by_file.same?(@page_output_files)
           by_file[file_key] = page.path
           stub_files[fold_key] ||= {file_key, page.path}
           claim_output_dirs(dirs, file_key, page.path)
