@@ -283,7 +283,7 @@ module Hwaro
           expires = parse_toml_time(toml_fm["expires"]?, "expires", file_path)
 
           extra = {} of String => Models::ExtraValue
-          unknown_keys = [] of String
+          unknown_keys = nil
           toml_fm.each do |key, value|
             next if KNOWN_FRONT_MATTER_KEYS.includes?(key)
             if key == "extra" && (inner = value.as_h?)
@@ -292,10 +292,10 @@ module Hwaro
               end
               next
             end
-            unknown_keys << key
+            (unknown_keys ||= [] of String) << key
             extra[key] = extract_extra_value(value)
           end
-          warn_typo_keys(unknown_keys, file_path, declared_keys)
+          warn_typo_keys(unknown_keys, file_path, declared_keys) if unknown_keys
 
           front_matter_keys = toml_fm.keys
           taxonomies = extract_taxonomies(toml_fm, front_matter_keys, file_path, taxonomy_names)
@@ -356,7 +356,7 @@ module Hwaro
           expires = parse_yaml_time(yaml_fm["expires"]?, "expires", file_path)
 
           extra = {} of String => Models::ExtraValue
-          unknown_keys = [] of String
+          unknown_keys = nil
           if fm_hash = yaml_fm.as_h?
             # Keys go through `key_string`, as nested keys already did (see
             # `extract_extra_value`): an unquoted `2024:` or `404:` key is an
@@ -373,11 +373,11 @@ module Hwaro
                 end
                 next
               end
-              unknown_keys << key
+              (unknown_keys ||= [] of String) << key
               extra[key] = extract_extra_value(value)
             end
           end
-          warn_typo_keys(unknown_keys, file_path, declared_keys)
+          warn_typo_keys(unknown_keys, file_path, declared_keys) if unknown_keys
 
           front_matter_keys = yaml_fm.as_h?.try(&.keys).try(&.map { |k| Utils::FrontmatterWriter.key_string(k) }) || [] of String
           taxonomies = extract_taxonomies(yaml_fm, front_matter_keys, file_path, taxonomy_names)
@@ -428,7 +428,7 @@ module Hwaro
           expires = parse_json_time(json_fm["expires"]?, "expires", file_path)
 
           extra = {} of String => Models::ExtraValue
-          unknown_keys = [] of String
+          unknown_keys = nil
           fm_hash.each do |key, value|
             next if KNOWN_FRONT_MATTER_KEYS.includes?(key)
             if key == "extra" && (inner = value.as_h?)
@@ -437,10 +437,10 @@ module Hwaro
               end
               next
             end
-            unknown_keys << key
+            (unknown_keys ||= [] of String) << key
             extra[key] = extract_extra_value(value)
           end
-          warn_typo_keys(unknown_keys, file_path, declared_keys)
+          warn_typo_keys(unknown_keys, file_path, declared_keys) if unknown_keys
 
           front_matter_keys = fm_hash.keys
           taxonomies = extract_taxonomies(json_fm, front_matter_keys, file_path, taxonomy_names)
