@@ -284,7 +284,8 @@ module Hwaro
               tool: "check-links",
             )
             comparison = previous_output.try { |dir| compare_headings(dir, oracle) }
-            failed_comparison = fail_on_removed && comparison && !comparison[:removed_headings].empty?
+            removed_count = comparison.try(&.[:removed_headings].size) || 0
+            failed_comparison = fail_on_removed && removed_count > 0
 
             # Check external links
             external_results = check_links_concurrently(external_links, timeout, concurrency)
@@ -349,9 +350,6 @@ module Hwaro
               (dead_internal + dead_anchors).each do |result|
                 Logger.error "#{sanitize_for_terminal(result.link.file)}: #{sanitize_for_terminal(result.link.url)}  #{sanitize_for_terminal(result.error.to_s)}"
               end
-            elsif dead_total == 0 && skipped_external.empty?
-              Logger.info "" if Logger.color_enabled?
-              Logger.outcome("checked", "#{total} #{links_noun} · all healthy")
             else
               Logger.info "" if dead_total > 0 || !skipped_external.empty?
               skipped_external.each do |result|
@@ -370,14 +368,15 @@ module Hwaro
                 Logger.item("#{sanitize_for_terminal(result.link.url)}  #{sanitize_for_terminal(result.error.to_s)}", glyph: :arrow, indent: 4)
               end
               Logger.info "" if Logger.color_enabled?
-              if dead_total == 0
+              if dead_total == 0 && removed_count == 0
                 Logger.outcome("checked", "#{total} #{links_noun} · all healthy")
               else
                 parts = ["#{total} #{links_noun}"]
                 dead_links = dead_external.size + dead_internal.size
                 parts << "#{dead_links} dead" if dead_links > 0
                 parts << "#{dead_anchors.size} missing #{dead_anchors.size == 1 ? "anchor" : "anchors"}" unless dead_anchors.empty?
-                Logger.outcome("checked", parts.join(" · "), :err)
+                parts << "#{removed_count} removed heading anchors" if removed_count > 0
+                Logger.outcome("checked", parts.join(" · "), dead_total > 0 || failed_comparison ? :err : :warn)
               end
             end
 
