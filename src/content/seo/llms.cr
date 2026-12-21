@@ -150,14 +150,15 @@ module Hwaro
               # An unbalanced `)` (`slug = "foo)bar"`) would end the link
               # destination early, so parentheses are escaped too.
               link = Utils::TextUtils.encode_url_path(base_url.empty? ? p.url : "#{base_url}#{p.url}")
-                .gsub('(', "%28").gsub(')', "%29")
               # The root index commonly has `title = ""` so its heading
               # falls through to the site title; without this fallback
               # the homepage rendered as `- [](url)` (no link label).
               raw_label = one_line(p.title.empty? ? config.title : p.title)
               str << "- ["
               write_label(str, raw_label)
-              str << "](" << link << ")"
+              str << "]("
+              write_destination(str, link)
+              str << ")"
               if d = p.description.try { |text| one_line(text) }
                 str << ": " << d unless d.empty?
               end
@@ -165,6 +166,18 @@ module Hwaro
             end
             str << "\n"
           end
+        end
+
+        private def self.write_destination(io : IO, link : String) : Nil
+          bytes = link.to_slice
+          start = 0
+          bytes.each_with_index do |byte, i|
+            next unless byte == '('.ord || byte == ')'.ord
+            io.write(bytes[start, i - start])
+            io << (byte == '('.ord ? "%28" : "%29")
+            start = i + 1
+          end
+          io.write(bytes[start..])
         end
 
         # Backslashes and brackets all need exactly one escape, including
