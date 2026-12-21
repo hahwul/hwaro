@@ -98,6 +98,13 @@ module Hwaro::Core::Build::Phases::Render
       pages_to_build.each do |page|
         if !page.render || page.output_suppressed
           reasons.delete(page.path)
+        elsif reasons[page.path]? == "template_changed" && (changed = build_cache.changed_templates) && (deps = @template_deps)
+          roots = [determine_template(page, templates, site)]
+          roots.concat(page_shortcode_templates(page))
+          effective_output_formats(page, site.config).each do |format|
+            roots << determine_format_template(page, format, templates, site)
+          end
+          build_cache.record_page_template_changes(page.path, deps.changed_sources(roots, changed))
         elsif hydrate_stats
           reasons[page.path] ||= "html_stats_missing"
         end

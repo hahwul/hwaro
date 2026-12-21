@@ -381,6 +381,8 @@ hwaro build --cache --full
 
 `--json`을 추가하면 `cache_explanation`에 전체 캐시 무효화 사유인 `global_reason`(없으면 `null`), 사유별 `counts`, `content/` 기준 경로순으로 정렬한 `pages`(`path`, `reason`)가 포함됩니다. `render = false`인 페이지와 출력 경로 충돌로 제외된 페이지는 집계하지 않습니다. 캐시가 모두 적중하면 `pages`는 비어 있습니다. 이 옵션을 끄면 기존 JSON 형식이 유지됩니다.
 
+`template_changed`인 페이지의 `changed_templates`에는 중첩된 include를 비롯해 현재 페이지가 사용하는 템플릿 중 변경된 파일이 표시됩니다. 사이트 전체가 `templates_changed`로 무효화되면 `cache_explanation`에 목록을 한 번만 표시합니다. 경로는 프로젝트 기준으로 정렬됩니다. 캐시 빌드는 `--explain-cache` 사용 여부와 관계없이 사이트당 한 벌의 템플릿 해시를 저장합니다. 이전 캐시에 해시가 없거나 변경된 템플릿을 특정할 수 없으면 목록을 생략합니다.
+
 처음 보는 파일은 `no_entry`, 본문 변경은 `source_changed`, 의존 템플릿 변경은 `template_changed`, 관련 페이지 변경은 `relations_changed`로 표시합니다. 출력 파일이 사라지면 `output_missing`, 크기가 바뀌면 `output_size_changed`가 표시됩니다. `config_changed`는 설정, 데이터, 렌더링 옵션을 함께 검사한 결과입니다.
 
 자세한 내용은 [증분 빌드](/ko/features/incremental-build/)를 참고합니다.

@@ -201,6 +201,9 @@ module Hwaro::Core::Build::Phases::Initialize
         build_cache.set_global_checksums(@global_templates_hash, config_hash,
           invalidate_on_template_change: !@per_page_template_hash,
           output_dir: output_dir)
+        if deps = @template_deps
+          build_cache.record_template_sources { deps.source_snapshot(@template_paths) }
+        end
       end
     end
     profiler.end_phase

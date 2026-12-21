@@ -113,6 +113,52 @@ describe "diagnostic reports" do
     end
   end
 
+  it "attributes template edits to their rendered dependents after a normal cached build" do
+    with_report_site do
+      File.write("content/a.md", "A")
+      File.write("content/b.md", "+++\ntemplate = \"other\"\n+++\nB")
+      File.write("templates/page.html", %({% include "layout.html" %}))
+      File.write("templates/layout.html", %({% include "title.html" %}))
+      File.write("templates/title.html", "Title")
+      File.write("templates/other.html", "Other")
+      run_report(%w[build --cache --json])
+      File.write("templates/title.html", "New")
+      File.write("templates/other.html", "Changed")
+      args = %w[build --cache --explain-cache]
+      report = JSON.parse(run_report(args + ["--json"]))["cache_explanation"]
+      report["pages"].as_a.map { |page| {page["path"].as_s, page["changed_templates"].as_a.map(&.as_s)} }.should eq([
+        {"a.md", ["templates/title.html"]}, {"b.md", ["templates/other.html"]},
+      ])
+      File.write("templates/title.html", "Another title")
+      run_report(args).should contain("templates/title.html")
+      JSON.parse(run_report(args + ["--json"]))["cache_explanation"]["pages"].as_a.should be_empty
+    end
+  end
+
+  it "reports global changes once and tolerates caches without a template snapshot" do
+    with_report_site do
+      File.open("config.toml", "a") { |io| io.puts "[build]\ntemplate_deps = false" }
+      File.write("content/a.md", "A")
+      File.write("templates/unused.html", "old")
+      args = %w[build --cache --explain-cache --json]
+      run_report(args)
+      File.delete("templates/unused.html")
+      File.write("templates/page.html", "Changed")
+      report = JSON.parse(run_report(args))["cache_explanation"]
+      report["global_reason"].as_s.should eq("templates_changed")
+      report["changed_templates"].as_a.map(&.as_s).should eq(%w[templates/page.html templates/unused.html])
+      report["pages"][0]["changed_templates"]?.should be_nil
+
+      cache = JSON.parse(File.read(".hwaro_cache.json"))
+      cache["metadata"].as_h.delete("template_sources")
+      File.write(".hwaro_cache.json", cache.to_json)
+      JSON.parse(run_report(args))["cache_hits"].as_i.should eq(1)
+      File.write("templates/page.html", "Updated")
+      updated = JSON.parse(run_report(args))["cache_explanation"]
+      updated["changed_templates"].as_a.map(&.as_s).should eq(["templates/page.html"])
+    end
+  end
+
   it "discards previous pairs and review markers when a doctor collector is reused" do
     with_report_site do
       File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }
