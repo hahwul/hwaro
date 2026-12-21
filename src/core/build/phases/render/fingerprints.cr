@@ -891,8 +891,10 @@ module Hwaro::Core::Build::Phases::Render
     # `@page_derived_outputs`): taken on every render, cache or not, so the
     # serve builder can prune what a later render stops writing. Sorted so a
     # re-render in a different fiber order can't make the entry look changed.
-    derived = take_page_derived_outputs(page.path).sort!
-    privacy_incomplete = @page_derived_mutex.synchronize { @privacy_incomplete.delete(page.path) }
+    derived, privacy_incomplete = @page_derived_mutex.synchronize do
+      {finish_derived_outputs(page.path), @privacy_incomplete.delete(page.path)}
+    end
+    derived.sort!
     return unless cache.enabled?
     # A `[[content.generate]]` page has no source file to stat or hash —
     # `cache.update` would raise on the missing path. Skipping keeps it

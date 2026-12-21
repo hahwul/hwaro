@@ -786,11 +786,13 @@ module Hwaro
         # Take (and forget) what this page derived, remembering it as what the
         # page's render in this pass wrote (see `@derived_outputs_this_pass`).
         def take_page_derived_outputs(page_path : String) : Array(String)
-          @page_derived_mutex.synchronize do
-            derived = @page_derived_outputs.delete(page_path) || [] of String
-            @derived_outputs_this_pass[page_path] = derived
-            derived
-          end
+          @page_derived_mutex.synchronize { finish_derived_outputs(page_path) }
+        end
+
+        # Caller holds @page_derived_mutex.
+        private def finish_derived_outputs(page_path : String) : Array(String)
+          derived = @page_derived_outputs.delete(page_path) || [] of String
+          @derived_outputs_this_pass[page_path] = derived
         end
 
         # Access cache manager for external inspection
