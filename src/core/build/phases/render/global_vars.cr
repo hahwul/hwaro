@@ -367,9 +367,12 @@ module Hwaro::Core::Build::Phases::Render
     ae = config.templates.autoescape
 
     # Highlight tags
-    vars["highlight_css"] = Utils::CrinjaUtils.html_value(config.highlight.css_tag(cache_bust, sri_root, config.base_path), ae)
-    vars["highlight_js"] = Utils::CrinjaUtils.html_value(config.highlight.js_tag(cache_bust, sri_root, config.base_path), ae)
-    vars["highlight_tags"] = Utils::CrinjaUtils.html_value(config.highlight.tags(cache_bust, sri_root, config.base_path), ae)
+    highlight_css = config.highlight.css_tag(cache_bust, sri_root, config.base_path)
+    highlight_js = config.highlight.js_tag(cache_bust, sri_root, config.base_path)
+    highlight_tags = highlight_js.empty? ? highlight_css : "#{highlight_css}\n#{highlight_js}"
+    vars["highlight_css"] = Utils::CrinjaUtils.html_value(highlight_css, ae)
+    vars["highlight_js"] = Utils::CrinjaUtils.html_value(highlight_js, ae)
+    vars["highlight_tags"] = Utils::CrinjaUtils.html_value(highlight_tags, ae)
 
     # `use_cdn = false` emits <script src="/assets/js/highlight.min.js"> (+ css),
     # but Hwaro doesn't ship those files — if the user hasn't placed them under
@@ -403,9 +406,11 @@ module Hwaro::Core::Build::Phases::Render
     end
 
     # Auto includes
-    vars["auto_includes_css"] = Utils::CrinjaUtils.html_value(config.auto_includes.css_tags(config.base_url, cache_bust, sri_root, config.static), ae)
-    vars["auto_includes_js"] = Utils::CrinjaUtils.html_value(config.auto_includes.js_tags(config.base_url, cache_bust, sri_root, config.static), ae)
-    vars["auto_includes"] = Utils::CrinjaUtils.html_value(config.auto_includes.all_tags(config.base_url, cache_bust, sri_root, config.static), ae)
+    css = config.auto_includes.css_tags(config.base_url, cache_bust, sri_root, config.static)
+    js = config.auto_includes.js_tags(config.base_url, cache_bust, sri_root, config.static)
+    vars["auto_includes_css"] = Utils::CrinjaUtils.html_value(css, ae)
+    vars["auto_includes_js"] = Utils::CrinjaUtils.html_value(js, ae)
+    vars["auto_includes"] = Utils::CrinjaUtils.html_value(Models.join_tags(css, js), ae)
 
     # JSON-LD: site-wide WebSite and Organization schemas
     vars["jsonld_website"] = Utils::CrinjaUtils.html_value(Content::Seo::JsonLd.website(config), ae)
