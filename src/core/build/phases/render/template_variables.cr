@@ -373,8 +373,12 @@ module Hwaro::Core::Build::Phases::Render
         all_section, url_index = cached_section_pages_with_index(current_section, page.language, site)
         skip_idx = url_index[page.url]?
         section_pages_array = if skip_idx
-                                arr = all_section.dup
-                                arr.delete_at(skip_idx)
+                                # Copy each retained range once. The cached array
+                                # is read-only for the lifetime of this view.
+                                source = Slice.new(all_section.to_unsafe, all_section.size, read_only: true)
+                                arr = Array(Crinja::Value).new(source.size - 1)
+                                arr.concat(source[0, skip_idx])
+                                arr.concat(source[skip_idx + 1..])
                                 listing_env.__section_pages = Crinja::SectionPages.new(arr, all_section, skip_idx) if listing_env
                                 arr
                               else
