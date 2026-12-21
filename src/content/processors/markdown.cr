@@ -19,6 +19,7 @@ require "./syntax_highlighter"
 require "./markdown_extensions"
 require "./heading_ids"
 require "./render_hooks"
+require "./render_cache"
 require "../../models/toc"
 require "../../utils/date_utils"
 require "../../utils/errors"
@@ -133,13 +134,11 @@ module Hwaro
       # match what the render phase produces (safe-mode HTML stripping,
       # emoji, extensions) instead of a default-options approximation.
       #
-      # Mutex-guarded — feeds and search run as parallel fibers. The byte
-      # cap keeps streaming mode's memory bound: once full, renders still
-      # happen, they just stop being remembered.
-      @@body_cache = {} of String => String
-      @@body_cache_bytes = 0_i64
-      @@body_cache_mutex = Mutex.new
-      BODY_CACHE_MAX_BYTES = 32_i64 * 1024 * 1024
+      # Feeds and search run in parallel. Count keys too, and bound
+      # entry overhead for documents that produce little or no HTML.
+      BODY_CACHE_MAX_BYTES   = 32_i64 * 1024 * 1024
+      BODY_CACHE_MAX_ENTRIES = 16_384
+      @@body_cache = Content::Processors::RenderCache(String).new(BODY_CACHE_MAX_ENTRIES, BODY_CACHE_MAX_BYTES)
 
       # @param hooks - render-hook context for feed/search fallback rendering
       #   (see `RenderHooks.fallback_context`); nil when no registry is
@@ -162,21 +161,9 @@ module Hwaro
             io << "|hooks:" << hooks.registry_fingerprint << (hooks.autoescape? ? ":ae1|" : ":ae0|") << hooks_key
           end
         end
-        @@body_cache_mutex.synchronize do
-          if cached = @@body_cache[key]?
-            return cached
-          end
+        @@body_cache.fetch(key) do
+          render(content, safe: safe, lazy_loading: lazy_loading, emoji: emoji, markdown_config: markdown_config, hooks: hooks, collect_toc: false).first
         end
-
-        html, _ = render(content, safe: safe, lazy_loading: lazy_loading, emoji: emoji, markdown_config: markdown_config, hooks: hooks, collect_toc: false)
-
-        @@body_cache_mutex.synchronize do
-          unless @@body_cache.has_key?(key) || @@body_cache_bytes + html.bytesize > BODY_CACHE_MAX_BYTES
-            @@body_cache[key] = html
-            @@body_cache_bytes += html.bytesize
-          end
-        end
-        html
       end
     end
   end

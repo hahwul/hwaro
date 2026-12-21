@@ -21,6 +21,7 @@ def build_site(
   cache : Bool = false,
   parallel : Bool = false,
   stream : Bool = false,
+  memory_limit : String? = nil,
   &
 )
   Dir.mktmpdir do |dir|
@@ -73,6 +74,7 @@ def build_site(
         verbose: false,
         profile: false,
         stream: stream,
+        memory_limit: memory_limit,
       ))
 
       yield dir, builder

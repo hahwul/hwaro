@@ -26,6 +26,7 @@ require "digest/md5"
 require "./markdown_extensions"
 require "./heading_ids"
 require "./render_hooks"
+require "./render_cache"
 require "set"
 
 module Hwaro
@@ -132,21 +133,21 @@ module Hwaro
         # `LineWrapper`, a pure string transform over this cached result, so
         # the same highlighted body can be reused unwrapped or wrapped with
         # any combination of options without invalidating the entry.
-        @@result_cache = {} of String => String?
-        @@result_mutex = Mutex.new
-        # Blocks larger than this are highlighted but not cached, keeping
-        # memory bounded; the entry cap guards pathological unique-block
-        # counts (clear-on-full is deterministic for output, only a speed
-        # hit).
+        # A small input can expand into many spans. Bound the retained
+        # HTML separately from the input cutoff, and skip memoization for
+        # unusually long language names (including unknown ones).
         MAX_CACHED_BLOCK_BYTES = 65_536
+        MAX_CACHED_LANG_BYTES  =    256
         MAX_CACHE_ENTRIES      =  2_048
+        MAX_CACHE_BYTES        = 32_i64 * 1024 * 1024
+        @@result_cache = RenderCache(String?).new(MAX_CACHE_ENTRIES, MAX_CACHE_BYTES)
 
         # Forget memoized output and unknown languages: the set of lexers
         # changed (`CustomLexers.apply`, between builds — never while
         # rendering).
         def reset_memos : Nil
           @@unknown_mutex.synchronize { @@unknown_languages.clear }
-          @@result_mutex.synchronize { @@result_cache.clear }
+          @@result_cache.clear
         end
 
         # Highlight `code` as `lang`, returning HTML-escaped markup with
@@ -156,24 +157,29 @@ module Hwaro
           normalized = lang.downcase
           return if @@unknown_mutex.synchronize { @@unknown_languages.includes?(normalized) }
 
-          cacheable = code.bytesize <= MAX_CACHED_BLOCK_BYTES
-          cache_key = "#{normalized}\0#{Digest::MD5.hexdigest(code)}" if cacheable
-          if cache_key
-            @@result_mutex.synchronize do
-              return @@result_cache[cache_key] if @@result_cache.has_key?(cache_key)
+          cache_lang = normalized.bytesize <= MAX_CACHED_LANG_BYTES
+          cache_key = "#{normalized}\0#{Digest::MD5.hexdigest(code)}" if cache_lang && code.bytesize <= MAX_CACHED_BLOCK_BYTES
+          @@result_cache.fetch(cache_key) do
+            lexer = begin
+              Tartrazine.lexer(normalized)
+            rescue
+              if cache_lang
+                @@unknown_mutex.synchronize do
+                  @@unknown_languages.clear if @@unknown_languages.size >= MAX_CACHE_ENTRIES
+                  @@unknown_languages << normalized
+                end
+              end
+              Logger.debug "Server highlight: no lexer for '#{normalized}', falling back to plain output"
+              return
             end
-          end
 
-          lexer = begin
-            Tartrazine.lexer(normalized)
-          rescue
-            @@unknown_mutex.synchronize { @@unknown_languages << normalized }
-            Logger.debug "Server highlight: no lexer for '#{normalized}', falling back to plain output"
-            return
+            tokenize(lexer, code, lang, normalized)
           end
+        end
 
+        private def tokenize(lexer : Tartrazine::BaseLexer, code : String, lang : String, normalized : String) : String?
           @@tokenize_gate.send(nil)
-          result = begin
+          begin
             String.build do |io|
               # One span per RUN of same-class tokens, not per token. A lexer
               # routinely splits one visual atom into several tokens of the
@@ -215,14 +221,6 @@ module Hwaro
           ensure
             @@tokenize_gate.receive
           end
-
-          if cache_key
-            @@result_mutex.synchronize do
-              @@result_cache.clear if @@result_cache.size >= MAX_CACHE_ENTRIES
-              @@result_cache[cache_key] = result
-            end
-          end
-          result
         end
 
         # True when `value` contains any character HTML.escape substitutes

@@ -516,9 +516,36 @@ describe "default-equivalent hook templates" do
   end
 end
 
+class Hwaro::Content::Processors::RenderHooks::HookRenderContext
+  def test_fallback_state
+    {@env, @template_cache}
+  end
+end
+
 describe "Feeds/Search fallback rendering (RenderHooks.fallback_context)" do
   after_each do
     RenderHooks.configure({} of String => String, {} of String => String)
+  end
+
+  it "shares fallback templates within a build and releases them on hook reload" do
+    config = Hwaro::Models::Config.new
+    page = Hwaro::Models::Page.new("post.md")
+    paths = {} of String => String
+    RenderHooks.configure({"hooks/render-link" => "first {{ text }}"}, paths)
+    first = RenderHooks.fallback_context(page, config).not_nil!
+    first.render_link("/", "", "link").should eq("first link")
+    env, cache = first.test_fallback_state
+    same_env, same_cache = RenderHooks.fallback_context(page, config).not_nil!.test_fallback_state
+    same_env.should be(env)
+    same_cache.should be(cache)
+
+    RenderHooks.configure({"hooks/render-link" => "next {{ text }}"}, paths)
+    current = RenderHooks.fallback_context(page, config).not_nil!
+    current.render_link("/", "", "link").should eq("next link")
+    new_env, new_cache = current.test_fallback_state
+    new_cache.size.should eq(1)
+    new_env.should_not be(env)
+    new_cache.should_not be(cache)
   end
 
   it "applies the link hook when Feeds falls back to rendering an empty page.content" do
