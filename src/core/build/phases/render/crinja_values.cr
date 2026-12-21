@@ -35,11 +35,11 @@ module Hwaro::Core::Build::Phases::Render
   private def build_page_crinja_value(p : Models::Page, default_language : String) : Crinja::Value
     translations = p.translations.map do |t|
       Crinja::Value.new({
-        "code"       => Crinja::Value.new(t.code),
-        "url"        => Crinja::Value.new(t.url),
-        "title"      => Crinja::Value.new(t.title),
-        "is_current" => Crinja::Value.new(t.is_current),
-        "is_default" => Crinja::Value.new(t.is_default),
+        Crinja::Value.new("code")       => Crinja::Value.new(t.code),
+        Crinja::Value.new("url")        => Crinja::Value.new(t.url),
+        Crinja::Value.new("title")      => Crinja::Value.new(t.title),
+        Crinja::Value.new("is_current") => Crinja::Value.new(t.is_current),
+        Crinja::Value.new("is_default") => Crinja::Value.new(t.is_default),
       })
     end
     hash = {
@@ -116,20 +116,20 @@ module Hwaro::Core::Build::Phases::Render
   private def git_crinja_for(page : Models::Page) : Crinja::Value
     return Crinja::Value.new(nil) unless git = page.git
     Crinja::Value.new({
-      "hash"         => Crinja::Value.new(git.hash),
-      "short_hash"   => Crinja::Value.new(git.short_hash),
-      "lastmod"      => Crinja::Value.new(git.lastmod),
-      "first_commit" => Crinja::Value.new(git.first_commit),
-      "author_name"  => Crinja::Value.new(git.author_name),
-      "author_email" => Crinja::Value.new(git.author_email),
+      Crinja::Value.new("hash")         => Crinja::Value.new(git.hash),
+      Crinja::Value.new("short_hash")   => Crinja::Value.new(git.short_hash),
+      Crinja::Value.new("lastmod")      => Crinja::Value.new(git.lastmod),
+      Crinja::Value.new("first_commit") => Crinja::Value.new(git.first_commit),
+      Crinja::Value.new("author_name")  => Crinja::Value.new(git.author_name),
+      Crinja::Value.new("author_email") => Crinja::Value.new(git.author_email),
     })
   end
 
   private def build_ancestors_crinja(page : Models::Page) : Array(Crinja::Value)
     page.ancestors.map do |ancestor|
       Crinja::Value.new({
-        "title" => Crinja::Value.new(ancestor.breadcrumb_title),
-        "url"   => Crinja::Value.new(ancestor.url),
+        Crinja::Value.new("title") => Crinja::Value.new(ancestor.breadcrumb_title),
+        Crinja::Value.new("url")   => Crinja::Value.new(ancestor.url),
       })
     end
   end
