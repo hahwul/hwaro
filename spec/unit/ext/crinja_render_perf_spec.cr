@@ -402,6 +402,22 @@ describe "ext/crinja_render_perf" do
     end
   end
 
+  describe "page output buffers" do
+    it "clears a worker's output between entries and preserves HTML escaping" do
+      env = Hwaro::Content::Processors::TemplateEngine.new(true).env
+      template = env.from_string("{{ title }}")
+      first = env.page_buffer
+      template.render_entry({"title" => "한글 & <tag>"}, html: true, output: first)
+      first.to_s.should eq("한글 &amp; &lt;tag&gt;")
+      second = env.page_buffer
+      second.same?(first).should be_true
+      template.render_entry({"title" => "B"}, html: true, output: second)
+      second.to_s.should eq("B")
+      second << ("x" * 1_048_576)
+      env.page_buffer.same?(second).should be_false
+    end
+  end
+
   describe "render bindings" do
     it "does not write template assignments back into the caller's hash" do
       bindings = {"name" => Crinja::Value.new("one")}

@@ -217,6 +217,18 @@ class Crinja
   record SectionPages, items : Array(Value), source : Array(Value), omitted : Int32
   property __section_pages : SectionPages?
 
+  # One scratch buffer per render worker, never shared with imports or
+  # nested render calls. A large outlier must not pin its storage in serve.
+  @page_buffer : IO::Memory?
+
+  def page_buffer : IO::Memory
+    if (buffer = @page_buffer) && buffer.bytesize <= 1_048_576
+      buffer.clear
+      return buffer
+    end
+    @page_buffer = IO::Memory.new(4096)
+  end
+
   # Retain only the last simple section loop per worker. Pin the source
   # and tag themselves so a rebuilt section or template cannot hit by ID.
   class SectionRows
