@@ -902,6 +902,10 @@ module Hwaro
           # command line left at its default. Applied before the BuildContext is
           # built so every phase (and the output guard) sees the same values.
           options.apply_build_config!(config.build)
+          if options.explain_cache && !options.cache
+            raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
+              message: "--explain-cache requires --cache or [build] cache = true")
+          end
           stats_output_dir = options.cache && !options.serve_mode ? options.output_dir : nil
           @html_stats = config.build.write_stats ? Utils::HtmlStats.new(stats_output_dir) : nil
           pre_hooks = config.build.hooks.pre

@@ -84,6 +84,9 @@ module Hwaro::Core::Build::Phases::Render
                                          build_cache.html_stats_outputs.nil?
                                        end if @html_stats
                        if hydrate_stats
+                         if reasons = build_cache.rebuild_reasons
+                           all_pages.each { |page| reasons[page.path] ||= "html_stats_missing" }
+                         end
                          all_pages
                        else
                          filtered
