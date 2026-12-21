@@ -21,7 +21,7 @@ module Hwaro
           # Schema version for `--json` output. Bump when adding fields
           # that machine consumers may rely on.
           JSON_SCHEMA_VERSION     = 1
-          REVIEW_SCHEMA_VERSION   = 2
+          REVIEW_SCHEMA_VERSION   = 3
           TRANSLATION_REVIEW_FLAG = FlagInfo.new(short: nil, long: "--translation-review", description: "Compare translations with their last reviewed source")
 
           # Translation issues listed per language in the human report.
@@ -220,7 +220,8 @@ module Hwaro
               Logger.info Utils::TextUtils.strip_control("  #{language} · #{counts["changed"]? || 0} changed · #{counts["unknown"]? || 0} unknown · #{counts["current"]? || 0} current")
               pairs.each do |pair|
                 next if pair.status == "current"
-                Logger.info Utils::TextUtils.strip_control("    [#{pair.status}] #{pair.source} → #{pair.translation}")
+                detail = pair.reason.try { |reason| " (#{reason})" }
+                Logger.info Utils::TextUtils.strip_control("    [#{pair.status}]#{detail} #{pair.source} → #{pair.translation}")
                 Logger.info %(      reviewed_source = "#{pair.fingerprint}")
               end
             end

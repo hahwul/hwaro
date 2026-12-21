@@ -165,7 +165,7 @@ either kind with `[doctor] ignore`.
 
 Run `hwaro doctor --translation-review` to compare published translation pairs using the same pairing rules as the standard checks. The report groups both file paths and the current source fingerprint by language.
 
-1. A missing or malformed review marker gives the pair `unknown` status.
+1. For `unknown` pairs, check `reason`. `unreviewed` means the marker is missing, `invalid_marker` means its type or format is invalid, and `unsupported_version` means the marker uses another version such as `v2:…`.
 2. After reviewing the translation, copy the report’s `reviewed_source` line into `[extra]` in the **translated file’s** front matter. The pair is `current` while the source matches.
 3. Changes to the original title, description or Markdown body give the pair `changed` status. Review the translation again and replace the marker. Dates, ordering and LF versus CRLF line endings do not affect the fingerprint.
 
@@ -174,7 +174,7 @@ Run `hwaro doctor --translation-review` to compare published translation pairs u
 reviewed_source = "v1:replace_with_the_64_hex_digits_from_the_report"
 ```
 
-This check works without Git history or filesystem timestamps. It leaves translations and exit codes unchanged. The human report shows counts and lists `changed` and `unknown` pairs. With `--json`, schema version 2 adds `translation_review` grouped by language, with `source`, `translation`, `status` and `fingerprint` for every pair. Omitting the review flag preserves schema version 1.
+This check works without Git history or filesystem timestamps. It leaves translations and exit codes unchanged. The human report shows counts and lists `changed` and `unknown` pairs. With `--json`, schema version 3 keeps the version 2 fields (`source`, `translation`, `status` and `fingerprint`) under `translation_review` grouped by language. Only `unknown` pairs include `reason`. Omitting the review flag preserves schema version 1.
 
 ## Example Output
 

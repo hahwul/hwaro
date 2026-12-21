@@ -159,7 +159,7 @@ Translations:
 
 `hwaro doctor --translation-review`는 기존 번역 검사와 같은 규칙으로 공개되는 원문과 번역을 연결합니다. 언어별로 원문과 번역 파일 경로, 현재 원문의 지문을 확인할 수 있습니다.
 
-1. 번역에서 검토 기록이 없거나 형식이 잘못된 경우 `unknown`으로 표시됩니다.
+1. `unknown`이면 `reason`을 확인하세요. 검토 기록이 없으면 `unreviewed`, 값의 자료형이나 형식이 잘못되면 `invalid_marker`, `v2:…`처럼 지원하지 않는 버전이면 `unsupported_version`으로 표시합니다.
 2. 번역을 검토한 뒤 보고서의 `reviewed_source` 줄을 **번역 파일**의 프런트 매터 `[extra]`에 복사합니다. 원문이 같은 동안은 `current`입니다.
 3. 원문의 제목, 설명 또는 Markdown 본문이 바뀌면 `changed`로 표시됩니다. 번역을 다시 검토하고 값을 교체합니다. 날짜, 순서, 줄바꿈 형식(LF/CRLF)은 결과에 영향을 주지 않습니다.
 
@@ -168,7 +168,7 @@ Translations:
 reviewed_source = "v1:여기에_보고서의_64자리_16진수_값을_입력"
 ```
 
-Git 이력과 파일 수정 시각은 사용하지 않습니다. 이 옵션은 번역을 수정하거나 종료 코드를 바꾸지 않습니다. 사람용 출력은 언어별 집계와 `changed`, `unknown` 쌍을 보여 줍니다. `--json`을 함께 쓰면 스키마 버전 2의 `translation_review`에 언어별로 모든 쌍의 `source`, `translation`, `status`, `fingerprint`가 포함됩니다. 옵션을 생략하면 기존 버전 1 형식을 유지합니다.
+Git 이력과 파일 수정 시각은 사용하지 않습니다. 이 옵션은 번역을 수정하거나 종료 코드를 바꾸지 않습니다. 사람용 출력은 언어별 집계와 `changed`, `unknown` 쌍을 보여 줍니다. `--json`을 함께 쓰면 스키마 버전 3의 `translation_review`에 버전 2와 동일한 `source`, `translation`, `status`, `fingerprint`가 언어별로 포함됩니다. `unknown`인 쌍에만 `reason`을 추가합니다. 옵션을 생략하면 기존 버전 1 형식을 유지합니다.
 
 ## 출력 예시
 

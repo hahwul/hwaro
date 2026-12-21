@@ -10,10 +10,13 @@ weight = 11
 hwaro tool graph
 hwaro tool graph -i ./site -e production --language ko --json
 hwaro tool graph --orphans-only
+hwaro tool graph --follow-aliases --orphans-only
 hwaro tool graph --orphans-only --language ko --json
 ```
 
 `--orphans-only`는 다른 본문에서 참조하지 않는 URL을 한 줄에 하나씩 출력합니다. `--json`을 함께 쓰면 `without_incoming`만 반환합니다. 노드와 링크 목록을 저장하거나 정렬하지 않으며 `--language`와 함께 사용할 수 있습니다.
+
+`--follow-aliases`를 사용하면 배포되는 별칭 링크를 원래 페이지나 섹션으로 연결합니다. 예를 들어 `/guide/`에 `aliases = ["/old/"]`가 있으면 한 글에서 두 URL을 모두 참조해도 `/guide/`로 가는 링크 하나로 셉니다. 별칭은 노드로 추가되지 않습니다. `--language`, `--orphans-only`와 함께 사용할 수 있으며 `redirect_to`를 따라가거나 네트워크 요청을 보내지 않습니다.
 
 빌드의 URL 계획으로 공개되는 페이지와 섹션을 찾고 백링크 규칙으로 같은 언어의 본문 링크를 연결합니다. `@/` 링크, 페이지 URL을 가리키는 Markdown·HTML 링크, `[markdown] wikilinks = true`인 경우 위키 링크를 인식합니다. 같은 대상에 여러 번 링크해도 한 번만 집계합니다. 자기 링크, 초안, 리디렉션, 메뉴, 템플릿과 숏코드가 생성한 링크는 제외합니다.
 
