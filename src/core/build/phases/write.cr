@@ -139,7 +139,7 @@ module Hwaro::Core::Build::Phases::Write
       (site.pages + site.sections).each do |page|
         next if rendered.includes?(page.path)
         next if current_derived_only && (!page.render || page.output_suppressed)
-        cache.derived_paths_for(cache_paths_for(page, output_dir)[0]).each { |path| shadowed << File.expand_path(path, cwd) }
+        cache.derived_paths_for(cache_source_path(page)).each { |path| shadowed << File.expand_path(path, cwd) }
       end
     end
     shadowed

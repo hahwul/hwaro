@@ -59,7 +59,11 @@ module Hwaro::Core::Build::Phases::Render
   # Source + output path pair the cache keys a page by. The output path is
   # nil for a page whose URL escapes the output directory (see above).
   private def cache_paths_for(page : Models::Page, output_dir : String) : {String, String?}
-    {File.join("content", page.path), get_output_path(page, output_dir)}
+    {cache_source_path(page), get_output_path(page, output_dir)}
+  end
+
+  private def cache_source_path(page : Models::Page) : String
+    File.join("content", page.path)
   end
 
   # Claim a deterministic owner (page.path) for every output URL. Two passes,
