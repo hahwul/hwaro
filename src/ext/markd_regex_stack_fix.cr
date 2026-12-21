@@ -590,18 +590,18 @@ module Markd::Rule
   end
 
   struct CodeBlock
-    # Upstream body; only the fence regex is hwaro's (see CODE_FENCE).
+    # Only slice and run CODE_FENCE for a possible opener.
     def match(parser : Parser, container : Node) : MatchValue
-      if !parser.indented &&
+      if !parser.indented && {'`', '~'}.includes?(parser.line[parser.next_nonspace]?) &&
          (match = parser.line[parser.next_nonspace..-1].match(Hwaro::MarkdRegexStackFix::CODE_FENCE))
         # fenced
-        fence_length = match[0].size
+        fence_length = match.byte_end(0)
 
         parser.close_unmatched_blocks
         node = parser.add_child(Node::Type::CodeBlock, parser.next_nonspace)
         node.fenced = true
         node.fence_length = fence_length
-        node.fence_char = match[0][0].to_s
+        node.fence_char = parser.line[parser.next_nonspace].to_s
         node.fence_offset = parser.indent
 
         parser.advance_next_nonspace
