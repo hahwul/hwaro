@@ -1033,7 +1033,13 @@ module Hwaro::Core::Build::Phases::ParseContent
       # URL resolution — runs on it unchanged, which is the whole design.
       raw_content = synthesis.markdown
     else
-      unless File.exists?(source_path)
+      # Stat before reading to catch edits between the stamp and the
+      # read. Use the same probe to detect missing sources.
+      now_ms = Time.utc.to_unix_ms
+      info = File.info?(source_path, follow_symlinks: false)
+      linked = info.try(&.symlink?)
+      info = File.info?(source_path) if linked
+      unless info
         # A dangling symlink (or a file deleted mid-rebuild) must be filtered
         # like any parse failure. Returning silently left a ghost page with
         # url "" whose output path resolves to <output>/index.html — silently
@@ -1043,13 +1049,6 @@ module Hwaro::Core::Build::Phases::ParseContent
         return
       end
 
-      # Stat BEFORE the read: a save between the two then shows up as a
-      # stamp mismatch in Cache#update instead of being recorded as the
-      # bytes this render used (#859).
-      now_ms = Time.utc.to_unix_ms
-      info = File.info(source_path, follow_symlinks: false)
-      linked = info.symlink?
-      info = File.info(source_path) if linked
       raw_content = File.read(source_path)
       mtime_ms = info.modification_time.to_unix_ms
       # Must equal Cache#compute_file_hash of the same bytes.
