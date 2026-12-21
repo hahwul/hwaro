@@ -37,7 +37,12 @@ module Hwaro::Core::Build::Phases::ReadContent
     # Keyed by the NFC spelling, so an NFD-stored tree reads (and lists) in
     # the order an NFC one does; raw bytes only order two spellings of one
     # name.
-    content_paths = Dir.glob("content/**/*").sort_by! { |path| {Utils::PathUtils.nfc(path), path} }
+    content_paths = Dir.glob("content/**/*")
+    if content_paths.all?(&.ascii_only?)
+      content_paths.sort!
+    else
+      content_paths.sort_by! { |path| {Utils::PathUtils.nfc(path), path} }
+    end
     Utils::DeniedDirs.warn("content")
     content_paths.each do |file_path|
       # `[content] ignore` first: a matched path is invisible to the build —
