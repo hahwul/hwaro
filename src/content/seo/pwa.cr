@@ -152,8 +152,13 @@ module Hwaro
               next if external_url?(u)
               fpath = precache_file_path(u, output_dir, base_path)
               next unless File.file?(fpath)
-              bytes = File.read(fpath)
-              ctx.update(csp ? Core::Build::Csp.strip_meta(bytes) : bytes)
+              # CSP only rewrites .html pages. Stream everything else verbatim,
+              # including assets that happen to contain a CSP meta tag.
+              if csp && fpath.ends_with?(".html")
+                ctx.update(Core::Build::Csp.strip_meta(File.read(fpath)))
+              else
+                ctx.file(fpath)
+              end
             end
           end
           cache_version = cache_hash[0, 12]

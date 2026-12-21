@@ -414,6 +414,42 @@ describe Hwaro::Content::Seo::Pwa do
       end
     end
 
+    it "streams large precache assets without allocating their full size" do
+      Dir.mktmpdir do |dir|
+        site = make_site(<<-TOML)
+          [pwa]
+          enabled = true
+          precache_urls = ["/large.bin"]
+          TOML
+        size = 4 * 1024 * 1024
+        File.write(File.join(dir, "large.bin"), "x" * size)
+        before = GC.stats.total_bytes
+        Hwaro::Content::Seo::Pwa.generate(site, dir)
+        (GC.stats.total_bytes - before).should be < size
+      end
+    end
+
+    it "hashes all bytes of non-HTML assets even when CSP is enabled" do
+      Dir.mktmpdir do |dir|
+        site = make_site(<<-TOML)
+          [pwa]
+          enabled = true
+          precache_urls = ["/example.txt?v=1"]
+          [csp]
+          enabled = true
+          TOML
+        asset = File.join(dir, "example.txt")
+        worker = File.join(dir, "sw.js")
+        prefix = "x" * 65536
+        File.write(asset, prefix + %(<head><meta http-equiv="Content-Security-Policy" content="one"></head>))
+        Hwaro::Content::Seo::Pwa.generate(site, dir)
+        first = File.read(worker)
+        File.write(asset, prefix + %(<head><meta http-equiv="Content-Security-Policy" content="two"></head>))
+        Hwaro::Content::Seo::Pwa.generate(site, dir)
+        File.read(worker).should_not eq(first)
+      end
+    end
+
     it "excludes /sw.js from its own precache list and converges across builds" do
       Dir.mktmpdir do |dir|
         site = make_site(<<-TOML)
