@@ -98,28 +98,28 @@ module Hwaro
               # inert there — Markd entity-escapes it), while one typed in
               # prose can no longer smuggle an id or attributes onto a
               # heading.
-              if do_heading_ids && transformed.includes?("<!--HID:")
+              if do_heading_ids && scan.includes?(transformed, "<!--HID:")
                 transformed = transform_outside_code_spans(transformed) do |stashed|
                   stashed.gsub("<!--HID:", "<!-- HID:")
                 end
               end
 
-              if image_attributes?(config) && transformed.includes?("<!--HATTR:")
+              if image_attributes?(config) && scan.includes?(transformed, "<!--HATTR:")
                 transformed = transform_outside_code_spans(transformed) do |stashed|
                   stashed.gsub("<!--HATTR:", "<!-- HATTR:")
                 end
               end
 
               if do_task_lists &&
-                 (transformed.includes?("[ ]") || transformed.includes?("[x]") || transformed.includes?("[X]"))
+                 (scan.includes?(transformed, "[ ]") || scan.includes?(transformed, "[x]") || scan.includes?(transformed, "[X]"))
                 transformed = preprocess_task_lists(transformed, trusted: trusted)
               end
 
-              if do_strikethrough && transformed.includes?("~~")
+              if do_strikethrough && scan.includes?(transformed, "~~")
                 transformed = rewrite_strikethrough_line(transformed, trusted: trusted)
               end
 
-              if do_heading_ids && transformed.includes?("{#")
+              if do_heading_ids && scan.includes?(transformed, "{#")
                 transformed = transformed.gsub(HEADING_ID_RE) do |full_match|
                   # `{#` precedes group 4.
                   next full_match if escaped_brace?(transformed, $~.byte_begin(4) - 2)
@@ -152,7 +152,7 @@ module Hwaro
                 end
               end
 
-              if image_attributes?(config) && transformed.includes?("![") && transformed.includes?('{')
+              if image_attributes?(config) && scan.includes?(transformed, "![") && transformed.includes?('{')
                 transformed = transform_outside_code_spans(transformed) do |stashed|
                   stashed.gsub(IMAGE_ATTR_RE) do |full_match|
                     if MarkdownAttributes.parse($2)
@@ -172,13 +172,13 @@ module Hwaro
               # branch (not merged with strikethrough's) so the flags-off
               # byte path above stays the untouched pre-F10 code exactly.
               # Fixed order: ins, mark, sub, sup.
-              if do_ins && transformed.includes?("++")
+              if do_ins && scan.includes?(transformed, "++")
                 transformed = transform_outside_code_spans(transformed) do |stashed|
                   InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::INS) { |m| "#{trust("<ins>", trusted)}#{m[1]}</ins>" }
                 end
               end
 
-              if do_mark && transformed.includes?("==")
+              if do_mark && scan.includes?(transformed, "==")
                 transformed = transform_outside_code_spans(transformed) do |stashed|
                   InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::MARK) { |m| "#{trust("<mark>", trusted)}#{m[1]}</mark>" }
                 end

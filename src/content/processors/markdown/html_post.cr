@@ -95,7 +95,7 @@ module Hwaro
           html.scan(ANCHOR_LINK_REGEX) do |match|
             next if in_comment?(comment_spans, match.byte_begin(0))
             at = before ? match.byte_begin(4) : match.byte_end(4)
-            io = output ||= String::Builder.new(html.bytesize)
+            io = output ||= String::Builder.new(html.bytesize + 256)
             io.write(html.to_slice[copied, at - copied])
             io << ' ' unless before
             io << %(<a class="anchor" href="#)
@@ -147,7 +147,8 @@ module Hwaro
               # entry (see `html_comment_spans`).
               next if in_comment?(comment_spans, match.byte_begin(0))
 
-              attrs = match[3]? || ""
+              # Group 1 ends immediately before the attributes, if any.
+              attrs = result.byte_at(match.byte_end(1)) == '>'.ord ? "" : match[3]
 
               # Use existing id or generate one
               existing_id = if !attrs.empty? && (id_match = attrs.match(ID_ATTR_REGEX))
@@ -189,7 +190,9 @@ module Hwaro
               end
 
               next if existing_id == id
-              io = updated ||= String::Builder.new(result.bytesize)
+              # Even one generated ID makes the result larger than the
+              # input. Leave room for common headings without doubling it.
+              io = updated ||= String::Builder.new(result.bytesize + 128)
               # Copy through the opening tag name. Preserve its spelling
               # on the closing tag too, including mixed-case raw HTML.
               io.write(result.to_slice[copied...match.byte_end(1)])

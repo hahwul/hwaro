@@ -33,6 +33,8 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   private def build_page_crinja_value(p : Models::Page, default_language : String) : Crinja::Value
+    tags = Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) })
+    authors = Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) })
     translations = p.translations.map do |t|
       Crinja::Value.new({
         Crinja::Value.new("code")       => Crinja::Value.new(t.code),
@@ -77,9 +79,9 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("source_url")      => Crinja::Value.new(page_source_url(p)),
       Crinja::Value.new("in_search_index") => Crinja::Value.new(p.in_search_index),
       Crinja::Value.new("series")          => Crinja::Value.new(p.series || ""),
-      Crinja::Value.new("tags")            => Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }),
-      Crinja::Value.new("authors")         => Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) }),
-      Crinja::Value.new("taxonomies")      => taxonomies_crinja_for(p),
+      Crinja::Value.new("tags")            => tags,
+      Crinja::Value.new("authors")         => authors,
+      Crinja::Value.new("taxonomies")      => taxonomies_crinja_for(p, tags, authors),
       Crinja::Value.new("assets")          => Crinja::Value.new(p.assets.map { |a| Crinja::Value.new(a) }),
       Crinja::Value.new("extra")           => Crinja::Value.new(
         p.extra.each_with_object({} of Crinja::Value => Crinja::Value) { |(k, v), h|
@@ -205,12 +207,12 @@ module Hwaro::Core::Build::Phases::Render
   # lists). `tags`/`authors` live on dedicated model fields rather than in
   # `Page#taxonomies`, so mirror `taxonomy_values`' special-casing — an
   # explicit `[taxonomies] tags = […]` entry still wins.
-  private def taxonomies_crinja_for(p : Models::Page) : Crinja::Value
+  private def taxonomies_crinja_for(p : Models::Page, tags : Crinja::Value, authors : Crinja::Value) : Crinja::Value
     h = p.taxonomies.each_with_object(Crinja::Dictionary.new) do |(k, v), acc|
       acc[Crinja::Value.new(k)] = Crinja::Value.new(v.map { |t| Crinja::Value.new(t) })
     end
-    h.put_if_absent(Crinja::Value.new("tags")) { Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) }) }
-    h.put_if_absent(Crinja::Value.new("authors")) { Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) }) }
+    h.put_if_absent(Crinja::Value.new("tags")) { tags }
+    h.put_if_absent(Crinja::Value.new("authors")) { authors }
     Crinja::Value.new(h)
   end
 

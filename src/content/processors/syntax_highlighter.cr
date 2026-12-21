@@ -1109,6 +1109,44 @@ module Hwaro
           end
         end
 
+        # A document of single-line prose blocks and ATX headings needs
+        # no syntax tree. Exclude every inline delimiter and HTML escape
+        # before writing any source bytes directly. Leave all ambiguous
+        # block boundaries, including paragraph continuations, to Markd.
+        private PLAIN_UNSAFE = begin
+          table = StaticArray(Bool, 256).new(false)
+          "\0\r\t\x60[]\\!<>&*_'\"".each_byte { |byte| table[byte] = true }
+          table
+        end
+
+        private def plain_blocks(content : String) : String?
+          content.each_byte { |byte| return if PLAIN_UNSAFE[byte] }
+          return unless content.valid_encoding?
+
+          output = String::Builder.new(Math.min(content.bytesize, 1_048_576) + 64)
+          paragraph = false
+          content.each_line do |line|
+            if line.empty?
+              paragraph = false
+            elsif line.starts_with?('#')
+              level = 1
+              while line.byte_at?(level) == '#'.ord
+                level += 1
+              end
+              return unless level <= 6 && line.byte_at?(level) == ' '.ord
+              title = line.byte_slice(level + 1).strip
+              return if title.includes?('#')
+              output << "<h" << level << '>' << title << "</h" << level << ">\n"
+              paragraph = false
+            else
+              return if paragraph || !line[0].letter?
+              output << "<p>" << line.rstrip << "</p>\n"
+              paragraph = true
+            end
+          end
+          output.to_s
+        end
+
         # Render markdown to HTML with syntax highlighting enabled
         # @param content - markdown content to render
         # @param highlight - whether to enable syntax highlighting for code blocks
@@ -1123,6 +1161,11 @@ module Hwaro
                    hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, heading_labels : Hash(String, String)? = nil) : String
           # GFM tables are NOT converted here (markd has no table support):
           # Markdown#render runs TableParser before the extension passes.
+          unless hooks || smart
+            if html = plain_blocks(content)
+              return html
+            end
+          end
           options = Markd::Options.new(safe: safe, smart: smart)
           document = Markd::Parser.parse(content, options)
           # Allow for paragraph tags and cap the hint for very large

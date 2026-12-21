@@ -407,6 +407,19 @@ module Hwaro
       # `{words, cjk}`: the `count_words` total, and how many of those words
       # are single Han/Kana characters (reading time weighs them apart).
       def count_words_and_cjk(text : String) : {Int32, Int32}
+        # Angle brackets have stateful rules even in ordinary comparisons.
+        # Pure ASCII without either bracket only needs word transitions.
+        if text.ascii_only? && !text.includes?('<') && !text.includes?('>')
+          words = 0
+          previous_break = true
+          text.each_byte do |byte|
+            boundary = ASCII_WORD_BREAK[byte]
+            words += 1 if previous_break && !boundary
+            previous_break = boundary
+          end
+          return {words, 0}
+        end
+
         in_tag = false
         in_word = false
         count = 0
@@ -530,7 +543,8 @@ module Hwaro
         # Avoids intermediate String allocation + regex gsub.
         # NFC first: macOS file names and copy-paste often carry NFD text, and
         # "cafe\u0301" must land on the same slug as "café".
-        text = text.unicode_normalize(:nfc) unless text.ascii_only?
+        return ascii_slug(text) if text.ascii_only?
+        text = text.unicode_normalize(:nfc)
         String.build(text.bytesize) do |io|
           last_was_sep = true # suppress leading hyphen
           prev = ' '
@@ -559,6 +573,32 @@ module Hwaro
             prev = char
           end
           # Runs collapse to one separator, so trim it before finalizing.
+          io.chomp!('-'.ord.to_u8)
+        end
+      end
+
+      # Fold case and classify separators once for the ASCII subset.
+      # A zero entry drops punctuation without breaking a word.
+      private ASCII_SLUG = StaticArray(UInt8, 128).new do |byte|
+        char = byte.unsafe_chr
+        if char.ascii_letter? || char.ascii_number?
+          char.downcase.ord.to_u8
+        elsif char.whitespace? || char == '-' || char == '_' || char == '/' || char == '\\'
+          '-'.ord.to_u8
+        else
+          0_u8
+        end
+      end
+
+      private def ascii_slug(text : String) : String
+        String.build(text.bytesize) do |io|
+          separator = true
+          text.each_byte do |byte|
+            mapped = ASCII_SLUG[byte]
+            next if mapped == 0 || (separator && mapped == '-'.ord)
+            io.write_byte(mapped)
+            separator = mapped == '-'.ord
+          end
           io.chomp!('-'.ord.to_u8)
         end
       end

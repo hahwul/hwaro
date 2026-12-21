@@ -422,10 +422,11 @@ module Hwaro
         # one changeset (foo.md → foo/index.md) maps to the same output file,
         # which the rebuild just rewrote and must not be deleted.
         def owned_output_paths(output_dir : String) : Set(String)
-          owned = Set(String).new
-          if site = @site
-            (site.pages + site.sections).each do |page|
-              collect_page_output_paths(page, output_dir, site.config).each { |path| owned << path }
+          return Set(String).new unless site = @site
+          owned = Set(String).new(initial_capacity: site.pages.size + site.sections.size)
+          {site.pages, site.sections}.each do |group|
+            group.each do |page|
+              each_page_output_path(page, output_dir, site.config) { |path| owned << path }
             end
           end
           owned
@@ -435,17 +436,22 @@ module Hwaro
         # to prune the old files when an edit relocates the page's URL or
         # excludes the page from the site.
         private def collect_page_output_paths(page : Models::Page, output_dir : String, config : Models::Config? = @config) : Array(String)
-          # A `render = false` page writes nothing, so it owns nothing: an
-          # edit that turns rendering off must orphan the file it wrote.
-          return [] of String unless page.render
-          paths = [get_output_path(page, output_dir)].compact
-          if cfg = config
-            paths.concat(format_output_paths(page, output_dir, effective_output_formats(page, cfg)))
-            if mirror = Content::Seo::Amp.mirror_output_for(page, cfg, output_dir)
-              paths << mirror
-            end
-          end
+          paths = [] of String
+          each_page_output_path(page, output_dir, config) { |path| paths << path }
           paths
+        end
+
+        private def each_page_output_path(page : Models::Page, output_dir : String, config : Models::Config? = @config, & : String ->) : Nil
+          # A page with rendering disabled must orphan its former output.
+          return unless page.render
+          get_output_path(page, output_dir).try { |path| yield path }
+          if cfg = config
+            formats = effective_output_formats(page, cfg)
+            unless formats.empty?
+              format_output_paths(page, output_dir, formats).each { |path| yield path }
+            end
+            Content::Seo::Amp.mirror_output_for(page, cfg, output_dir).try { |path| yield path }
+          end
         end
 
         # Delete output files, pruning directories the deletion leaves empty.
