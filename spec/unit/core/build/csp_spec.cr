@@ -209,6 +209,21 @@ describe Hwaro::Core::Build::Csp do
       Csp.strip_meta(page).should eq(page)
     end
 
+    it "reuses a page whose escaped policy already matches" do
+      policy = "a 'b' & c"
+      page = Csp.inject_meta("<head><title>한글</title></head>", policy)
+      Csp.inject_meta(page, policy).should be(page)
+    end
+
+    it "strips a policy without copying the body into a temporary string" do
+      page = %(<head><title>한글</title><meta charset="utf-8"></head>) + "x" * (4 * 1024 * 1024)
+      tagged = Csp.inject_meta(page, "p")
+      before = GC.stats.total_bytes
+      clean = Csp.strip_meta(tagged)
+      (GC.stats.total_bytes - before).should be < page.bytesize * 3 // 2
+      clean.should eq(page)
+    end
+
     it "replaces its own earlier meta and leaves a page without <head> alone" do
       once = Csp.inject_meta("<header></header><head><title>t</title></head>", "old")
       Csp.inject_meta(once, "new").should eq(%(<header></header><head><meta http-equiv="Content-Security-Policy" content="new"><title>t</title></head>))
