@@ -407,6 +407,19 @@ module Hwaro
       # `{words, cjk}`: the `count_words` total, and how many of those words
       # are single Han/Kana characters (reading time weighs them apart).
       def count_words_and_cjk(text : String) : {Int32, Int32}
+        # Angle brackets have stateful rules even in ordinary comparisons.
+        # Pure ASCII without either bracket only needs word transitions.
+        if text.ascii_only? && !text.includes?('<') && !text.includes?('>')
+          words = 0
+          previous_break = true
+          text.each_byte do |byte|
+            boundary = ASCII_WORD_BREAK[byte]
+            words += 1 if previous_break && !boundary
+            previous_break = boundary
+          end
+          return {words, 0}
+        end
+
         in_tag = false
         in_word = false
         count = 0
