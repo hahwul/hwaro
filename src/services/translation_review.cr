@@ -15,6 +15,15 @@ module Hwaro::Services
     @markers = {} of String => String
     @originals = {} of String => String
 
+    # Callers can reuse a collector across doctor runs. A removed marker
+    # must become unknown and a deleted pair must disappear entirely.
+    def reset : Nil
+      @by_language.clear
+      @fingerprints.clear
+      @markers.clear
+      @originals.clear
+    end
+
     def observe(file : String, language : String?, data) : Nil
       if language
         if marker = data[:extra]["reviewed_source"]?.as?(String)

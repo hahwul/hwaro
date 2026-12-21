@@ -107,6 +107,7 @@ module Hwaro
       end
 
       def run(*, translation_review : TranslationReview? = nil) : Array(Issue)
+        translation_review.try &.reset
         @term_metadata = nil
         @content_ignore = ContentWalk::Ignore.none
         issues = [] of Issue

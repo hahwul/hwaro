@@ -66,4 +66,22 @@ describe "diagnostic reports" do
       graph["without_incoming"].as_a.map(&.as_s).should eq(%w[/docs/ /docs/outside/])
     end
   end
+
+  it "discards previous pairs and review markers when a doctor collector is reused" do
+    with_report_site do
+      File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }
+      File.write("content/a.md", "Original")
+      File.write("content/a.ko.md", "+++\n[extra]\nreviewed_source = \"v1:#{"0" * 64}\"\n+++\n번역")
+      review = Hwaro::Services::TranslationReview.new
+      doctor = Hwaro::Services::Doctor.new
+      doctor.run(translation_review: review)
+      review.by_language["ko"].map(&.status).should eq(["changed"])
+      File.write("content/a.ko.md", "번역")
+      doctor.run(translation_review: review)
+      review.by_language["ko"].map(&.status).should eq(["unknown"])
+      File.delete("content/a.md")
+      doctor.run(translation_review: review)
+      review.by_language.should be_empty
+    end
+  end
 end
