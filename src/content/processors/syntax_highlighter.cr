@@ -594,8 +594,8 @@ module Hwaro
         @highlight_enabled : Bool
         @server_mode : Bool
 
-        def initialize(options : Markd::Options, @highlight_enabled : Bool = true, @server_mode : Bool = false)
-          super(options)
+        def initialize(options : Markd::Options, @highlight_enabled : Bool = true, @server_mode : Bool = false, capacity : Int32 = 64)
+          super(options, capacity)
         end
 
         # Safe mode replaces every raw-HTML node with an omission comment —
@@ -879,8 +879,8 @@ module Hwaro
         @heading_id_counters = Hash(String, Int32).new(0)
 
         def initialize(options : Markd::Options, highlight_enabled : Bool, server_mode : Bool,
-                       @hooks : Content::Processors::RenderHooks::HookRenderContext, @heading_labels : Hash(String, String)? = nil)
-          super(options, highlight_enabled, server_mode)
+                       @hooks : Content::Processors::RenderHooks::HookRenderContext, @heading_labels : Hash(String, String)? = nil, capacity : Int32 = 64)
+          super(options, highlight_enabled, server_mode, capacity)
         end
 
         private def push_capture : Nil
@@ -1125,10 +1125,14 @@ module Hwaro
           # Markdown#render runs TableParser before the extension passes.
           options = Markd::Options.new(safe: safe, smart: smart)
           document = Markd::Parser.parse(content, options)
+          # Allow for paragraph tags and cap the hint for very large
+          # inputs that may mostly consist of omitted markup.
+          size = Math.min(content.bytesize, 1_048_576)
+          capacity = size + size // 4 + 64
           renderer = if hooks
-                       HookedRenderer.new(options, highlight, @@server_mode, hooks, heading_labels)
+                       HookedRenderer.new(options, highlight, @@server_mode, hooks, heading_labels, capacity)
                      else
-                       HighlightingRenderer.new(options, highlight, @@server_mode)
+                       HighlightingRenderer.new(options, highlight, @@server_mode, capacity)
                      end
           renderer.render(document)
         end

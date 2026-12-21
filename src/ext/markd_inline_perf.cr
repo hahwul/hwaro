@@ -7,6 +7,15 @@ require "markd"
   {% raise "Recheck Inline#match_main and its delimiters against markd #{Markd::VERSION}." %}
 {% end %}
 
+# Keep Markd's initial newline state while allowing the caller to reserve
+# space for the converted document.
+abstract class Markd::Renderer
+  def initialize(@options : Options, capacity : Int32)
+    @output_io = String::Builder.new(capacity)
+    @last_output = "\n"
+  end
+end
+
 class Markd::Parser::Inline
   private INLINE_DELIMITERS = begin
     table = StaticArray(Bool, 256).new(false)
