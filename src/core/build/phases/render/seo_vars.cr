@@ -38,7 +38,7 @@ module Hwaro::Core::Build::Phases::Render
     jsonld_breadcrumb = needs_breadcrumb ? Content::Seo::JsonLd.breadcrumb(page, config, site) : ""
 
     # Extended schema types (FAQ, HowTo) auto-detected from extra.schema_type
-    jsonld_extra = Content::Seo::JsonLd.for_page(page, config)
+    faq, howto = Content::Seo::JsonLd.extended_schemas(page, config)
 
     jsonld_parts = [] of String
     if is_homepage
@@ -47,22 +47,15 @@ module Hwaro::Core::Build::Phases::Render
     end
     jsonld_parts << jsonld_article unless jsonld_article.empty?
     jsonld_parts << jsonld_breadcrumb unless jsonld_breadcrumb.empty?
-    jsonld_parts << jsonld_extra unless jsonld_extra.empty?
+    jsonld_parts << faq unless faq.empty?
+    jsonld_parts << howto unless howto.empty?
     jsonld_all = jsonld_parts.join("\n")
 
     ae = config.templates.autoescape
     vars["jsonld_article"] = Utils::CrinjaUtils.html_value(jsonld_article, ae)
     vars["jsonld_breadcrumb"] = Utils::CrinjaUtils.html_value(jsonld_breadcrumb, ae)
-    # Only compute FAQ/HowTo JSON-LD when schema_type indicates it (avoids
-    # per-page hash lookups + array allocations for the common case)
-    schema_type_raw = page.extra["schema_type"]?.try(&.as?(String)) || ""
-    schema_lower = schema_type_raw.downcase
-    vars["jsonld_faq"] = Utils::CrinjaUtils.html_value(
-      schema_lower == "faqpage" || schema_lower == "faq" ? Content::Seo::JsonLd.faq_page(page, config) : "", ae
-    )
-    vars["jsonld_howto"] = Utils::CrinjaUtils.html_value(
-      schema_lower == "howto" || schema_lower == "how-to" ? Content::Seo::JsonLd.how_to(page, config) : "", ae
-    )
+    vars["jsonld_faq"] = Utils::CrinjaUtils.html_value(faq, ae)
+    vars["jsonld_howto"] = Utils::CrinjaUtils.html_value(howto, ae)
     vars["jsonld"] = Utils::CrinjaUtils.html_value(jsonld_all, ae)
   end
 
