@@ -9,8 +9,11 @@ weight = 11
 ```bash
 hwaro tool graph
 hwaro tool graph -i ./site -e production --language ko --json
-hwaro tool graph --json | jq -r '.without_incoming[]'
+hwaro tool graph --orphans-only
+hwaro tool graph --orphans-only --language ko --json
 ```
+
+`--orphans-only`는 다른 본문에서 참조하지 않는 URL을 한 줄에 하나씩 출력합니다. `--json`을 함께 쓰면 `without_incoming`만 반환합니다. 노드와 링크 목록을 저장하거나 정렬하지 않으며 `--language`와 함께 사용할 수 있습니다.
 
 빌드의 URL 계획으로 공개되는 페이지와 섹션을 찾고 백링크 규칙으로 같은 언어의 본문 링크를 연결합니다. `@/` 링크, 페이지 URL을 가리키는 Markdown·HTML 링크, `[markdown] wikilinks = true`인 경우 위키 링크를 인식합니다. 같은 대상에 여러 번 링크해도 한 번만 집계합니다. 자기 링크, 초안, 리디렉션, 메뉴, 템플릿과 숏코드가 생성한 링크는 제외합니다.
 

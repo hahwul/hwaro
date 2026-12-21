@@ -94,6 +94,25 @@ describe "diagnostic reports" do
     end
   end
 
+  it "lists only unreferenced URLs in the selected language" do
+    with_report_site do
+      File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }
+      File.write("content/a.md", "[B](@/b.md) [Self](@/a.md)")
+      File.write("content/b.md", "B")
+      File.write("content/c.md", "C")
+      File.write("content/c.ko.md", "번역")
+      args = %w[tool graph --orphans-only]
+      full = JSON.parse(run_report(%w[tool graph --json]))
+      compact = JSON.parse(run_report(args + ["--json"]))
+      compact.as_h.keys.should eq(["without_incoming"])
+      compact["without_incoming"].should eq(full["without_incoming"])
+      run_report(args).lines.should eq(%w[/docs/a/ /docs/c/ /docs/ko/c/])
+      run_report(args + %w[--language ko]).lines.should eq(["/docs/ko/c/"])
+      File.write("content/b.md", "[A](@/a.md) [C](@/c.md)")
+      run_report(args + %w[--language en]).should be_empty
+    end
+  end
+
   it "discards previous pairs and review markers when a doctor collector is reused" do
     with_report_site do
       File.open("config.toml", "a") { |io| io.puts "[languages.ko]\nname = \"Korean\"" }
