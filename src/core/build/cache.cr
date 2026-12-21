@@ -648,12 +648,37 @@ module Hwaro
           return unless File.file?(cache_path)
           key, target = output_dir_identity(output_dir)
           return if key.empty?
-          metadata = CacheData.from_json(File.read(cache_path)).metadata
-          if metadata.output_dir == key || (metadata.output_target || metadata.output_dir) == (target || key)
+          metadata = File.open(cache_path) { |io| tracked_output(io) }
+          return unless metadata
+          stored = metadata[:output_dir]
+          if stored == key || (metadata[:output_target] || stored) == (target || key)
             File.delete(cache_path)
           end
         rescue JSON::ParseException | JSON::SerializableError | File::Error | IO::Error
           # Unreadable or legacy: tracks_output_dir? is already false for it.
+        end
+
+        private alias TrackedOutput = NamedTuple(template_hash: String, config_hash: String, output_dir: String, output_target: String?)
+
+        # Validate the cache envelope, skipping page entries and large metadata
+        # tables without constructing them just to decide whether to delete it.
+        private def self.tracked_output(io : IO) : TrackedOutput?
+          pull = JSON::PullParser.new(io)
+          metadata = nil
+          has_entries = false
+          pull.read_object do |field|
+            case field
+            when "metadata"
+              metadata = TrackedOutput.new(pull)
+            when "entries"
+              return unless pull.kind.begin_array?
+              has_entries = true
+              pull.skip
+            else
+              pull.skip
+            end
+          end
+          metadata if has_entries
         end
 
         # Has the global page set (content page metadata that listings render —
@@ -1094,11 +1119,6 @@ module Hwaro
             end
           end
           return unless @dirty
-          # Per-process temp name: a shared `.tmp` lets two hwaro processes in
-          # the same project (the common `hwaro serve` + `hwaro build` pair)
-          # interleave their writes into one file, and whichever renames last
-          # publishes the spliced bytes as the cache.
-          tmp_path = "#{@cache_path}.#{Process.pid}.tmp"
           begin
             # Snapshot shared state under the mutex: parallel fibers may still
             # be writing @entries via #update, and iterating a Hash mid-mutation
@@ -1116,13 +1136,10 @@ module Hwaro
             # SERVE_CACHE_FILE lives under `.hwaro/`, which may not exist yet.
             parent = File.dirname(@cache_path)
             Utils::FileSafe.mkdir_p(parent) unless Dir.exists?(parent)
-            File.write(tmp_path, data.to_json)
-            File.rename(tmp_path, @cache_path)
+            Utils::FileSafe.atomic_write(@cache_path) { |io| data.to_json(io) }
             @dirty = false
           rescue ex
             Logger.warn "Cache: failed to save cache file: #{ex.message}"
-            # Clean up temp file if rename failed
-            File.delete(tmp_path) if File.exists?(tmp_path)
           end
         end
 
