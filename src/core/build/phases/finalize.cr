@@ -139,7 +139,9 @@ module Hwaro::Core::Build::Phases::Finalize
     # keeps a whole-cache invalidation — a config edit, `--full` — from
     # deleting files it only discarded the bookkeeping for.
     owned ||= cached_prune_owned_outputs(live_pages, output_dir, cwd)
-    still_written = build_cache.current_output_files.map { |path| protected_output_key(path, cwd) }.to_set
+    current_files = build_cache.current_output_files
+    still_written = Set(String).new(initial_capacity: current_files.size)
+    current_files.each { |path| still_written << protected_output_key(path, cwd) }
     # Filtered AFTER the source-less list is added, not before. A claimed path
     # and a page output can name the same file — `static/posts/x/index.html`
     # publishes exactly where the page `posts/x.md` renders — and a file this
@@ -319,7 +321,8 @@ module Hwaro::Core::Build::Phases::Finalize
     return unless csp_config(ctx) && (config = @config)
     output_dir = ctx.options.output_dir
     # `[content.files]` HTML is published verbatim, like `static/`.
-    raw = ctx.raw_files.map { |file| File.expand_path(File.join(output_dir, Utils::PathUtils.nfc(file.relative_path))) }.to_set
+    raw = Set(String).new(initial_capacity: ctx.raw_files.size)
+    ctx.raw_files.each { |file| raw << File.expand_path(File.join(output_dir, Utils::PathUtils.nfc(file.relative_path))) }
     # So are a page bundle's assets, copied from `content/<bundle>/`.
     ctx.all_pages.each do |page|
       next if page.assets.empty?
