@@ -268,7 +268,7 @@ module Hwaro::Core::Build::Phases::Render
     section = site.section_for(section_name, language)
     sort_by = section.try(&.sort_by) || "date"
     reverse = section.try(&.reverse) || false
-    pages = Utils::SortUtils.sort_pages(pages, sort_by, reverse)
+    Utils::SortUtils.sort_pages!(pages, sort_by, reverse)
 
     default_lang = site.config.default_language
     pages.map { |p| page_to_crinja_list_value(p, default_lang) }

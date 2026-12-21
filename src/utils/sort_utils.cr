@@ -102,6 +102,16 @@ module Hwaro
         sort_by : String = "date",
         reverse : Bool = false,
       ) : Array(Models::Page)
+        sort_pages!(pages.dup, sort_by, reverse)
+      end
+
+      # Only for arrays owned by the caller. Site#pages_for_section
+      # can return a shared cached array and must use sort_pages.
+      def sort_pages!(
+        pages : Array(Models::Page),
+        sort_by : String = "date",
+        reverse : Bool = false,
+      ) : Array(Models::Page)
         comparator = case sort_by.downcase
                      when "title"     then ->compare_by_title(Models::Page, Models::Page)
                      when "weight"    then ->compare_by_weight(Models::Page, Models::Page)
@@ -114,9 +124,9 @@ module Hwaro
 
         # Single sort — swap arguments for reverse instead of sort + reverse (avoids extra allocation)
         if reverse
-          pages.sort { |a, b| comparator.call(b, a) }
+          pages.sort! { |a, b| comparator.call(b, a) }
         else
-          pages.sort { |a, b| comparator.call(a, b) }
+          pages.sort! { |a, b| comparator.call(a, b) }
         end
       end
     end
