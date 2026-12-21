@@ -620,6 +620,7 @@ hwaro doctor --approve     # 권장 설정 섹션을 config.toml에 추가
 hwaro doctor --full        # 둘 다 (--fix --approve와 동일)
 hwaro doctor --fix --dry-run  # config.toml 변경 사항을 쓰지 않고 미리 보기
 hwaro doctor -e production    # config.production.toml을 병합한 설정으로 검사
+hwaro doctor --translation-review  # 마지막 검토 이후 원문이 바뀐 번역 확인
 hwaro doctor -c site/content  # 기본값이 아닌 콘텐츠 디렉터리 검사
 ```
 

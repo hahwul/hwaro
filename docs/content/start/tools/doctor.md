@@ -42,6 +42,7 @@ hwaro doctor --json
 | --full | Both `--fix` and `--approve` |
 | --dry-run | Preview changes without writing `config.toml` |
 | --strict | Treat warnings as errors when computing the exit code |
+| --translation-review | Compare translations with the source last reviewed |
 | --max-warnings N | Exit non-zero when warning count exceeds N |
 | -j, --json | Output result as JSON |
 | -q, --quiet | Suppress info output and banner; warnings and errors print one `[level] file: message` line each on stderr |
@@ -159,6 +160,21 @@ Translations:
 Each language lists its first 10 issues, then `… and N more (use --json for
 all)`. In `--json` every issue is included and carries a `language` field. Silence
 either kind with `[doctor] ignore`.
+
+## Review translations after source edits
+
+Run `hwaro doctor --translation-review` to compare published translation pairs using the same pairing rules as the standard checks. The report groups both file paths and the current source fingerprint by language.
+
+1. A missing or malformed review marker gives the pair `unknown` status.
+2. After reviewing the translation, copy the report’s `reviewed_source` line into `[extra]` in the **translated file’s** front matter. The pair is `current` while the source matches.
+3. Changes to the original title, description or Markdown body give the pair `changed` status. Review the translation again and replace the marker. Dates, ordering and LF versus CRLF line endings do not affect the fingerprint.
+
+```toml
+[extra]
+reviewed_source = "v1:replace_with_the_64_hex_digits_from_the_report"
+```
+
+This check works without Git history or filesystem timestamps. It leaves translations and exit codes unchanged. The human report shows counts and lists `changed` and `unknown` pairs. With `--json`, schema version 2 adds `translation_review` grouped by language, with `source`, `translation`, `status` and `fingerprint` for every pair. Omitting the review flag preserves schema version 1.
 
 ## Example Output
 

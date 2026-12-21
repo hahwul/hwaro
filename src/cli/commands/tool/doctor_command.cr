@@ -4,6 +4,7 @@ require "option_parser"
 require "../../metadata"
 require "../../../utils/errors"
 require "../../../utils/logger"
+require "../../../utils/text_utils"
 require "../../../services/doctor"
 
 module Hwaro
@@ -19,7 +20,9 @@ module Hwaro
 
           # Schema version for `--json` output. Bump when adding fields
           # that machine consumers may rely on.
-          JSON_SCHEMA_VERSION = 1
+          JSON_SCHEMA_VERSION     = 1
+          REVIEW_SCHEMA_VERSION   = 2
+          TRANSLATION_REVIEW_FLAG = FlagInfo.new(short: nil, long: "--translation-review", description: "Compare translations with their last reviewed source")
 
           # Translation issues listed per language in the human report.
           TRANSLATION_ISSUES_SHOWN = 10
@@ -36,6 +39,7 @@ module Hwaro
             FlagInfo.new(short: nil, long: "--dry-run", description: "Preview changes without writing config.toml"),
             FlagInfo.new(short: nil, long: "--strict", description: "Treat warnings as errors when computing the exit code"),
             MAX_WARNINGS_FLAG,
+            TRANSLATION_REVIEW_FLAG,
             JSON_FLAG,
             QUIET_FLAG,
             HELP_FLAG,
@@ -67,6 +71,7 @@ module Hwaro
             full_mode = false
             dry_run_mode = false
             strict_mode = false
+            review_requested = false
             max_warnings = -1 # < 0 means "unlimited"
 
             OptionParser.parse(args) do |parser|
@@ -93,6 +98,7 @@ module Hwaro
                 end
                 max_warnings = parsed
               end
+              CLI.register_flag(parser, TRANSLATION_REVIEW_FLAG) { |_| review_requested = true }
               CLI.register_flag(parser, JSON_FLAG) { |_| json_output = true }
               CLI.register_flag(parser, QUIET_FLAG) { |_| Logger.quiet = true }
               CLI.register_flag(parser, HELP_FLAG) { |_| Logger.result parser.to_s; exit }
@@ -116,6 +122,7 @@ module Hwaro
             # error payload instead of human text on a machine-read stream.
             Runner.enable_json_mode! if json_output
 
+            review = Services::TranslationReview.new if review_requested
             doctor = Services::Doctor.new(content_dir: content_dir, config_path: config_path, env: env_name)
 
             if dry_run_mode && !fix_mode && !approve_mode && !full_mode
@@ -131,7 +138,7 @@ module Hwaro
               # `--fix` gates value normalization, `--approve` gates section
               # appends — a bare `--approve` must not silently edit values.
               summary = doctor.fix_config(approve_sections: approve_mode, dry_run: dry_run_mode, apply_value_fixes: fix_mode)
-              remaining = doctor.run
+              remaining = doctor.run(translation_review: review)
               code = exit_code_for(remaining, strict: strict_mode, max_warnings: max_warnings)
 
               if json_output
@@ -140,7 +147,7 @@ module Hwaro
                 # `{"sections_added":[],"value_fixes":[],"dry_run":false}` with
                 # an empty stderr, leaving a consumer no way to see WHY. Carry
                 # the same `issues`/`exit_code` fields the non-fix path emits.
-                puts({
+                payload = {
                   "schema_version" => JSON_SCHEMA_VERSION,
                   "sections_added" => summary.sections_added,
                   "value_fixes"    => summary.value_fixes,
@@ -153,8 +160,10 @@ module Hwaro
                     "total"    => remaining.size,
                   },
                   "exit_code" => code,
-                }.to_json)
+                }
+                print_json(payload, review)
               else
+                render_translation_review(review) if review && !Logger.quiet?
                 outstanding = remaining.count { |i| i.level != :info }
                 render_fix_summary(summary, approve_sections: approve_mode, dry_run: dry_run_mode, outstanding: outstanding)
                 # Not only on a failing exit: a warning `--fix` cannot repair
@@ -167,7 +176,7 @@ module Hwaro
               exit(code)
             end
 
-            issues = doctor.run
+            issues = doctor.run(translation_review: review)
             code = exit_code_for(issues, strict: strict_mode, max_warnings: max_warnings)
 
             if json_output
@@ -182,7 +191,7 @@ module Hwaro
                 },
                 "exit_code" => code,
               }
-              puts result.to_json
+              print_json(result, review)
               exit(code)
             end
 
@@ -190,8 +199,31 @@ module Hwaro
               render_quiet(issues, code)
             else
               render_human(issues, config_path, doctor.observed_blocking_ids)
+              render_translation_review(review) if review
             end
             exit(code)
+          end
+
+          private def print_json(payload, review : Services::TranslationReview?) : Nil
+            if review
+              puts payload.merge({"schema_version" => REVIEW_SCHEMA_VERSION, "translation_review" => review.by_language}).to_json
+            else
+              puts payload.to_json
+            end
+          end
+
+          private def render_translation_review(review : Services::TranslationReview) : Nil
+            Logger.section("translation review")
+            Logger.info "  No translation pairs found" if review.by_language.empty?
+            review.by_language.each do |language, pairs|
+              counts = pairs.tally_by(&.status)
+              Logger.info Utils::TextUtils.strip_control("  #{language} · #{counts["changed"]? || 0} changed · #{counts["unknown"]? || 0} unknown · #{counts["current"]? || 0} current")
+              pairs.each do |pair|
+                next if pair.status == "current"
+                Logger.info Utils::TextUtils.strip_control("    [#{pair.status}] #{pair.source} → #{pair.translation}")
+                Logger.info %(      reviewed_source = "#{pair.fingerprint}")
+              end
+            end
           end
 
           # Map any `:error`-level issues to an appropriate exit code so

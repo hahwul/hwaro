@@ -500,7 +500,7 @@ module Hwaro
       # future/expired pages never count either way), with each file's
       # language read the way ReadContent reads it. Info only: a partial
       # translation is a normal state, not a defect `--strict` should fail on.
-      private def check_translations(issues : Array(Issue), config : Models::Config)
+      private def check_translations(issues : Array(Issue), config : Models::Config, review : TranslationReview?)
         return unless config.multilingual? && Dir.exists?(@content_dir)
 
         default = config.default_language
@@ -521,7 +521,7 @@ module Hwaro
           page.version = config.versions.for_path(relative) # scopes `translation_key`
           {page, file}
         end
-        apply_render_state(entries, generated, config)
+        apply_render_state(entries, generated, config, review)
         # A file that describes a term page is headless in the build, which
         # is what link_translations! pairs on: a matched `_index.md` is then
         # nobody's original, and each language's term page exists anyway.
@@ -539,6 +539,7 @@ module Hwaro
             message: "translation_key #{c.key.inspect} is already used by the '#{c.code}' page #{files[c.winner.path]} — not linked as a translation", language: c.code)
         end
 
+        review.try &.index_originals(entries, unwritten, losers)
         # Grouped per language, in configured order.
         others.each do |other|
           entries.each do |page, file|
@@ -556,6 +557,8 @@ module Hwaro
             elsif code == other && !codes.includes?(default)
               issues << Issue.new(id: "translation-orphan", level: :info, category: "i18n", file: file,
                 message: "'#{other}' translation has no '#{default}' original", language: other)
+            elsif review && code == other && (original = page.translations.find(&.is_default))
+              review.compare(other, file, original.url)
             end
           end
         end
@@ -567,7 +570,7 @@ module Hwaro
       # Also the URL the build gives the page (ParseContent#calculate_page_url)
       # and whether it is generated (generated pages claim URLs after authored
       # ones), which decide the pages that lose their output path.
-      private def apply_render_state(entries : Array({Models::Page, String}), sources : Hash(String, String), config : Models::Config) : Nil
+      private def apply_render_state(entries : Array({Models::Page, String}), sources : Hash(String, String), config : Models::Config, review : TranslationReview?) : Nil
         previous = Logger.level
         Logger.level = Logger::Level::Error # the build reports front-matter warnings
         begin
@@ -583,6 +586,7 @@ module Hwaro
               slug: data[:slug], custom_path: data[:custom_path], language: page.language,
               date: data[:date], title: data[:title], version: page.version)[0]
             sources[file]?.try { |markdown| page.synthesis = Models::Page::Synthesis.new(markdown, Crinja::Value.new(nil), "doctor") }
+            review.try &.observe(file, page.language, data)
             page.translation_key = data[:translation_key]
             page.front_matter_keys = data[:front_matter_keys]
             {page, data[:cascade]}
