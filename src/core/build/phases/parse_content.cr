@@ -218,7 +218,7 @@ module Hwaro::Core::Build::Phases::ParseContent
 
         # The body's render hooks too: the summary is the body's opening HTML.
         hooks = Content::Processors::RenderHooks.registry.try { |reg| build_hook_render_context(reg, page, site, nil, nil) }
-        html, _ = Processor::Markdown.render(processed, use_highlight, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config, hooks: hooks)
+        html, _ = Processor::Markdown.render(processed, use_highlight, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config, hooks: hooks, collect_toc: false)
         html = replace_shortcode_placeholders(html, shortcode_results)
 
         page.summary_html = finish_summary_html(html, page, site, link_map.call, images_ready)
@@ -233,7 +233,7 @@ module Hwaro::Core::Build::Phases::ParseContent
         unless rerender || (page.render && ex.is_a?(Content::Processors::Includes::IncludeError))
           Logger.warn "Summary render failed for #{page.path} — falling back to plain Markdown: #{ex.message}"
         end
-        fallback, _ = Processor::Markdown.render(rewrite_wikilinks(summary_md.to_s, page, site), use_highlight, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config)
+        fallback, _ = Processor::Markdown.render(rewrite_wikilinks(summary_md.to_s, page, site), use_highlight, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config, collect_toc: false)
         page.summary_html = finish_summary_html(fallback, page, site, link_map.call, images_ready)
         recomputed_paths << page.path
       end
@@ -398,7 +398,7 @@ module Hwaro::Core::Build::Phases::ParseContent
                 end
     # Only text survives, and the body render reports any broken link.
     processed = rewrite_wikilinks(processed, page, site, report: false)
-    html, _ = Processor::Markdown.render(processed, false, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config)
+    html, _ = Processor::Markdown.render(processed, false, md_config.safe, md_config.lazy_loading, md_config.emoji, markdown_config: md_config, collect_toc: false)
     html = replace_shortcode_placeholders(html, shortcode_results)
 
     text = Utils::TextUtils.excerpt_text(html)

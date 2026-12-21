@@ -168,7 +168,7 @@ module Hwaro
           end
         end
 
-        html, _ = render(content, safe: safe, lazy_loading: lazy_loading, emoji: emoji, markdown_config: markdown_config, hooks: hooks)
+        html, _ = render(content, safe: safe, lazy_loading: lazy_loading, emoji: emoji, markdown_config: markdown_config, hooks: hooks, collect_toc: false)
 
         @@body_cache_mutex.synchronize do
           unless @@body_cache.has_key?(key) || @@body_cache_bytes + html.bytesize > BODY_CACHE_MAX_BYTES
