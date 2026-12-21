@@ -589,6 +589,20 @@ module Markd::Rule
     end
   end
 
+  struct Heading
+    # Markd tests both heading regexes on every possible block starter.
+    # Only ATX markers and setext underlines can reach either one.
+    def match(parser : Parser, container : Node) : MatchValue
+      return MatchValue::None if parser.indented
+      case parser.line[parser.next_nonspace]?
+      when '#', '=', '-'
+        previous_def
+      else
+        MatchValue::None
+      end
+    end
+  end
+
   struct CodeBlock
     # Only slice and run CODE_FENCE for a possible opener.
     def match(parser : Parser, container : Node) : MatchValue
