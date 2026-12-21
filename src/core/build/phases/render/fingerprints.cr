@@ -288,6 +288,7 @@ module Hwaro::Core::Build::Phases::Render
 
   # Shared only by read-only consumers of page_shortcode_templates.
   private NO_SHORTCODE_TEMPLATES = Set(String).new
+  private NO_LINKS               = [] of String
 
   # Shortcode templates (`shortcodes/<name>`) the page's content calls,
   # included text counted (`page_scan_texts`). Empty without a dependency
@@ -1147,7 +1148,7 @@ module Hwaro::Core::Build::Phases::Render
   # lives under the base path (pass_link_routes), so other sites keep
   # their hashes. A path a shortcode template spells out is not seen.
   private def base_path_link_decisions(texts : Array(String), site : Models::Site, link_targets : Hash(String, Models::Page)) : Array(String)
-    return [] of String unless route = pass_link_routes(site, link_targets)
+    return NO_LINKS unless route = pass_link_routes(site, link_targets)
     base_path = site.config.base_path
     prefix = "#{base_path}/"
     found = Set(String).new
@@ -1165,13 +1166,14 @@ module Hwaro::Core::Build::Phases::Render
   # The `@/` link targets in a page's content (included text counted),
   # sorted and unique.
   private def internal_link_targets(page : Models::Page, texts : Array(String)) : Array(String)
-    targets = [] of String
+    targets = nil
     # `redirect_to = "@/…"` resolves like a body link (generate_redirect_page).
     page.redirect_to.try { |r| texts = texts + [r] }
     texts.each do |text|
       next unless Utils::ByteScan.includes?(text, "@/")
-      text.scan(INTERNAL_LINK_TARGET_RE) { |m| targets << (m[1]? || m[2]) }
+      text.scan(INTERNAL_LINK_TARGET_RE) { |m| (targets ||= [] of String) << (m[1]? || m[2]) }
     end
+    return NO_LINKS unless targets
     targets.size > 1 ? targets.uniq!.sort! : targets
   end
 
@@ -1185,7 +1187,7 @@ module Hwaro::Core::Build::Phases::Render
   # the linked page's path and URL, or an embed's file URL. Empty unless
   # `[markdown] wikilinks`.
   private def wikilink_resolutions(page : Models::Page, texts : Array(String)) : Array(String)
-    return [] of String unless index = @wikilink_index
+    return NO_LINKS unless index = @wikilink_index
     values = Set(String).new
     texts.each do |text|
       Content::Processors::Wikilinks.each_link(text, math: site_math?) do |link|
