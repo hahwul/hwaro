@@ -1030,19 +1030,20 @@ module Hwaro
           started = false
           whitespace = false
           boundary = false
-          reader = Char::Reader.new(text)
-          while reader.pos < size
-            char = reader.current_char
-            if char == '<' && html_tag_start?(text.byte_at?(reader.pos + 1))
-              tag_end, inline = scan_html_tag(text, reader.pos)
+          pos = 0
+          bytes = text.to_slice
+          while pos < size
+            byte = bytes[pos]
+            if byte == '<'.ord && html_tag_start?(text.byte_at?(pos + 1))
+              tag_end, inline = scan_html_tag(text, pos)
               # A block/void/unknown tag or a comment may separate words;
               # inline markup (`H<sub>2</sub>O`, `**한글**은`) must not.
               boundary = true unless inline
-              reader.pos = tag_end
+              pos = tag_end
               next
-            elsif char == '>'
+            elsif byte == '>'.ord
               # A bare `>` outside any tag is dropped (pinned by the specs).
-            elsif char.ascii_whitespace?
+            elsif byte.unsafe_chr.ascii_whitespace?
               # Delay this space until the next word. Rendered HTML usually
               # ends in a newline, which would force a full copy on strip.
               whitespace = true
@@ -1051,23 +1052,28 @@ module Hwaro
               # sentence or a bracket ("Visible.<!-- -->" stays "Visible."):
               # an opening quote, bracket or emoji after a block boundary
               # starts a new word (`<li>a</li><li>"b"</li>` was `a"b"`).
-              io << ' ' if started && (whitespace || (boundary && !closing_punct?(char)))
+              if started && whitespace
+                io << ' '
+              elsif started && boundary
+                char = byte < 128 ? byte.unsafe_chr : Char::Reader.new(text, pos).current_char
+                io << ' ' unless closing_punct?(char)
+              end
               started = true
               whitespace = boundary = false
               # The raw-text regex above has already validated UTF-8.
               # A run can only end at an ASCII delimiter, never inside a
               # multibyte codepoint. Only its first character affects spacing.
-              run_end = reader.pos + 1
+              run_end = pos + 1
               while run_end < size
                 byte = text.to_unsafe[run_end]
                 break if byte == '<'.ord || byte == '>'.ord || byte.unsafe_chr.ascii_whitespace?
                 run_end += 1
               end
-              io.write(text.to_slice[reader.pos, run_end - reader.pos])
-              reader.pos = run_end
+              io.write(bytes[pos, run_end - pos])
+              pos = run_end
               next
             end
-            reader.next_char
+            pos += 1
           end
         end.strip
       end
