@@ -204,11 +204,12 @@ module Hwaro::Core::Build::Phases::Render
   # Scanning the entry template alone missed both. Memoized by those roots.
   protected def page_template_scan(page : Models::Page, templates : Hash(String, String), site : Models::Site) : PageTemplateScan
     roots = [determine_template(page, templates, site)]
-    page_shortcode_templates(page).to_a.sort!.each { |sc| roots << sc }
+    shortcodes = page_shortcode_templates(page)
+    roots.concat(shortcodes.to_a.sort!) unless shortcodes.empty?
     effective_output_formats(page, site.config).each do |fmt|
       roots << determine_format_template(page, fmt, templates, site)
     end
-    key = roots.join('|')
+    key = roots.size == 1 ? roots.first : roots.join('|')
 
     @page_template_scan_mutex.synchronize do
       unless @page_template_scan_memo_key.same?(templates)
