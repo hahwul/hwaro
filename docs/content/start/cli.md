@@ -708,6 +708,7 @@ report and do not accept `--json`; every other `tool` subcommand does.
 | Content | [unused-assets](/start/tools/unused-assets/) | Find unreferenced static files |
 | Content | [urls](/start/tools/urls/) | Preview the URLs a build would publish |
 | Content | [explain-template](/start/tools/explain-template/) | Show which template a page uses and why |
+| Content | [graph](/start/tools/graph/) | List body links and pages with no incoming links |
 | Site | [platform](/start/tools/platform/) | Generate platform config and CI/CD workflow files |
 | Site | [import](/start/tools/import/) | Import content from WordPress, Jekyll, Hugo, Notion, Obsidian, Hexo, Astro, or Eleventy |
 | Site | [export](/start/tools/export/) | Export content to Hugo or Jekyll |

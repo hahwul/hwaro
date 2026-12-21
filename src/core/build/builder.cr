@@ -88,6 +88,7 @@ require "./builder/incremental"
 require "./builder/serve_sync"
 require "./builder/seo_surfaces"
 require "./builder/url_plan"
+require "./builder/content_graph"
 require "./builder/template_explanation"
 
 module Hwaro

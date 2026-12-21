@@ -1853,3 +1853,55 @@ describe "tool migration output directories" do
     end
   end
 end
+
+describe "hwaro tool graph" do
+  it "reports stable, same-language body links between published owners without building" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "content"))
+      Dir.mkdir(File.join(dir, "templates"))
+      File.write(File.join(dir, "config.toml"), <<-TOML)
+        base_url = "https://example.org/book"
+        default_language = "en"
+        [languages.ko]
+        name = "Korean"
+        [markdown]
+        wikilinks = true
+        TOML
+      File.write(File.join(dir, "templates/page.html"), %(<a href="/book/alone/">Menu</a>))
+      files = {
+        "_index.md"   => "[Guide](@/guide.md)",
+        "guide.md"    => "[A](@/note.md) [B](/book/note/#part) [[note]] [self](@/guide.md) [Korean](@/note.ko.md)",
+        "note.md"     => "[[guide]]",
+        "alone.md"    => "`[[alone]]`",
+        "guide.ko.md" => "[[note]]",
+        "note.ko.md"  => "번역",
+        "draft.md"    => "+++\ndraft = true\n+++\n[[alone]]",
+        "skip.md"     => "+++\nrender = false\n+++\n[[alone]]",
+        "old.md"      => "+++\nredirect_to = \"/alone/\"\n+++\n[[alone]]",
+      }
+      files.each { |path, body| File.write(File.join(dir, "content", path), body) }
+      args = %w[tool graph --json]
+      status, output, _ = run_hwaro(args, chdir: dir)
+      status.success?.should be_true
+      graph = JSON.parse(output)
+      graph["nodes"].as_a.map(&.["url"].as_s).should eq(%w[/book/ /book/alone/ /book/guide/ /book/ko/guide/ /book/ko/note/ /book/note/])
+      graph["edges"].as_a.map { |e| {e["from"].as_s, e["to"].as_s} }.should eq([
+        {"/book/", "/book/guide/"}, {"/book/guide/", "/book/note/"},
+        {"/book/ko/guide/", "/book/ko/note/"}, {"/book/note/", "/book/guide/"},
+      ])
+      graph["without_incoming"].as_a.map(&.as_s).should eq(%w[/book/ /book/alone/ /book/ko/guide/])
+      File.open(File.join(dir, "config.toml"), "a") { |io| io.puts "\n[content]\nbacklinks = true" }
+      run_hwaro(args, chdir: dir)[1].should eq(output)
+      korean = JSON.parse(run_hwaro(args + %w[--language ko], chdir: dir)[1])
+      korean["nodes"].as_a.map(&.["language"].as_s).should eq(%w[ko ko])
+      korean["edges"].as_a.size.should eq(1)
+      korean["without_incoming"].as_a.map(&.as_s).should eq(["/book/ko/guide/"])
+      run_hwaro(%w[tool graph], chdir: dir)[1].should contain("No incoming body links (3)")
+      status, error, _ = run_hwaro(args + %w[--language unknown], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_USAGE)
+      JSON.parse(error)["error"]["message"].as_s.should contain("Unknown language")
+      Dir.exists?(File.join(dir, "public")).should be_false
+      File.exists?(File.join(dir, ".hwaro_cache.json")).should be_false
+    end
+  end
+end
