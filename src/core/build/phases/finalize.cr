@@ -92,9 +92,10 @@ module Hwaro::Core::Build::Phases::Finalize
     # files it owns. Keep the eligible pages so we only resolve their full
     # output sets if there is something to respell or delete.
     cwd = output_cwd
-    live = Set(String).new
-    live_pages = [] of Models::Page
-    ctx.all_pages.each do |page|
+    pages = ctx.all_pages
+    live = Set(String).new(initial_capacity: pages.size)
+    live_pages = Array(Models::Page).new(pages.size)
+    pages.each do |page|
       # A synthesized page has no source file and therefore no cache entry —
       # claim its outputs like any other source-less output instead, so the
       # page of a record that later disappears from the data is pruned by the
