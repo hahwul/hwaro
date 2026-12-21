@@ -64,6 +64,28 @@ module Hwaro
             @warned_mutex = Mutex.new
           end
 
+          # Feeds and search share a lazy Crinja environment. Compiled
+          # templates hold their environment, so retire both with this
+          # registry on every template reload, including hook removal.
+          @fallback_env : Crinja?
+          @fallback_cache = {} of UInt64 => Crinja::Template
+          @fallback_mutex = Mutex.new
+
+          def fallback_context(page : Models::Page, config : Models::Config) : HookRenderContext
+            autoescape = config.templates.autoescape
+            env = @fallback_mutex.synchronize do
+              current = @fallback_env ||= begin
+                e = TemplateEngine.new.env
+                e.loader = Crinja::Loader::FileSystemLoader.new("templates/") if Dir.exists?("templates")
+                e
+              end
+              TemplateEngine.configure_autoescape(current, autoescape)
+              current
+            end
+            HookRenderContext.new(self, env, @fallback_cache, @fallback_mutex, RenderHooks.page_vars(page, config),
+              config.markdown.mermaid, config.markdown.admonitions, autoescape)
+          end
+
           # Emits `message` via `Logger.warn` at most once per `key` for the
           # lifetime of this registry (one build, or one `serve` reload —
           # `configure` builds a fresh `Registry` each time templates
@@ -133,40 +155,9 @@ module Hwaro
           @@registry = Registry.new(link, image, heading, codeblock, blockquote, table, fingerprint)
         end
 
-        # --- Fallback rendering context for feeds/search ---
-        #
-        # `render_body_cached` (markdown.cr) re-renders page bodies outside
-        # the normal per-worker render path (cache-hit pages under
-        # `--cache`, streaming mode). Those callers don't have a per-worker
-        # Crinja env or compiled-template cache handy, so hooks get a small
-        # dedicated env + cache of their own, lazily created on first use
-        # and shared (mutex-guarded) across every fallback render for the
-        # rest of the process.
-        @@fallback_env : Crinja? = nil
-        @@fallback_cache = {} of UInt64 => Crinja::Template
-        @@fallback_mutex = Mutex.new
-
-        # A `HookRenderContext` for feed/search fallback rendering, or `nil`
-        # when no registry is configured. Builds a minimal page/config
-        # variable set from `page` + `config` directly (no access to the
-        # render phase's per-worker env/global vars).
+        # Feed/search fallback renders have no per-worker template cache.
         def self.fallback_context(page : Models::Page, config : Models::Config) : HookRenderContext?
-          reg = @@registry
-          return unless reg
-
-          env = @@fallback_mutex.synchronize do
-            @@fallback_env ||= begin
-              engine = Content::Processors::TemplateEngine.new
-              e = engine.env
-              e.loader = Crinja::Loader::FileSystemLoader.new("templates/") if Dir.exists?("templates")
-              e
-            end
-          end
-
-          autoescape = config.templates.autoescape
-          @@fallback_mutex.synchronize { Content::Processors::TemplateEngine.configure_autoescape(env, autoescape) }
-          HookRenderContext.new(reg, env, @@fallback_cache, @@fallback_mutex, page_vars(page, config),
-            config.markdown.mermaid, config.markdown.admonitions, autoescape)
+          @@registry.try(&.fallback_context(page, config))
         end
 
         # Shared page/config variable builder, used by both the render-phase
