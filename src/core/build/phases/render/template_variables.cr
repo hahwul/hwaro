@@ -271,7 +271,7 @@ module Hwaro::Core::Build::Phases::Render
     # Section variables
     section_title = ""
     section_description = ""
-    section_pages_array = [] of Crinja::Value
+    section_pages_array = nil
     current_section = ""
     # Whether a section context was resolved. Not `!current_section.empty?`:
     # the root `_index.md` is a real section whose name is "", and gating on
@@ -280,8 +280,8 @@ module Hwaro::Core::Build::Phases::Render
     in_section = false
 
     # Section-specific variables
-    subsections_array = [] of Crinja::Value
-    section_assets_val = Crinja::Value.new([] of Crinja::Value)
+    subsections_array = nil
+    section_assets_val = nil
     page_template_var = ""
     paginate_path_var = "page"
     redirect_to_var = ""
@@ -385,6 +385,7 @@ module Hwaro::Core::Build::Phases::Render
                               end
       end
     end
+    section_pages_array ||= [] of Crinja::Value
     vars["section_title"] = Crinja::Value.new(section_title)
     vars["section_description"] = Crinja::Value.new(section_description)
 
@@ -399,8 +400,8 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("pages_count") => Crinja::Value.new(section_pages_array.size),
       Crinja::Value.new("list")        => list,
       # New section properties
-      Crinja::Value.new("subsections")   => Crinja::Value.new(subsections_array),
-      Crinja::Value.new("assets")        => section_assets_val,
+      Crinja::Value.new("subsections")   => Crinja::Value.new(subsections_array || [] of Crinja::Value),
+      Crinja::Value.new("assets")        => section_assets_val || Crinja::Value.new([] of Crinja::Value),
       Crinja::Value.new("page_template") => Crinja::Value.new(page_template_var),
       Crinja::Value.new("paginate_path") => Crinja::Value.new(paginate_path_var),
       Crinja::Value.new("redirect_to")   => Crinja::Value.new(redirect_to_var),
