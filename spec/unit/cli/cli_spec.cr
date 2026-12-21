@@ -189,7 +189,8 @@ describe Hwaro::CLI::Commands::ToolCommand do
 
   it "subcommands are loaded from subcommand classes" do
     subs = Hwaro::CLI::Commands::ToolCommand.subcommands
-    subs.size.should eq(12)
+    subs.size.should eq(13)
+    subs.map(&.name).should contain("graph")
   end
 end
 
