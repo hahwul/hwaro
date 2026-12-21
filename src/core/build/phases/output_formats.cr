@@ -281,6 +281,7 @@ module Hwaro::Core::Build::Phases::OutputFormats
   # fail the OutputGuard check. Used by the cache (to detect a deleted sibling
   # file) and by stale-output removal (when a page's source disappears).
   def format_output_paths(page : Models::Page, output_dir : String, formats : Array(String)) : Array(String)
+    return [] of String if formats.empty?
     url_path = url_output_path(page.url.lchop("/"))
     return [] of String unless url_path
     formats.compact_map do |fmt|
