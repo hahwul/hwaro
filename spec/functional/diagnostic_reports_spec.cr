@@ -32,4 +32,20 @@ describe "diagnostic reports" do
       run_report(args, 1).should_not contain("all healthy")
     end
   end
+
+  it "keeps non-rendering pages and suppressed URL owners out of rebuild reasons" do
+    with_report_site do
+      File.write("content/a.md", "+++\npath = \"/same/\"\n+++\nA")
+      File.write("content/b.md", "+++\npath = \"/same/\"\n+++\nB")
+      File.write("content/hidden.md", "+++\nrender = false\n+++\nHidden")
+      args = %w[build --cache --explain-cache --json]
+      cold = JSON.parse(run_report(args))
+      cold["pages_generated"].as_i.should eq(1)
+      cold["cache_explanation"]["pages"].as_a.map(&.["path"].as_s).should eq(["a.md"])
+      warm = JSON.parse(run_report(args))
+      warm["pages_generated"].as_i.should eq(0)
+      warm["cache_explanation"]["pages"].as_a.should be_empty
+      warm["cache_explanation"]["counts"].as_h.should be_empty
+    end
+  end
 end

@@ -84,9 +84,6 @@ module Hwaro::Core::Build::Phases::Render
                                          build_cache.html_stats_outputs.nil?
                                        end if @html_stats
                        if hydrate_stats
-                         if reasons = build_cache.rebuild_reasons
-                           all_pages.each { |page| reasons[page.path] ||= "html_stats_missing" }
-                         end
                          all_pages
                        else
                          filtered
@@ -94,6 +91,18 @@ module Hwaro::Core::Build::Phases::Render
                      else
                        all_pages
                      end
+
+    # The filter also visits headless content and URL collision losers.
+    # They cannot write a page, so a missing entry for them is not a rebuild.
+    if reasons = build_cache.rebuild_reasons
+      pages_to_build.each do |page|
+        if !page.render || page.output_suppressed
+          reasons.delete(page.path)
+        elsif hydrate_stats
+          reasons[page.path] ||= "html_stats_missing"
+        end
+      end
+    end
 
     if cache_enabled && pages_to_build.size < all_pages.size
       # Surfaced as the receipt's "render … · N cached" detail instead of an

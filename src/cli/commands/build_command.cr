@@ -146,6 +146,9 @@ module Hwaro
             explanation = {global_reason: builder.cache.try(&.invalidation_reason), counts: counts, pages: pages}
             unless json_output
               Logger.section("cache", "#{pages.size} selected for rebuild")
+              if global = explanation[:global_reason]
+                Logger.item("Global invalidation · #{global}")
+              end
               counts.each { |reason, count| Logger.item("#{reason} · #{count}") }
               pages.each do |page|
                 path = page[:path].gsub { |c| c.control? ? "" : c }
