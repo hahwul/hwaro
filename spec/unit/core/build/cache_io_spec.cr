@@ -1,5 +1,11 @@
 require "../../../spec_helper"
 
+class Hwaro::Core::Build::Cache
+  def test_cached_entry(path : String) : CacheEntry
+    @entries[path]
+  end
+end
+
 private alias DiskCache = Hwaro::Core::Build::Cache
 
 # A single large value makes a full-sized intermediate string measurable
@@ -38,6 +44,44 @@ describe "build cache IO" do
       (GC.stats.total_bytes - before).should be < CACHE_PAYLOAD_SIZE
       cache.tracks_output_dir?("public").should be_true
       cache.output_paths_for("글.md").should eq([File.expand_path("public/글.json")])
+    end
+  end
+
+  it "shares repeated fingerprints without mixing different templates or configurations" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "cache.json")
+      metadata = {template_hash: "base", config_hash: "initial", generator_version: Hwaro::VERSION}
+      entries = [
+        {path: "a", config_hash: "one", template_hash: "page"},
+        {path: "b", config_hash: "one", template_hash: "page"},
+        {path: "c", config_hash: "one", template_hash: "section"},
+        {path: "d", config_hash: "two", template_hash: "section"},
+      ]
+      File.write(path, {entries: entries, metadata: metadata}.to_json)
+      cache = DiskCache.new(cache_path: path)
+      a, b, c, d = entries.map { |entry| cache.test_cached_entry(entry[:path]) }
+      b.config_hash.should be(a.config_hash)
+      b.template_hash.should be(a.template_hash)
+      c.config_hash.should be(b.config_hash)
+      c.template_hash.should eq("section")
+      d.config_hash.should eq("two")
+      d.template_hash.should be(c.template_hash)
+    end
+  end
+
+  it "decodes UTF-8 across the file buffer boundary on load and ownership checks" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "cache.json")
+      metadata = {template_hash: "a", config_hash: "b", output_dir: "public", generator_version: Hwaro::VERSION}
+      prefix = %({"metadata":#{metadata.to_json},"entries":[{"path":")
+      {1, 2, 3}.each do |split|
+        padding = " " * (IO::DEFAULT_BUFFER_SIZE - prefix.bytesize - split)
+        File.write(path, padding + prefix + %(🌍글.md","output_paths":["public/글.json"]}]}))
+        cache = DiskCache.new(cache_path: path)
+        cache.output_paths_for("🌍글.md").should eq([File.expand_path("public/글.json")])
+        DiskCache.discard_if_tracking("public", path)
+        File.exists?(path).should be_false
+      end
     end
   end
 

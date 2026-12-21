@@ -638,6 +638,50 @@ module Hwaro
           @dirty = true
         end
 
+        # JSON::PullParser reads one character at a time. Walk ASCII runs in
+        # File's existing buffer, then let File decode and validate non-ASCII
+        # characters, including ones split across buffer refills. The parser
+        # has exclusive use of the file until the enclosing block closes it.
+        private class CacheInput < IO
+          @bytes = Bytes.empty
+          @offset = 0
+
+          def initialize(@file : File)
+          end
+
+          def read_char : Char?
+            if @offset == @bytes.size
+              sync_cursor
+              @bytes = @file.peek
+              return if @bytes.empty?
+            end
+
+            byte = @bytes[@offset]
+            if byte < 0x80
+              @offset += 1
+              byte.chr
+            else
+              sync_cursor
+              @file.read_char
+            end
+          end
+
+          def read(slice : Bytes) : Int32
+            sync_cursor
+            @file.read(slice)
+          end
+
+          def write(slice : Bytes) : Nil
+            raise IO::Error.new("Cache input is read-only")
+          end
+
+          private def sync_cursor : Nil
+            @file.skip(@offset)
+            @bytes = Bytes.empty
+            @offset = 0
+          end
+        end
+
         # A build WITHOUT `--cache` rewrites `output_dir` and never touches the
         # cache file, which keeps describing the tree as it was: the next
         # `--cache` build then keeps the new output (drafts, minified or
@@ -648,8 +692,8 @@ module Hwaro
           return unless File.file?(cache_path)
           key, target = output_dir_identity(output_dir)
           return if key.empty?
-          metadata = File.open(cache_path) do |io|
-            read_cache_object(JSON::PullParser.new(io), TrackedOutput) { |pull| pull.skip }
+          metadata = File.open(cache_path) do |file|
+            read_cache_object(JSON::PullParser.new(CacheInput.new(file)), TrackedOutput) { |pull| pull.skip }
           end
           stored = metadata[:output_dir]
           if stored == key || (metadata[:output_target] || stored) == (target || key)
@@ -1182,8 +1226,17 @@ module Hwaro
 
           metadata = Cache.read_cache_object(pull, CacheMetadata) do |array|
             entries.clear
+            # A build repeats its configuration on every page, and adjacent
+            # pages often share a template. Share equal immutable strings
+            # without retaining a separate table of all distinct hashes.
+            previous = nil
             array.read_array do
               entry = CacheEntry.new(array)
+              if last = previous
+                entry.config_hash = last.config_hash if entry.config_hash == last.config_hash
+                entry.template_hash = last.template_hash if entry.template_hash == last.template_hash
+              end
+              previous = entry
               entries[entry.path] = reanchored(entry)
             end
           end
@@ -1198,7 +1251,7 @@ module Hwaro
           begin
             metadata, entries = File.open(@cache_path) do |file|
               return if file.size.zero?
-              read_snapshot(file)
+              read_snapshot(CacheInput.new(file))
             end
           rescue ex : JSON::ParseException | JSON::SerializableError | InvalidByteSequenceError
             Logger.warn "Cache: corrupt cache file, rebuilding from scratch: #{ex.message}"
