@@ -376,16 +376,23 @@ module Hwaro
         # default can even open a table. The document is therefore judged the
         # two ways the loader can see it: every variable unset (defaults in
         # place) and every variable set. One that does not parse is reported
-        # rather than guessed at.
+        # rather than guessed at, and so is a default that reaches beyond its
+        # own value: a quote or newline in it can hide a hook in both of those
+        # views that appears once some variables are set and others are not.
         def self.dangerous_settings(config_data : String) : Array(String)
           text = Utils::TextUtils.strip_bom(config_data)
+          dangerous = [] of String
+          if default = Utils::EnvSubstitutor.uncontained_default(text)
+            dangerous << "a placeholder whose default rewrites the settings around it, so they could not be checked: #{default.inspect[0, 80]}"
+          end
           sentinel = ->(_name : String) { ENV_SENTINEL.as(String?) }
           defaults, _ = Utils::EnvSubstitutor.substitute_toml(text, ->(_name : String) { nil.as(String?) })
           # What is left has no default; it needs some value to parse.
           defaults, _ = Utils::EnvSubstitutor.substitute_toml(defaults, sentinel)
           all_set, _ = Utils::EnvSubstitutor.substitute_toml(text, sentinel)
 
-          {defaults, all_set}.flat_map { |document| dangerous_in(document) }.to_a.uniq!
+          {defaults, all_set}.each { |document| dangerous.concat(dangerous_in(document)) }
+          dangerous.uniq!
         end
 
         private def self.dangerous_in(document : String) : Array(String)

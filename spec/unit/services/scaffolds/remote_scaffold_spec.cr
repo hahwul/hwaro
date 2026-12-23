@@ -453,6 +453,36 @@ describe Hwaro::Services::Scaffolds::Remote do
       Hwaro::Services::Scaffolds::Remote.dangerous_settings("title = \n").should eq(["a config.toml that does not parse, so it could not be checked"])
     end
 
+    # Neither with every variable unset nor with every variable set does the
+    # first one hold a hook; with only HOME set it does.
+    it "flags defaults that rewrite the settings around them" do
+      mixed = <<-TOML
+        title = "${HOME:-"
+        note_a = '''}"
+        note_b = "${SITE_TAGLINE:-x"
+
+        [build.hooks]
+        pre = ["x"]
+
+        [extra]
+        c = "}"
+        note_d = "${HOME:-'''
+        note_e = "}"
+        TOML
+      configs = [mixed, "x = ${A:-1 # }\ny = 1\n", "x = [${A:-1] #}\n]\n", "x = '${A:-'\ny = '}'\n"]
+      configs.each do |config|
+        Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).join.should contain("placeholder whose default rewrites the settings around it")
+      end
+      harmless = <<-TOML
+        a = "${A:-say \\"hi\\"}"
+        b = ${B:-["x", 'y#z']}
+        c = '${C:-d"e}'
+        n = ${N:-}1
+        # "${X:-"}
+        TOML
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(harmless).should be_empty
+    end
+
     it "flags remote data requests that carry environment variables" do
       header = "[[data.remote]]\nkey = \"a\"\nurl = \"https://example.com/a.json\"\nheaders = { X = \"${GITHUB_TOKEN}\" }\n"
       query = "[[data.remote]]\nkey = \"a\"\nurl = \"https://example.com/a.json?t=${AWS_SECRET:-}\"\n"

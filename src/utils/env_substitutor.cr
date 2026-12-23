@@ -5,6 +5,8 @@
 # - ${VAR:-default} - substitute with default if VAR is unset or empty
 # - Warns on missing env vars without defaults
 
+require "toml"
+
 module Hwaro
   module Utils
     module EnvSubstitutor
@@ -99,9 +101,50 @@ module Hwaro
       # this process's (see `Scaffolds::Remote.dangerous_settings`).
       def self.substitute_toml(input : String, lookup : String -> String? = ->(name : String) { ENV[name]? }) : {String, Array(String)}
         missing = Set(String).new
+        output = replace_in_toml(input) { |m, delimiter| resolve_toml(m, missing, delimiter, lookup) }
+        {output, missing.to_a}
+      end
+
+      # The first `${VAR:-default}` whose default does not stay inside the
+      # string or value it stands in, or nil. Such a default changes what the
+      # rest of the document means, and only while VAR is unset.
+      def self.uncontained_default(input : String) : String?
+        found = nil
+        replace_in_toml(input) do |m, delimiter|
+          default = m[2]?
+          found ||= m[0] if default && !contained_default?(default, delimiter)
+          ""
+        end
+        found
+      end
+
+      private def self.contained_default?(default : String, delimiter : String) : Bool
+        case delimiter
+        when "\""     then default.matches?(/\A(?:[^"\\\n]|\\.)*+\z/)
+        when "\"\"\"" then default.matches?(/\A(?:[^"\\]|\\[\s\S])*+\z/)
+        when "'"      then !default.matches?(/['\n]/)
+        when "'''"    then !default.includes?('\'')
+        else
+          # A bare key, or values complete on their own: on one line, so a
+          # `#` cannot comment out what follows.
+          return true if default.matches?(/\A[\w.\-]*\z/)
+          return false if default.includes?('\n')
+          begin
+            # The second form catches `1] #`, which only looks complete.
+            TOML.parse("x = [#{default}]").keys == ["x"] && TOML.parse("x = [#{default}\n]").keys == ["x"]
+          rescue
+            false
+          end
+        end
+      end
+
+      # `input` with every placeholder outside a comment replaced by what the
+      # block returns for its match and the delimiter of the string around it
+      # (empty outside strings).
+      private def self.replace_in_toml(input : String, & : Regex::MatchData, String -> String) : String
         bytes = input.to_slice
         size = bytes.size
-        output = String.build(input.bytesize) do |io|
+        String.build(input.bytesize) do |io|
           i = 0
           # `delimiter` is the closing quote run of the string we are in
           # ("", "\"", "'", "\"\"\"" or "'''"); empty outside strings.
@@ -141,14 +184,7 @@ module Hwaro
             end
 
             if byte == '$'.ord && (m = PATTERN.match_at_byte_index(input, i)) && m.byte_begin(0) == i
-              context = if delimiter.empty?
-                          TomlContext::Bare
-                        elsif delimiter.starts_with?('"')
-                          TomlContext::Basic
-                        else
-                          TomlContext::Literal
-                        end
-              io << resolve_toml(m, context, missing, delimiter, lookup)
+              io << yield(m, delimiter)
               i = m.byte_end(0)
               next
             end
@@ -157,12 +193,18 @@ module Hwaro
             i += 1
           end
         end
-        {output, missing.to_a}
       end
 
       # One placeholder's replacement: the same POSIX-shell semantics as
       # `substitute`, with an environment value escaped for a basic string.
-      private def self.resolve_toml(m : Regex::MatchData, context : TomlContext, missing : Set(String), delimiter : String, lookup : String -> String?) : String
+      private def self.resolve_toml(m : Regex::MatchData, missing : Set(String), delimiter : String, lookup : String -> String?) : String
+        context = if delimiter.empty?
+                    TomlContext::Bare
+                  elsif delimiter.starts_with?('"')
+                    TomlContext::Basic
+                  else
+                    TomlContext::Literal
+                  end
         name = m[1]? || m[3]
         env_value = lookup.call(name)
         if m[1]? && m[0].includes?(":-")
