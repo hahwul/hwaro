@@ -833,6 +833,8 @@ describe Hwaro::Utils::TextUtils do
       hide.call("https://user:t@ken@host/r.git").should eq("https://***@host/r.git")
       hide.call("https://ghp_x@github.com/o/r").should eq("https://***@github.com/o/r")
       hide.call("https://host/a@b").should eq("https://host/a@b")
+      hide.call("https://user:to/k@en@host/r.git").should eq("https://***@host/r.git")
+      hide.call("https://host:8080/@scope/pkg").should eq("https://host:8080/@scope/pkg")
       hide.call("git@github.com:o/r.git").should eq("git@github.com:o/r.git")
       hide.call("origin").should eq("origin")
     end

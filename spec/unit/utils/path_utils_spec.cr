@@ -530,4 +530,13 @@ describe Hwaro::Utils::PathUtils do
       end
     end
   end
+
+  describe ".dotenv_name?" do
+    it "covers variants and backups, not the committed samples" do
+      names = %w[.env .envrc .env.local .env.production .env-prod .env_local .envrc~ .env~ .envrc.bak .env.example.local]
+      names.reject { |name| Hwaro::Utils::PathUtils.dotenv_name?(name) }.should be_empty
+      others = %w[.env.example .env.sample .env.template .envrc.example .environment env .envoy.yaml]
+      others.select { |name| Hwaro::Utils::PathUtils.dotenv_name?(name) }.should be_empty
+    end
+  end
 end

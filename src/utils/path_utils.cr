@@ -433,10 +433,11 @@ module Hwaro
         name == ".git" || name == ".hwaro" || dotenv_name?(name)
       end
 
-      DOTENV_NAME_RE = /\A\.env(?:rc)?(?:\z|\.(?!(?:example|sample|template)\z))/
+      DOTENV_NAME_RE = /\A\.env(?:rc)?(?:\z|[^a-z0-9](?!(?:example|sample|template)\z))/
 
       # Files that hold the credentials a build runs with: dotenv files and
-      # direnv's `.envrc`. The committed samples are documentation. `name` is
+      # direnv's `.envrc`, with their variants and backups (`.env.local`,
+      # `.env-prod`, `.envrc~`). The committed samples are documentation. `name` is
       # one lowercase path segment.
       def dotenv_name?(name : String) : Bool
         DOTENV_NAME_RE.matches?(name)
