@@ -336,11 +336,17 @@ module Hwaro
         true
       end
 
+      # Template literals nested in each other's `${...}`. The two scanners
+      # below recurse per level, and a stack overflow cannot be rescued.
+      MAX_TEMPLATE_DEPTH = 200
+
       # Scan a template literal beginning at chars[i] == '`'. Appends the whole
       # literal — including every nested `${...}` interpolation — to `lb` and
       # returns the index just past the closing backtick, or nil if an
-      # ambiguous slash makes an interpolation boundary unsafe to guess.
-      private def scan_template_literal(chars, i : Int32, len : Int32, lb : String::Builder) : Int32?
+      # ambiguous slash makes an interpolation boundary unsafe to guess or the
+      # nesting is too deep.
+      private def scan_template_literal(chars, i : Int32, len : Int32, lb : String::Builder, depth : Int32 = 0) : Int32?
+        return if depth > MAX_TEMPLATE_DEPTH
         lb << chars[i] # opening backtick
         i += 1
         while i < len
@@ -353,7 +359,7 @@ module Hwaro
             return i + 1 # closing backtick
           elsif c == '$' && i + 1 < len && chars[i + 1] == '{'
             lb << '$' << '{'
-            return unless stop = scan_interpolation(chars, i + 2, len, lb)
+            return unless stop = scan_interpolation(chars, i + 2, len, lb, depth)
             i = stop
           else
             lb << c
@@ -371,7 +377,7 @@ module Hwaro
       # or quote inside them is content, not structure — interpreting it (e.g.
       # treating a comment's backtick as a nested template) misaligns the scan
       # and corrupts the literal's boundary.
-      private def scan_interpolation(chars, i : Int32, len : Int32, lb : String::Builder) : Int32?
+      private def scan_interpolation(chars, i : Int32, len : Int32, lb : String::Builder, template_depth : Int32 = 0) : Int32?
         depth = 1
         last_sig = i - 1
         after_value = false
@@ -386,7 +392,7 @@ module Hwaro
             i = scan_quoted(chars, i, len, lb)
             value = true
           elsif c == '`'
-            return unless stop = scan_template_literal(chars, i, len, lb)
+            return unless stop = scan_template_literal(chars, i, len, lb, template_depth + 1)
             i = stop
             value = true
           elsif c == '/' && i + 1 < len && chars[i + 1] == '/'
