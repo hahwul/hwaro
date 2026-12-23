@@ -193,6 +193,12 @@ module Hwaro
       end
 
       def minify(html : String) : String
+        minify(html, nil).as(String)
+      end
+
+      # An immediate writer can borrow its worker's scratch buffer for the
+      # last pass. Other callers still receive an owned string.
+      def minify(html : String, output : IO::Memory?) : String | Bytes
         # Re-established here too, not only at the call site: this module's
         # placeholder scheme must not depend on a caller having scrubbed for
         # it. The probe is a single memchr on the common (clean) page.
@@ -203,7 +209,7 @@ module Hwaro
         # delimiters, so what they hand on stays valid. Invalid input keeps
         # the checked matching (and its error) it always had.
         opts = utf8_opts(html)
-        preserves = [] of String
+        preserves = [] of {Int32, Int32}
         result = protect_sensitive_blocks(html, preserves, opts)
         # Removing a comment can join whitespace runs or even form a tag.
         # Keep that ordering. On comment-free pages trim line endings in
@@ -212,14 +218,25 @@ module Hwaro
         result = strip_comments_and_trailing_space(result) if comments
         result = collapse_intra_tag_whitespace(result, trim_lines: !comments)
         result = collapse_inter_token_whitespace(result)
-        result = restore_sensitive_blocks(result, preserves)
-        result.strip
+        # Tokens start/end in NUL and their replacements in < and >, so
+        # stripping here trims the same edges without copying restored HTML.
+        result = result.strip
+        return result if preserves.empty?
+        # Extraction records disjoint ranges of the NUL-free original. None
+        # can introduce another placeholder, so one pass suffices.
+        io = output || String::Builder.new(html.bytesize)
+        io.clear if io.is_a?(IO::Memory)
+        restore_pass(result, preserves.size, io) do |index|
+          start, length = preserves[index]
+          io.write(html.to_slice[start, length])
+        end
+        io.is_a?(IO::Memory) ? io.to_slice : io.to_s
       end
 
       # Walk complete tags so a quoted attribute, comment or raw-text
       # body cannot close an enclosing block. Only the outer name needs a
       # depth counter: we save the entire subtree in a single placeholder.
-      private def protect_sensitive_blocks(html : String, preserves : Array(String), opts : Regex::MatchOptions) : String
+      private def protect_sensitive_blocks(html : String, preserves : Array({Int32, Int32}), opts : Regex::MatchOptions) : String
         bytes = html.to_slice
         n = bytes.size
         anchored = opts | Regex::MatchOptions::ANCHORED
@@ -292,7 +309,7 @@ module Hwaro
           stream = output ||= String::Builder.new(n)
           stream.write(bytes[copied, block_start - copied])
           stream << prefix << preserves.size << PRESERVE_SUFFIX
-          preserves << html.byte_slice(block_start, cursor - block_start)
+          preserves << {block_start, cursor - block_start}
           copied = cursor
           outer = ""
         end
@@ -323,6 +340,20 @@ module Hwaro
           cursor += 1
         end
         !after_eq && !unquoted
+      end
+
+      # Copy unmatched bytes verbatim, including unknown or malformed tokens.
+      private def restore_pass(html : String, count : Int32, io : IO, &) : Nil
+        bytes = html.to_slice
+        copied = 0
+        html.scan(REGEX_PRESERVE_TOKEN, options: utf8_opts(html)) do |match|
+          next unless index = match[1].to_i?
+          next unless index < count
+          io.write(bytes[copied, match.byte_begin - copied])
+          yield index
+          copied = match.byte_end
+        end
+        io.write(bytes[copied, bytes.size - copied])
       end
 
       # Restore in a fixed-point loop: a caller's preserved block may hold
@@ -359,13 +390,8 @@ module Hwaro
           # pay one full confirming regex pass over the document.
           break unless ByteScan.includes?(html, PRESERVE_TOKEN_PROBE)
           # Checked per pass: a caller's preserves need not be valid UTF-8.
-          replaced = html.gsub(REGEX_PRESERVE_TOKEN, options: utf8_opts(html)) do
-            # to_i? (not to_i) so a counterfeit token whose digits overflow
-            # Int32 (e.g. \x00HW_HTML_PB_99999999999999999999\x00 forged in
-            # author input) returns nil → emit $0 unchanged instead of raising
-            # ArgumentError and aborting minification of the whole page.
-            idx = $1.to_i?
-            idx && idx < preserves.size ? preserves[idx] : $0
+          replaced = String.build(html.bytesize) do |io|
+            restore_pass(html, preserves.size, io) { |index| io << preserves[index] }
           end
           break if replaced == html
           html = replaced
