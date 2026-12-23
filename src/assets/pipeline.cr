@@ -325,7 +325,7 @@ module Hwaro
         suffix = url[path_part.size..]
         # Decode percent escapes only for the existence check. Encoded dots
         # or slashes can change the segment structure, so keep those as-is.
-        return if path_part.matches?(/%2[EeFf]/)
+        return if path_part.includes?('\0') || path_part.matches?(/%2[EeFf]/)
         target = Path.posix(source_dir, path_part).normalize
         return if Utils::PathUtils.escapes_parent?(target.to_s)
         decoded = URI.decode(target.to_s)

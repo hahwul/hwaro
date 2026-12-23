@@ -580,7 +580,7 @@ module Hwaro
         # og:image (`Page#social_image`) are; rooting it at `/cover.png`
         # found no variant and emitted a 404. nil for anything else.
         def self.bundle_image_url(env : Crinja, path : String) : String?
-          return if path.empty? || path.starts_with?('/')
+          return if path.empty? || path.starts_with?('/') || path.includes?('\0')
           own = Path.posix(path).normalize.to_s
           return if Utils::PathUtils.escapes_parent?(own)
           page = env.resolve("page")

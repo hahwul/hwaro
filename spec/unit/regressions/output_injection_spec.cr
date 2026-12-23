@@ -189,6 +189,54 @@ describe "a NUL in page metadata" do
       File.exists?("public/a/index.html").should be_true
     end
   end
+
+  it "names no image variant and no stylesheet" do
+    build_site(BASIC_CONFIG, {"a/index.md" => "+++\ntitle = \"A\"\n[extra]\ni = \"b\\u0000c.png\"\n+++\nx\n"},
+      {"page.html" => "[{{ resize_image(path=page.extra.i, width=10).url }}]"}) do
+      File.exists?("public/a/index.html").should be_true
+    end
+    {"@import \"x\0\";", "@use \"x\0\";"}.each do |scss|
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, "can't find stylesheet to import") { Hwaro::Assets::Sass.compile(scss) }
+    end
+    bundle = "\n[assets]\nenabled = true\n[[assets.bundles]]\nname = \"b.css\"\nfiles = [\"css/s.css\"]\n"
+    build_site(BASIC_CONFIG + bundle, {"a.md" => "x"}, {"page.html" => "x"}, {"css/s.css" => "a{b:url(x\0.png)}"}) do
+      Dir.glob("public/**/b*.css").size.should eq(1)
+    end
+  end
+end
+
+describe "AMP pages" do
+  convert = ->(html : String) do
+    page = Hwaro::Models::Page.new("posts/a.md")
+    page.url = "/posts/a/"
+    config = Hwaro::Models::Config.new
+    config.base_url = "https://example.com"
+    Hwaro::Content::Seo::Amp.convert_to_amp(html, page, config)
+  end
+
+  # `'` is plain text in Markdown and in a double-quoted attribute.
+  it "strips style and handlers one attribute at a time" do
+    {
+      "![pic style='b](/missing.png)\n\ntext ' more [x](/onerror=alert(1)//) end",
+      "[l](/z \"tip onx='b\") text ' more [x](/onmouseover=alert(1)//) end",
+      "![a](/x.png \"t style='\") and ' then [x](/onfocus=alert(1)//)",
+    }.each do |markdown|
+      html = Hwaro::Processor::Markdown.render(markdown, safe: true)[0]
+      amp = convert.call("<html><head></head><body>#{html}</body></html>")
+      event_handlers(amp).should be_empty, amp
+      amp.should match(/(?:text|and) ' /)
+    end
+    convert.call(%(<html><head></head><body><p class="a" style="x:'y'" title="style='z'" onclick='f("q")' data-on="1">style="kept"</p><!-- <p style="c"> --><textarea style="d"><p style="e"></textarea></body></html>))
+      .should contain(%(<p class="a" title="style='z'" data-on="1">style="kept"</p><!-- <p style="c"> --><textarea><p style="e"></textarea>))
+  end
+
+  it "keeps backslashes in the page's CSS" do
+    css = %(.q:before{content:"\\201C"} .n:after{content:"\\00a0"} .k{content:"\\k<zz>"})
+    amp = convert.call("<html><head><style>#{css}</style></head><body></body></html>")
+    amp.should contain(css)
+    amp.scan("rel=\"canonical\"").size.should eq(1)
+    amp.scan(/<\/head>/).size.should eq(1)
+  end
 end
 
 describe "code spans after an escaped backtick" do

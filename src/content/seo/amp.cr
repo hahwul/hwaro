@@ -192,6 +192,27 @@ module Hwaro
         AMP_IFRAME_RE    = /<iframe(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/iframe#{AMP_END_TAG_TAIL}/mi
         AMP_SCRIPT_RE    = /<script(?=[\s\/>])(?![^>]*type=["']application\/ld\+json["'])(?![^>]*src=["']https:\/\/cdn\.ampproject\.org)[^>]*>[\s\S]*?<\/script#{AMP_END_TAG_TAIL}/mi
 
+        AMP_COMMENT_OR_TAG_RE = /<!--[\s\S]*?(?:-->|\z)|<[a-zA-Z][^\s\/<>]*+#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
+        # One attribute with the space before it: name in $1, value in $2.
+        AMP_ATTRIBUTE_RE   = /[\s\/]*+(=?[^\s\/>=]++)(?:\s*+=\s*+("[^"]*+"|'[^']*+'|[^\s>]*+))?/
+        AMP_INLINE_CODE_RE = /\A\s+(?:style|on\w+)=["']/i
+
+        # Drop `style` and event handler attributes, reading each tag one
+        # attribute at a time. A match on the whole page also began inside
+        # another value (`alt="pic style='b"`) and ran to the next `'` of the
+        # text, taking the quote that ends the value with it: the text after
+        # it then became attributes, `onerror` included.
+        private def self.strip_inline_code_attributes(html : String) : String
+          Processors::MarkdownExtensions.outside_raw_text(html) do |chunk|
+            chunk.gsub(AMP_COMMENT_OR_TAG_RE) do |tag|
+              next tag if tag.starts_with?("<!--") || !tag.matches?(/\s(?:style|on\w+)=["']/i)
+              name = tag.match!(/\A<[^\s\/>]+/)[0]
+              attrs = tag.byte_slice(name.bytesize, tag.bytesize - name.bytesize - 1)
+              "#{name}#{attrs.gsub(AMP_ATTRIBUTE_RE) { |attr| attr.matches?(AMP_INLINE_CODE_RE) ? "" : attr }}>"
+            end
+          end
+        end
+
         private def self.strip_non_amp_attributes(attrs : String) : String
           attrs.gsub(AMP_DISALLOWED_ATTR_RE, "")
         end
@@ -314,11 +335,7 @@ module Hwaro
 
           # Remove style attributes and JS event handlers BEFORE element conversion
           # (so that container divs added by amp-img conversion aren't affected).
-          # Each value runs to its OWN closing quote: `[^"']*` stopped at the
-          # first quote of either kind, so `onclick="f('x')"` lost only
-          # `onclick="f('` and left `x')"` behind as a garbage attribute.
-          result = result.gsub(/\s+style=(?:"[^"]*"|'[^']*')/i, "")
-          result = result.gsub(/\s+on\w+=(?:"[^"]*"|'[^']*')/i, "")
+          result = strip_inline_code_attributes(result)
 
           # Element conversions skip `<script>`/`<style>`/`<textarea>` bodies:
           # they are text, and an `<img>` sample in a textarea (or a JS
@@ -429,9 +446,9 @@ module Hwaro
             end
             unless missing.empty?
               if result.matches?(/<\/head>/i)
-                result = result.sub(/<\/head>/i, "#{missing}\n</head>")
+                result = result.sub(/<\/head>/i) { "#{missing}\n</head>" }
               elsif result.matches?(/<\/body>/i)
-                result = result.sub(/<\/body>/i, "#{missing}\n</body>")
+                result = result.sub(/<\/body>/i) { "#{missing}\n</body>" }
               else
                 result = "#{result}#{missing}"
               end
@@ -463,10 +480,10 @@ module Hwaro
             # </head>, fall back to </body> (then end-of-doc) and warn rather than
             # silently emitting an invalid AMP page.
             if result.matches?(/<\/head>/i)
-              result = result.sub(/<\/head>/i, "#{amp_boilerplate}\n</head>")
+              result = result.sub(/<\/head>/i) { "#{amp_boilerplate}\n</head>" }
             elsif result.matches?(/<\/body>/i)
               Logger.warn "AMP: no </head> in #{page.url}; injecting AMP boilerplate before </body>."
-              result = result.sub(/<\/body>/i, "#{amp_boilerplate}\n</body>")
+              result = result.sub(/<\/body>/i) { "#{amp_boilerplate}\n</body>" }
             else
               Logger.warn "AMP: no </head> or </body> in #{page.url}; AMP page may be invalid."
               result = "#{result}\n#{amp_boilerplate}"
@@ -478,7 +495,7 @@ module Hwaro
           base_url = config.base_url.rstrip('/')
           canonical_url = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path("#{base_url}#{page.url}"))
           if !result.includes?("rel=\"canonical\"") && result.matches?(/<\/head>/i)
-            result = result.sub(/<\/head>/i, %(<link rel="canonical" href="#{canonical_url}">\n</head>))
+            result = result.sub(/<\/head>/i) { %(<link rel="canonical" href="#{canonical_url}">\n</head>) }
           end
 
           result
@@ -501,7 +518,7 @@ module Hwaro
           link_tag = %(<link rel="amphtml" href="#{amp_url}">)
 
           if html.matches?(/<\/head>/i)
-            updated = html.sub(/<\/head>/i, "#{link_tag}\n</head>")
+            updated = html.sub(/<\/head>/i) { "#{link_tag}\n</head>" }
             Hwaro::Utils::FileSafe.atomic_write(canonical_path, updated)
           else
             Logger.warn "AMP: no </head> in #{canonical_path}; cannot inject rel=amphtml link."
