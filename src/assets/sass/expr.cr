@@ -1250,7 +1250,10 @@ module Hwaro
         # unitless↔united addition, keywords — in which case the span
         # passes through verbatim as before (valid CSS the browser
         # computes itself; a partial rewrite of working CSS buys nothing).
-        def self.fold_calc(text : String) : Number?
+        #
+        # Each `calc()` inside another is parsed on its own, `depth` counts them.
+        def self.fold_calc(text : String, depth : Int32 = 0) : Number?
+          return if depth > Parser::MAX_DEPTH
           return unless parts = calc_parts(text)
           _, inner = parts
           # CSS requires whitespace around binary +/-; dart-sass errors on
@@ -1261,7 +1264,7 @@ module Hwaro
           template = Ast::TextTemplate.new([inner.as(Ast::Piece)], 1, 1)
           node = parse(template)
           return unless node
-          result = fold_calc_node(node)
+          result = fold_calc_node(node, depth)
           return unless result && result.value.finite?
           # A fresh Number: a lone literal keeps its lexeme (`calc(1e3px)`
           # must print `1000px`, not the lexeme).
@@ -1348,25 +1351,25 @@ module Hwaro
           true
         end
 
-        private def self.fold_calc_node(node : Node) : Number?
+        private def self.fold_calc_node(node : Node, depth : Int32) : Number?
           case node
           when Lit
             case value = node.value
             when Number then value
-            when Raw    then fold_calc(value.text) # a nested `calc(...)` span
+            when Raw    then fold_calc(value.text, depth + 1) # a nested `calc(...)` span
             end
           when ParenE
-            fold_calc_node(node.inner)
+            fold_calc_node(node.inner, depth)
           when Unary
-            operand = fold_calc_node(node.operand)
+            operand = fold_calc_node(node.operand, depth)
             return unless operand
             case node.op
             when :minus then Number.new(-operand.value, operand.unit)
             when :plus  then operand
             end
           when Binary
-            left = fold_calc_node(node.left)
-            right = left ? fold_calc_node(node.right) : nil
+            left = fold_calc_node(node.left, depth)
+            right = left ? fold_calc_node(node.right, depth) : nil
             return unless left && right
             case node.op
             when :plus, :minus
@@ -1388,14 +1391,14 @@ module Hwaro
               Number.new(value, unit)
             end
           when CallE
-            fold_calc_call(node)
+            fold_calc_call(node, depth)
           end
         end
 
         # `min`/`max`/`clamp` nested in (or wrapping) a foldable
         # calculation: fold when every argument folds and the units agree
         # (identical, all-unitless, or convertible).
-        private def self.fold_calc_call(node : CallE) : Number?
+        private def self.fold_calc_call(node : CallE, depth : Int32) : Number?
           return unless node.ns.nil? && node.kwargs.empty? && node.spread.nil?
           name = node.name.downcase
           return unless name == "min" || name == "max" || name == "clamp"
@@ -1403,7 +1406,7 @@ module Hwaro
           return if name == "clamp" && node.args.size != 3
           args = [] of Number
           node.args.each do |arg|
-            folded = fold_calc_node(arg)
+            folded = fold_calc_node(arg, depth)
             return unless folded
             args << folded
           end
@@ -1793,9 +1796,28 @@ module Hwaro
           parts
         end
 
+        # Hands its work on to the stylesheet being compiled, if there is one.
         # :nodoc:
         class CoerceHost
           include Host
+
+          @sass : Sass::Evaluator? = Fiber.current.hwaro_sass
+
+          def expr_step(count : Int) : Nil
+            @sass.try(&.expr_tick(count))
+          end
+
+          def expr_grow(bytes : Int) : Nil
+            @sass.try(&.expr_grow(bytes))
+          end
+
+          def expr_enter : Nil
+            @sass.try(&.expr_enter)
+          end
+
+          def expr_leave : Nil
+            @sass.try(&.expr_leave)
+          end
 
           def expr_var(name : String, ns : String?) : String
             raise SoftEvalError.new("no variables in stored values")
@@ -1927,6 +1949,7 @@ module Hwaro
             others = [] of Value
             node.pairs.each do |pair|
               key = eval(pair.key)
+              Fiber.current.hwaro_sass.try(&.expr_step(others.size // 16)) if others.size >= 16
               duplicate = others.any?(&.eq?(key))
               if key.is_a?(Str) && !ColorV.coerce?(key)
                 duplicate ||= !strings.add?(key.decoded)
@@ -2274,6 +2297,15 @@ module Hwaro
           # CSS text of a calculation operand. When simplifying a
           # calculation, evaluate any subtree with compatible units.
           private def calc_text(node : Node, simplify : Bool = true) : String
+            @host.expr_enter
+            begin
+              calc_text_of(node, simplify)
+            ensure
+              @host.expr_leave
+            end
+          end
+
+          private def calc_text_of(node : Node, simplify : Bool) : String
             if simplify
               begin
                 return eval(node).to_css

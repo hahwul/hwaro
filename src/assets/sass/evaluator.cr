@@ -62,10 +62,10 @@ module Hwaro
         MAX_OUTPUT_BYTES = 300_000_000_i64
         # Bytes of ONE variable's value (`$s: $s + $s` in a loop took gigabytes
         # after 30 rounds), and of all values assigned and read in ONE compile.
-        # A design system reads its map of tokens thousands of times, so reads
-        # get ten times the room.
+        # A design system reads its map of tokens thousands of times, and one
+        # that builds the map in a loop assigns it as often.
         MAX_VALUE_SIZE     =        16_000_000
-        MAX_ASSIGNED_BYTES =   500_000_000_i64
+        MAX_ASSIGNED_BYTES = 5_000_000_000_i64
         MAX_READ_BYTES     = 5_000_000_000_i64
         # Bytes of selectors `@extend` may read and write in ONE compile. The
         # limit per rule below does not help when each selector is itself long:
@@ -147,6 +147,7 @@ module Hwaro
         @calls : Int32
         @imports : Int32
         @steps : Int64
+        @ticks : Int64
         @output_bytes : Int64
         # What is being evaluated, for errors that no single statement causes.
         @statement : Ast::Node?
@@ -169,6 +170,7 @@ module Hwaro
           @calls = 0
           @imports = 0
           @steps = 0_i64
+          @ticks = 0_i64
           @output_bytes = 0_i64
           @assigned_bytes = 0_i64
           @read_bytes = 0_i64
@@ -1526,11 +1528,7 @@ module Hwaro
         private def eval_message(node : Ast::MessageNode) : Nil
           text = message_text(node.value)
           unless node.kind == :error
-            return if @message_bytes > MAX_MESSAGE_BYTES
-            if (@message_bytes += text.bytesize + 100) > MAX_MESSAGE_BYTES
-              Logger.warn "Sass: #{@path}:#{node.line}:#{node.column}: too many @warn and @debug messages; the rest are not shown."
-              return
-            end
+            return unless show_message?(text, node.line, node.column)
           end
           location = "#{@path}:#{node.line}:#{node.column}"
           case node.kind
@@ -1541,6 +1539,14 @@ module Hwaro
           else
             error_at(node.line, node.column, text)
           end
+        end
+
+        # Counts a message that does not stop the compile (see MAX_MESSAGE_BYTES).
+        private def show_message?(text : String, line : Int32, column : Int32) : Bool
+          return false if @message_bytes > MAX_MESSAGE_BYTES
+          return true if (@message_bytes += text.bytesize + 100) <= MAX_MESSAGE_BYTES
+          Logger.warn "Sass: #{@path}:#{line}:#{column}: too many warnings and @debug messages; the rest are not shown."
+          false
         end
 
         private def message_text(template : Ast::TextTemplate) : String
@@ -2422,6 +2428,7 @@ module Hwaro
           end
           config = {} of String => String
           chain.reverse_each { |scope| config.merge!(scope.variables) }
+          expr_tick(config.size) # each file of a chain of imports holds one
           config
         end
 
@@ -3153,17 +3160,23 @@ module Hwaro
                     @null_elisions += 1
                   else
                     io << var_display_text(var_text)
-                    expr_grow(io.bytesize) if var_text.bytesize > 4096
+                    count_piece(var_text, io)
                   end
                 end
               in Ast::Interp
                 spliced = unquote_interp(resolve_interp(piece.inner, amp: allow_vars || !quote.nil?))
                 @quote_conflicts += 1 if quote && Str.contains_unescaped?(spliced, quote)
                 io << spliced
-                expr_grow(io.bytesize) if spliced.bytesize > 4096
+                count_piece(spliced, io)
               end
             end
           end
+        end
+
+        # `piece` added to the text built in `io` (see MAX_VALUE_SIZE).
+        private def count_piece(piece : String, io : String::Builder) : Nil
+          too_large if io.bytesize > MAX_VALUE_SIZE
+          expr_step(piece.bytesize // 32)
         end
 
         # True when this `$name` is a keyword-argument label (`f($x: 1)`)
@@ -3315,8 +3328,10 @@ module Hwaro
         end
 
         private def check_value(value : String, name : String, line : Int32, column : Int32) : String
-          if value.bytesize > MAX_VALUE_SIZE || @assigned_bytes > MAX_ASSIGNED_BYTES
+          if value.bytesize > MAX_VALUE_SIZE
             error_at(line, column, "the value of $#{name} is too large (runaway loop?)")
+          elsif @assigned_bytes > MAX_ASSIGNED_BYTES
+            error_at(line, column, "variables are set too often, last $#{name} (runaway loop?)")
           elsif @read_bytes > MAX_READ_BYTES
             error_at(line, column, "variables are read too often, last $#{name} (runaway loop?)")
           end
@@ -3327,16 +3342,26 @@ module Hwaro
         # What makes text counts one per 32 bytes.
         def expr_step(count : Int) : Nil
           runaway("stylesheet takes too many steps to evaluate (runaway loop?)") if (@steps += count) > MAX_STEPS
-          return if @steps < @next_check
-          @next_check = @steps + CHECK_EVERY
+          expr_tick(count)
+        end
+
+        # Reading a stored value back. A map of icons is read whole for each
+        # icon, so this counts toward no limit but the clock and the heap.
+        def expr_tick(count : Int) : Nil
+          return if (@ticks += count) < @next_check
+          @next_check = @ticks + CHECK_EVERY
           runaway("stylesheet takes more than #{MAX_COMPILE_TIME.total_minutes.to_i} minutes to compile (runaway loop?)") if @started.elapsed > MAX_COMPILE_TIME
           runaway("stylesheet takes more than #{MAX_HEAP_GROWTH // 1_000_000_000} GB of memory to compile (runaway loop?)") if GC.stats.heap_size.to_u64 > @heap_before + MAX_HEAP_GROWTH
         end
 
         # Before `bytes` of text are built in one go (see MAX_VALUE_SIZE).
         def expr_grow(bytes : Int) : Nil
-          runaway("a value or selector is too large, over #{MAX_VALUE_SIZE // 1_000_000} MB (runaway loop?)") if bytes > MAX_VALUE_SIZE
+          too_large if bytes > MAX_VALUE_SIZE
           expr_step(bytes // 32)
+        end
+
+        private def too_large : NoReturn
+          runaway("a value or selector is too large, over #{MAX_VALUE_SIZE // 1_000_000} MB (runaway loop?)")
         end
 
         def expr_enter : Nil
@@ -3349,15 +3374,17 @@ module Hwaro
 
         # `node` on its way into the stylesheet (see MAX_OUTPUT_BYTES), counted
         # as its text, which exists three times by the time it is written, and
-        # the memory of the node itself. Each at-rule around it indents it.
+        # the memory of the node itself. Each at-rule around it indents its
+        # lines: two, or one for each selector of a rule and one more.
         private def written(node : T) : T forall T
-          @output_bytes += node.text_size.to_i64 * 3 + @at_frames.size * 12 + 100
+          lines = node.is_a?(Css::Rule) ? node.selectors.size + 1 : 2
+          @output_bytes += node.text_size.to_i64 * 3 + @at_frames.size.to_i64 * lines * 6 + 100
           expr_step(node.text_size // 32)
           runaway("stylesheet writes more than #{MAX_OUTPUT_BYTES // 1_000_000} MB of CSS (runaway loop?)") if @output_bytes > MAX_OUTPUT_BYTES
           node
         end
 
-        private def runaway(message : String) : NoReturn
+        def runaway(message : String) : NoReturn
           error_at(@statement.try(&.line) || 1, @statement.try(&.column) || 1, message)
         end
 
@@ -3378,8 +3405,11 @@ module Hwaro
         # doesn't model (`-webkit-…()`, `progid:…`), which is never namespaced,
         # so this particular fallback is always a silent breakage: say so.
         private def warn_namespaced(template : Ast::TextTemplate, ex : NamespacedEvalError) : Nil
+          message = ex.message || ""
+          message = "#{message[0, 500]}…" if message.size > 500 # it quotes the value
+          return unless show_message?(message, template.line, template.column)
           Logger.warn "Sass: #{@path}:#{template.line}:#{template.column}: " \
-                      "#{ex.message} — emitted as literal text, which is not valid CSS."
+                      "#{message} — emitted as literal text, which is not valid CSS."
         end
       end
     end

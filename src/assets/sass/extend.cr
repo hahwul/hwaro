@@ -318,6 +318,7 @@ module Hwaro
         def parse_items(selector : String) : Array(Item)?
           items = [] of Item
           chars = selector.chars
+          offsets = char_offsets(selector)
           i = 0
           while i < chars.size
             c = chars[i]
@@ -329,13 +330,31 @@ module Hwaro
             else
               stop = scan_compound(chars, i)
               return if stop.nil? || stop <= i
-              simples = split_compound(selector[i...stop])
+              simples = split_compound(slice(selector, offsets, i, stop))
               return unless simples
               items << Compound.new(simples)
               i = stop
             end
           end
           items
+        end
+
+        # Byte offset of each character, nil when they are the same.
+        # `String#[]` walks other text from its start each time.
+        private def char_offsets(text : String) : Array(Int32)?
+          return if text.ascii_only?
+          offsets = Array(Int32).new(text.bytesize + 1)
+          reader = Char::Reader.new(text)
+          while reader.has_next?
+            offsets << reader.pos
+            reader.next_char
+          end
+          offsets << text.bytesize
+        end
+
+        private def slice(text : String, offsets : Array(Int32)?, from : Int32, to : Int32) : String
+          from, to = offsets[from], offsets[to] if offsets
+          text.byte_slice(from, to - from)
         end
 
         # Advances past one compound selector (stops at whitespace or a
@@ -373,6 +392,7 @@ module Hwaro
         private def split_compound(text : String) : Array(String)?
           simples = [] of String
           chars = text.chars
+          offsets = char_offsets(text)
           i = 0
           start = 0
           while i < chars.size
@@ -383,9 +403,9 @@ module Hwaro
               j = skip_bracket(chars, i)
               return unless j
               if i > start
-                simples << text[start...i]
+                simples << slice(text, offsets, start, i)
               end
-              simples << text[i...j]
+              simples << slice(text, offsets, i, j)
               start = j
               i = j
             when '('
@@ -396,7 +416,7 @@ module Hwaro
               # The second colon of `::element` continues the previous
               # simple selector instead of starting a new one.
               if i > start && !(c == ':' && chars[i - 1] == ':')
-                simples << text[start...i]
+                simples << slice(text, offsets, start, i)
                 start = i
               end
               i += 1
@@ -404,7 +424,7 @@ module Hwaro
               i += 1
             end
           end
-          simples << text[start...chars.size] if start < chars.size
+          simples << slice(text, offsets, start, chars.size) if start < chars.size
           simples
         end
 

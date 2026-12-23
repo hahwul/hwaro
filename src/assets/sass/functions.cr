@@ -838,7 +838,7 @@ module Hwaro
             # keyword spellings, as for `map.remove`.
             args = args_with_kwargs("map.deep-remove", args, kwargs, %w[map key])
             arity!("map.deep-remove", args, 2, Int32::MAX)
-            map_deep_remove(map!("map.deep-remove", args[0]), args[1..])
+            map_deep_remove(map!("map.deep-remove", args[0]), args, 1)
           end,
         }
 
@@ -852,31 +852,33 @@ module Hwaro
           value
         end
 
-        # Remove `keys[-1]` from the nested map reached by `keys[0..-2]`.
+        # Remove `keys[-1]` from the nested map reached by `keys[at..-2]`.
         # A key path that does not resolve to a map leaves the map untouched
         # (dart-sass semantics).
-        private def self.map_deep_remove(map : MapV, keys : Array(Value)) : MapV
-          key = keys[0]
-          return MapV.new(map.entries.reject(&.key.eq?(key))) if keys.size == 1
+        private def self.map_deep_remove(map : MapV, keys : Array(Value), at : Int32) : MapV
+          key = keys[at]
+          return MapV.new(map.entries.reject(&.key.eq?(key))) if at == keys.size - 1
           idx = map.entries.index(&.key.eq?(key))
           return map unless idx
           entry = map.entries[idx]
           inner_map = map_value?(entry.value)
           return map if inner_map.nil? || inner_map.entries.empty?
           entries = map.entries.dup
-          entries[idx] = MapEntry.new(entry.key, map_deep_remove(inner_map, keys[1..]))
+          entries[idx] = MapEntry.new(entry.key, map_deep_remove(inner_map, keys, at + 1))
           MapV.new(entries)
         end
 
-        private def self.map_set(map : MapV, keys : Array(Value), value : Value) : MapV
-          key = keys[0]
+        # Sets `keys[-1]` in the nested map reached by `keys[at..-2]`.
+        private def self.map_set(map : MapV, keys : Array(Value), value : Value, at : Int32 = 0) : MapV
+          MapV.nest(keys.size) # checked before nesting that many maps
+          key = keys[at]
           entries = map.entries.dup
           replacement =
-            if keys.size == 1
+            if at == keys.size - 1
               value
             else
               inner_map = map_value?(map[key]?) || MapV.new([] of MapEntry)
-              map_set(inner_map, keys[1..], value)
+              map_set(inner_map, keys, value, at + 1)
             end
           if idx = entries.index(&.key.eq?(key))
             entries[idx] = MapEntry.new(entries[idx].key, replacement)

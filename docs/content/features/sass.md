@@ -106,7 +106,7 @@ The `@for` loop variable uses the start bound's unit. Sass converts a compatible
 
 Explicit Sass calls inside a CSS calculation are evaluated before emission. For example, `calc(100% - math.div(6px, 2))` becomes `calc(100% - 3px)` with `sass:math` loaded. CSS feature checks keep the outer `calc()` syntax.
 
-A compile stops with an error when it goes far past what a stylesheet needs, which usually means a loop or recursion without an end: 1,000,000 loop iterations, 500,000 mixin, function and `@content` calls, 100,000 `@import`s, 2,000 operators in a row, calls, blocks and expressions nested 2,500 deep, 16 MB in one variable, value or selector, 8,192 selectors or media queries in one rule, 100 MB of selectors read and written by `@extend`, about 100 MB of CSS, 2 GB of memory, or 5 minutes. All stylesheets of a site together may come to 300 MB of CSS. After 1 MB of `@warn` and `@debug` messages, the rest are not shown.
+A compile stops with an error when it goes far past what a stylesheet needs, which usually means a loop or recursion without an end: 1,000,000 loop iterations, 500,000 mixin, function and `@content` calls, 100,000 `@import`s, 2,000 operators in a row, calls, blocks and expressions nested 2,500 deep, lists and maps nested 512 deep, 16 MB in one variable, value or selector, 8,192 selectors or media queries in one rule, 100 MB of selectors read and written by `@extend`, about 100 MB of CSS, 2 GB of memory, or 5 minutes. All stylesheets of a site together may come to 300 MB of CSS. After 1 MB of warnings and `@debug` messages, the rest are not shown.
 
 A `!default` value is evaluated when the variable is unset or `null`. An existing value such as `false` or a value supplied by `@use ... with (...)` skips evaluation of the default.
 

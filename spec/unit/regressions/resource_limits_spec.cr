@@ -38,6 +38,7 @@ private def jpeg_without_scan(side : UInt16) : Bytes
 end
 
 class Hwaro::Assets::Sass::Evaluator
+  getter ticks : Int64
   setter imports, started
 end
 
@@ -138,7 +139,8 @@ describe "resource limits on untrusted input" do
     it "lets a stylesheet read a large map of tokens thousands of times" do
       tokens = String.build { |io| 400.times { |i| io << "'color-" << i << "': #" << (i + 100_000).to_s(16).rjust(6, '0') << ", " } }
       (tokens.bytesize.to_i64 * 100_000).should be < Hwaro::Assets::Sass::Evaluator::MAX_READ_BYTES
-      (tokens.bytesize.to_i64 * 1_000).should be < Hwaro::Assets::Sass::Evaluator::MAX_ASSIGNED_BYTES
+      # One that builds the map in a loop assigns it once per token.
+      (100_i64 * 8_000 * 8_000 // 2).should be < Hwaro::Assets::Sass::Evaluator::MAX_ASSIGNED_BYTES
       compile("$t: (#{tokens}); @for $i from 1 through 20 { .a\#{$i} { b: map-get($t, 'color-\#{$i}'); } }").should contain(".a20")
     end
 
@@ -210,6 +212,36 @@ describe "resource limits on untrusted input" do
       evaluator = Hwaro::Assets::Sass::Evaluator.new(Hwaro::Assets::Sass::Importer.new(Dir.current), "s.scss")
       evaluator.started = Time.instant - 1.hour
       expect_raises(Hwaro::Assets::Sass::SyntaxError, "more than 5 minutes") { evaluator.evaluate(sheet) }
+
+      # Values read back from storage, and keys compared with one another.
+      {"$l: #{"a " * 6_000}; a { b: length($l $l $l); }" => 18_000, "$m: (#{(0...2_000).join(", ") { |i| "#{i}: 1" }});" => 100_000}.each do |text, work|
+        evaluator = Hwaro::Assets::Sass::Evaluator.new(Hwaro::Assets::Sass::Importer.new(Dir.current), "s.scss")
+        evaluator.evaluate(Hwaro::Assets::Sass::Parser.parse(text, "s.scss"))
+        evaluator.ticks.should be > work
+      end
+    end
+
+    it "counts work that no statement of its own causes" do
+      {
+        "@use \"sass:map\"; $k: (); @for $i from 1 through 1000 { $k: append($k, 1); } $m: map.set((), join($k, 1 2)...);"                                                                        => "lists and maps are nested too deeply",
+        "@use \"sass:map\"; $k: 1 #{"1 " * 60_000}; a { b: map.get(map.set((), $k...), 1); }"                                                                                                     => "lists and maps are nested too deeply",
+        "@function f($n) { @if $n > 90 { @return 1px; } @return calc(f($n + 1)#{" + 1px" * 1_000}); } a { b: f(1); }"                                                                             => "nested too deeply",
+        "@function f($n) { @if $n > 90 { @return 1px; } @return #{"calc(1px + " * 200}f($n + 1)#{")" * 200}; } a { b: f(1); }"                                                                    => "nested too deeply",
+        "$s: #{"x" * 4_000}; $t: \"#{"\#{$s}" * 6_000}\";"                                                                                                                                        => "too large, over 16 MB",
+        "@mixin m($n) { @if $n > 0 { @supports (a: b) { @include m($n - 1); } } @else { @for $i from 1 through 100 { #{(0...8_000).join(",\n") { |i| ".a#{i}" }} { b: c; } } } } @include m(90);" => "more than 300 MB of CSS",
+      }.each do |scss, error|
+        within(10.seconds) { expect_raises(Hwaro::Assets::Sass::SyntaxError, error) { compile(scss) } }
+      end
+    end
+
+    it "takes time in proportion to nested values and characters outside ASCII" do
+      within(5.seconds) do
+        compile("a { b: #{"[" * 60}1 + 1#{"]" * 60}; }").should contain("b: #{"[" * 60}2#{"]" * 60};")
+        compile("a { b: \#{#{"[" * 60}\"x\" null#{"]" * 60}}; }").should contain("b: #{"[" * 60}x#{"]" * 60};")
+        compile("$s: \".a \"; @for $i from 1 through 16 { $s: $s + $s; } a { b: length(selector-parse(\"é \" + $s)); }").should contain("b: 1;")
+        compile("$m: (#{(0...20_000).join(", ") { |i| "k#{i}: 1" }}); a { b: $m == $m; }").should contain("b: true;")
+        compile("a { b: #{"calc(" * 20_000}1#{")" * 20_000}; }").should contain("b: calc(")
+      end
     end
 
     it "names the statement at fault after a call into another file" do
@@ -222,6 +254,9 @@ describe "resource limits on untrusted input" do
 
     it "prints only so many messages" do
       log = with_captured_log { compile("@for $i from 1 through 3000 { @warn \"#{"x" * 1_000}\"; } a { b: c; }").should contain("b: c") }
+      log.bytesize.should be < 1_500_000
+      log.scan("the rest are not shown").size.should eq(1)
+      log = with_captured_log { compile("@use \"sass:math\"; $s: #{"x" * 3_000}; @for $i from 1 through 2000 { $x: math.div($s, 1); } a { b: c; }") }
       log.bytesize.should be < 1_500_000
       log.scan("the rest are not shown").size.should eq(1)
     end
