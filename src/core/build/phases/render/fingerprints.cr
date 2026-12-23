@@ -958,7 +958,7 @@ module Hwaro::Core::Build::Phases::Render
       previous = cache.derived_paths_for(source_path)
       @page_derived_mutex.synchronize { @rendered_derived_outputs[page.path] ||= previous } unless previous.empty?
     end
-    cache.update(source_path, output_path, page.cascade_fingerprint, page_template_hash(page, templates, site), output_paths: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), derived_paths: derived, relations_hash: relations_hash, source_read: page.source_read)
+    cache.update(source_path, output_path, page.cascade_fingerprint, page_template_hash(page, templates, site), output_paths: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), derived_paths: derived, relations_hash: relations_hash, source_read: page.source_read, cold_source_digest: page.cold_source_digest)
   end
 
   # Drop the hashes of pages the render skipped, so a later serve rebuild

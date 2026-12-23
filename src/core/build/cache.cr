@@ -999,7 +999,7 @@ module Hwaro
         # matches: the next build re-renders it, or, when it never comes
         # back, still finds the files to remove.
         # Thread-safe: protected by mutex for concurrent parallel builds.
-        def update(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, output_paths : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", derived_paths : Array(String) = [] of String, relations_hash : String = "", source_read : {Int64, Int64, String?}? = nil)
+        def update(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, output_paths : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", derived_paths : Array(String) = [] of String, relations_hash : String = "", source_read : {Int64, Int64, String?}? = nil, *, cold_source_digest : String? = nil)
           return unless @enabled
 
           output_path = anchored(output_path)
@@ -1034,7 +1034,10 @@ module Hwaro
 
             # Compute hash outside the lock to minimize contention
             unless edited_since_read
-              content_hash = read_digest || compute_file_hash(file_path)
+              # Only reuse the cold parser's digest behind the same stamp
+              # check as a stable read. Linked/racy reads keep their own
+              # digest and must never acquire a trusted mtime here.
+              content_hash = read_digest || (source_read ? cold_source_digest : nil) || compute_file_hash(file_path)
               stable = Cache.stable_mtime?(mtime, now) && read_digest.nil?
             end
           rescue ex

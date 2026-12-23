@@ -838,10 +838,14 @@ module Hwaro::Core::Build::Phases::ParseContent
     pages = ctx.all_pages
     parallel = ctx.options.parallel && pages.size > 1
 
+    # An empty cache will hash every published source. Hash the exact
+    # bytes already in memory instead of reopening each file during render.
+    # A warm build still takes the cheap stamp-only path for stable files.
+    cold_cache = ctx.options.cache && !ctx.options.serve_mode && !@cache.try(&.empty_rebuild_reason).nil?
     if parallel
-      parse_content_parallel(pages)
+      parse_content_parallel(pages, cold_cache)
     else
-      parse_content_sequential(pages)
+      parse_content_sequential(pages, cold_cache)
     end
 
     # Apply section [cascade] defaults to descendants before draft/expiry
@@ -1026,7 +1030,8 @@ module Hwaro::Core::Build::Phases::ParseContent
   end
 
   # Parse a single page: read file, parse frontmatter, assign properties
-  private def parse_single_page(page : Models::Page, keys = front_matter_keys)
+  private def parse_single_page(page : Models::Page, keys = front_matter_keys, *, cold_cache : Bool = false)
+    page.cold_source_digest = nil
     source_path = File.join("content", page.path)
     if synthesis = page.synthesis
       # A `[[content.generate]]` page has no disk file: its source document
@@ -1060,6 +1065,7 @@ module Hwaro::Core::Build::Phases::ParseContent
       # Must equal Cache#compute_file_hash of the same bytes.
       digest = Digest::MD5.hexdigest(raw_content) if linked || !Cache.stable_mtime?(mtime_ms, now_ms)
       page.source_read = {mtime_ms, info.size.to_i64, digest}
+      page.cold_source_digest = Digest::MD5.hexdigest(raw_content) if cold_cache && !digest
     end
     data = Processor::Markdown.parse(raw_content, source_path, keys[0], keys[1])
 
@@ -1204,10 +1210,10 @@ module Hwaro::Core::Build::Phases::ParseContent
     page.date = info.first_commit if git_config.use_date && page.date.nil?
   end
 
-  private def parse_content_sequential(pages : Array(Models::Page))
+  private def parse_content_sequential(pages : Array(Models::Page), cold_cache : Bool = false)
     keys = front_matter_keys
     pages.each do |page|
-      parse_single_page(page, keys)
+      parse_single_page(page, keys, cold_cache: cold_cache)
     rescue ex : Hwaro::HwaroError
       # Classified frontmatter errors (HWARO_E_CONTENT) must abort the
       # build so scripts and CI see a stable exit code, rather than
@@ -1224,7 +1230,7 @@ module Hwaro::Core::Build::Phases::ParseContent
   # File.read yields the fiber, allowing other fibers to proceed with
   # their I/O — this overlaps disk reads and significantly reduces
   # wall-clock time for large numbers of content files.
-  private def parse_content_parallel(pages : Array(Models::Page))
+  private def parse_content_parallel(pages : Array(Models::Page), cold_cache : Bool = false)
     config = ParallelConfig.new(enabled: true)
     worker_count = config.calculate_workers(pages.size)
 
@@ -1236,7 +1242,7 @@ module Hwaro::Core::Build::Phases::ParseContent
 
     keys = front_matter_keys
     ParallelHelper.each_indexed(pages, worker_count) do |page, _worker_id, idx|
-      parse_single_page(page, keys)
+      parse_single_page(page, keys, cold_cache: cold_cache)
     rescue ex : Hwaro::HwaroError
       # The failing page that comes first in content order, not the first to
       # finish: with several broken files the one reported (and its exit

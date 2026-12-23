@@ -1,5 +1,14 @@
 require "../../../spec_helper"
 
+private class SourceReadCountingCache < Hwaro::Core::Build::Cache
+  getter hash_reads = 0
+
+  def compute_file_hash(file_path : String) : String
+    @hash_reads += 1
+    super
+  end
+end
+
 describe Hwaro::Core::Build::Cache do
   # ===========================================================================
   # Initialization
@@ -297,6 +306,45 @@ describe Hwaro::Core::Build::Cache do
         File.write(test_file, "three")
         File.touch(test_file, old)
         cache.changed?(test_file).should be_true
+      end
+    end
+
+    it "reuses a cold digest without reopening the source or losing stable warm hits" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "post.md")
+        body = "---\ntitle: 글\n---\nBody"
+        File.write(path, body)
+        File.touch(path, Time.utc - 1.hour)
+        info = File.info(path)
+        stamp = {info.modification_time.to_unix_ms, info.size.to_i64, nil.as(String?)}
+        file = File.join(dir, "cache.json")
+        cache = SourceReadCountingCache.new(cache_path: file)
+        cache.update(path, source_read: stamp, cold_source_digest: Digest::MD5.hexdigest(body))
+        cache.save
+        cache.hash_reads.should eq(0)
+
+        warm = SourceReadCountingCache.new(cache_path: file)
+        warm.changed?(path).should be_false
+        warm.hash_reads.should eq(0)
+        # An identical touch checks the stored digest before trusting the new stamp.
+        File.touch(path, info.modification_time + 10.seconds)
+        warm.changed?(path).should be_false
+        warm.hash_reads.should eq(1)
+      end
+    end
+
+    it "does not trust a cold digest when the source moved after parsing" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "post.md")
+        File.write(path, "one")
+        File.touch(path, Time.utc - 1.hour)
+        old = File.info(path).modification_time
+        stamp = {old.to_unix_ms, 3_i64, nil.as(String?)}
+        File.write(path, "two")
+        File.touch(path, old + 10.seconds)
+        cache = Hwaro::Core::Build::Cache.new(cache_path: File.join(dir, "cache.json"))
+        cache.update(path, source_read: stamp, cold_source_digest: Digest::MD5.hexdigest("one"))
+        cache.changed?(path).should be_true
       end
     end
 
