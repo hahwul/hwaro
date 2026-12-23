@@ -75,6 +75,10 @@ module Hwaro
       # only ever appears there is still in use.
       DATA_SCAN_EXTENSIONS = %w[yml yaml json toml csv]
 
+      # Whether a source could not be read. Assets only it uses look unused,
+      # so nothing may be deleted on the strength of this scan.
+      getter? incomplete : Bool = false
+
       @content_dir : String
       @static_dir : String
       @templates_dir : String
@@ -352,9 +356,11 @@ module Hwaro
         # rather than later inside a regex over the whole corpus.
         return text if text.valid_encoding?
         Logger.warn "Skipping #{file}: not valid UTF-8"
+        @incomplete = true
         nil
       rescue ex : IO::Error | ArgumentError
         Logger.warn "Skipping #{file}: #{ex.message}"
+        @incomplete = true
         nil
       end
 

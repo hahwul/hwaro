@@ -38,6 +38,24 @@ describe Hwaro::CLI::Commands::Tool::UnusedAssetsCommand do
       end
     end
 
+    # The page it could not read may be the one that uses the image.
+    it "deletes nothing when a source could not be read" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          Dir.mkdir("static")
+          Dir.mkdir("content")
+          File.write("static/a.png", "x")
+          File.write("content/p.md", Bytes[0x21, 0x5b, 0x5d, 0x28, 0x2f, 0x61, 0x2e, 0x70, 0x6e, 0x67, 0x29, 0xff])
+          err = expect_raises(Hwaro::HwaroError, "Refusing to delete") do
+            with_captured_log { Hwaro::CLI::Commands::Tool::UnusedAssetsCommand.new.run(["--delete", "--force"]) }
+          end
+          err.code.should eq(Hwaro::Errors::HWARO_E_IO)
+          File.exists?("static/a.png").should be_true
+          with_captured_log { Hwaro::CLI::Commands::Tool::UnusedAssetsCommand.new.run([] of String) }
+        end
+      end
+    end
+
     it "fails for an explicit --static-dir that does not exist" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do
