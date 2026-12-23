@@ -354,6 +354,8 @@ module Hwaro
       def social_image : String?
         img = @image
         return img unless img
+        # `Path` raises on a NUL, which one front matter escape can hold.
+        return img if img.includes?('\0')
         return img if img.starts_with?('/') || img.matches?(/\A[a-zA-Z][a-zA-Z0-9+.\-]*:/)
         own = Path.posix(Path.posix(@path).dirname, img).normalize.to_s
         return img unless @assets.includes?(own)
