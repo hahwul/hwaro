@@ -61,6 +61,15 @@ describe "resource limits on untrusted input" do
       result[1].map(&.id).should eq(["x", "y"])
     end
 
+    it "searches for the end of code spans and tags that never close once" do
+      {"\\``", "``\\`", "<?", "<![CDATA[", "<!A x", "[a](`"}.each do |open|
+        within(2.seconds) { html("x " + open * 20_000) }.should start_with("<p>x ")
+      end
+      html("`` a ` b `` ` c").should eq("<p><code>a ` b</code> ` c</p>\n")
+      html("\\`` a ` b").should eq("<p>`<code>a</code> b</p>\n")
+      html("x <?a\nb?> <?c?> <?d <![CDATA[e]]> <![CDATA[f").should eq("<p>x &lt;?a\nb?&gt; <?c?> &lt;?d <![CDATA[e]]> &lt;![CDATA[f</p>\n")
+    end
+
     it "matches smart quotes across thousands of open delimiters" do
       within(2.seconds) { html(%(">**a +) * 14_000, smart: true) }.should contain("**a +")
       within(2.seconds) { html(%('a" *b) * 14_000, smart: true) }.should contain("*b")
@@ -191,6 +200,30 @@ describe "resource limits on untrusted input" do
           log = with_captured_log { ResourceLimitsOG.load_fonts(path).should_not be_nil }
           log.should contain("Using bundled fonts")
         end
+      end
+    end
+
+    it "gives up on kerning tables that repeat one table" do
+      font = ResourceLimitsOG::BUNDLED_FONT_BOLD.to_slice
+      count = 32_000_u16
+      gpos = IO::Memory.new
+      {1_u16, 0_u16, 0_u16, 0_u16, 10_u16, count}.each { |v| gpos.write_bytes(v, IO::ByteFormat::BigEndian) }
+      count.times { gpos.write_bytes(2_u16 + 2_u16 * count, IO::ByteFormat::BigEndian) }
+      {2_u16, 0_u16, count}.each { |v| gpos.write_bytes(v, IO::ByteFormat::BigEndian) }
+      count.times { gpos.write_bytes(6_u16 + 2_u16 * count, IO::ByteFormat::BigEndian) }
+      {1_u16, 4_u16, 1_u16, 0xffff_u16}.each { |v| gpos.write_bytes(v, IO::ByteFormat::BigEndian) }
+      gpos.write Bytes.new(131_070, 0xff_u8)
+      data = Bytes.new(font.size + gpos.size)
+      font.copy_to(data)
+      gpos.to_slice.copy_to(data + font.size)
+      entry = 12 + 16 * (0...(font[4].to_i * 256 + font[5])).find! { |i| String.new(font[12 + 16 * i, 4]) == "GPOS" }
+      IO::ByteFormat::BigEndian.encode(font.size.to_u32, data[entry + 8, 4])
+      IO::ByteFormat::BigEndian.encode(gpos.size.to_u32, data[entry + 12, 4])
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "f.ttf")
+        File.write(path, data)
+        context = ResourceLimitsOG.load_fonts(path).not_nil!
+        within(5.seconds) { ResourceLimitsOG.chain_measure(context.display, 60_f32, "Hello") }.should be > 100
       end
     end
 

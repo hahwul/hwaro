@@ -2532,6 +2532,7 @@ static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo *info, in
       stbtt_uint16 lookupType = ttUSHORT(lookupTable);
       stbtt_uint16 subTableCount = ttUSHORT(lookupTable + 4);
       stbtt_uint8 *subTableOffsets = lookupTable + 6;
+      HWARO_TT_WORK(64); // hwaro: tables can share one place in the file
       if (lookupType != 2) // Pair Adjustment Positioning Subtable
          continue;
 
@@ -2541,6 +2542,7 @@ static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo *info, in
          stbtt_uint16 posFormat = ttUSHORT(table);
          stbtt_uint16 coverageOffset = ttUSHORT(table + 2);
          stbtt_int32 coverageIndex = stbtt__GetCoverageIndex(table + coverageOffset, glyph1);
+         HWARO_TT_WORK(64); // hwaro
          if (coverageIndex == -1) continue;
 
          switch (posFormat) {
@@ -3436,6 +3438,7 @@ static void stbtt__sort_edges_quicksort(stbtt__edge *p, int n)
    while (n > 12) {
       stbtt__edge t;
       int c01,c12,c,m,i,j;
+      HWARO_TT_WORK(n); // hwaro
 
       /* compute median of three */
       m = n >> 1;
