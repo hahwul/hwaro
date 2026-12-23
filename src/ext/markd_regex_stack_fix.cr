@@ -462,12 +462,8 @@ module Markd::Parser
         case @text.byte_at?(pos + 1)
         when '?'.ord
           # Ends on its own line, unlike the others.
-          if pos >= @instruction_line_end
-            @instruction_line_end = @text.byte_index('\n', pos) || @text.bytesize
-            @instruction_end = @text.byte_index("?>", pos + 2) || Int32::MAX
-          elsif pos + 2 > @instruction_end
-            @instruction_end = @text.byte_index("?>", pos + 2) || Int32::MAX
-          end
+          @instruction_line_end = @text.byte_index('\n', pos) || @text.bytesize if pos >= @instruction_line_end
+          @instruction_end = @text.byte_index("?>", pos + 2) || Int32::MAX if pos + 2 > @instruction_end
           @instruction_end < @instruction_line_end
         when '!'.ord
           (@text.byte_at?(pos + 2) == '['.ord ? last_cdata_end : last_tag_end) > pos

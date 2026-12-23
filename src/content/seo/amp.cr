@@ -192,10 +192,10 @@ module Hwaro
         AMP_IFRAME_RE    = /<iframe(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/iframe#{AMP_END_TAG_TAIL}/mi
         AMP_SCRIPT_RE    = /<script(?=[\s\/>])(?![^>]*type=["']application\/ld\+json["'])(?![^>]*src=["']https:\/\/cdn\.ampproject\.org)[^>]*>[\s\S]*?<\/script#{AMP_END_TAG_TAIL}/mi
 
-        AMP_COMMENT_OR_TAG_RE = /<!--[\s\S]*?(?:-->|\z)|<[a-zA-Z][^\s\/<>]*+#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
+        AMP_COMMENT_OR_TAG_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|\z))|<[a-zA-Z][^\s\/<>]*+#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
         # One attribute with the space before it: name in $1, value in $2.
         AMP_ATTRIBUTE_RE   = /[\s\/]*+(=?[^\s\/>=]++)(?:\s*+=\s*+("[^"]*+"|'[^']*+'|[^\s>]*+))?/
-        AMP_INLINE_CODE_RE = /\A\s+(?:style|on\w+)=["']/i
+        AMP_INLINE_CODE_RE = /\A(?:style|on\w+)\z/i
 
         # Drop `style` and event handler attributes, reading each tag one
         # attribute at a time. A match on the whole page also began inside
@@ -205,10 +205,12 @@ module Hwaro
         private def self.strip_inline_code_attributes(html : String) : String
           Processors::MarkdownExtensions.outside_raw_text(html) do |chunk|
             chunk.gsub(AMP_COMMENT_OR_TAG_RE) do |tag|
-              next tag if tag.starts_with?("<!--") || !tag.matches?(/\s(?:style|on\w+)=["']/i)
+              next tag if tag.starts_with?("<!--") || !tag.matches?(/[\s\/"'](?:style|on\w+)\s*+=/i)
               name = tag.match!(/\A<[^\s\/>]+/)[0]
               attrs = tag.byte_slice(name.bytesize, tag.bytesize - name.bytesize - 1)
-              "#{name}#{attrs.gsub(AMP_ATTRIBUTE_RE) { |attr| attr.matches?(AMP_INLINE_CODE_RE) ? "" : attr }}>"
+              attrs = attrs.gsub(AMP_ATTRIBUTE_RE) { |attr| $2? && $1.matches?(AMP_INLINE_CODE_RE) ? "" : attr }
+              # `<p style="x"class="y">` must not become `<pclass="y">`.
+              "#{name}#{" " unless attrs.empty? || attrs[0].in?(' ', '\t', '\n', '\r', '\f', '/')}#{attrs}>"
             end
           end
         end

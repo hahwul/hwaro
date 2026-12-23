@@ -230,6 +230,19 @@ describe "AMP pages" do
       .should contain(%(<p class="a" title="style='z'" data-on="1">style="kept"</p><!-- <p style="c"> --><textarea><p style="e"></textarea>))
   end
 
+  it "strips them after every form of comment and attribute" do
+    {
+      %(<div><!--><p onclick="f()" style="a:b">x</p></div>)        => %(<div><!--><p>x</p></div>),
+      %(<div><!--->a<p onclick="f()">x</p></div>)                  => %(<div><!--->a<p>x</p></div>),
+      %(<div><!-- a --!><p style="a:b">x</p></div>)                => %(<div><!-- a --!><p>x</p></div>),
+      %(<p onclick=f() class=b ONLOAD = "g()">x</p>)               => %(<p class=b>x</p>),
+      %(<p style="a:b"class="a"onclick="f()"title="t">x</p>)       => %(<p class="a"title="t">x</p>),
+      %(<svg/onload="f()"><path d="M0"/></svg><a on="tap:x">y</a>) => %(<svg><path d="M0"/></svg><a on="tap:x">y</a>),
+    }.each do |html, expected|
+      convert.call("<html><head></head><body>#{html}</body></html>").should contain("<body>#{expected}</body>")
+    end
+  end
+
   it "keeps backslashes in the page's CSS" do
     css = %(.q:before{content:"\\201C"} .n:after{content:"\\00a0"} .k{content:"\\k<zz>"})
     amp = convert.call("<html><head><style>#{css}</style></head><body></body></html>")

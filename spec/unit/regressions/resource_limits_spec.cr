@@ -66,7 +66,7 @@ describe "resource limits on untrusted input" do
     end
 
     it "searches for the end of code spans and tags that never close once" do
-      {"\\``", "``\\`", "<?", "<![CDATA[", "<!A x", "[a](`"}.each do |open|
+      {"\\``", "``\\`", "<?", "x <?\n", "<![CDATA[", "<!A x", "[a](`"}.each do |open|
         within(2.seconds) { html("x " + open * 20_000) }.should start_with("<p>x ")
       end
       html("`` a ` b `` ` c").should eq("<p><code>a ` b</code> ` c</p>\n")
@@ -232,6 +232,17 @@ describe "resource limits on untrusted input" do
             data_files: {"b.txt" => "{{ include_md(\"data/c.txt\") }}\n\n" * 30, "c.txt" => "word word\n" * 4_000}) { }
         end
       end
+    end
+  end
+
+  it "counts the lines an include brings in, with what is put in front of them" do
+    source = {"big.c" => "line of code\n" * 100_000, "s.txt" => "x\n" * 30_000}
+    calls = (1..60).join('\n') { |i| "{{ include_code(\"data/big.c\", lines=\"#{i}-#{i + 5}\") }}\n" }
+    build_site(BASIC_CONFIG, {"p.md" => "+++\ntitle = \"p\"\n+++\n#{calls}"}, {"page.html" => "{{ content }}"}, data_files: source) do
+      File.read("public/p/index.html").scan("<pre").size.should eq(60)
+    end
+    expect_raises(Hwaro::HwaroError, "includes bring more than 20 MB into the page") do
+      build_site(BASIC_CONFIG, {"p.md" => "+++\ntitle = \"p\"\n+++\n#{"> " * 500}{{ include_md(\"data/s.txt\") }}\n"}, {"page.html" => "{{ content }}"}, data_files: source) { }
     end
   end
 

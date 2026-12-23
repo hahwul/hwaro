@@ -674,4 +674,24 @@ describe "serve: watch root traversal" do
       end
     end
   end
+
+  it "watches a grammar through a link out of the project, as the build reads it" do
+    posix_only!("symlinks need privileges on Windows")
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "site", "grammars"))
+      File.write(File.join(dir, "zz.xml"), "<lexer/>")
+      Dir.cd(File.join(dir, "site")) do
+        File.write("config.toml", "title = \"t\"\n[highlight]\nenabled = true\nmode = \"server\"\nlexers_dir = \"grammars\"\n")
+        File.symlink("../../zz.xml", "grammars/zz.xml")
+        File.symlink("../../zz.xml", "grammars/other.txt")
+        server = Hwaro::Services::Server.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public")
+        with_captured_log { server.watch_spec_builder.run(options) }
+        server.watch_spec_resolve_roots.should eq(["grammars"])
+        watched = server.watch_spec_scan.keys
+        watched.should contain("grammars/zz.xml")
+        watched.should_not contain("grammars/other.txt")
+      end
+    end
+  end
 end
