@@ -83,6 +83,7 @@ The feature never aborts a build. Each of these produces a single warning and le
 |-----------|--------|
 | No `git` binary on `PATH` | Warning; no git metadata |
 | `content/` is not inside a repository | Warning; no git metadata |
+| `content/` itself holds repository files (`HEAD`, `objects/`, `refs/`) | Warning; no git metadata. Hwaro does not run Git there, because the `config` next to those files could run commands |
 | Shallow clone (`--depth N`) | Warning that `lastmod`/`first_commit` may be wrong for files older than the clone depth; metadata is still used |
 
 Most CI checkouts are shallow by default. Fetch the full history so dates are correct:
