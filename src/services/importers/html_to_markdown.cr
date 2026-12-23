@@ -93,7 +93,16 @@ module Hwaro
         # The plain-text fallback shared by the size cap and the
         # Regex::Error rescue in `convert`: linear tag strip, no Markdown.
         private def self.strip_to_text(html : String) : String
-          html.gsub(/<[^>]*>/, " ").gsub(/[ \t]+/, " ").strip
+          escape_typed_markup(html.gsub(/<[^>]*>/, " ").gsub(/[ \t]+/, " ").strip)
+        end
+
+        # Text that Markdown would read as an HTML tag, or as a link or link
+        # definition: `[click](javascript:…)` in a post is what its author
+        # typed, not a link.
+        private def self.escape_typed_markup(text : String) : String
+          text
+            .gsub(/<(?=[A-Za-z\/!?])/, "&lt;")
+            .gsub(/(?<!\\)((?:\\\\)*)\](?=[(\[:])/) { "#{$1}\\]" }
         end
 
         private def self.convert_via_regexes(html : String) : String
@@ -132,6 +141,9 @@ module Hwaro
           # decode) would otherwise run INSIDE the code sample, converting or
           # stripping the HTML it demonstrates and double-decoding entities.
           code_stash = [] of String
+          # Index of each stashed `<pre>` => its language and code. How it is
+          # written depends on the line it lands in (see `restore_code`).
+          fences = {} of Int32 => {String?, String}
           # Indices of the stash entries that are inline code spans (the rest
           # are fenced blocks), for the table pass's pipe escaping.
           inline_code = Set(Int32).new
@@ -152,8 +164,8 @@ module Hwaro
           result = result.gsub(/<pre([^>]*)>\s*<code([^>]*)>(.{0,#{MAX_CODE_BODY_CHARS}}?)<\/code>\s*<\/pre>/mi) do
             pre_attrs, code_attrs, body = $1, $2, $3
             lang = code_language(code_attrs) || code_language(pre_attrs)
-            code = decode_html_entities(body)
-            code_stash << fence_block(lang, code.strip)
+            fences[code_stash.size] = {lang, decode_html_entities(body).strip}
+            code_stash << ""
             code_placeholder(code_stash.size - 1)
           end
           result = result.gsub(/<pre([^>]*)>(.*?)<\/pre>/mi) do
@@ -164,8 +176,8 @@ module Hwaro
             code_attrs = inner[/\A\s*<code([^>]*)>/mi, 1]?
             body = inner.sub(/\A\s*<code[^>]*>/mi, "").sub(/<\/code>\s*\z/mi, "")
             lang = code_attrs.try { |a| code_language(a) } || code_language(pre_attrs)
-            code = decode_html_entities(body)
-            code_stash << fence_block(lang, code.strip)
+            fences[code_stash.size] = {lang, decode_html_entities(body).strip}
+            code_stash << ""
             code_placeholder(code_stash.size - 1)
           end
 
@@ -314,9 +326,7 @@ module Hwaro
 
           # Restore stashed code (already entity-decoded exactly once) and
           # the excerpt marker.
-          code_stash.each_with_index do |block, i|
-            result = result.sub(code_placeholder(i), block)
-          end
+          result = restore_code(result, code_stash, fences) unless code_stash.empty?
           result = result.gsub(MORE_PLACEHOLDER, "\n\n<!-- more -->\n\n")
 
           # Clean up whitespace
@@ -503,16 +513,71 @@ module Hwaro
           attr_value(attrs, "class").try(&.[/(?<![\w-])lang(?:uage)?-([\w+#.-]+)/i, 1]?)
         end
 
+        # The quote and list markers this converter opens a line with.
+        CONTAINER_PREFIX_RE = /\A[ >]*(?:(?:-|\d{1,9}\.) [ >]*)*/
+
+        # Puts the stashed code back. A fence has to start its line and repeat
+        # the quote or list prefix on every line, or it does not hold the
+        # sample: `Example:<pre>&lt;img onerror=…&gt;</pre>` became a live tag.
+        # A table row or heading is one line, so there it is a code span.
+        private def self.restore_code(text : String, stash : Array(String), fences : Hash(Int32, {String?, String})) : String
+          String.build(text.bytesize) do |io|
+            text.each_line(chomp: false) do |line|
+              unless line.includes?('\0')
+                io << line
+                next
+              end
+              lead = line[CONTAINER_PREFIX_RE]
+              pad = lead.gsub(/[^ >]/, ' ')
+              table = line.byte_slice(lead.bytesize).starts_with?('|')
+              one_line = table || line.byte_slice(lead.bytesize).starts_with?('#')
+              io << lead
+              pos = lead.bytesize
+              fresh = true # only the prefix is on the output line
+              line.scan(CODE_PLACEHOLDER_RE) do |m|
+                before = line.byte_slice(pos, m.byte_begin - pos)
+                pos = m.byte_end
+                fence = m[1].to_i?.try { |index| fences[index]? }
+                if fence.nil? || one_line
+                  io << before
+                  if fence.nil?
+                    io << (m[1].to_i?.try { |index| stash[index]? } || m[0])
+                  elsif !fence[1].empty?
+                    span = code_span(fence[1])
+                    io << (table ? span.gsub("|", "\\|") : span)
+                  end
+                  fresh = false
+                  next
+                end
+                io << before.rstrip << '\n' << pad unless fresh && before.blank?
+                write_fence(io, *fence, pad)
+                if line.byte_slice(pos).blank?
+                  io << '\n' if pad.empty?
+                  pos = line.bytesize
+                else
+                  io << pad.rstrip << '\n' << pad
+                end
+                fresh = true
+              end
+              io << line.byte_slice(pos)
+            end
+          end
+        end
+
         # A fence one backtick longer than any run inside the code (at least
         # three): a sample showing a ``` line closed a plain ``` fence early.
-        private def self.fence_block(lang : String?, code : String) : String
+        private def self.write_fence(io : IO, lang : String?, code : String, pad : String) : Nil
           fence = "`" * Math.max(3, longest_backtick_run(code) + 1)
-          "#{fence}#{lang}\n#{code}\n#{fence}\n\n"
+          io << fence << lang << '\n'
+          code.each_line { |line| io << (line.empty? ? pad.rstrip : pad) << line << '\n' }
+          io << pad << fence << '\n'
         end
 
         # Delimited by more backticks than the code holds, padded when it
         # starts or ends with one (CommonMark strips one space each side).
+        # One line: a blank line in it would end the paragraph and the span.
         private def self.code_span(code : String) : String
+          code = code.tr("\n", " ")
           ticks = "`" * (longest_backtick_run(code) + 1)
           pad = code.starts_with?('`') || code.ends_with?('`') ? " " : ""
           "#{ticks}#{pad}#{code}#{pad}#{ticks}"
@@ -567,10 +632,13 @@ module Hwaro
         # entities this decoder doesn't know stay encoded; Markdown decodes
         # those itself.
         private def self.decode_prose_entities(text : String) : String
-          decode_html_entities(text.gsub(/#{AMP_ENTITY}(?=#?[A-Za-z0-9]+;)/i, AMP_PLACEHOLDER))
-            .gsub(/<(?=[A-Za-z\/!?])/, "&lt;")
-            .gsub(AMP_PLACEHOLDER, "&amp;")
+          decoded = decode_html_entities(text.gsub(/#{AMP_ENTITY}(?=#?[A-Za-z0-9]+;)/i, AMP_PLACEHOLDER))
+          escape_typed_markup(decoded).gsub(LINK_CLOSE, "]").gsub(AMP_PLACEHOLDER, "&amp;")
         end
+
+        # The `]` of a link or image this converter wrote, until the prose
+        # around it has been escaped.
+        LINK_CLOSE = "\u0000hwaro-link\u0000"
 
         AMP_PLACEHOLDER = "\u0000hwaro-amp\u0000"
 
@@ -617,7 +685,7 @@ module Hwaro
           return text unless Hwaro::Content::Processors::InlineMarkdown.safe_url?(fully_decoded(url))
           label = escape_link_label(text)
           dest = markdown_destination(url)
-          image ? "![#{label}](#{dest})" : "[#{label}](#{dest})"
+          "#{'!' if image}[#{label}#{LINK_CLOSE}(#{dest})"
         end
 
         private def self.fully_decoded(text : String) : String
