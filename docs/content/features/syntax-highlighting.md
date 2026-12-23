@@ -206,7 +206,7 @@ def main():
 | `linenos` | `true` / `false` | Show a line-number gutter. Overrides the `[highlight] line_numbers` default for this block. |
 | `hl_lines` | e.g. `"2-4 7"` | Highlight these lines. Space/comma-separated line numbers and/or ranges. Always the block's own **physical** 1-based lines, never shifted by `linenostart`. |
 | `linenostart` | e.g. `5` | First displayed line number (default `1`). Only affects the numbers shown; it does not change which physical lines `hl_lines` highlights. |
-| `hide_lines` | e.g. `"1 9-12"` | Omit these lines from the rendered output (server mode only, see below). Same syntax and physical-line semantics as `hl_lines`. |
+| `hide_lines` | e.g. `"1 9-12"` | Omit these lines from the rendered output (server mode only, see below). Same syntax and physical-line semantics as `hl_lines`. Ignored on `mermaid` fences. The page's Markdown source outputs still hold them. |
 | `copy` | `true` / `false` | Show a copy-to-clipboard button on this block. Overrides the `[highlight] copy` default. Ignored on `mermaid` fences. |
 | `name` | e.g. `"main.cr"` | Filename/title label rendered above the block (`title=` is accepted as an alias). Ignored on `mermaid` fences. |
 

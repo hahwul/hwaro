@@ -336,11 +336,14 @@ module Hwaro
               dir = File.dirname(dir)
             end
 
+            # The build withholds every file of a bundle or section whose
+            # index page it does not publish.
+            next if owner && !@exported_index_dirs.includes?(owner)
+
             ext = File.extname(src).downcase
             standalone = (rules.enabled? && rules.publish?(relative)) ||
                          ((ext == ".json" || ext == ".xml") && !rules.denied?(relative))
-            bundled = !owner.nil? && @exported_index_dirs.includes?(owner) &&
-                      (!rules.enabled? || rules.publish?(relative))
+            bundled = !owner.nil? && (!rules.enabled? || rules.publish?(relative))
             yield src, relative, owner if standalone || bundled
           end
         end

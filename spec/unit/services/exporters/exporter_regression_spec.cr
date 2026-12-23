@@ -646,6 +646,11 @@ describe "Export: published content assets" do
         File.write(File.join(content_dir, "about", "index.md"), "+++\ntitle = \"About\"\n+++\n")
         File.write(File.join(content_dir, "about", "img", "me.png"), "PNG")
         File.write(File.join(content_dir, "about", "skip.txt"), "filtered by [content.files]")
+        # The build withholds a draft's files, raw JSON and matches included.
+        File.write(File.join(content_dir, "drafty", "index.md"), "+++\ntitle = \"Drafty\"\ndraft = true\n+++\n")
+        File.write(File.join(content_dir, "drafty", "plan.png"), "PNG")
+        File.write(File.join(content_dir, "drafty", "plan.json"), "{}")
+        File.write(File.join(content_dir, "sec", "data.json"), "{}")
 
         options = Hwaro::Config::Options::ExportOptions.new(target_type: target, content_dir: content_dir, output_dir: output_dir)
         exporter = target == "hugo" ? Hwaro::Services::Exporters::HugoExporter.new : Hwaro::Services::Exporters::JekyllExporter.new
@@ -657,6 +662,8 @@ describe "Export: published content assets" do
         File.read(File.join(root, "sec", "a.png")).should eq("PNG")
         File.exists?(File.join(root, "root.png")).should be_true
         File.exists?(File.join(root, "about", "img", "me.png")).should be_true
+        File.exists?(File.join(root, "sec", "data.json")).should be_true
+        File.exists?(File.join(root, "drafty")).should be_false
         File.exists?(File.join(root, "notes.txt")).should be_false
         File.exists?(File.join(root, "about", "skip.txt")).should be_false
       end

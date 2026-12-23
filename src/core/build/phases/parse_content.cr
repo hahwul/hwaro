@@ -1010,7 +1010,7 @@ module Hwaro::Core::Build::Phases::ParseContent
   # prev/next).
   private TERM_PAGE_IGNORED_KEYS = Set{
     "in_sitemap", "in_search_index", "paginate", "paginate_by", "paginate_path",
-    "pagination_enabled", "generate_feeds", "redirect_to",
+    "pagination_enabled", "generate_feeds", "redirect_to", "render",
   }
 
   # Template lookups are keyed by extension-stripped names ("section", not

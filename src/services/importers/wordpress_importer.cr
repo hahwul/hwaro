@@ -200,6 +200,7 @@ module Hwaro
           link = ""
           modified = ""
           thumbnail_id = ""
+          password = ""
           tags = [] of String
           categories = [] of String
 
@@ -227,6 +228,8 @@ module Hwaro
               pub_date = child.content.strip
             when "status"
               status = child.content.strip
+            when "post_password"
+              password = child.content.strip
             when "post_type"
               post_type = child.content.strip
             when "post_name"
@@ -265,8 +268,10 @@ module Hwaro
 
           # Anything not published — draft, private, pending, future — must
           # not silently become public content on the next build. An "All
-          # content" WXR export includes all of these.
-          is_draft = status != "publish"
+          # content" WXR export includes all of these. A password-protected
+          # post has the status `publish`, and a static page cannot ask for
+          # the password.
+          is_draft = status != "publish" || !password.empty?
           if is_draft && !include_drafts
             return :skipped
           end
