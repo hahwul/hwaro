@@ -1192,7 +1192,7 @@ module Hwaro
           # renders as an empty body with no backlinks.
           if ctx.options.streaming? && !ctx.options.serve_mode
             ctx.all_pages.each(&.raw_content=(""))
-            GC.collect
+            collect_streaming_garbage(force: !ctx.options.memory_limit.nil?)
           end
 
           # Phase: Write
