@@ -225,6 +225,8 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   private def claim_output_dirs(dirs : Hash(String, {String, String, Bool}), file : String, owner : String) : Nil
+    # Nothing is written to a path this long, and it has thousands of parents.
+    return if file.bytesize > Utils::FileSafe::MAX_PATH_BYTES
     dir = File.dirname(file)
     alias_claim = !@page_output_files.has_key?(file)
     until dir == "."

@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "../../support/sass_helper"
+require "../../support/build_helper"
 
 # Small inputs that took minutes, gigabytes or the whole process. Each time
 # limit is far above what the fixed code needs and far below what it took.
@@ -124,6 +125,30 @@ describe "resource limits on untrusted input" do
         within(2.seconds) { Hwaro::Content::Processors::Xml.minify("<r>" + open * 50_000) }.should start_with("<r>")
       end
       Hwaro::Content::Processors::Xml.minify("<?a b?>\n<r>\n  <c/>\n  <d>e</d>\n</r>").should eq("<?a b?><r><c/><d>e</d></r>")
+    end
+  end
+
+  describe "paths and includes" do
+    it "does not list the parents of a path no system can hold" do
+      deep = "a/" * 20_000
+      {"path = \"#{deep}\"", "aliases = [\"/#{deep}\"]"}.each do |line|
+        before = GC.stats.total_bytes
+        expect_raises(Hwaro::HwaroError, "Unable to create directory") do
+          build_site(BASIC_CONFIG, {"p.md" => "+++\ntitle = \"p\"\n#{line}\n+++\nx\n"}, {"page.html" => "{{ content }}"}) { }
+        end
+        (GC.stats.total_bytes - before).should be < 100_000_000
+      end
+    end
+
+    it "stops includes that multiply a small file" do
+      {"include_md" => "data/b.txt", "include_code" => "data/c.txt"}.each do |call, file|
+        expect_raises(Hwaro::HwaroError, "includes bring more than 20 MB into the page") do
+          build_site(BASIC_CONFIG,
+            {"p.md" => "+++\ntitle = \"p\"\n+++\n" + "{{ #{call}(\"#{file}\") }}\n\n" * (call == "include_md" ? 30 : 600)},
+            {"page.html" => "{{ content }}"},
+            data_files: {"b.txt" => "{{ include_md(\"data/c.txt\") }}\n\n" * 30, "c.txt" => "word word\n" * 4_000}) { }
+        end
+      end
     end
   end
 

@@ -19,6 +19,7 @@ class Fiber
   # Splices the page expansion running on this fiber has made; see
   # `Includes::MAX_SPLICES` and `Phases::ParseContent#expand_includes`.
   property hwaro_include_splices : Int32 = 0
+  property hwaro_include_bytes : Int64 = 0_i64
 end
 
 module Hwaro
@@ -52,6 +53,9 @@ module Hwaro
         # eight deep, is 10^8 splices from nine tiny files — a build that
         # never finishes. Far above what any real page includes.
         MAX_SPLICES = 10_000
+        # Bytes one page may bring in that way: 2,500 copies of a 42 KB file
+        # made a 135 MB page and took over a gigabyte.
+        MAX_SPLICE_BYTES = 20_000_000
 
         # `#region name` / `#endregion name` after any comment leader (`//`,
         # `#`, `--`, `<!--`, `/*`, `;`). A name is a word run that may hold

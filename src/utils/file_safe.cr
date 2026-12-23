@@ -18,6 +18,9 @@ require "./path_utils"
 module Hwaro
   module Utils
     module FileSafe
+      # Longer than any system takes a path (see `mkdir_p`).
+      MAX_PATH_BYTES = {{ flag?(:win32) ? 32_767 : 4096 }}
+
       # Equivalent to `FileUtils.mkdir_p` but tolerates concurrent creation
       # of any path component. Safe to call from MT workers without an
       # external mutex.
@@ -58,6 +61,9 @@ module Hwaro
           end
         end
         return if Dir.exists?(path)
+        # Longer than any system takes: let `mkdir` say so. Listing the
+        # parents of a 40,000-segment `path` from front matter took gigabytes.
+        return mkdir_tolerant(path, mode) if path.to_s.bytesize > MAX_PATH_BYTES
 
         missing = [] of Path
         current = path

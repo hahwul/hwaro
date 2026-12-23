@@ -606,6 +606,7 @@ module Hwaro::Core::Build::Phases::ParseContent
       # fiber because the recursion threads no other state, and one page is
       # expanded on one fiber without yielding to another page's expansion.
       Fiber.current.hwaro_include_splices = 0
+      Fiber.current.hwaro_include_bytes = 0_i64
     end
     math = transclude && site.config.markdown.math
     map_shortcode_chunks(content) do |chunk|
@@ -760,11 +761,18 @@ module Hwaro::Core::Build::Phases::ParseContent
   # be a serve rebuild loop.
   private def read_include(relative : String) : String
     raw = Content::Processors::Includes.read(relative, include_output_dir)
+    count_include_bytes(relative, raw.bytesize)
     record_include_source(relative, Digest::MD5.hexdigest(raw))
     Content::Processors::Includes.clean(raw)
   rescue ex : Content::Processors::Includes::MissingFile
     record_include_source(relative)
     raise ex
+  end
+
+  private def count_include_bytes(relative : String, size : Int32) : Nil
+    limit = Content::Processors::Includes::MAX_SPLICE_BYTES
+    return if (Fiber.current.hwaro_include_bytes += size) <= limit
+    raise Content::Processors::Includes::Error.new("includes bring more than #{limit // 1_000_000} MB into the page at #{relative}")
   end
 
   private def check_include_chain(relative : String, chain : Array(String)) : Nil
@@ -806,6 +814,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     end
     begin
       check_include_chain(key, chain)
+      count_include_bytes(key, body.bytesize)
     rescue ex : Content::Processors::Includes::Error
       raise Content::Processors::Includes::IncludeError.new("![[#{inner}]] in #{chain.last}: #{ex.message}")
     end
