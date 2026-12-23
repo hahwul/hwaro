@@ -17,8 +17,8 @@ and AI agents that want clean output.
 |----------------|-------------|
 | `-q`, `--quiet` | Suppress informational output and the startup banner. Warnings and errors still appear on stderr. The result a command exists to print (`--help`, listings such as `tool list` / `tool stats` / `tool unused-assets` / `tool urls` / `--list-*`, the version, completion scripts) is still printed on stdout. |
 | `NO_COLOR` (env) | When set to any non-empty value, suppresses ANSI color codes from every command's output. Follows the [no-color.org](https://no-color.org) cross-tool convention. |
-| `GC_MARKERS` (env) | GC marker-thread count. For `hwaro build` only, Hwaro defaults this to `1` (measured 3-5x faster on allocation-heavy sites); export it to override. Other commands keep the garbage collector's stock behavior. |
-| `GC_INITIAL_HEAP_SIZE` (env) | Initial GC heap size. For `hwaro build` only, Hwaro defaults this to `256M` to avoid repeated grow-collect cycles; export it to override. Skipped automatically when `--memory-limit` / `HWARO_MEMORYLIMIT` is set. |
+| `GC_MARKERS` (env) | GC marker-thread count. For `hwaro build` only, Hwaro defaults this to `1`. Export it to override. Other commands keep the garbage collector's stock behavior. |
+| `GC_INITIAL_HEAP_SIZE` (env) | Initial GC heap size. For `hwaro build` only, Hwaro defaults this to `48M` and lets the heap grow as needed. Export it to override. Hwaro skips this default when `--memory-limit` / `HWARO_MEMORYLIMIT` is set. |
 
 Colors are also disabled automatically when stdout is not a TTY (for
 example when piping to `cat`, redirecting to a file, or running inside
@@ -400,7 +400,7 @@ A homepage that lists every page does not count against this. The estimate is th
 hwaro build --jobs 4   # override the automatic count
 ```
 
-Leave it unset unless you are benchmarking; the automatic count is within a few percent of the best fixed value on every corpus we measure. `--jobs` has no effect together with `--no-parallel`.
+When Hwaro builds into a fresh output tree, automatic mode lets up to two workers create page directories and write their main files at once. Other workers can keep rendering templates. An explicit `--jobs N` skips this separate write limit. `--jobs` has no effect together with `--no-parallel`.
 
 **About `-i, --input`:**
 

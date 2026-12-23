@@ -59,6 +59,9 @@ module Hwaro::Core::Build::Phases::Render
   private RENDER_FANOUT_LIMITED   = 100 # >= this many items/page -> 2 workers
   private RENDER_WORKERS_AUTO_CAP =   4 # ceiling for low-fan-out sites
   private RENDER_WORKERS_UNKNOWN  =   2 # templates unanalyzable -> hedge
+  # Concurrent mkdir + publish operations on a fresh tree. More writers
+  # contend on shared parent directories even when the page paths differ.
+  private FRESH_PAGE_WRITERS = 2
   # Below this share of analyzed pages the mean is not representative of the
   # render, so the hedge is used instead of a fan-out that ignored most pages.
   private RENDER_FANOUT_MIN_KNOWN_RATIO = 0.5
