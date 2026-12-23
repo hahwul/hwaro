@@ -81,8 +81,13 @@ describe Hwaro::Utils::SourceRoot do
       Hwaro::Utils::SourceRoot.leads_out?(outside).should be_false
       Hwaro::Utils::SourceRoot.leads_out?("missing").should be_false
       Hwaro::Utils::SourceRoot.leads_out?("content/").should be_true
+      Hwaro::Utils::SourceRoot.leads_out?("content/new/dir").should be_true
+      Hwaro::Utils::SourceRoot.leads_out?("static/new/dir").should be_false
       Hwaro::Utils::SourceRoot.leads_out?(File.expand_path("content")).should be_true
-      Dir.cd("templates") { Hwaro::Utils::SourceRoot.leads_out?("../content").should be_true }
+      Dir.cd("templates") do
+        Hwaro::Utils::SourceRoot.leads_out?("../content").should be_true
+        {"..", "../", "../..", "../static/.."}.each { |dir| Hwaro::Utils::SourceRoot.leads_out?(dir).should be_false }
+      end
     end
   end
 end

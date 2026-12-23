@@ -14,11 +14,12 @@ module Hwaro
       PUBLISHED = {"content", "static"}
 
       # True when `dir` is reached through a link that leaves the project (or
-      # enters `.git/`, `.hwaro/`). False for a directory that does not exist:
-      # a command reports that in its own words.
+      # enters `.git/`, `.hwaro/`). A directory that does not exist yet is
+      # judged by where it would be created.
       def leads_out?(dir : String) : Bool
-        real = File.realpath(dir)
-        !PathUtils.publishable_project_path?(real, File.realpath(anchor(dir)))
+        return false unless base = anchor(dir)
+        real = File.exists?(dir) ? File.realpath(dir) : PathUtils.resolved_real_path(dir)
+        !PathUtils.publishable_project_path?(real, PathUtils.resolved_real_path(base))
       rescue File::Error
         false
       end
@@ -43,10 +44,11 @@ module Hwaro
 
       # What `dir` has to stay inside. A path that starts elsewhere (`-c
       # ../site/content`) names its own place, so only its last step is
-      # checked: against the directory that holds it.
-      private def anchor(dir : String) : String
-        return File.dirname(PathUtils.chomp_separator(dir)) if PathUtils.absolute?(dir) || PathUtils.escapes_parent?(dir)
-        Dir.current
+      # checked: against the directory that holds it. `..` is no link.
+      private def anchor(dir : String) : String?
+        return Dir.current unless PathUtils.absolute?(dir) || PathUtils.escapes_parent?(dir)
+        dir = PathUtils.chomp_separator(dir)
+        File.dirname(dir) unless File.basename(dir).in?(".", "..")
       end
     end
   end
