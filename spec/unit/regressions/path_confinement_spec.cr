@@ -558,9 +558,11 @@ describe "Path confinement" do
           ".git/config"       => secret,
           ".hwaro/x"          => secret,
           "shared/ok.txt"     => "fine",
+          "shared/.env.local" => secret,
+          "shared/.hwaro/x"   => secret,
           "public/index.html" => "page",
         })
-        {"env.txt" => "../.env", "git.txt" => "../.git/config", "gitdir" => "../.git", "hwaro.txt" => "../.hwaro/x", "ok.txt" => "../shared/ok.txt"}.each do |name, target|
+        {"env.txt" => "../.env", "git.txt" => "../.git/config", "gitdir" => "../.git", "hwaro.txt" => "../.hwaro/x", "ok.txt" => "../shared/ok.txt", "dir" => "../shared"}.each do |name, target|
           File.symlink(target, File.join(proj, "public", name))
         end
         dest = File.join(sandbox, "dest")
@@ -573,7 +575,8 @@ describe "Path confinement" do
           options = Hwaro::Config::Options::DeployOptions.new(source_dir: "public", targets: ["local"], force: true)
           with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
         end
-        Dir.children(dest).sort!.should eq(["index.html", "ok.txt"])
+        Dir.children(dest).sort!.should eq(["dir", "index.html", "ok.txt"])
+        Dir.children(File.join(dest, "dir")).should eq(["ok.txt"])
       end
     end
 

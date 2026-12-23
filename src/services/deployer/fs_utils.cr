@@ -112,11 +112,18 @@ module Hwaro
         visited : Set(String),
         follow_symlinks : Bool,
         dot_dirs : Bool,
+        linked : Bool = false,
         &block : String -> Bool
       ) : Bool
         Dir.each_child(dir) do |entry|
           next if entry == ".DS_Store"
           full = File.join(dir, entry)
+          # Below a followed link lies a directory of the project, not one the
+          # build wrote: its dotenv files are the project's own.
+          if linked && Hwaro::Utils::PathUtils.protected_name?(entry)
+            Logger.warn "Skipped protected path below a symlink: #{full}"
+            next
+          end
           # `public/` itself may be a symlink to an external output directory.
           # Follow links that stay within that resolved source root as well as
           # links within the project; reject links that escape both boundaries
@@ -157,7 +164,7 @@ module Hwaro
             end
             next if visited.includes?(real)
             visited << real
-            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, &block)
+            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, linked || File.symlink?(full), &block)
             visited.delete(real)
             return true if matched
           elsif info.file?

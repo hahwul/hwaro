@@ -154,7 +154,8 @@ is replaced with the real thing, and a symlink with no counterpart in the
 source is unlinked. Neither case reads or deletes through the link, so
 content living outside the destination is never touched. Symlinks inside the
 source are followed: a real directory and each alias of it (`latest -> v2`)
-are all deployed. On a case-insensitive destination, a page that was only
+are all deployed, except links that leave the project and anything named
+`.git`, `.hwaro` or `.env*` behind a link. On a case-insensitive destination, a page that was only
 renamed by case (`Docs/Intro.html` to `docs/intro.html`) is updated in place,
 not deleted.
 
