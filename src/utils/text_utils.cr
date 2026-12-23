@@ -945,6 +945,32 @@ module Hwaro
       # so the tag still ends at its `>` exactly as a `[^>]*` scan did.
       HTML_TAG_ATTRS_QUOTED_VALUES = %q((?:[^>=]++|=\s*+"[^"]*+"|=\s*+'[^']*+'|=)*+)
 
+      # `html.scan(heading)`, where `heading` matches `<hN …>…</hN>`, without
+      # reading to the end of the page for every `<h2>` that has no `</h2>`
+      # after it. Group 1 of `open` and `close` is the level.
+      def scan_headings(html : String, heading : Regex, open : Regex, close : Regex, &) : Nil
+        last_close = StaticArray(Int32, 10).new(-1)
+        level = ->(match : Regex::MatchData) { html.byte_at(match.byte_begin(1)).to_i - '0'.ord }
+        html.scan(close) { |match| last_close[level.call(match)] = match.byte_begin }
+        last_tag_end = html.to_slice.rindex('>'.ord.to_u8) || -1
+        # Without it every match checks the whole page's encoding again.
+        options = html.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
+        pos = 0
+        while pos <= last_tag_end && (tag = open.match_at_byte_index(html, pos, options))
+          pos = tag.byte_end
+          next unless last_close[level.call(tag)] >= pos
+          next unless match = heading.match_at_byte_index(html, tag.byte_begin, options)
+          yield match
+          pos = match.byte_end
+        end
+      end
+
+      # Whether one of `ranges` holds `pos`. They must be in order and not
+      # overlap; a linear search per match is quadratic on a long line.
+      def covered?(ranges : Array(Range(Int32, Int32)), pos : Int32) : Bool
+        ranges.bsearch { |range| (range.excludes_end? ? range.end - 1 : range.end) >= pos }.try(&.includes?(pos)) || false
+      end
+
       # One HTML attribute: name in $1 and the double-quoted, single-quoted,
       # or unquoted value in $2, $3, or $4. Scan from the start of the
       # attribute list so quoted values are consumed whole.

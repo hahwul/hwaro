@@ -13,7 +13,8 @@ module Hwaro
         # Obsidian wiki-link pattern: [[Page Name]] or [[Page Name|Display Text]].
         # Inside a table Obsidian requires the alias pipe escaped
         # (`[[Page\|Text]]`); the backslash belongs to the pipe, not the name.
-        WIKILINK_PATTERN = /\[\[([^\]|]+?)\\?(?:\|([^\]]+?))?\]\]/
+        # Bounded, or a row of `[` rescans the line from every bracket.
+        WIKILINK_PATTERN = /\[\[([^\]|]{1,1000}?)\\?(?:\|([^\]]{1,1000}?))?\]\]/
 
         # Spans where `#word`, `[[links]]` and `![[embeds]]` are literal text:
         # HTML tags (an attribute value like `color: #fff` is not a tag) and
@@ -21,11 +22,11 @@ module Hwaro
         # rules so prose like "$5 and #tag later $6" is not swallowed: the
         # opening `$` is followed by a non-space, the closing one preceded by
         # a non-space and not followed by a digit.
-        HTML_SPAN_PATTERN = /<!--.*?-->|<\/?[A-Za-z][^<>\n]*>/
+        HTML_SPAN_PATTERN = /<!--.*?(?:-->|$)|<\/?[A-Za-z][^<>\n]*>/
         MATH_SPAN_PATTERN = /\$\$.+?\$\$|(?<![\\$])\$[^\s$](?:[^$\n]*?[^\s$\\])?\$(?![\d$])/
 
         # Obsidian embed pattern: ![[filename]]
-        EMBED_PATTERN = /!\[\[([^\]]+?)\]\]/
+        EMBED_PATTERN = /!\[\[([^\]]{1,1000}?)\]\]/
 
         # Obsidian tag pattern: #tag (but not inside code blocks, headings,
         # or as a URL fragment like `path/#section`). Requires the `#` to
@@ -346,68 +347,68 @@ module Hwaro
               end
               text = line.chomp
               ranges = in_comment ? [] of Range(Int32, Int32) : inline_code_ranges(text)
-              chars = text.chars
               had_comment = in_comment
               kept = String.build do |buf|
-                i = 0
-                while i < chars.size
-                  if chars[i] == '%' && chars[i + 1]? == '%' && (in_comment || ranges.none?(&.includes?(i)))
-                    in_comment = !in_comment
-                    had_comment = true
-                    i += 2
-                  else
-                    buf << chars[i] unless in_comment
-                    i += 1
-                  end
+                from = 0
+                search = 0
+                while marker = text.byte_index("%%", search)
+                  in_code = !in_comment && Utils::TextUtils.covered?(ranges, marker)
+                  search = marker + (in_code ? 1 : 2)
+                  next if in_code
+                  buf << text.byte_slice(from, marker - from) unless in_comment
+                  in_comment = !in_comment
+                  had_comment = true
+                  from = search
                 end
+                buf << text.byte_slice(from) unless in_comment
               end
               # A line that held nothing but comment disappears entirely.
               next if had_comment && kept.blank?
               # The visible tail of a line that closed a comment is fed now.
               tracker.fence_line?(kept) if started_in_comment
-              io << (had_comment ? kept.rstrip : kept) << line[text.size..]
+              io << (had_comment ? kept.rstrip : kept) << line.byte_slice(text.bytesize)
             end
           end
           in_comment ? body : result
         end
 
+        # Byte ranges, in order.
         private def inline_code_ranges(line : String) : Array(Range(Int32, Int32))
           ranges = [] of Range(Int32, Int32)
+          bytes = line.to_slice
           i = 0
-          len = line.size
-
-          while i < len
-            if line[i] == '`'
-              start_bt_count = 0
-              while i < len && line[i] == '`'
-                start_bt_count += 1
-                i += 1
-              end
-
-              end_idx = line.index("`" * start_bt_count, i)
-              if end_idx
-                start_pos = i - start_bt_count
-                end_pos = end_idx + start_bt_count - 1
-                ranges << (start_pos..end_pos)
-                i = end_idx + start_bt_count
-              end
-            else
+          while start = line.byte_index('`'.ord, i)
+            i = start
+            while bytes[i]? == '`'.ord
               i += 1
             end
+            run = line.byte_slice(start, i - start)
+            next unless close = line.byte_index(run, i)
+            i = close + run.bytesize
+            ranges << (start..(i - 1))
           end
           ranges
         end
 
-        # `inline_code_ranges` plus HTML tag/comment and math spans.
+        # `inline_code_ranges` plus HTML tag/comment and math spans, merged.
         private def protected_ranges(line : String) : Array(Range(Int32, Int32))
           ranges = inline_code_ranges(line)
           if line.includes?('<')
-            line.scan(HTML_SPAN_PATTERN) { |m| ranges << (m.begin(0)..(m.end(0) - 1)) }
+            line.scan(HTML_SPAN_PATTERN) { |m| ranges << (m.byte_begin(0)..(m.byte_end(0) - 1)) }
           end
           if line.includes?('$')
-            line.scan(MATH_SPAN_PATTERN) { |m| ranges << (m.begin(0)..(m.end(0) - 1)) }
+            line.scan(MATH_SPAN_PATTERN) { |m| ranges << (m.byte_begin(0)..(m.byte_end(0) - 1)) }
           end
-          ranges
+          merged = [] of Range(Int32, Int32)
+          ranges.sort_by!(&.begin).each do |range|
+            last = merged.last?
+            if last && range.begin <= last.end
+              merged[-1] = last.begin..{last.end, range.end}.max
+            else
+              merged << range
+            end
+          end
+          merged
         end
 
         private def extract_inline_tags(body : String) : Array(String)
@@ -433,7 +434,7 @@ module Hwaro
             ranges = protected_ranges(line)
 
             line.scan(OBSIDIAN_TAG_PATTERN) do |tag_match|
-              next if ranges.any?(&.includes?(tag_match.begin(0)))
+              next if Utils::TextUtils.covered?(ranges, tag_match.byte_begin(0))
               tag = tag_match[1]
               # Convert nested tags (tag/subtag) to just the leaf
               tags << tag.gsub("/", "-")
@@ -461,7 +462,7 @@ module Hwaro
                 ranges = protected_ranges(line)
 
                 line = line.gsub(EMBED_PATTERN) do |match|
-                  if ranges.any?(&.includes?($~.begin(0)))
+                  if Utils::TextUtils.covered?(ranges, $~.byte_begin(0))
                     match
                   else
                     full_match = $1
@@ -492,7 +493,7 @@ module Hwaro
                 ranges = protected_ranges(line)
 
                 line = line.gsub(WIKILINK_PATTERN) do |match|
-                  if ranges.any?(&.includes?($~.begin(0)))
+                  if Utils::TextUtils.covered?(ranges, $~.byte_begin(0))
                     match
                   else
                     page = $1
@@ -509,7 +510,7 @@ module Hwaro
                 ranges = protected_ranges(line)
 
                 stripped = line.gsub(OBSIDIAN_TAG_PATTERN) do |match|
-                  if ranges.any?(&.includes?($~.begin(0)))
+                  if Utils::TextUtils.covered?(ranges, $~.byte_begin(0))
                     match
                   else
                     ""

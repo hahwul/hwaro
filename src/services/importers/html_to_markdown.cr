@@ -297,9 +297,12 @@ module Hwaro
               lines = [] of String
               lines << "| #{header.join(" | ")} |"
               lines << "| #{(["---"] * width).join(" | ")} |"
+              # A short row is legal Markdown; padding many of them to one
+              # very wide row multiplies the output.
+              pad = rows.sum(0_i64) { |row| (width - row.size).to_i64 } <= 10_000
               rows.each do |row|
-                padded = row + [""] * (width - row.size)
-                lines << "| #{padded.join(" | ")} |"
+                row += [""] * (width - row.size) if pad
+                lines << "| #{row.join(" | ")} |"
               end
               lines.join("\n") + "\n\n"
             end
@@ -620,7 +623,7 @@ module Hwaro
 
         CODE_PLACEHOLDER_RE = /\x{0}hwaro-code-(\d+)\x{0}/
         MORE_PLACEHOLDER    = "\u0000hwaro-more\u0000"
-        MORE_TAG_RE         = /<!--more(?:\s.*?)?-->|<!--\s*more\s*-->/mi
+        MORE_TAG_RE         = /<!--more(?:\s(?:(?!-->|<!--).)*+)?-->|<!--\s*+more\s*-->/mi
 
         # Entity-decode prose for Markdown. Decoding is what makes the output
         # readable, but a decoded `&lt;script&gt;` — text the author wrote to

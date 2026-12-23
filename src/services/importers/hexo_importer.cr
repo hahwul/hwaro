@@ -44,7 +44,7 @@ module Hwaro
 
           warn_unimported_assets(path, ["source"])
 
-          import_each(files, "Hexo", wrapped_note: "contained Hexo tag plugins. Imports kept the raw syntax — each will render as literal text until you hand-convert them.") do |file_info|
+          import_each(files, "Hexo", wrapped_note: "contained Hexo tag plugins. Imports kept the raw syntax — each will render as literal text, or run as a Hwaro shortcode where it is written like one (`{{ name(...) }}`), until you hand-convert them.") do |file_info|
             import_file(file_info, output_dir, options.verbose, options.force)
           end
         end

@@ -145,6 +145,7 @@ module Hwaro
                 Logger.warn "Skipped symlinked directory: #{full_path}"
                 next
               end
+              next if Utils::PathUtils.protected_name?(entry)
               next if skip_dir && skip_dir.call(entry)
               next if output_directory?(full_path)
               walk_files_into(full_path, source_root, files, extensions, skip_dir)
@@ -314,8 +315,9 @@ module Hwaro
           return body if idx >= lines.size
 
           first = lines[idx]
-          if match = first.match(/\A#\s+(.+?)\s*#*\s*\z/)
-            return body if match[1].strip != normalized_title
+          if first.matches?(/\A#\s/)
+            # Not one regex: `\s+(.+?)\s*#*\s*\z` is cubic in a run of spaces.
+            return body if first.lchop('#').strip.rstrip('#').rstrip != normalized_title
             # Drop the H1 line and exactly one trailing blank line if present,
             # so the body doesn't gain a leading blank gap.
             lines.delete_at(idx)

@@ -651,7 +651,7 @@ module Hwaro
           # Offsets moved with the inline rewrites, so re-measure the code.
           code = code_byte_ranges(body)
           body.gsub(REFERENCE_DEF_RE) do |whole, match|
-            next whole if code.any?(&.includes?(match.byte_begin(0)))
+            next whole if Utils::TextUtils.covered?(code, match.byte_begin(0))
             "#{match[1]}#{rewrite_link_destination(match[2])}"
           end
         end
@@ -665,7 +665,7 @@ module Hwaro
             while opening = INLINE_LINK_OPEN_RE.match_at_byte_index(body, search, options)
               start = opening.byte_begin(0)
               search = opening.byte_end(0)
-              next if code.any?(&.includes?(start))
+              next if Utils::TextUtils.covered?(code, start)
 
               finish = if bytes[search] === '<'
                          INLINE_ANGLE_TARGET_RE.match_at_byte_index(body, search, options).try(&.byte_end(0))
@@ -691,9 +691,9 @@ module Hwaro
           return unless body.includes?("<!--")
           code = code_byte_ranges(body)
           pos = 0
-          while match = body.match(Models::Page::MORE_MARKER_REGEX, pos)
-            return match unless code.any?(&.includes?(match.byte_begin(0)))
-            pos = match.end(0)
+          while match = Models::Page::MORE_MARKER_REGEX.match_at_byte_index(body, pos)
+            return match unless Utils::TextUtils.covered?(code, match.byte_begin(0))
+            pos = match.byte_end(0)
           end
         end
 

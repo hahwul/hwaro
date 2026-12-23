@@ -28,8 +28,8 @@ module Hwaro
           end
 
           # `scrub` because the export is third-party bytes: a single invalid
-          # UTF-8 byte made the DOCTYPE guard's regex below raise
-          # ArgumentError, aborting the whole import.
+          # UTF-8 byte makes every regex over an item's text raise
+          # ArgumentError.
           xml_content = File.read(wxr_path).scrub
 
           # Guard against XML entity-expansion / recursive-entity DoS. A
@@ -40,14 +40,13 @@ module Hwaro
           # `collect_items` walk then overflows the stack (a fatal, unrescuable
           # signal). Legitimate WordPress exports never declare custom entities,
           # so refuse any WXR whose DOCTYPE internal subset declares one.
-          if declares_xml_entities?(xml_content)
+          doc = XML.parse(xml_content)
+          if declares_xml_entities?(doc)
             return ImportResult.new(
               success: false,
               message: "WXR file declares XML entities (<!ENTITY> in DOCTYPE), which is unsupported and unsafe. Aborting import."
             )
           end
-
-          doc = XML.parse(xml_content)
 
           items = find_items(doc)
           @attachments = attachment_urls(items)
@@ -119,63 +118,19 @@ module Hwaro
 
         private def collect_items(node : XML::Node, items : Array(XML::Node), depth : Int32 = 0)
           return if depth > MAX_NODE_DEPTH
-          if node.element? && node.name == "item"
-            items << node
-          end
-          node.children.each { |child| collect_items(child, items, depth + 1) }
+          # An item holds no items: reading nested ones again for each level
+          # around them multiplied the work.
+          return items << node if node.element? && node.name == "item"
+          node.children.each { |child| collect_items(child, items, depth + 1) if child.element? }
         end
 
-        # True when the XML declares one or more entities in its DOCTYPE
-        # (`<!DOCTYPE ... [ <!ENTITY ... > ]>`). We extract the full DOCTYPE
-        # declaration, skipping quoted SYSTEM/PUBLIC literals and tracking the
-        # `[ ... ]` internal subset so the terminating `>` is the real one, then
-        # scan only that span for `<!ENTITY`. Scoping to the DOCTYPE span (a)
-        # closes a bypass where a `]` inside a SYSTEM literal would truncate a
-        # naive `[`-to-`]` search, and (b) avoids false positives on `<!ENTITY`
-        # text in a post body, which lives after the DOCTYPE. DOCTYPE sits at
-        # the top of the file, so a bounded window keeps the scan cheap and
-        # linear.
-        private def declares_xml_entities?(xml : String) : Bool
-          start = xml.index(/<!DOCTYPE/i)
-          return false unless start
-
-          # A real DOCTYPE can only live in the prolog, before the root
-          # element. A `<!DOCTYPE` mention inside a post body (a DTD tutorial,
-          # escaped markup) must not seed the scan: its surrounding prose can
-          # hold unbalanced brackets/quotes that would never "close" and get
-          # the whole file refused.
-          if root = xml.index(/<[A-Za-z]/)
-            return false if start > root
+        # Whether the document declares an entity. Asked of the parsed
+        # document: a scan of the text for the DOCTYPE was misled by a comment
+        # before it and never saw one in UTF-16.
+        private def declares_xml_entities?(doc : XML::Node) : Bool
+          doc.children.any? do |node|
+            node.type.dtd_node? && node.children.any?(&.type.entity_decl?)
           end
-
-          window = xml[start, 1 << 16]
-          in_quote : Char? = nil
-          depth = 0
-          closed = false
-          doctype = String.build do |io|
-            window.each_char do |c|
-              io << c
-              if q = in_quote
-                in_quote = nil if c == q
-              elsif c == '"' || c == '\''
-                in_quote = c
-              elsif c == '['
-                depth += 1
-              elsif c == ']'
-                depth -= 1 if depth > 0
-              elsif c == '>' && depth == 0
-                closed = true
-                break
-              end
-            end
-          end
-          # The DOCTYPE never terminated inside the scan window, so an
-          # internal subset longer than the window could smuggle its
-          # `<!ENTITY` declarations past the scan. No legitimate WXR carries
-          # a DOCTYPE anywhere near this size — treat it as if it declared
-          # entities and refuse.
-          return true unless closed
-          doctype.matches?(/<!ENTITY/i)
         end
 
         CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"

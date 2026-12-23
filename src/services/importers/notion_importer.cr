@@ -251,9 +251,10 @@ module Hwaro
           end
         end
 
+        # Byte ranges, in order.
         private def code_spans(line : String) : Array(Range(Int32, Int32))
           spans = [] of Range(Int32, Int32)
-          line.scan(/`+[^`]*`+/) { |m| spans << (m.begin(0)..(m.end(0) - 1)) } if line.includes?('`')
+          line.scan(/`+[^`]*`+/) { |m| spans << (m.byte_begin(0)..(m.byte_end(0) - 1)) } if line.includes?('`')
           spans
         end
 
@@ -265,13 +266,13 @@ module Hwaro
 
           # Convert Notion bookmark embeds to links
           result = line.gsub(/\[bookmark\]\((.+?)\)/) do |match|
-            code.any?(&.includes?($~.begin(0))) ? match : "[#{$1}](#{$1})"
+            Utils::TextUtils.covered?(code, $~.byte_begin(0)) ? match : "[#{$1}](#{$1})"
           end
 
           # Rewrite internal subpage links (relative targets ending in .md containing a 32-hex suffix)
           code = code_spans(result)
-          result.gsub(/\[([^\]]+)\]\(([^)]+)\)/) do |match|
-            next match if code.any?(&.includes?($~.begin(0)))
+          result.gsub(/\[([^\[\]]+)\]\(([^)]+)\)/) do |match|
+            next match if Utils::TextUtils.covered?(code, $~.byte_begin(0))
             text = $1
             target = $2
             if target.ends_with?(".md") && !target.starts_with?("http://") && !target.starts_with?("https://")
