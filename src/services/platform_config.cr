@@ -133,7 +133,7 @@ module Hwaro
         lines << "  # HWARO_VERSION = \"#{Hwaro::VERSION}\""
 
         # Redirects from aliases
-        redirects = collect_aliases
+        redirects = literal_redirects(PATTERN_SYNTAX)
         unless redirects.empty?
           lines << ""
           redirects.each do |from, to|
@@ -195,7 +195,7 @@ module Hwaro
         config_hash = {} of String => JSON::Any
 
         # Redirects from aliases
-        redirects = collect_aliases
+        redirects = literal_redirects(VERCEL_PATTERN_SYNTAX)
         unless redirects.empty?
           redirect_entries = redirects.map do |from, to|
             JSON::Any.new({
@@ -247,7 +247,7 @@ module Hwaro
         lines << "# Build output directory: ./#{output_dir}"
 
         # Redirects via _redirects file note
-        redirects = collect_aliases
+        redirects = literal_redirects(PATTERN_SYNTAX)
         unless redirects.empty?
           lines << ""
           # Pages serves `_redirects` from the build output, but every build
@@ -335,6 +335,22 @@ module Hwaro
 
       # On a configured project, only use aliases the build would publish.
       # A forced host redirect for a refused alias can replace a live page.
+      # What a host reads as a pattern in a redirect source: a splat or a
+      # `:placeholder`, and on Vercel a group, modifier or escape too.
+      PATTERN_SYNTAX        = /[*:]/
+      VERCEL_PATTERN_SYNTAX = /[*:(){}+?\\]/
+
+      # The aliases that name one path. `aliases = ["/*"]` in a page's front
+      # matter is a literal path to the build, but the host's rule would send
+      # every page of the site there. The alias page itself still redirects.
+      private def literal_redirects(syntax : Regex) : Array(Tuple(String, String))
+        collect_aliases.reject do |from, to|
+          next false unless from.matches?(syntax)
+          Logger.warn "Left out the redirect #{from.inspect} → #{to}: the host reads its special characters as a pattern. The alias page in the build output still redirects."
+          true
+        end
+      end
+
       private def collect_aliases : Array(Tuple(String, String))
         content_dir = "content"
         redirects = [] of Tuple(String, String)
