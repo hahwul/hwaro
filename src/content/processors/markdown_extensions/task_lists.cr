@@ -16,7 +16,14 @@ module Hwaro
         # make the item's content an indented code block.
         TASK_LIST_RE = /^((?:[ \t]{0,3}>[ \t]?)*+[ \t]*+(?:[-*+]|\d{1,9}[.)])[ \t]{1,4})\[([ xX])\](?=[ \t]|\r?$)/m
 
-        def preprocess_task_lists(content : String, *, trusted : Bool = false) : String
+        # A marker alone on its line, in an item that goes on in the next one.
+        # The checkbox would open an HTML block there: a code fence below it
+        # was no fence then, and the HTML it showed was live.
+        LONE_TASK_RE = /\A(?:[ \t]{0,3}>[ \t]?)*+([ \t]*+)(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}\[[ xX]\][ \t]*+\r?\n(?:[ \t]{0,3}>[ \t]?)*+\1[ \t]{2,}+\S/
+
+        # `following`: the line after `content`, when that is a single line.
+        def preprocess_task_lists(content : String, *, trusted : Bool = false, following : String? = nil) : String
+          return content if following && "#{content}#{following}".matches?(LONE_TASK_RE)
           content.gsub(TASK_LIST_RE) do |_|
             prefix = $1
             checked = $2.downcase == "x"

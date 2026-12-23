@@ -136,6 +136,15 @@ describe "importing a site someone else wrote" do
     end
   end
 
+  it "removes a private comment after an escaped backtick" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir_p(File.join(dir, "vault"))
+      File.write(File.join(dir, "vault", "a.md"), "Use the \\` key. %%PRIVATE%% Then `code` and ``a ` b`` here.\n")
+      import("obsidian", File.join(dir, "vault"), File.join(dir, "content"))
+      File.read(Dir.glob(File.join(dir, "content", "**", "a.md")).first).should_not contain("PRIVATE")
+    end
+  end
+
   it "keeps the text after a comment opener shown as code" do
     Dir.mktmpdir do |dir|
       Dir.mkdir(File.join(dir, "notes"))

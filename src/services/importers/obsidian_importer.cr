@@ -1,6 +1,7 @@
 require "yaml"
 require "./base"
 require "../../content/processors/fence_tracker"
+require "../../utils/code_spans"
 
 module Hwaro
   module Services
@@ -375,18 +376,7 @@ module Hwaro
         # Byte ranges, in order.
         private def inline_code_ranges(line : String) : Array(Range(Int32, Int32))
           ranges = [] of Range(Int32, Int32)
-          bytes = line.to_slice
-          i = 0
-          while start = line.byte_index('`'.ord, i)
-            i = start
-            while bytes[i]? == '`'.ord
-              i += 1
-            end
-            run = line.byte_slice(start, i - start)
-            next unless close = line.byte_index(run, i)
-            i = close + run.bytesize
-            ranges << (start..(i - 1))
-          end
+          Utils::CodeSpans.each(line) { |start, _, finish| ranges << (start..(finish - 1)) }
           ranges
         end
 

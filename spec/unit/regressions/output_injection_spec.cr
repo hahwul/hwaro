@@ -174,6 +174,37 @@ describe "text imported from WordPress HTML" do
     convert.call("<p>[click](/x) and <a href=\"/y\">a [b]</a></p>").should eq("[click\\](/x) and [a [b]](/y)")
   end
 
+  it "keeps an embed's source on one line and out of its list" do
+    {
+      "<iframe src=\"/x\n\n[one](https://e.example/onload=alert(1)//)\n\n\"></iframe>",
+      "<video src=\"/x.mp4&#10;&#10;[click](javascript:alert(1))&#10;&#10;\"></video>",
+    }.each do |html|
+      page = Hwaro::Processor::Markdown.render(convert.call(html))[0]
+      page.scan(/<a\b|\n\n/).should be_empty, page
+      page.should contain("src=\"/x")
+    end
+    convert.call("<ul><li>a<ul><li>b <iframe src=\"/v\"></iframe> c<pre>x</pre></li></ul></li></ul>")
+      .should eq("- a\n  - b <iframe src=\"/v\" allowfullscreen></iframe>\n\n    c\n    ```\n    x\n    ```")
+  end
+
+  it "escapes what precedes sample code after an unfinished tag or comment" do
+    sample = "&lt;img src=x onerror=alert(1)&gt;"
+    {
+      "<p>x <y \\<code>#{sample}</code></p>",
+      "<p><b>a <x &#96;</b> <code>#{sample}</code></p>",
+      "<p>x <!-- \\<code>#{sample}</code></p>",
+      "<p>x <y a=\"\\<code\" b>#{sample}</code></p>",
+      "<ul><li>[x]<pre>#{sample}</pre></li><li>[ ]<br><code>#{sample}</code></li></ul>",
+    }.each { |html| live_images(convert.call(html)).should eq(0), "#{html}\n=>\n#{convert.call(html)}" }
+    convert.call(%(<p>a<!-- <b>hidden</b> --> b <a href="/x" title="1 < 2 > 0">l</a> 3 < 4</p>)).should eq("a b [l](/x) 3 < 4")
+    convert.call("<code><pre>puts 1\nputs 2</pre></code>").should eq("`puts 1 puts 2`")
+  end
+
+  it "opens no block with a line of a paragraph" do
+    html = Hwaro::Processor::Markdown.render(convert.call("<p>\n    We\n    - old\n    &gt; q\n    # no\n    2024. x\n    ---\n    [^1]: first\n    end</p>"))[0]
+    html.should eq("<p>We\n- old\n&gt; q\n# no\n2024. x\n---\n[^1]: first\nend</p>\n")
+  end
+
   it "writes a fence with its container's prefix on every line" do
     convert.call("<ul><li>step<pre>a\n\nb</pre></li><li>next</li></ul>").should eq("- step\n  ```\n  a\n\n  b\n  ```\n- next")
     convert.call("<blockquote><p>q</p><pre>a\n\nb</pre></blockquote>").should eq("> q\n>\n> ```\n> a\n>\n> b\n> ```")

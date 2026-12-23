@@ -3,6 +3,7 @@ require "set"
 require "uri"
 require "./base"
 require "../../content/processors/fence_tracker"
+require "../../utils/code_spans"
 
 module Hwaro
   module Services
@@ -254,7 +255,7 @@ module Hwaro
         # Byte ranges, in order.
         private def code_spans(line : String) : Array(Range(Int32, Int32))
           spans = [] of Range(Int32, Int32)
-          line.scan(/`+[^`]*`+/) { |m| spans << (m.byte_begin(0)..(m.byte_end(0) - 1)) } if line.includes?('`')
+          Utils::CodeSpans.each(line) { |start, _, finish| spans << (start..(finish - 1)) }
           spans
         end
 
