@@ -102,6 +102,7 @@ hwaro tool import hugo path/to/site --verbose
 - Hugo: Hugo와 마찬가지로 프론트 매터 키의 대소문자를 구분하지 않습니다(`Title`, `Draft`, `publishdate` 모두 인식). JSON 프론트 매터도 TOML·YAML처럼 읽으며, `slug`가 있는 리프 번들은 슬러그 디렉터리 아래 번들(`posts/<slug>/index.md`)로 씁니다. 그 디렉터리에 이미 다른 번들이 있으면 경고와 함께 원래 디렉터리에 그대로 둡니다.
 - Hugo: 미래의 `publishDate`로 예약된 페이지는 그 값을 `date`로 받아 그때까지 게시되지 않습니다(지난 `publishDate`라면 `date`를 유지). 출력이 없는 페이지(`headless = true`, 또는 `build`/`_build`의 `render = "never"`)는 `render = false`가 되고, `sitemap.disable = true`는 `in_sitemap = false`가 됩니다.
 - Hexo: `published: false`인 글은 초안으로 가져옵니다.
+- Obsidian: `publish: false`인 노트는 `draft: true`인 노트와 마찬가지로 초안으로 취급하여, `--drafts`를 주지 않으면 건너뜁니다.
 - Hugo: `layout`은 `template`이 됩니다. Hugo에서 의미가 없는 hwaro 키(`toc`, `template`, `page_template`, `image`, `updated` 등)는 그대로 유지하고, 그 밖의 페이지 파라미터(최상위 사용자 키와 `[params]` 테이블)는 `[extra]`로 옮겨 템플릿에서 `page.extra.<key>`로 읽을 수 있습니다. `tool export hugo`가 쓰는 `[extra]` 테이블도 `[extra]`에 합쳐집니다.
 - Jekyll: `last_modified_at`은 `updated`가, `sitemap: false`는 `in_sitemap = false`가 되고, `image: {path: …}` 형식은 `image`가 됩니다. 그 밖의 프론트 매터 키(Jekyll 템플릿이 `page.<key>`로 읽는 값)는 모두 `[extra]`로 옮겨집니다.
 - Obsidian: Obsidian이 화면에 표시하지 않는 `%%주석%%`(한 줄 안이든 여러 줄에 걸치든)은 제거됩니다. 코드 예제 안의 `%%`, `[[링크]]`, `#태그`는 그대로 둡니다. 코드 블록을 닫는 코드 펜스는 여는 펜스보다 길어도 되며, 닫는 펜스 뒤의 텍스트부터 다시 변환합니다.

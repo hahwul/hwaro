@@ -347,6 +347,31 @@ describe Hwaro::Services::Importers::ObsidianImporter do
       end
     end
 
+    it "treats publish: false like a draft" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "Private.md"), "---\npublish: false\n---\nSecret.\n")
+        File.write(File.join(dir, "Text.md"), "---\npublish: \"False\"\n---\nSecret.\n")
+        File.write(File.join(dir, "Public.md"), "---\npublish: true\n---\nSee [[Private]].\n")
+        File.write(File.join(dir, "Plain.md"), "Plain.\n")
+        import = ->(drafts : Bool) do
+          output_dir = File.join(dir, "output-#{drafts}")
+          options = Hwaro::Config::Options::ImportOptions.new(source_type: "obsidian", path: dir, output_dir: output_dir, drafts: drafts)
+          Hwaro::Services::Importers::ObsidianImporter.new.run(options)
+          Dir.glob(File.join(output_dir, "**", "*.md")).to_h { |path| {File.basename(path), File.read(path)} }
+        end
+
+        notes = import.call(false)
+        notes.keys.sort!.should eq(["plain.md", "public.md"])
+        notes.values.none?(&.includes?("Secret")).should be_true
+        notes["public.md"].should_not contain("draft")
+
+        notes = import.call(true)
+        notes["private.md"].should contain("draft = true")
+        notes["text.md"].should contain("draft = true")
+        notes["public.md"].should_not contain("draft")
+      end
+    end
+
     it "preserves vault folder structure as sections" do
       Dir.mktmpdir do |dir|
         subdir = File.join(dir, "projects")

@@ -114,13 +114,7 @@ module Hwaro
             aliases = [] of String
 
             if fm_yaml && (yaml = YAML.parse(fm_yaml).as_h?)
-              if draft = yaml["draft"]?
-                if draft.raw == true
-                  unless include_drafts
-                    next
-                  end
-                end
-              end
+              next if unpublished?(yaml) && !include_drafts
 
               if (t = yaml["title"]?) && (title_text = yaml_title(t))
                 title = title_text
@@ -244,14 +238,9 @@ module Hwaro
                 fields["description"] = yaml_string(desc)
               end
 
-              # Draft status
-              if draft = yaml["draft"]?
-                if draft.raw == true
-                  unless include_drafts
-                    return :skipped
-                  end
-                  fields["draft"] = true
-                end
+              if unpublished?(yaml)
+                return :skipped unless include_drafts
+                fields["draft"] = true
               end
 
               # Aliases
@@ -300,6 +289,14 @@ module Hwaro
           body = strip_redundant_title_h1(body, fields["title"]?.as?(String))
           written = write_content_file(output_dir, section, slug, frontmatter, body.strip, verbose, force)
           written ? :imported : :skipped
+        end
+
+        # `draft: true`, or `publish: false`, which keeps a note off Obsidian
+        # Publish. A text property may spell the value as a string.
+        private def unpublished?(yaml : Hash(YAML::Any, YAML::Any)) : Bool
+          return true if yaml["draft"]?.try(&.raw) == true
+          publish = yaml["publish"]?.try(&.raw)
+          publish == false || (publish.is_a?(String) && publish.strip.downcase.in?("false", "no", "off"))
         end
 
         # Recursively flatten a YAML array value into a flat list of strings.
