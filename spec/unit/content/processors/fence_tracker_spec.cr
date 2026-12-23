@@ -309,8 +309,26 @@ describe Hwaro::Content::Processors::FenceTracker do
       feed(["> - ```", ">   x", ">   ```", "after"]).should eq [true, true, true, false]
     end
 
+    it "follows a quote that opens on a marker line or sits deep in an item" do
+      feed(["- > ```", "  > x", "  > ```", "  > y"]).should eq [true, true, true, false]
+      feed(["1. a", "", "10. > - ```", "    >   x", "", "y"]).should eq [false, false, true, true, false, false]
+      feed(["-   a", "", "    > ```", "    > x", "    > ```", "    > y"]).should eq [false, false, true, true, true, false]
+      feed([">- > ```", ">   > x", ">   > ```"]).should eq [true, true, true]
+      # Left of the item, `>` opens another quote.
+      feed(["3) > ```", "  > x"]).should eq [true, false]
+      feed(["- > a", "- >     x", "", "- > b", ">     y"]).should eq [false, true, true, false, true]
+      # These markers start no item.
+      feed(["<!--", "-     x", "- > ```", "x"]).should eq [false, false, false, false]
+      feed(["a", "10. > ```", "    > x"]).should eq [false, false, false]
+    end
+
+    it "knows code on a marker line and right after a fence" do
+      feed(["-     x", "", "      y", "  z"]).should eq [true, true, true, false]
+      feed(["```", "x", "```", "    y", "z"]).should eq [true, true, true, true, false]
+    end
+
     it "opens no fence after a marker followed by indented code" do
-      feed(["-     ```", "text"]).should eq [false, false]
+      feed(["-     ```", "text"]).should eq [true, false]
     end
 
     it "ends an item's fence at a line left of the item's content" do

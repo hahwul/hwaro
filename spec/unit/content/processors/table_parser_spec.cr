@@ -1030,4 +1030,14 @@ describe "raw inline HTML in table cells" do
   it "leaves what is not a tag escaped" do
     cell.call("<!-- c --> <?x?> <a b=>", false).should eq("&lt;!-- c --&gt; &lt;?x?&gt; &lt;a b=&gt;")
   end
+
+  it "ends an indented table before what follows it" do
+    html, _ = Hwaro::Processor::Markdown.render("- x\n  | a |\n  | - |\n  | b |\n  ```\n  <b>x</b>\n  ```\n- y\n")
+    html.should contain("<pre><code>&lt;b&gt;x&lt;/b&gt;\n</code></pre>")
+    html, _ = Hwaro::Processor::Markdown.render(" | a |\n | - |\n | b |\n**t**\n")
+    html.should contain("<p><strong>t</strong></p>")
+    # The next item ends it: the list stays tight.
+    html, _ = Hwaro::Processor::Markdown.render("- x\n  | a |\n  | - |\n  | b |\n- y\n")
+    html.should contain("<li>y</li>")
+  end
 end

@@ -12,7 +12,7 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
     it "leaves a marker alone on its line when the item goes on below it" do
       config = Hwaro::Models::MarkdownConfig.new
       render = ->(text : String) { Hwaro::Processor::Markdown.render(text, markdown_config: config)[0] }
-      {"- [x]\n  ```\n  <b>code</b>\n  ```\n", "> 1. [ ]  \n>    `<b>code</b>`\n", "  - [x]\n    ```\n    <b>code</b>\n    ```\n"}.each do |text|
+      {"- [x]\n  ```\n  <b>code</b>\n  ```\n", "> 1. [ ]  \n>    `<b>code</b>`\n", "  - [x]\n    ```\n    <b>code</b>\n    ```\n", "1. [x] \n   >\n   > ```\n   > <b>code</b>\n   > ```\n"}.each do |text|
         html = render.call(text)
         html.should contain("&lt;b&gt;code&lt;/b&gt;")
         html.should_not contain("<input")

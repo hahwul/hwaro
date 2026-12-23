@@ -133,6 +133,8 @@ module Hwaro
         # Byte offset of the innermost item's text on the last marker line
         # (nil when the item is empty or starts with indented code).
         @item_text : Int32? = nil
+        # Whether that text is indented code (`-     x`).
+        @item_is_code = false
         # Deepest blockquote that may still hold an open paragraph: raised by
         # any line at a deeper quote, lowered only by a blank line (which
         # closes the paragraph and every quote deeper than its markers).
@@ -239,8 +241,11 @@ module Hwaro
             # A non-blank line left of the list item's content ends the item
             # and the fence with it, as a missing quote marker does below.
             column = @fence_base.zero? || content.blank? ? nil : item_column(line, content, depth)
-            if depth == @fence_bq_depth && !(column && column < @fence_base)
-              @in_fence = false if !indented_beyond?(line, content, depth, @fence_base) && closes_fence?(content.lstrip)
+            if depth == @fence_bq_depth && !(column && column < @fence_base) && !quote_left_of_item?(line, depth)
+              if !indented_beyond?(line, content, depth, @fence_base) && closes_fence?(content.lstrip)
+                @in_fence = false
+                @prev_atx_heading = true # nor does a fence leave a paragraph open
+              end
               @prev_blank = false
               return true
             end
@@ -262,14 +267,14 @@ module Hwaro
           # Inside a generic HTML block every line is raw HTML — a `>` there
           # is text — so none of that applies.
           in_html_block = @track_html_blocks && inside_html_block?(content, depth, blank)
+          close_items_left_of_quote_markers(line, depth) unless depth.zero? || in_html_block
           quote_opened = !in_html_block && depth > @open_quote_depth
-          if !blank && !paragraph_open && !in_html_block
+          if (blank || !paragraph_open) && !in_html_block
             # A line outside a quote with no paragraph to continue lazily
-            # closes that quote, and the list items inside it.
+            # (or a blank one) closes that quote, and the list items inside.
             @list_items.reject! { |item| item[0] > depth }
           end
           @open_quote_depth = depth if blank || quote_opened
-          close_items_left_of_quote_markers(line, depth) unless depth.zero? || in_html_block
           if @empty_item_open
             # `pop?`: a blockquote marker on this same line may already have
             # closed the empty item (`*` then `> >`), leaving nothing to pop.
@@ -345,8 +350,19 @@ module Hwaro
           if depth.zero? && (holder = list_item_at(depth, column))
             @line_container_column, @line_container_item = holder[1], holder[2]
           end
-          marker_item = blank ? nil : track_list_item(content, depth, column, text_start, prefix)
-          @list_item_line = !marker_item.nil? && (!in_paragraph || interrupting_item?(content, text_start))
+          marker_item = blank || in_html_block || (in_paragraph && !interrupting_item?(content, text_start)) ? nil : track_list_item(content, depth, column, text_start, prefix)
+          @list_item_line = !marker_item.nil?
+          @open_quote_depth = depth if marker_item && depth < @open_quote_depth
+          if marker_item && @item_is_code
+            @in_indented_code = true
+            @indented_code_column = marker_item + 4
+            @indented_code_bq_depth = depth
+            @prev_blank = false
+            return true
+          end
+          if marker_item && (start = @item_text) && content.byte_at?(start) === '>' && @list_items.size <= Hwaro::MarkdListFix::MAX_PER_LINE
+            return quote_in_item?(line, content, depth, marker_item, start)
+          end
           container_column = marker_item || list_content_column(depth, column)
           if depth.zero? && !marker_item
             holder = list_item_at(depth, column)
@@ -393,6 +409,21 @@ module Hwaro
           end
         end
 
+        # `- > ```: the quote on a marker line holds what it would hold on a
+        # line of its own, at the item's content column.
+        private def quote_in_item?(line : String, content : String, depth : Int32, column : Int32, start : Int32) : Bool
+          container = {@line_container_column, @line_container_item}
+          @list_items.reject! { |item| item[0] > depth }
+          @open_quote_depth = depth
+          @prev_blank = false
+          prefix = line.byte_slice(0, line.bytesize - content.bytesize)
+          prefix += " " if prefix.ends_with?('>') # which takes one space
+          code = fence_line?("#{prefix}#{" " * column}#{content.byte_slice(start)}")
+          @line_container_column, @line_container_item = container
+          @list_item_line = true
+          code
+        end
+
         # The line that closes a block still open after the last line fed,
         # so markup a pass appends after it (a container's `</div>`, the
         # footnote block) does not land inside it; nil when none is open.
@@ -437,6 +468,20 @@ module Hwaro
           leading_columns(content, prefix, tab_consumed)[0]
         end
 
+        # The spaces before a blockquote marker at `pos` and the offset after
+        # it: at most 3, beyond the content column of the list item (of the
+        # quote `level`) that holds the marker.
+        private def blockquote_marker(slice : Bytes, pos : Int32, level : Int32) : {Int32, Int32}?
+          start = pos
+          while pos < slice.size && slice[pos] === ' '
+            pos += 1
+          end
+          return unless pos < slice.size && slice[pos] === '>'
+          spaces = pos - start
+          return if spaces > 3 && spaces - list_content_column(level, spaces) > 3
+          {spaces, pos + 1}
+        end
+
         # Consumes up to `max_depth` leading blockquote markers (each up to
         # 3 spaces, a `>`, and one optional space) and returns the remainder
         # plus the number of markers consumed. Byte scan: every byte that
@@ -447,17 +492,8 @@ module Hwaro
           pos = 0
           depth = 0
           while depth < max_depth
-            start = pos
-            spaces = 0
-            while pos < slice.size && slice[pos] === ' ' && spaces < 3
-              pos += 1
-              spaces += 1
-            end
-            unless pos < slice.size && slice[pos] === '>'
-              pos = start
-              break
-            end
-            pos += 1
+            break unless marker = blockquote_marker(slice, pos, depth)
+            pos = marker[1]
             pos += 1 if pos < slice.size && slice[pos] === ' '
             depth += 1
           end
@@ -494,16 +530,10 @@ module Hwaro
           pos = 0
           column = 0
           depth.times do |level|
-            spaces = 0
-            while pos < slice.size && slice[pos] === ' ' && spaces < 3
-              pos += 1
-              spaces += 1
-            end
-            break unless pos < slice.size && slice[pos] === '>'
+            break unless marker = blockquote_marker(slice, pos, level)
+            spaces, pos = marker
             # A list item holding this quote was consumed first, by columns.
-            column += list_content_column(level, spaces)
-            pos += 1
-            column += 1
+            column += list_content_column(level, spaces) + 1
             if pos < slice.size && slice[pos] === ' '
               pos += 1
               column += 1
@@ -576,21 +606,27 @@ module Hwaro
         # it. Marker `level` is measured from the content of quote depth
         # `level`, where that depth's items keep their columns.
         private def close_items_left_of_quote_markers(line : String, depth : Int32) : Nil
+          each_item_left_of_quote_marker(line, depth) do |level, spaces|
+            @list_items.reject! { |item| item[0] > level || (item[0] == level && item[1] > spaces) }
+            # The quotes in it end as well, so this marker opens a new one.
+            @open_quote_depth = level if level < @open_quote_depth
+          end
+        end
+
+        private def quote_left_of_item?(line : String, depth : Int32) : Bool
+          each_item_left_of_quote_marker(line, depth) { return true }
+          false
+        end
+
+        private def each_item_left_of_quote_marker(line : String, depth : Int32, & : Int32, Int32 ->) : Nil
           return if @list_items.empty?
 
           slice = line.to_slice
           pos = 0
           depth.times do |level|
-            spaces = 0
-            while pos < slice.size && slice[pos] === ' ' && spaces < 3
-              pos += 1
-              spaces += 1
-            end
-            break unless pos < slice.size && slice[pos] === '>'
-            if @list_items.any? { |item| item[0] == level && item[1] > spaces }
-              @list_items.reject! { |item| item[0] > level || (item[0] == level && item[1] > spaces) }
-            end
-            pos += 1
+            break unless marker = blockquote_marker(slice, pos, level)
+            spaces, pos = marker
+            yield level, spaces if @list_items.any? { |item| item[0] == level && item[1] > spaces }
             pos += 1 if pos < slice.size && slice[pos] === ' '
           end
         end
@@ -656,6 +692,7 @@ module Hwaro
           first = true
           pushed = nil
           @item_text = nil
+          @item_is_code = false
           opened = 0
           loop do
             if (opened += 1) > Hwaro::MarkdListFix::MAX_PER_LINE
@@ -690,6 +727,7 @@ module Hwaro
             @list_items << {depth, content_column, @item_serial += 1}
             pushed = content_column
             @empty_item_open = rest.byte_slice(marker_size).blank?
+            @item_is_code = !simple && !@empty_item_open
             break unless simple
 
             first = false
@@ -700,12 +738,10 @@ module Hwaro
           pushed
         end
 
-        # The item just tracked may interrupt a paragraph (commonmark.js
+        # A list item at `text_start` may interrupt a paragraph (commonmark.js
         # parseListMarker): non-empty, and a bullet or an ordered start of 1.
         private def interrupting_item?(content : String, text_start : Int32) : Bool
-          return false if @empty_item_open
-          digits = content.byte_slice(text_start, content.bytesize - text_start)[/\A\d+/]?
-          digits.nil? || digits.to_i == 1
+          content.byte_slice(text_start).matches?(/\A(?:[-+*]|0{0,8}1[.)])[ \t]++\S/)
         end
 
         private def run_length(text : String, char : Char) : Int32
