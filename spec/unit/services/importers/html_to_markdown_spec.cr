@@ -61,7 +61,7 @@ describe Hwaro::Services::Importers::HtmlToMarkdown do
 
     it "escapes a backslash that would eat the next punctuation" do
       Hwaro::Services::Importers::HtmlToMarkdown.convert(%(<img src="/x.png" alt="a\\*b" />)).should eq(
-        "![a\\\\*b](/x.png)"
+        "![a\\\\\\*b](/x.png)"
       )
     end
 

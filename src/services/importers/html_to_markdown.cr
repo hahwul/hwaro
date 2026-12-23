@@ -98,15 +98,19 @@ module Hwaro
 
         # Text that Markdown would read as an HTML tag, or as a link or link
         # definition: `[click](javascript:…)` in a post is what its author
-        # typed, not a link.
+        # typed, not a link. Nor is `{{ include_code("config.toml") }}` a
+        # call of this site's shortcode.
         private def self.escape_typed_markup(text : String) : String
           text
             .gsub(/<(?=[A-Za-z\/!?])/, "&lt;")
             .gsub(/(?<!\\)((?:\\\\)*)\](?=[(\[:])/) { "#{$1}\\]" }
+            .gsub(/\{(?=[{%#])/, "&#123;")
         end
 
         private def self.convert_via_regexes(html : String) : String
-          result = html
+          # NUL marks what the passes below write (see `code_placeholder` and
+          # CONTAINER_PREFIX_RE), so none may come from the post.
+          result = html.delete('\0')
 
           # Normalize line endings
           result = result.gsub("\r\n", "\n")
@@ -132,7 +136,7 @@ module Hwaro
           # Headings
           (1..6).each do |level|
             prefix = "#" * level
-            result = result.gsub(/<h#{level}[^>]*>(.*?)<\/h#{level}>/mi) { "#{prefix} #{$1.strip}\n\n" }
+            result = result.gsub(/<h#{level}[^>]*>(.*?)<\/h#{level}>/mi) { "\0#{prefix} #{$1.strip}\n\n" }
           end
 
           # Code blocks: <pre><code>...</code></pre> or <pre>...</pre>.
@@ -144,9 +148,8 @@ module Hwaro
           # Index of each stashed `<pre>` => its language and code. How it is
           # written depends on the line it lands in (see `restore_code`).
           fences = {} of Int32 => {String?, String}
-          # Indices of the stash entries that are inline code spans (the rest
-          # are fenced blocks), for the table pass's pipe escaping.
-          inline_code = Set(Int32).new
+          # Likewise, index of each stashed `<code>` => its text.
+          spans = {} of Int32 => String
 
           # Embeds (YouTube iframes, <video>, <audio>) have no Markdown form
           # and were stripped without a trace. Hwaro passes raw HTML through,
@@ -164,7 +167,10 @@ module Hwaro
           result = result.gsub(/<pre([^>]*)>\s*<code([^>]*)>(.{0,#{MAX_CODE_BODY_CHARS}}?)<\/code>\s*<\/pre>/mi) do
             pre_attrs, code_attrs, body = $1, $2, $3
             lang = code_language(code_attrs) || code_language(pre_attrs)
-            fences[code_stash.size] = {lang, decode_html_entities(body).strip}
+            code = decode_html_entities(body).strip
+            # Without a trace, so the text on both sides is escaped as one.
+            next "" if code.empty?
+            fences[code_stash.size] = {lang, code}
             code_stash << ""
             code_placeholder(code_stash.size - 1)
           end
@@ -176,7 +182,9 @@ module Hwaro
             code_attrs = inner[/\A\s*<code([^>]*)>/mi, 1]?
             body = inner.sub(/\A\s*<code[^>]*>/mi, "").sub(/<\/code>\s*\z/mi, "")
             lang = code_attrs.try { |a| code_language(a) } || code_language(pre_attrs)
-            fences[code_stash.size] = {lang, decode_html_entities(body).strip}
+            code = decode_html_entities(body).strip
+            next "" if code.empty?
+            fences[code_stash.size] = {lang, code}
             code_stash << ""
             code_placeholder(code_stash.size - 1)
           end
@@ -186,8 +194,10 @@ module Hwaro
           # be touched by the prose escaping in `decode_prose_entities`
           # (Markdown shows `&lt;` inside a code span verbatim).
           result = result.gsub(/<code\b[^>]*>(.*?)<\/code>/mi) do
-            code_stash << code_span(decode_html_entities(strip_tags($1)))
-            inline_code << code_stash.size - 1
+            code = decode_html_entities(strip_tags($1))
+            next "" if code.empty?
+            spans[code_stash.size] = code
+            code_stash << ""
             code_placeholder(code_stash.size - 1)
           end
 
@@ -227,7 +237,7 @@ module Hwaro
               .gsub(/<cite\b[^>]*>/i, "\n\n")
               .strip
               .gsub(/\n[ \t]*(?:\n[ \t]*)+/, "\n\n")
-            lines = inner.split("\n").map { |l| l.strip.empty? ? ">" : "> #{l.strip}" }
+            lines = inner.split("\n").map { |l| l.strip.empty? ? "\0>" : "\0> #{l.strip}" }
             lines.join("\n") + "\n\n"
           end
 
@@ -259,7 +269,7 @@ module Hwaro
                 # the document-wide inline passes, so every link, image and
                 # emphasis inside a list item was flattened to plain text.
                 item = strip_tags(convert_inline(line_breaks(body, "  \n", "\n\n"))).gsub(MORE_PLACEHOLDER, "").strip
-                "#{marker}#{indent_continuation(item, marker.size)}"
+                "\0#{marker}#{indent_continuation(item, marker.size)}"
               end
               "\n" + lines.join("\n") + "\n\n"
             end
@@ -276,15 +286,7 @@ module Hwaro
             rows = inner.scan(/<tr[^>]*>(.*?)<\/tr>/mi).map do |m|
               m[1].scan(/<(?:th|td)[^>]*>(.*?)<\/(?:th|td)>/mi).map do |cell|
                 # Same as list items: convert inline markup before stripping.
-                text = strip_tags(convert_inline(line_breaks(cell[1], " ", " "))).gsub(MORE_PLACEHOLDER, "").strip.gsub(/\s+/, " ").gsub("|", "\\|")
-                # A stashed code span sits in the cell as a placeholder, so
-                # its pipes have to be escaped in the stash itself. Only a
-                # span's: in a fenced block `\|` is literal text.
-                text.scan(CODE_PLACEHOLDER_RE) do |pm|
-                  idx = pm[1].to_i
-                  code_stash[idx] = code_stash[idx].gsub("|", "\\|") if inline_code.includes?(idx)
-                end
-                text
+                strip_tags(convert_inline(line_breaks(cell[1], " ", " "))).gsub(MORE_PLACEHOLDER, "").strip.gsub(/\s+/, " ").gsub("|", "\\|")
               end
             end
             rows.reject!(&.empty?)
@@ -295,14 +297,14 @@ module Hwaro
               header = rows.shift
               header += [""] * (width - header.size)
               lines = [] of String
-              lines << "| #{header.join(" | ")} |"
+              lines << "\0| #{header.join(" | ")} |"
               lines << "| #{(["---"] * width).join(" | ")} |"
               # A short row is legal Markdown; padding many of them to one
               # very wide row multiplies the output.
               pad = rows.sum(0_i64) { |row| (width - row.size).to_i64 } <= 10_000
               rows.each do |row|
                 row += [""] * (width - row.size) if pad
-                lines << "| #{row.join(" | ")} |"
+                lines << "\0| #{row.join(" | ")} |"
               end
               lines.join("\n") + "\n\n"
             end
@@ -329,8 +331,8 @@ module Hwaro
 
           # Restore stashed code (already entity-decoded exactly once) and
           # the excerpt marker.
-          result = restore_code(result, code_stash, fences) unless code_stash.empty?
-          result = result.gsub(MORE_PLACEHOLDER, "\n\n<!-- more -->\n\n")
+          result = restore_code(result, code_stash, fences, spans) unless code_stash.empty?
+          result = result.gsub(MORE_PLACEHOLDER, "\n\n<!-- more -->\n\n").delete('\0')
 
           # Clean up whitespace
           result = result.gsub(/\n{3,}/, "\n\n") # Max 2 consecutive newlines
@@ -436,7 +438,7 @@ module Hwaro
             value = attr_value(attrs, name)
             %( #{name}="#{value}") if value && value.matches?(/\A\d+%?\z/)
           end.join
-          %(<#{tag} src="#{HTML.escape(src)}"#{dims}#{extra}></#{tag}>)
+          %(<#{tag} src="#{HTML.escape(src).gsub('{', "%7B")}"#{dims}#{extra}></#{tag}>)
         end
 
         # Backslash-escape the characters Markdown reads as inline markup in
@@ -477,7 +479,10 @@ module Hwaro
         end
 
         private def self.escape_prose_text(text : String, io : IO) : Nil
-          prev = ' '
+          text = text.gsub(ENCODED_MARKUP_RE) { ($1?.try(&.to_i) || $2.to_i(16)).chr }
+            # Indentation means nothing in HTML and "code block" in Markdown.
+            .gsub(/\n[ \t]+/, "\n")
+          prev = '\0'
           reader = Char::Reader.new(text)
           while reader.has_next?
             char = reader.current_char
@@ -491,12 +496,19 @@ module Hwaro
               io << '\\' if nxt == '\0' || (nxt.ord.in?(33..126) && !nxt.ascii_alphanumeric?)
             when '_'
               io << '\\' unless prev.alphanumeric? && nxt.alphanumeric?
+            when '~'
+              # Two strike text through and three open a code block. At either
+              # end of the text, more may follow on the other side of a tag.
+              io << '\\' if {'~', '\0'}.any?(&.in?(prev, nxt))
             end
             io << char
             prev = char
             reader.next_char
           end
         end
+
+        # `*`, `\`, `_`, `` ` `` and `~` spelled as entities.
+        ENCODED_MARKUP_RE = /&#(?:0*+(42|92|95|96|126)|[xX]0*+(2[aA]|5[cCfF]|60|7[eE]));/
 
         # A paragraph opening with what Markdown reads as a block marker
         # (`- `, `+ `, `# `, `> `, `2024. `) is escaped so it stays a
@@ -516,39 +528,51 @@ module Hwaro
           attr_value(attrs, "class").try(&.[/(?<![\w-])lang(?:uage)?-([\w+#.-]+)/i, 1]?)
         end
 
-        # The quote and list markers this converter opens a line with.
-        CONTAINER_PREFIX_RE = /\A[ >]*(?:(?:-|\d{1,9}\.) [ >]*)*/
+        # The quote and list markers this converter opened a line with, and
+        # the indent of a line that continues an item. Each has a NUL in
+        # front, like a heading's `#` and a table row's `|`: a `2. ` the
+        # author typed is text, and a sample does not belong to it.
+        CONTAINER_PREFIX_RE = /\A(?:\0(?:> ?|- |\d{1,9}\. | +))*+/
 
         # Puts the stashed code back. A fence has to start its line and repeat
         # the quote or list prefix on every line, or it does not hold the
         # sample: `Example:<pre>&lt;img onerror=…&gt;</pre>` became a live tag.
         # A table row or heading is one line, so there it is a code span.
-        private def self.restore_code(text : String, stash : Array(String), fences : Hash(Int32, {String?, String})) : String
+        # Spans without anything between them become one: the backticks of
+        # `` `a``b` `` would pair up differently.
+        private def self.restore_code(text : String, stash : Array(String), fences : Hash(Int32, {String?, String}), spans : Hash(Int32, String)) : String
           String.build(text.bytesize) do |io|
             text.each_line(chomp: false) do |line|
-              unless line.includes?('\0')
+              unless line.includes?("\0hwaro-code-")
                 io << line
                 next
               end
               lead = line[CONTAINER_PREFIX_RE]
-              pad = lead.gsub(/[^ >]/, ' ')
-              table = line.byte_slice(lead.bytesize).starts_with?('|')
-              one_line = table || line.byte_slice(lead.bytesize).starts_with?('#')
+              pad = lead.gsub(/[^ >\0]/, ' ')
+              table = line.byte_slice(lead.bytesize).starts_with?("\0|")
+              one_line = table || line.byte_slice(lead.bytesize).starts_with?("\0#")
               io << lead
               pos = lead.bytesize
               fresh = true # only the prefix is on the output line
+              span = ""    # code of the span being collected
               line.scan(CODE_PLACEHOLDER_RE) do |m|
                 before = line.byte_slice(pos, m.byte_begin - pos)
                 pos = m.byte_end
-                fence = m[1].to_i?.try { |index| fences[index]? }
-                if fence.nil? || one_line
+                index = m[1].to_i
+                fence = fences[index]?
+                code = spans[index]? || (fence[1] if fence && one_line)
+                unless code && before.empty?
+                  write_span(io, span, table)
+                  span = ""
+                end
+                if code
                   io << before
-                  if fence.nil?
-                    io << (m[1].to_i?.try { |index| stash[index]? } || m[0])
-                  elsif !fence[1].empty?
-                    span = code_span(fence[1])
-                    io << (table ? span.gsub("|", "\\|") : span)
-                  end
+                  span += code
+                  fresh = false
+                  next
+                end
+                unless fence
+                  io << before << stash[index]
                   fresh = false
                   next
                 end
@@ -558,13 +582,20 @@ module Hwaro
                   io << '\n' if pad.empty?
                   pos = line.bytesize
                 else
-                  io << pad.rstrip << '\n' << pad
+                  io << blank_line(pad) << '\n' << pad
                 end
                 fresh = true
               end
+              write_span(io, span, table)
               io << line.byte_slice(pos)
             end
           end
+        end
+
+        private def self.write_span(io : IO, code : String, table : Bool) : Nil
+          return if code.empty?
+          span = code_span(code)
+          io << (table ? span.gsub("|", "\\|") : span)
         end
 
         # A fence one backtick longer than any run inside the code (at least
@@ -572,8 +603,14 @@ module Hwaro
         private def self.write_fence(io : IO, lang : String?, code : String, pad : String) : Nil
           fence = "`" * Math.max(3, longest_backtick_run(code) + 1)
           io << fence << lang << '\n'
-          code.each_line { |line| io << (line.empty? ? pad.rstrip : pad) << line << '\n' }
+          code.each_line { |line| io << (line.empty? ? blank_line(pad) : pad) << line << '\n' }
           io << pad << fence << '\n'
+        end
+
+        # A blank line inside a container: its markers without the indentation
+        # behind them.
+        private def self.blank_line(pad : String) : String
+          pad.rstrip(&.in?(' ', '\0'))
         end
 
         # Delimited by more backticks than the code holds, padded when it
@@ -659,7 +696,7 @@ module Hwaro
         # alone (trailing whitespace would survive into the imported Markdown).
         private def self.indent_continuation(text : String, width : Int32) : String
           return text unless text.includes?('\n')
-          pad = " " * width
+          pad = "\0#{" " * width}"
           text.lines(chomp: false).map_with_index do |line, i|
             i.zero? || line.strip.empty? ? line : "#{pad}#{line}"
           end.join
@@ -684,6 +721,8 @@ module Hwaro
           # raw bracket after this escape). The scheme check uses a full
           # decode, or `java&#115;cript:` survives into the file.
           text = decode_html_entities(text, decode_amp: false)
+          # A link's text went through `escape_prose`, an `alt` did not.
+          text = String.build { |io| escape_prose_text(text.gsub(/\s+/, " "), io) } if image
           url = decode_html_entities(url, decode_amp: false)
           return text unless Hwaro::Content::Processors::InlineMarkdown.safe_url?(fully_decoded(url))
           label = escape_link_label(text)
@@ -707,15 +746,12 @@ module Hwaro
         }
 
         private def self.escape_link_label(text : String) : String
-          return text unless text.includes?('\\') || text.includes?(']')
+          return text unless text.includes?(']')
           depth = 0
           chars = text.chars
           String.build(text.bytesize) do |io|
             chars.each_with_index do |char, index|
-              nxt = chars[index + 1]?
-              if char == '\\' && (nxt.nil? || MARKDOWN_PUNCT.includes?(nxt))
-                io << '\\' << char
-              elsif char == ']' && (depth.zero? || closes_link?(chars, index))
+              if char == ']' && (depth.zero? || closes_link?(chars, index))
                 # A `]` followed by `(` is a CommonMark closer even when a
                 # `[` earlier in the label appeared to balance it, so
                 # `[click](https://evil.example/)` would steal the href.
@@ -769,7 +805,7 @@ module Hwaro
 
         private def self.breaks_destination?(char : Char) : Bool
           char.ord < 0x20 || char == '\u007F' || char.ascii_whitespace? ||
-            char == '<' || char == '>'
+            char.in?('<', '>', '`')
         end
 
         private def self.encode_awkward_destination(url : String) : String

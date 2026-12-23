@@ -117,6 +117,35 @@ describe "text imported from WordPress HTML" do
     }.each { |html| live_images(convert.call(html)).should eq(0), "#{html}\n=>\n#{convert.call(html)}" }
   end
 
+  it "keeps typed template syntax, sample code and entities as text" do
+    sample = "&lt;img src=x onerror=alert(1)&gt;"
+    {
+      "<h2>&amp;lt;img src=x onerror=alert(1)&gt;<pre></pre></h2>",
+      "<table><tr><td>h</td></tr><tr><td>&lt;img src=x onerror=alert(1)&gt;<pre></pre></td></tr></table>",
+      "<p>&#92;<code>#{sample}</code> &#96;<code>#{sample}</code></p>",
+      "<p>- typed</p><ul><li>&gt; x<pre>#{sample}\n\nb</pre></li></ul>",
+      "<p>&#126;&#126;&#126;</p><pre>#{sample}</pre>",
+      "<p><code>#{sample}</code><code>`</code><code>#{sample}</code></p>",
+    }.each { |html| live_images(convert.call(html)).should eq(0), "#{html}\n=>\n#{convert.call(html)}" }
+
+    posts = {
+      "prose"   => "<p>{{ include_code(\"config.toml\") }} {% if x %} {# c #}</p>",
+      "alt"     => %(<p><img src="/a.png" alt="{{ include_code('config.toml') }}"></p>),
+      "code"    => "<p>&#96; <code>{{ include_code(\"config.toml\") }}</code></p>",
+      "list"    => "<ul><li><pre>{{ include_code(\"config.toml\") }}\n\n{{ include_code(\"config.toml\") }}</pre></li></ul>",
+      "table"   => "<table><tr><td>a &#96; b</td><td><code>{{ include_code(\"config.toml\") }}</code></td></tr></table>",
+      "heading" => "<h2>x<pre>{{ include_code(\"config.toml\") }}</pre></h2>",
+      "quote"   => "<blockquote><pre>{{ include_code(\"config.toml\") }}</pre></blockquote>",
+    }.to_h { |name, html| {"#{name}.md", "+++\ntitle = \"t\"\n+++\n#{convert.call(html)}\n"} }
+    build_site("#{BASIC_CONFIG}\n# IMPORT-CANARY\n", posts, {"page.html" => "{{ content }}"}) do
+      posts.each_key do |name|
+        html = File.read("public/#{name.rchop(".md")}/index.html")
+        html.should contain("include_code("), name
+        html.should_not contain("IMPORT-CANARY"), name
+      end
+    end
+  end
+
   it "keeps typed Markdown links as text" do
     {
       "<p>[click](javascript:alert(7))</p>",

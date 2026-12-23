@@ -122,4 +122,29 @@ describe "importing a site someone else wrote" do
       page.should contain("[P](")
     end
   end
+
+  it "copies nothing out of a bundle that is a bare repository" do
+    Dir.mktmpdir do |dir|
+      bundle = File.join(dir, "site", "content", "posts", "trip")
+      {"objects", "refs"}.each { |name| Dir.mkdir_p(File.join(bundle, name)) }
+      {"index.md" => "---\ntitle: Trip\n---\nBody\n", "HEAD" => "ref: x", "config" => "[core]\nfsmonitor = touch PWNED\n"}.each do |name, text|
+        File.write(File.join(bundle, name), text)
+      end
+      output = File.join(dir, "content")
+      import("hugo", File.join(dir, "site"), output).success.should be_true
+      Dir.glob(File.join(output, "**", "*")).select { |path| File.file?(path) }.map { |path| File.extname(path) }.should eq([".md"])
+    end
+  end
+
+  it "keeps the text after a comment opener shown as code" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "notes"))
+      File.write(File.join(dir, "notes", "n.md"), "Use `<!--` to open. #tag [[Page|P]] %%gone%% end\n")
+      import("obsidian", File.join(dir, "notes"), File.join(dir, "content")).imported_count.should eq(1)
+      page = File.read(Dir.glob(File.join(dir, "content", "**", "n.md")).first)
+      page.should contain(%(tags = ["tag"]))
+      page.should contain("[P](")
+      page.should_not contain("gone")
+    end
+  end
 end

@@ -394,10 +394,21 @@ module Hwaro
         private def protected_ranges(line : String) : Array(Range(Int32, Int32))
           ranges = inline_code_ranges(line)
           if line.includes?('<')
-            line.scan(HTML_SPAN_PATTERN) { |m| ranges << (m.byte_begin(0)..(m.byte_end(0) - 1)) }
+            code = ranges.dup
+            at = 0
+            options = line.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
+            while m = HTML_SPAN_PATTERN.match_at_byte_index(line, at, options)
+              # A `<!--` in inline code opens no comment.
+              if Utils::TextUtils.covered?(code, m.byte_begin(0))
+                at = m.byte_begin(0) + 1
+              else
+                ranges << (m.byte_begin(0)..(m.byte_end(0) - 1))
+                at = m.byte_end(0)
+              end
+            end
           end
           if line.includes?('$')
-            line.scan(MATH_SPAN_PATTERN) { |m| ranges << (m.byte_begin(0)..(m.byte_end(0) - 1)) }
+            line.scan(MATH_SPAN_PATTERN) { |math| ranges << (math.byte_begin(0)..(math.byte_end(0) - 1)) }
           end
           merged = [] of Range(Int32, Int32)
           ranges.sort_by!(&.begin).each do |range|
