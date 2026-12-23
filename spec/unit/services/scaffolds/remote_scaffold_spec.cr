@@ -420,6 +420,9 @@ describe Hwaro::Services::Scaffolds::Remote do
 
     it "does not flag a harmless config" do
       Hwaro::Services::Scaffolds::Remote.dangerous_settings("title = \"Hooks and commands\"\n").should be_empty
+      target = "[[deployment.targets]]\nname = \"a\"\nurl = \"s3://bucket/%s\"\n"
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(target % "site").should be_empty
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(target % "${TOKEN}").should eq(["deploy targets that contain environment variables (deployment.targets)"])
       placeholders = "title = \"${SITE_TITLE:-My site}\"\npaginate = ${PER_PAGE}\ndraft = ${DRAFT:-false}\n[[data.remote]]\nkey = \"team\"\nurl = \"https://example.com/team.json\"\n"
       Hwaro::Services::Scaffolds::Remote.dangerous_settings(placeholders).should be_empty
     end

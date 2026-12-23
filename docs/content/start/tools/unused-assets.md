@@ -103,9 +103,10 @@ confirmation, or `cancelled: no files deleted`. The prompt needs a terminal: whe
 stdin or stdout is piped or redirected (CI, scripts), `--delete` without `--force`
 refuses with a usage error (exit 2) instead of waiting for an answer.
 
-When a source file cannot be read or is not valid UTF-8, the assets it uses look
-unused. The scan warns about that file, and `--delete` then stops with an error
-(`HWARO_E_IO`) and deletes nothing.
+When a source file, a directory or the configuration cannot be read (no permission,
+a broken link, UTF-16 text, a TOML error), the assets it uses look unused. The scan
+warns about it, and `--delete` then stops with an error (`HWARO_E_IO`) and deletes
+nothing.
 
 ## JSON Output
 

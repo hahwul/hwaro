@@ -36,6 +36,52 @@ describe Hwaro::Services::UnusedAssets do
       end
     end
 
+    it "finds assets named by a Latin-1 script and by files a page or template reads" do
+      Dir.mktmpdir do |dir|
+        {
+          "static/a.png" => "x", "static/b.png" => "x", "static/c.png" => "x", "static/d.png" => "x", "static/e.png" => "x", "static/no.png" => "x",
+          "static/old.js" => "/* \xE9 */ show('/a.png')",
+          "content/p.md" => "{{ include_md(path=\"notes/one.md\", region='x') }}\n{{ include_code('../outside.txt') }}\n",
+          "notes/one.md" => "![](/b.png)\n{{ include_code(\"notes/two.txt\") }}\n",
+          "notes/two.txt" => "/c.png",
+          "templates/page.html" => "<script src=\"/old.js\"></script>{% set d = load_data(path=\"extra/x.json\") %}",
+          "extra/x.json" => %({"logo": "/d.png"}),
+          "templates/robots.txt" => "/e.png",
+        }.each do |path, text|
+          Dir.mkdir_p(File.dirname(File.join(dir, path)))
+          File.write(File.join(dir, path), text)
+        end
+        service = Hwaro::Services::UnusedAssets.new(content_dir: File.join(dir, "content"), static_dir: File.join(dir, "static"), templates_dir: File.join(dir, "templates"))
+        service.run.unused_files.should eq([File.join(dir, "static/no.png")])
+        service.incomplete?.should be_false
+      end
+    end
+
+    it "knows when it could not read everything" do
+      posix_only!("symlinks and permissions")
+      {
+        "a linked page"      => ->(dir : String) { File.symlink("/nonexistent/x.md", File.join(dir, "content/x.md")) },
+        "a linked style"     => ->(dir : String) { File.symlink("loop.css", File.join(dir, "static/loop.css")) },
+        "a directory"        => ->(dir : String) { File.chmod(File.join(dir, "content/locked"), 0o000) },
+        "a config"           => ->(dir : String) { File.write(File.join(dir, "config.toml"), "title = \n") },
+        "a config overlay"   => ->(dir : String) { File.write(File.join(dir, "config.production.toml"), "title = \n") },
+        "nothing unreadable" => ->(_dir : String) { },
+      }.each do |label, damage|
+        next if label == "a directory" && LibC.getuid == 0
+        Dir.mktmpdir do |dir|
+          ["content/locked", "static"].each { |name| Dir.mkdir_p(File.join(dir, name)) }
+          File.write(File.join(dir, "config.toml"), "title = \"t\"\nbase_url = \"http://localhost\"\n")
+          File.write(File.join(dir, "static/a.png"), "x")
+          damage.call(dir)
+          service = Hwaro::Services::UnusedAssets.new(content_dir: File.join(dir, "content"), static_dir: File.join(dir, "static"), templates_dir: File.join(dir, "templates"))
+          with_captured_log { service.run }
+          service.incomplete?.should eq(label != "nothing unreadable"), label
+        ensure
+          File.chmod(File.join(dir, "content/locked"), 0o755) if dir
+        end
+      end
+    end
+
     # Browsers request these by well-known root URL with no markup reference.
     it "never flags the implicit root-level favicon / apple-touch-icon files" do
       Dir.mktmpdir do |dir|

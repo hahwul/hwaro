@@ -309,13 +309,31 @@ module Hwaro
           collect_scan_sources(dir, scan_files, DATA_SCAN_EXTENSIONS)
         end
 
+        # `include_md`, `include_code` and `load_data` read any file of the
+        # project; what they name is added as it is found.
+        seen = scan_files.map { |file| File.expand_path(file) }.to_set
         String.build do |sb|
           scan_files.each do |file|
             text = readable_scan_source(file) || next
+            named_sources(text) { |path| scan_files << path if seen.add?(File.expand_path(path)) }
             append_source(sb, text)
             # Keep literal CSS/JS spellings as well as HTML attribute values.
             decoded = HTML.unescape(text)
             append_source(sb, decoded) if decoded != text
+          end
+        end
+      end
+
+      READING_CALL_RE = /\b(?:include_md|include_code|load_data)\s*+\(([^()]*+)\)/
+
+      # Files a literal argument of such a call names.
+      private def named_sources(text : String, &) : Nil
+        text.scan(READING_CALL_RE) do |call|
+          call[1].scan(/"([^"]++)"|'([^']++)'/) do |argument|
+            name = argument[1]? || argument[2]
+            next if name.includes?('\0')
+            path = rooted(name)
+            yield path if Utils::PathUtils.within?(File.expand_path(path), File.expand_path(@project_root)) && Utils::PathUtils.file?(path)
           end
         end
       end
@@ -335,33 +353,59 @@ module Hwaro
       private def collect_scan_sources(dir : String, files : Array(String), extensions : Array(String) = STATIC_SCAN_EXTENSIONS, match_hidden : Bool = false) : Nil
         match = File::MatchOptions.glob_default
         match |= File::MatchOptions::DotFiles if match_hidden
+        check_directory(dir)
         Dir.glob(File.join(Utils::PathUtils.glob_escape(dir), "**", "*"), match: match) do |path|
-          files << path if extensions.includes?(File.extname(path).lchop('.').downcase)
+          if extensions.includes?(File.extname(path).lchop('.').downcase)
+            files << path
+          else
+            check_directory(path)
+            # The content walk leaves out a page whose link is broken.
+            @incomplete = true if ContentWalk.markdown?(path) && broken_link?(path)
+          end
         end
+      end
+
+      # `Dir.glob` passes over a directory it may not list.
+      private def check_directory(path : String) : Nil
+        return unless File.info?(path, follow_symlinks: false).try(&.directory?)
+        return if File::Info.readable?(path) && File::Info.executable?(path)
+        unread(path, "directory is not readable")
+      rescue ex : File::Error
+        unread(path, ex.message)
+      end
+
+      private def unread(path : String, reason : String?) : Nil
+        Logger.warn "Skipping #{path}: #{reason}"
+        @incomplete = true
       end
 
       # Read one reference source, or nil when it cannot be scanned.
       #
       # A file containing invalid UTF-8 makes every later PCRE2 operation on
       # the concatenated corpus raise `ArgumentError`, which aborted the whole
-      # command with a bare "Error: Regex match error" and zero results. That
-      # got materially more likely once the scan widened to `.json`/`.xml`/
-      # `.svg`/`.txt`, which are often machine-generated. Skip the file with a
-      # warning instead — the same degradation `check-links` performs.
+      # command with a bare "Error: Regex match error" and zero results. An
+      # old script or stylesheet in Latin-1 still names its assets in ASCII, so
+      # it is read as that; text with NULs (UTF-16) is not understood at all.
       private def readable_scan_source(file : String) : String?
         # A FIFO matching the glob would block `File.read` forever.
-        return unless ContentWalk.readable_file?(file)
+        unless ContentWalk.readable_file?(file)
+          @incomplete = true if broken_link?(file)
+          return
+        end
         text = File.read(file)
-        # Force the decode failure here, where it can be attributed to a file,
-        # rather than later inside a regex over the whole corpus.
         return text if text.valid_encoding?
-        Logger.warn "Skipping #{file}: not valid UTF-8"
-        @incomplete = true
+        return "#{text.scrub}\n#{String.new(text.to_slice, "ISO-8859-1")}" unless text.to_slice.includes?(0_u8)
+        unread(file, "not valid UTF-8")
         nil
       rescue ex : IO::Error | ArgumentError
-        Logger.warn "Skipping #{file}: #{ex.message}"
-        @incomplete = true
+        unread(file, ex.message)
         nil
+      end
+
+      private def broken_link?(path : String) : Bool
+        File.symlink?(path) && File.info?(path).nil?
+      rescue File::Error
+        true
       end
 
       # Extract referenced asset filenames from content and template files.
@@ -430,7 +474,8 @@ module Hwaro
 
       private def load_site_config(path : String, env : String? = nil) : Models::Config?
         Models::Config.load(path, env: env)
-      rescue Exception
+      rescue ex : Exception
+        unread(env ? path.sub(/toml\z/, "#{env}.toml") : path, ex.message)
         nil
       end
 

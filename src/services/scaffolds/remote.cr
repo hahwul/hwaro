@@ -412,6 +412,9 @@ module Hwaro
           deployment = doc["deployment"]?.try(&.as_h?)
           targets = (deployment.try(&.["targets"]?).try(&.as_a?) || [] of TOML::Any).compact_map(&.as_h?)
           dangerous << "deploy commands (command)" if targets.any?(&.has_key?("command"))
+          if targets.any?(&.each_value.any? { |value| value.as_s?.try(&.includes?(ENV_SENTINEL)) })
+            dangerous << "deploy targets that contain environment variables (deployment.targets)"
+          end
 
           data = doc["data"]?.try(&.as_h?)
           remotes = (data.try(&.["remote"]?).try(&.as_a?) || [] of TOML::Any).compact_map(&.as_h?)

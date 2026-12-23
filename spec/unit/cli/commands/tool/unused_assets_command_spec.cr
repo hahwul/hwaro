@@ -45,7 +45,7 @@ describe Hwaro::CLI::Commands::Tool::UnusedAssetsCommand do
           Dir.mkdir("static")
           Dir.mkdir("content")
           File.write("static/a.png", "x")
-          File.write("content/p.md", Bytes[0x21, 0x5b, 0x5d, 0x28, 0x2f, 0x61, 0x2e, 0x70, 0x6e, 0x67, 0x29, 0xff])
+          File.write("content/p.md", "![](/a.png)".encode("UTF-16"))
           err = expect_raises(Hwaro::HwaroError, "Refusing to delete") do
             with_captured_log { Hwaro::CLI::Commands::Tool::UnusedAssetsCommand.new.run(["--delete", "--force"]) }
           end
