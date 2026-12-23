@@ -351,6 +351,48 @@ describe Hwaro::Services::Deployer do
       end
     end
 
+    it "keeps files behind links and repository metadata from a provider CLI" do
+      posix_only!("sh")
+      Dir.mktmpdir do |sandbox|
+        project = File.join(sandbox, "site")
+        src = dest_spec_site(project)
+        FileUtils.mkdir_p(File.join(project, "assets"))
+        File.write(File.join(project, "assets", ".env"), "SECRET")
+        File.write(File.join(project, "assets", "app.css"), "css")
+        File.write(File.join(sandbox, "outside.txt"), "SECRET")
+        bin = File.join(sandbox, "bin")
+        FileUtils.mkdir_p(bin)
+        File.write(File.join(bin, "aws"), "#!/bin/sh\necho \"tree $3\"\ncd \"$3\" && find -L . -type f | sort\n", perm: 0o755)
+        path = ENV["PATH"]
+        ENV["PATH"] = "#{bin}:#{path}"
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"])
+        config = dest_spec_command_config("")
+        config.deployment.targets.first.command = nil
+        config.deployment.targets.first.url = "s3://bucket"
+        Dir.cd(project) do
+          log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+          log.should contain("tree #{src}")
+          log.should_not contain("Leaving out")
+
+          FileUtils.mkdir_p(File.join(src, ".git"))
+          File.write(File.join(src, ".git", "config"), "SECRET")
+          File.symlink("../assets", File.join(src, "assets"))
+          File.symlink("../../outside.txt", File.join(src, "leak.txt"))
+          log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+          log.should contain("Leaving out 3 path(s)")
+          tree = log.match!(/tree (\S+)/)[1]
+          tree.should_not contain(src)
+          Dir.exists?(tree).should be_false
+          listing = log.lines.map(&.strip).select(&.starts_with?("./"))
+          listing.should contain("./assets/app.css")
+          listing.should contain("./index.html")
+          listing.none? { |line| line.includes?(".env") || line.includes?(".git") || line.includes?("leak") }.should be_true
+        end
+      ensure
+        ENV["PATH"] = path if path
+      end
+    end
+
     it "hides URL credentials in the plan and the log" do
       posix_only!("sh")
       Dir.mktmpdir do |dir|

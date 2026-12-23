@@ -97,12 +97,13 @@ module Hwaro
       end
 
       # Stop at the first match for checks that only need evidence of a file.
-      private def any_project_file?(root : String, follow_symlinks : Bool = true, dot_dirs : Bool = true, &block : String -> Bool) : Bool
+      # `skipped` collects the paths left out, instead of a warning for each.
+      private def any_project_file?(root : String, follow_symlinks : Bool = true, dot_dirs : Bool = true, skipped : Array(String)? = nil, &block : String -> Bool) : Bool
         visited = Set(String).new
         root_real = Hwaro::Utils::PathUtils.resolved_real_path(root)
         project_root_real = Hwaro::Utils::PathUtils.resolved_real_path(Dir.current)
         visited << root_real
-        walk_project_files(root, root_real, project_root_real, visited, follow_symlinks, dot_dirs, &block)
+        walk_project_files(root, root_real, project_root_real, visited, follow_symlinks, dot_dirs, skipped: skipped, &block)
       end
 
       private def walk_project_files(
@@ -113,6 +114,7 @@ module Hwaro
         follow_symlinks : Bool,
         dot_dirs : Bool,
         linked : Bool = false,
+        skipped : Array(String)? = nil,
         &block : String -> Bool
       ) : Bool
         Dir.each_child(dir) do |entry|
@@ -121,7 +123,7 @@ module Hwaro
           # Below a followed link lies a directory of the project, not one the
           # build wrote: its dotenv files are the project's own.
           if linked && Hwaro::Utils::PathUtils.protected_name?(entry)
-            Logger.warn "Skipped protected path below a symlink: #{full}"
+            skipped ? skipped << full : Logger.warn("Skipped protected path below a symlink: #{full}")
             next
           end
           # `public/` itself may be a symlink to an external output directory.
@@ -129,7 +131,7 @@ module Hwaro
           # links within the project; reject links that escape both boundaries
           # or lead to a file no build publishes (`.git/`, `.hwaro/`, dotenv).
           if follow_symlinks && link_escapes_roots?(full, source_root_real, project_root_real)
-            Logger.warn "Skipped symlink outside project and deploy source roots or at a protected target: #{full}"
+            skipped ? skipped << full : Logger.warn("Skipped symlink outside project and deploy source roots or at a protected target: #{full}")
             next
           end
           # info? follows symlinks; broken links and ELOOP entries are
@@ -148,7 +150,10 @@ module Hwaro
           end
           if info.directory?
             if entry.starts_with?(".")
-              next if VCS_DIRS.includes?(entry.downcase)
+              if VCS_DIRS.includes?(entry.downcase)
+                skipped.try(&.<<(full))
+                next
+              end
               next unless dot_dirs || entry == ".well-known"
             end
             # `visited` holds the resolved ancestors of the directory being
@@ -164,7 +169,7 @@ module Hwaro
             end
             next if visited.includes?(real)
             visited << real
-            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, linked || File.symlink?(full), &block)
+            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, linked || File.symlink?(full), skipped, &block)
             visited.delete(real)
             return true if matched
           elsif info.file?
@@ -172,6 +177,48 @@ module Hwaro
           end
         end
         false
+      end
+
+      # A copy of `source_dir` a provider CLI may upload whole, or nil when it
+      # may upload `source_dir` itself. aws, gsutil and az walk the tree on
+      # their own and follow its links, so they would publish what
+      # `each_project_file` leaves out. A tree with nothing to leave out
+      # (every tree Hwaro writes) needs no copy. The files keep their times,
+      # which the CLIs compare. The caller removes the copy.
+      private def stage_uploadable_tree(source_dir : String, dry_run : Bool) : String?
+        skipped = [] of String
+        files = [] of String
+        any_project_file?(source_dir, skipped: skipped) do |file|
+          files << file
+          false
+        end
+        return if skipped.empty?
+
+        Logger.warn "Leaving out #{skipped.size} path(s) of #{source_dir} that must not be published: #{skipped.first(5).join(", ")}#{", …" if skipped.size > 5}"
+        return if dry_run
+
+        staged = File.join(Dir.tempdir, "hwaro-deploy-#{Random::Secure.hex(8)}")
+        begin
+          Dir.mkdir(staged, 0o700)
+          files.each do |file|
+            destination = File.join(staged, relative_to(file, source_dir))
+            Utils::FileSafe.mkdir_p(File.dirname(destination))
+            stage_file(File.realpath(file), destination)
+          end
+        rescue ex
+          FileUtils.rm_rf(staged)
+          raise ex
+        end
+        staged
+      end
+
+      private def stage_file(source : String, destination : String) : Nil
+        File.link(source, destination)
+      rescue File::Error
+        # Another filesystem, or one without hard links.
+        modified = File.info(source).modification_time
+        File.copy(source, destination)
+        File.utime(modified, modified, destination)
       end
 
       # True only for a symlink that resolves, and resolves outside both

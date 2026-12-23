@@ -375,7 +375,12 @@ module Hwaro
         if auto_command = auto_command_for_url(url, source_dir)
           Logger.debug "  Auto-generated command for #{url}"
           uploads = classify_io_errors(target) { metadata_uploads(url, source_dir, compile_matchers(deployment)) }
-          ok = deploy_via_command(target, source_dir, auto_command, effective, uploads, confirmed: confirmed)
+          staged = classify_io_errors(target) { stage_uploadable_tree(source_dir, effective.dry_run) }
+          begin
+            ok = deploy_via_command(target, staged || source_dir, auto_command, effective, uploads, confirmed: confirmed)
+          ensure
+            FileUtils.rm_rf(staged) if staged
+          end
           return {ok, TargetCounts.new}
         end
 

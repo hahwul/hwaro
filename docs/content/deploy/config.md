@@ -159,6 +159,12 @@ are all deployed, except links that leave the project and anything named
 renamed by case (`Docs/Intro.html` to `docs/intro.html`) is updated in place,
 not deleted.
 
+**Cloud targets and symlinks.** The provider CLI walks the source itself and
+follows its links. When the source holds something the directory sync leaves
+out (version control metadata, a link out of the project, `.git`, `.hwaro` or
+`.env*` behind a link), Hwaro warns and gives the CLI a temporary copy without
+it. An explicit `command` still receives your source directory as it is.
+
 Both `--dry-run` and deploy report an error if an existing file or a broken symlink blocks the destination directory or one of its parents.
 
 **What the sync leaves alone.** At the destination, hidden directories other
