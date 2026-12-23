@@ -522,7 +522,7 @@ module Hwaro
       private def ignored_file?(rel : String) : Bool
         normalized = rel.gsub('\\', '/')
         name = normalized.rpartition('/')[2]
-        name == ".DS_Store" || name == ".git"
+        name == ".DS_Store" || name.compare(".git", case_insensitive: true) == 0
       end
 
       private def strip_index_html(rel : String) : String

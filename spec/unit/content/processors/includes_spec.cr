@@ -270,8 +270,8 @@ describe Hwaro::Content::Processors::Includes do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
         Dir.mkdir("app")
-        {".env", ".env.local", "app/.env.production", ".env.example", ".env.sample", "env.txt"}.each { |name| File.write(name, "KEY=#{name}") }
-        {".env", ".env.local", "app/.env.production"}.each do |name|
+        {".env", ".env.local", "app/.env.production", ".envrc", ".env.example", ".env.sample", "env.txt"}.each { |name| File.write(name, "KEY=#{name}") }
+        {".env", ".env.local", "app/.env.production", ".envrc"}.each do |name|
           expect_raises(Includes::Error, /dotenv/) { Includes.read(name, nil) }
         end
         {".env.example", ".env.sample", "env.txt"}.each do |name|

@@ -296,6 +296,17 @@ describe Hwaro::Utils::PathUtils do
       end
     end
 
+    it "refuses a .git segment in every spelling a filesystem folds onto it" do
+      [".git", ".GIT/hooks/pre-commit", "a/.Git/config", "%2egit/config", ".git. /x"].each do |path|
+        _, refused = Hwaro::Utils::PathUtils.split_safe_segments(path)
+        refused.should be_true
+      end
+      [".github/x", ".gitignore", "a.git/x", "git/x"].each do |path|
+        _, refused = Hwaro::Utils::PathUtils.split_safe_segments(path)
+        refused.should be_false
+      end
+    end
+
     # Newly KEPT versus the old "contains .." rule: these cannot traverse on
     # any supported platform, and refusing them would break ordinary slugs.
     it "keeps segments that merely contain dots without flagging a refusal" do

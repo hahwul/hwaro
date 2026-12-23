@@ -144,6 +144,10 @@ module Hwaro
       # never be both published and linked to correctly everywhere. Refusing
       # is the only honest answer for a name whose depth is ambiguous;
       # resolving it either way silently destroys somebody's page.
+      #
+      # `.git` is refused in any letter case. The output often is, or is
+      # synced into, a Git checkout, and a front matter `path` must not reach
+      # that repository's hooks and config.
       def split_safe_segments(path : String) : {Array(String), Bool}
         # Fast path — no percent-encoding, no NUL, no backslash: the decode
         # loop and NUL-strip are identity and no segment can be hiding a
@@ -227,7 +231,8 @@ module Hwaro
         refused = false
         parts.reject! do |segment|
           next true if segment.empty?
-          next false unless segment.rstrip(". ").empty?
+          name = segment.rstrip(". ")
+          next false unless name.empty? || name.compare(".git", case_insensitive: true) == 0
           refused = true
         end
         {parts, refused}
@@ -271,7 +276,7 @@ module Hwaro
           return reason
         end
         _, refused = split_safe_segments(value.lchop("/"))
-        "a path segment would escape the output directory" if refused
+        "a path segment would escape the output directory or enter .git" if refused
       end
 
       # The output FILE a site-relative URL will be written to, normalized so
@@ -406,10 +411,16 @@ module Hwaro
 
         relative.split(/[\/\\]/).none? do |part|
           name = part.downcase
-          name == ".git" || name == ".hwaro" ||
-            ((name == ".env" || name.starts_with?(".env.")) &&
-              !name.in?(".env.example", ".env.sample", ".env.template"))
+          name == ".git" || name == ".hwaro" || dotenv_name?(name)
         end
+      end
+
+      # Files that hold the credentials a build runs with: dotenv files and
+      # direnv's `.envrc`. The committed samples are documentation. `name` is
+      # one lowercase path segment.
+      def dotenv_name?(name : String) : Bool
+        (name == ".env" || name.starts_with?(".env.") || name.starts_with?(".envrc")) &&
+          !name.in?(".env.example", ".env.sample", ".env.template")
       end
 
       # True when `path` is `root` or lies under it. Both must already be in

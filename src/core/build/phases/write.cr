@@ -537,7 +537,7 @@ module Hwaro::Core::Build::Phases::Write
   end
 
   private def warn_unpublishable(page : Models::Page) : Nil
-    Logger.warn "Not publishing #{page.path}: its URL #{page.url.inspect} cannot be written inside the output directory (a path segment traverses or escapes it). Rename the file or set an explicit `slug`/`path` in its front matter."
+    Logger.warn "Not publishing #{page.path}: its URL #{page.url.inspect} cannot be written inside the output directory (a path segment traverses, escapes it or names .git). Rename the file or set an explicit `slug`/`path` in its front matter."
   end
 
   private def write_output(page : Models::Page, output_dir : String, content : String | Bytes, verbose : Bool)

@@ -140,7 +140,7 @@ module Hwaro
           end
           if info.directory?
             if entry.starts_with?(".")
-              next if VCS_DIRS.includes?(entry)
+              next if VCS_DIRS.includes?(entry.downcase)
               next unless dot_dirs || entry == ".well-known"
             end
             # `visited` holds the resolved ancestors of the directory being

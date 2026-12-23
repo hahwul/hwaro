@@ -471,7 +471,7 @@ module Hwaro::Core::Build::Phases::Render
     # site without its own `content/index.md` that stub BECAME the homepage.
     url_path = url_output_path(page.url.lchop("/"))
     unless url_path
-      Logger.warn "Not publishing #{page.path}: its URL #{page.url.inspect} cannot be written inside the output directory (a path segment traverses or escapes it). Rename the file or set an explicit `slug`/`path` in its front matter."
+      Logger.warn "Not publishing #{page.path}: its URL #{page.url.inspect} cannot be written inside the output directory (a path segment traverses, escapes it or names .git). Rename the file or set an explicit `slug`/`path` in its front matter."
       note_unpublished_page
       return
     end

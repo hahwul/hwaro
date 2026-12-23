@@ -464,6 +464,20 @@ describe Hwaro::Services::Deployer do
       end
     end
 
+    it "skips repository metadata in any letter case" do
+      Dir.mktmpdir do |dir|
+        src = dest_spec_site(dir)
+        FileUtils.mkdir_p(File.join(src, ".GIT", "hooks"))
+        File.write(File.join(src, ".GIT", "hooks", "pre-commit"), "page")
+        dest = File.join(dir, "out")
+
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["local"])
+        Hwaro::Services::Deployer.new.run(options, dest_spec_config(dest))
+
+        Dir.children(dest).map(&.downcase).should_not contain(".git")
+      end
+    end
+
     it "deploys hidden source directories but never VCS metadata" do
       Dir.mktmpdir do |dir|
         src = dest_spec_site(dir)

@@ -644,3 +644,17 @@ describe "Path confinement" do
     end
   end
 end
+
+describe "front matter paths into a repository" do
+  it "publishes nothing under .git, so a checkout used as output keeps its hooks" do
+    pages = {
+      "a.md" => "+++\ntitle = \"a\"\npath = \".git/hooks\"\n+++\nbody",
+      "b.md" => "+++\ntitle = \"b\"\nslug = \".GIT\"\n+++\nbody",
+      "c.md" => "+++\ntitle = \"c\"\naliases = [\"/.git/info/x.html\"]\n+++\nbody",
+    }
+    build_site("title = \"t\"\nbase_url = \"https://example.com\"", pages, {"page.html" => "{{ content }}"}) do |dir|
+      Dir.children(File.join(dir, "public")).map(&.downcase).should_not contain(".git")
+      File.exists?(File.join(dir, "public", "c", "index.html")).should be_true
+    end
+  end
+end
