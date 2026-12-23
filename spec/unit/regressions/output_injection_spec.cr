@@ -79,6 +79,22 @@ describe "shortcodes called from a layout" do
     ENV.delete("HWARO_SPEC_CANARY")
   end
 
+  it "joins a brace of the layout and a brace of the page into no tag" do
+    ENV["HWARO_SPEC_CANARY"] = "s3cret"
+    page = "+++\ntitle = \"T\"\n[extra]\nn = \"HWARO_SPEC_CANARY\"\nv = '{ env(name=page.extra.n) }}'\nw = '% if true %}x{% endif %}'\n+++\nBody\n"
+    build_site(BASIC_CONFIG, {"p.md" => page}, {
+      "page.html"         => ".a{{{ v() }}\n.b{{{ w() }}\n.c{ {{ v() }}",
+      "shortcodes/v.html" => "{{ page.extra.v }}",
+      "shortcodes/w.html" => "{{ page.extra.w }}",
+    }) do
+      html = File.read("public/p/index.html")
+      html.should contain(".a{{ env(name=page.extra.n) }}\n.b{% if true %}x{% endif %}\n.c{ { env(name=page.extra.n) }}")
+      html.should_not contain("s3cret")
+    end
+  ensure
+    ENV.delete("HWARO_SPEC_CANARY")
+  end
+
   it "still compiles what the layout wrote in the call's arguments and body" do
     layout = <<-HTML
       {% note(t="{{ page.title }}") %}<i>{{ content }}</i>{% if page.title %}yes{% endif %}{{ "q" | upper }}{% note(t="in") %}{{ page.title }}{% end %}{% end %}
@@ -171,6 +187,30 @@ describe "a NUL in page metadata" do
       {"a.md" => "+++\ntitle = \"A\"\nimage = \"a\\u0000b.png\"\n+++\n[x](b\0c)\n"},
       {"page.html" => "{{ og_tags }}{{ twitter_tags }}{{ jsonld }}{{ content }}"}) do
       File.exists?("public/a/index.html").should be_true
+    end
+  end
+end
+
+describe "code spans after an escaped backtick" do
+  it "expands no sample call" do
+    source = <<-MD
+      A \\` tick then `{{ hit() }}` end. \\\\`{{ hit() }}` x.
+
+      One ```` ``` {{ hit() }} ```` two.
+
+      | a \\` b | `{{ hit() }}` | `x|y` |
+      |---|---|---|
+      | 1 \\` | `x|y` | {{ hit() }} |
+      MD
+    build_site(BASIC_CONFIG, {"a.md" => "+++\ntitle = \"A\"\n+++\n#{source}\n"},
+      {"page.html" => "{{ content }}", "shortcodes/hit.html" => "LIVE"}) do
+      html = File.read("public/a/index.html")
+      html.scan("LIVE").size.should eq(1)
+      html.scan("<code>{{ hit() }}</code>").size.should eq(3)
+      html.should contain("<code>``` {{ hit() }}</code>")
+      html.should contain("<td>1 `</td>")
+      html.scan("<code>x|y</code>").size.should eq(2)
+      html.should_not contain("PLACEHOLDER")
     end
   end
 end

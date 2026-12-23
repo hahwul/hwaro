@@ -18,7 +18,7 @@ module Hwaro
         # When math is also enabled, `preprocess` stashes `$…$`/`$$…$$`
         # spans into opaque placeholders before this pass runs, so `$~~x~~$`
         # reaches KaTeX verbatim instead of being rewritten here.
-        STRIKETHROUGH_CODE_RE = /`[^`]+`/
+        STRIKETHROUGH_CODE_RE = /(?<!\\)\\`|`[^`]+`/
         LINK_DEST_TOKEN_RE    = /\x00LD(\d{1,9})\x00/
         HTML_TAG_TOKEN_RE     = /\x00HT(\d{1,9})\x00/
 

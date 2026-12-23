@@ -348,6 +348,10 @@ module Hwaro
               # Escaped pipe - include literal pipe
               current << '|'
               i += 2
+            elsif byte == 0x5C_u8 && (taken = escaped_backtick_size(bytes, i)) > 0
+              # `` \` `` opens no code span.
+              current.write(bytes[i, taken])
+              i += taken
             elsif byte == 0x60_u8 # '`'
               # Inline code span: keep an interior `|` from splitting the cell.
               # An opening run of N backticks is closed by the next run of
@@ -397,6 +401,18 @@ module Hwaro
           cells << current.to_s
 
           cells
+        end
+
+        # Size of the backslashes at `start` when a backtick follows them,
+        # with the backtick when it is escaped; 0 when none follows.
+        private def escaped_backtick_size(bytes : Bytes, start : Int32) : Int32
+          stop = start
+          while bytes[stop]? == 0x5C_u8
+            stop += 1
+          end
+          return 0 unless bytes[stop]? == 0x60_u8
+          size = stop - start
+          size.odd? ? size + 1 : size
         end
 
         # Number of consecutive backticks starting at `start`.

@@ -68,8 +68,11 @@ module Hwaro
         # PREFIX/SUFFIX so the two can't drift).
         SHORTCODE_PLACEHOLDER_RE = Content::Processors::InlineMarkdown::SHORTCODE_PLACEHOLDER_RE
 
-        # Matches CommonMark-style inline code spans (1 to 3 leading
-        # backticks; the same count must close the span). A span may wrap
+        # Matches CommonMark-style inline code spans (a run of backticks up to
+        # the next run of the same length). `\\` and `` \` `` are matched on
+        # their own first (see `code_span?`): an escaped backtick opens
+        # nothing, and reading it as an opener ended that span at the start
+        # of the next real one, whose sample call then ran. A span may wrap
         # onto the next line, as a hard-wrapped paragraph does, but never
         # across a blank line or into a fence line: a call on the first line
         # of a wrapped span was expanded while Markd rendered the span as
@@ -81,7 +84,11 @@ module Hwaro
         # before a long paragraph or table (~40k lines) overflows PCRE2's JIT
         # stack ("Regex match error") and fails the page. Only a backtick
         # can start the closer, so taking such a run whole matches the same.
-        INLINE_CODE_RE = /(`{1,3})((?:(?:[^\n`]++|\n(?![ \t]*(?:\r?\n|\r?\z|`{3}|~{3})))++|(?!\1)`)+?)\1/
+        INLINE_CODE_RE = /\\[\\`]|(?:(?<!`)|\G)(`++)(?:(?:[^\n`]++|\n(?![ \t]*(?:\r?\n|\r?\z|`{3}|~{3})))++|(?!\1(?!`))`++)++\1(?!`)/
+
+        private def code_span?(match : String) : Bool
+          !match.starts_with?('\\')
+        end
 
         # Fast pre-filter used by the render hot path (see render.cr).
         # Returns true only when {{ or {% appear *outside* fenced code blocks
@@ -394,8 +401,14 @@ module Hwaro
             masked = mask_glossary_code_examples(masked, spans)
           end
           processed = process_shortcodes_in_chunk(masked, templates, context, shortcode_results, crinja_env_override, template_cache_override, depth, spans, warnings)
+          processed = processed.gsub(BRACE_BEFORE_LITERAL_RE) { %( {{- "#{$1}" }}) } if shortcode_results.nil?
           unmask_inline_code(processed, spans)
         end
+
+        # What `literal_template_text` writes, right after a `{` of the layout
+        # (`.a{{{ rules() }}`): the three braces would open the tag one too
+        # early. The space keeps them apart and `-` takes it out again.
+        BRACE_BEFORE_LITERAL_RE = /(?<=\{)\{\{ "([{%#])" \}\}/
 
         # Keep the built-in glossary literal in raw HTML examples as well as
         # Markdown code spans. Other shortcodes can still populate raw HTML.
@@ -422,6 +435,7 @@ module Hwaro
         private def mask_inline_code(content : String, spans : Array(String) = [] of String) : {String, Array(String)}
           return {content, spans} unless content.includes?('`')
           masked = content.gsub(INLINE_CODE_RE) do |span|
+            next span unless code_span?(span)
             spans << span
             "\x00HWARO-INLINE-CODE-#{spans.size - 1}\x00"
           end
@@ -1055,10 +1069,10 @@ module Hwaro
           end
         end
 
-        # A template construct, and a `{` (or the rest of one) that would
-        # start one in text pasted into a template source.
+        # A template construct, and a `{` (or the rest of one, after a `{` in
+        # the layout) that would start one in text pasted into a template source.
         TEMPLATE_CONSTRUCT_RE = /\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}/m
-        CONSTRUCT_START_RE    = /\{(?=[{%#]|\z)|\A[%#]/
+        CONSTRUCT_START_RE    = /\{(?=[{%#]|\z)|\A[{%#]/
 
         # `html`, rendered by a shortcode a layout calls, as template source
         # that prints it. Crinja compiles the layout after this pass, so a

@@ -46,7 +46,11 @@ module Hwaro
         #     inside a run are rejected in O(1) and the scan is linear again.
         # `[\s\S]` (not `.`) because a footnote or definition body may still
         # carry a newline at this point.
-        INLINE_CODE_SPAN_RE = /(?<!`)(`++)([\s\S]+?)(?<!`)\1(?!`)/
+        #
+        # `\\` and `` \` `` match on their own, without groups: an escaped
+        # backtick opens nothing. Reading it as an opener ended that span at
+        # the start of the next real one and swapped code and text from there.
+        INLINE_CODE_SPAN_RE = /\\[\\`]|(?:(?<!`)|\G)(`++)([\s\S]+?)(?<!`)\1(?!`)/
         # Link/image openers up to and including `(`; the destination and
         # optional title are read by `scan_link_tail`.
         INLINE_IMAGE_OPEN_RE = /!\[([^\]]*)\]\(/
@@ -281,7 +285,8 @@ module Hwaro
           result = HTML.escape(text)
 
           code_spans = [] of String
-          result = result.gsub(INLINE_CODE_SPAN_RE) do
+          result = result.gsub(INLINE_CODE_SPAN_RE) do |match|
+            next match unless $1?
             code_spans << strip_code_span_padding($2)
             "\x00CODESPAN#{code_spans.size - 1}\x00"
           end
