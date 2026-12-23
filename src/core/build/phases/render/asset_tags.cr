@@ -118,7 +118,7 @@ module Hwaro::Core::Build::Phases::Render
         next if page.assets.empty?
         bundle_asset_destinations(page, output_dir).try &.each do |source, dest|
           dest = File.expand_path(dest)
-          sources[dest] ||= source unless transformed.includes?(dest) || !publishable_source_file?(source)
+          sources[dest] ||= source if publishable_source_file?(source) && !transformed.includes?(dest)
         end
       end
       published = generated_output_claims.map { |path| File.expand_path(path) }.to_set

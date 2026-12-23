@@ -348,7 +348,7 @@ module Hwaro
 
           result = replace_links(result, INLINE_LINK_OPEN_RE) do |link_text, url, title, rest|
             url = restore_image_sources(url, image_sources)
-            title = title.try { |text| restore_image_sources(text, image_sources) }
+            title = title.try { |source| restore_image_sources(source, image_sources) }
             url = restore_escapes(escape_placeholder_tokens(url, placeholders), escapes)
             if safe_url?(url)
               link_tags << %(<a href="#{url}"#{title_attribute(title, placeholders, escapes)}>)
