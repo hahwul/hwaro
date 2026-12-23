@@ -86,8 +86,10 @@ module Hwaro
         # `css:` message. A page still running an older client script (open
         # across a hwaro upgrade) never says so and keeps getting `reload`.
         property? css_swap : Bool = false
+        # The connection under `socket`, to end it when a write fails.
+        getter connection : IO?
 
-        def initialize(@socket)
+        def initialize(@socket, @connection = nil)
         end
       end
 
@@ -153,14 +155,16 @@ module Hwaro
           end
 
           client = nil.as(Client?)
+          connection = nil.as(IO?)
           ws = HTTP::WebSocketHandler.new do |socket, _ctx|
-            client = register_client(socket)
+            client = register_client(socket, connection)
           end
           ws.call(context)
           return unless session = context.response.upgrade_handler
           context.response.upgrade_handler = ->(io : IO) do
             # An open tab is silent until the next save.
             io.read_timeout = nil if io.is_a?(Socket)
+            connection = io
             begin
               session.call(InboundLimit.new(io))
             ensure
@@ -176,8 +180,8 @@ module Hwaro
 
       # Track a freshly handshaken live-reload socket: start its writer fiber,
       # register it for broadcasts, and queue the connect-time replay.
-      private def register_client(socket : HTTP::WebSocket) : Client
-        client = Client.new(socket)
+      private def register_client(socket : HTTP::WebSocket, connection : IO? = nil) : Client
+        client = Client.new(socket, connection)
         # Started before the client is visible to broadcast: nothing else ever
         # writes to the socket, so a queued message with no writer is a message
         # that never arrives.
@@ -230,9 +234,13 @@ module Hwaro
             begin
               client.socket.send(message)
             rescue IO::Error | Socket::Error
-              # Peer is gone. `on_close` normally unregisters the client, but a
-              # write error can beat the read loop to it.
+              # Peer is gone, or stopped reading for the write timeout.
+              # `on_close` normally unregisters the client, but a write error
+              # can beat the read loop to it. End the connection: a stalled
+              # tab would otherwise stay open without updates, and only
+              # `onclose` makes it reconnect.
               @sockets_mutex.synchronize { @clients.delete(client) }
+              client.connection.try(&.close) rescue nil
               break
             end
           end

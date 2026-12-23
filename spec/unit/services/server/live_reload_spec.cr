@@ -61,6 +61,50 @@ private def receive_livereload_message(messages : Channel(String)) : String
   end
 end
 
+# Sets a short write timeout on upgraded connections.
+private class ShortWrites
+  include HTTP::Handler
+
+  def call(context)
+    call_next(context)
+    return unless session = context.response.upgrade_handler
+    context.response.upgrade_handler = ->(io : IO) do
+      io.write_timeout = 200.milliseconds if io.is_a?(Socket)
+      session.call(io)
+    end
+  end
+end
+
+describe "a live reload tab that stops reading" do
+  # It used to stay connected with no updates, so it never reconnected.
+  it "is disconnected once a write to it times out" do
+    handler = Hwaro::Services::LiveReloadHandler.new
+    server = HTTP::Server.new([ShortWrites.new, handler])
+    port = server.bind_tcp("127.0.0.1", 0).port
+    spawn { server.listen }
+    Fiber.yield
+    begin
+      client = TCPSocket.new("127.0.0.1", port)
+      client.read_timeout = 3.seconds
+      client << "GET #{Hwaro::Services::LiveReloadHandler::LIVE_RELOAD_PATH} HTTP/1.1\r\nHost: 127.0.0.1:#{port}\r\nOrigin: http://127.0.0.1:#{port}\r\n" \
+                "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+      client.gets.to_s.should contain("101")
+      sleep 100.milliseconds
+      handler.notify_build_error("x" * 8_000_000)
+      sleep 600.milliseconds
+      # Reads what the kernel still held, then the end of the connection.
+      begin
+        client.gets_to_end
+      rescue ex : IO::Error
+        ex.should_not be_a(IO::TimeoutError)
+      end
+    ensure
+      client.try(&.close)
+      server.close
+    end
+  end
+end
+
 describe Hwaro::Services::LiveReloadInjectHandler do
   describe "#inject_script" do
     it "injects script before </body>" do
