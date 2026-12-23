@@ -185,7 +185,7 @@ module Hwaro
           # contains directories, if there are no site files under them.
           # A local sync already checks its selected files before deleting.
           return unless command_target
-          return if any_project_file?(source_dir) { |file| !ignored_file?(relative_to(file, source_dir)) }
+          return if any_project_file?(source_dir, skipped: [] of String) { |file| !ignored_file?(relative_to(file, source_dir)) }
         end
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,

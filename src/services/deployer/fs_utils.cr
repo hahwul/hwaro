@@ -118,8 +118,12 @@ module Hwaro
         &block : String -> Bool
       ) : Bool
         Dir.each_child(dir) do |entry|
-          next if entry == ".DS_Store"
           full = File.join(dir, entry)
+          if entry == ".DS_Store"
+            # A file of that name is Finder's; a link or directory is not.
+            skipped << full if skipped && !File.info?(full, follow_symlinks: false).try(&.file?)
+            next
+          end
           # Below a followed link lies a directory of the project, not one the
           # build wrote: its dotenv files are the project's own.
           if linked && Hwaro::Utils::PathUtils.protected_name?(entry)

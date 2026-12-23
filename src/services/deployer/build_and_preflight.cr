@@ -78,7 +78,7 @@ module Hwaro
             hint: "Install the provider CLI and configure its credentials, then run hwaro deploy again.",
           )
         end
-        PreflightTarget.new(url, command, expanded)
+        PreflightTarget.new(Utils::TextUtils.hide_userinfo(url), command, expanded)
       end
 
       private def warn_preflight_target(

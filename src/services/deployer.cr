@@ -171,7 +171,7 @@ module Hwaro
                 action: "upload",
                 path: upload.rel,
                 source: upload.source,
-                destination: upload.destination,
+                destination: Utils::TextUtils.hide_userinfo(upload.destination),
                 headers: metadata_headers(upload.matcher),
               )
             end
@@ -373,9 +373,12 @@ module Hwaro
         end
 
         if auto_command = auto_command_for_url(url, source_dir)
-          Logger.debug "  Auto-generated command for #{url}"
+          Logger.debug "  Auto-generated command for #{Utils::TextUtils.hide_userinfo(url)}"
           uploads = classify_io_errors(target) { metadata_uploads(url, source_dir, compile_matchers(deployment)) }
-          staged = classify_io_errors(target) { stage_uploadable_tree(source_dir, effective.dry_run) }
+          staged = classify_io_errors(target) do
+            require_non_empty_source!(source_dir, effective, command_target: true)
+            stage_uploadable_tree(source_dir, effective.dry_run)
+          end
           begin
             ok = deploy_via_command(target, staged || source_dir, auto_command, effective, uploads, confirmed: confirmed)
           ensure

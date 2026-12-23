@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/config_helper"
 require "../../../src/services/deployer"
 require "../../../src/models/config"
 require "../../../src/config/options/deploy_options"
@@ -341,7 +342,7 @@ describe Hwaro::Services::Deployer do
           Hwaro::Services::Deployer.new.run(options, dest_spec_command_config(%(printf '%s,' "$HWARO_SPEC_BUCKET" "$HWARO_DEPLOY_TARGET" ${HWARO_SPEC_UNSET:-d})))
         end
         log.should contain("b; echo pwned,cmd,d,")
-        {"echo $HWARO_SPEC_UNSET", "echo ${HWARO_SPEC_UNSET:-`id`}", "echo $(id)"}.each do |command|
+        {"echo $HWARO_SPEC_UNSET", "echo ${HWARO_SPEC_UNSET:-`id`}", "${HWARO_DEPLOY_X:-rm -rf x}", "echo $(id)"}.each do |command|
           expect_raises(Hwaro::HwaroError, /Cannot prompt/) do
             with_captured_log { Hwaro::Services::Deployer.new.run(options, dest_spec_command_config(command)) }
           end
@@ -378,15 +379,16 @@ describe Hwaro::Services::Deployer do
           File.write(File.join(src, ".git", "config"), "SECRET")
           File.symlink("../assets", File.join(src, "assets"))
           File.symlink("../../outside.txt", File.join(src, "leak.txt"))
+          File.symlink("../..", File.join(src, ".DS_Store"))
           log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
-          log.should contain("Leaving out 3 path(s)")
+          log.should contain("Leaving out 4 path(s)")
           tree = log.match!(/tree (\S+)/)[1]
           tree.should_not contain(src)
           Dir.exists?(tree).should be_false
           listing = log.lines.map(&.strip).select(&.starts_with?("./"))
           listing.should contain("./assets/app.css")
           listing.should contain("./index.html")
-          listing.none? { |line| line.includes?(".env") || line.includes?(".git") || line.includes?("leak") }.should be_true
+          listing.none? { |line| line.includes?(".env") || line.includes?(".DS_Store") || line.includes?(".git") || line.includes?("leak") }.should be_true
         end
       ensure
         ENV["PATH"] = path if path
@@ -404,6 +406,25 @@ describe Hwaro::Services::Deployer do
         log.should_not contain("s3cret")
         op = Hwaro::Services::Deployer.new.plan(options, config).first
         "#{op.path} #{op.destination}".should_not contain("s3cret")
+
+        config = load_config(<<-TOML)
+          [[deployment.targets]]
+          name = "cmd"
+          url = "s3://key:s3cret@bucket/x"
+          [[deployment.matchers]]
+          pattern = "\\\\.html$"
+          cache_control = "no-cache"
+          TOML
+        config.deployment.source_dir = options.source_dir.to_s
+        options = Hwaro::Config::Options::DeployOptions.new(targets: ["cmd"], dry_run: true)
+        {true, false}.each do |build|
+          config.deployment.targets.first.build = build
+          ops = Hwaro::Services::Deployer.new.plan(options, config)
+          ops.map(&.action).should eq(build ? ["build", "publish"] : ["command", "upload", "upload"])
+          log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+          log.should contain("s3://***@bucket/x")
+          "#{ops.map { |item| [item.path, item.destination] }} #{log}".should_not contain("s3cret")
+        end
       end
     end
 
@@ -632,6 +653,13 @@ describe Hwaro::Services::Deployer do
         options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"], dry_run: true)
         ops = Hwaro::Services::Deployer.new.plan(options, dest_spec_command_config("echo ${source}/"))
         ops.first.path.should eq("echo $'#{src}'/")
+
+        # A variable of that name is what `${…}` means to the shell.
+        ENV["source"] = "elsewhere"
+        ops = Hwaro::Services::Deployer.new.plan(options, dest_spec_command_config("echo ${source} {source}"))
+        ops.first.path.should eq("echo ${source} '#{src}'")
+      ensure
+        ENV.delete("source")
       end
     end
 

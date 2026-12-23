@@ -106,9 +106,8 @@ module Hwaro
       private def without_known_variables(command : String) : String
         command.gsub(Utils::EnvSubstitutor::PATTERN) do |placeholder|
           name = $~[1]? || $~[3]
-          default = $~[2]?
-          next placeholder if default.try(&.matches?(/[`$]/))
-          default || ENV.has_key?(name) || name.starts_with?("HWARO_DEPLOY_") ? "" : placeholder
+          # A default is the author's text, and judged like the rest of it.
+          $~[2]? || (ENV.has_key?(name) || name.starts_with?(Utils::EnvSubstitutor::DEPLOY_PREFIX) ? "" : placeholder)
         end
       end
 
@@ -333,6 +332,8 @@ module Hwaro
         validate_no_unexpanded_placeholders!(command, target)
 
         command.gsub(COMMAND_PLACEHOLDER_RE) do |token|
+          # `${url}` names the variable when there is one.
+          next token if $~.begin(0) > 0 && command[$~.begin(0) - 1] == '$' && ENV.has_key?($~[1])
           case $~[1]
           when "source" then shell_escape(command_source(source_dir))
           when "url"    then shell_escape(target.url)
@@ -353,7 +354,8 @@ module Hwaro
       ) : Nil
         # `${NAME}` with an unknown NAME is shell parameter expansion
         # (`${HWARO_DEPLOY_TARGET}`), not a misspelt placeholder; it is left
-        # to the shell. `${source}` still expands like `{source}`.
+        # to the shell. `${source}` expands like `{source}` unless there is
+        # a variable of that name.
         unresolved = command.scan(COMMAND_PLACEHOLDER_RE)
           .reject { |m| m.begin(0) > 0 && command[m.begin(0) - 1] == '$' && !COMMAND_PLACEHOLDERS.includes?(m[1]) }
           .map { |m| m[1] }
@@ -474,7 +476,7 @@ module Hwaro
         # No scheme: treat as local path
         url
       rescue ex
-        Logger.debug "Failed to parse deploy URL '#{url}': #{ex.message}"
+        Logger.debug "Failed to parse deploy URL '#{Utils::TextUtils.hide_userinfo(url)}': #{ex.message}"
         nil
       end
     end

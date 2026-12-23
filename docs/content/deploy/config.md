@@ -230,8 +230,9 @@ Custom commands support placeholders:
 | `{url}` | Target URL |
 | `{target}` | Target name |
 
-Any other `{name}` token is rejected as a typo before the command runs. A
-`{` preceded by `$` is left to the shell.
+Any other `{name}` token is rejected as a typo before the command runs.
+`${NAME}` is left to the shell. `${source}`, `${url}` and `${target}` are
+placeholders too, unless a variable of that name is set.
 
 `include` and `exclude` are globs matched against the path relative to the
 source directory, e.g. `blog/post/index.html`. A malformed glob causes a
