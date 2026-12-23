@@ -156,10 +156,16 @@ describe "Hwaro::Core::Build::GitInfo.collect" do
         	program = ./sig.sh
         CONFIG
 
+      # A link to such a directory, or to one inside it, is no way around.
+      Dir.mkdir_p(File.join(content, "posts"))
+      File.symlink("content", File.join(dir, "linked"))
+      File.symlink("content/posts", File.join(dir, "deeper"))
       Dir.cd(dir) do
-        log = with_captured_log { Hwaro::Core::Build::GitInfo.collect }
-        File.exists?(marker).should be_false
-        log.should contain("holds Git repository files")
+        {"content", "linked", "deeper"}.each do |name|
+          log = with_captured_log { Hwaro::Core::Build::GitInfo.collect(name) }
+          File.exists?(marker).should be_false
+          log.should contain("holds Git repository files")
+        end
       end
     end
   end

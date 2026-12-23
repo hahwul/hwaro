@@ -32,9 +32,20 @@ module Hwaro
         # history is unavailable for any reason.
         def collect(content_dir : String = "content") : Hash(String, Models::GitInfo)?
           return unless Dir.exists?(content_dir)
-          return unless repository = run_git(content_dir, ["rev-parse", "--absolute-git-dir", "--is-shallow-repository"])
-          git_dir, _, shallow = repository.chomp.rpartition('\n')
-          return if embedded_repository?(git_dir, content_dir)
+          return unless repository = run_git(content_dir, ["rev-parse", "--is-inside-git-dir", "--is-shallow-repository"])
+          # Git also accepts a directory that itself holds `HEAD`, `objects/`
+          # and `refs/` as a bare repository. Committed under content/, those
+          # files bring their own `config`, whose settings run commands
+          # (`gpg.program`, a promisor remote's `uploadpack`). `rev-parse` only
+          # locates the repository, so refuse one here before `git log` obeys
+          # it. Asked of Git, which sees through a content/ that is a link or
+          # sits deeper in the repository. `safe.bareRepository` would do the
+          # same, but Git before 2.38 ignores it.
+          embedded, _, shallow = repository.chomp.partition('\n')
+          if embedded == "true"
+            Logger.warn "[git] enabled, but #{content_dir}/ itself holds Git repository files (HEAD, objects/, refs/) — ignoring them. page.git is unavailable and no lastmod fallback applies."
+            return
+          end
 
           output = run_git(content_dir, ["-c", "core.quotePath=false", "-c", "log.showSignature=false", "log", "--no-merges", "--relative",
                                          "--format=#{LOG_FORMAT}", "--name-only", "--", "."])
@@ -42,18 +53,6 @@ module Hwaro
 
           warn_shallow if shallow == "true"
           parse_log(output)
-        end
-
-        # Git also accepts a directory that itself holds `HEAD`, `objects/`
-        # and `refs/` as a bare repository. Committed under content/, those
-        # files bring their own `config`, whose settings run commands
-        # (`gpg.program` under `log.showSignature`). `rev-parse` only locates
-        # the repository, so refuse one here before `git log` obeys it.
-        # `safe.bareRepository` would do the same, but Git before 2.38 ignores it.
-        private def embedded_repository?(git_dir : String, content_dir : String) : Bool
-          return false unless File.same?(git_dir, content_dir)
-          Logger.warn "[git] enabled, but #{content_dir}/ itself holds Git repository files (HEAD, objects/, refs/) — ignoring them. page.git is unavailable and no lastmod fallback applies."
-          true
         end
 
         # Map key for a content-relative path: NFC-folded when non-ASCII. git
