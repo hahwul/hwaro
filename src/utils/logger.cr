@@ -155,7 +155,7 @@ module Hwaro
           unless text.empty?
             own = text.bytesize < line.bytesize || text.starts_with?("template: ")
             # GitHub Actions reads a command behind leading spaces, too.
-            io << CONTINUATION_MARK unless first || (own && !text.starts_with?("::"))
+            io << CONTINUATION_MARK if !first && (!own || text.starts_with?("::"))
             first = false
           end
           io << line

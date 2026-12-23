@@ -35,6 +35,12 @@ require "./rebuild"
 
 module Hwaro
   module Services
+    class DevHTTPServer < HTTP::Server
+      # Connections being served, and whether the first refusal was reported.
+      @connections = Atomic(Int32).new(0)
+      @busy_warned = Atomic(Bool).new(false)
+    end
+
     class Server
       # What the watcher records per file: mtime plus size. Size catches
       # same-tick rewrites on coarse-mtime filesystems (Docker bind mounts,

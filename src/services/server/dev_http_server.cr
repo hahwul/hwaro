@@ -40,8 +40,6 @@ module Hwaro
       # again at once, which kept a core busy printing the same error.
       ACCEPT_RETRY = 100.milliseconds
 
-      @connections = Atomic(Int32).new(0)
-      @busy_warned = Atomic(Bool).new(false)
       property max_connections : Int32 = MAX_CONNECTIONS
 
       protected def dispatch(io)

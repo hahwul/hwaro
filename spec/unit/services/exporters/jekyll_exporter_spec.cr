@@ -975,7 +975,11 @@ end
 describe "Jekyll export: Liquid in page text" do
   # What Liquid makes of the exported text: the only expression left is the
   # one printing a brace.
-  liquid = ->(text : String) { text.gsub(%({{ "{" }}), "\0").tap { |rest| rest.should_not match(/\{[{%]/) }.gsub('\0', '{') }
+  liquid = ->(text : String) do
+    rest = text.gsub(%({{ "{" }}), "\0")
+    rest.should_not match(/\{[{%]/)
+    rest.gsub('\0', '{')
+  end
 
   it "leaves nothing of the page for Liquid to run" do
     body = <<-MD
