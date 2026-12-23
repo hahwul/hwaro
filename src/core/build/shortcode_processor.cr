@@ -1051,7 +1051,42 @@ module Hwaro
             # source. Keep data-derived label text out of that template syntax.
             html.gsub('{', "&#123;").gsub('}', "&#125;")
           else
-            html
+            literal_template_text(html, args)
+          end
+        end
+
+        # A template construct, and a `{` (or the rest of one) that would
+        # start one in text pasted into a template source.
+        TEMPLATE_CONSTRUCT_RE = /\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}/m
+        CONSTRUCT_START_RE    = /\{(?=[{%#]|\z)|\A[%#]/
+
+        # `html`, rendered by a shortcode a layout calls, as template source
+        # that prints it. Crinja compiles the layout after this pass, so a
+        # `{{ env("TOKEN") }}` in a page title or data file the shortcode
+        # printed used to run as if the layout's author had written it. What
+        # that author did write in the call's arguments and block body
+        # (`{% note() %}{{ content }}{% end %}`) still compiles.
+        private def literal_template_text(html : String, args : Hash(String, String)) : String
+          return html unless html.includes?('{') || html.starts_with?('%') || html.starts_with?('#')
+          written = {} of String => String
+          args.each_value do |value|
+            value.scan(TEMPLATE_CONSTRUCT_RE) do |m|
+              written[m[0]] = m[0]
+              written[HTML.escape(m[0])] = m[0]
+            end
+          end
+          literal = ->(text : String) { text.gsub(CONSTRUCT_START_RE) { |char| %({{ "#{char}" }}) } }
+          return literal.call(html) if written.empty?
+
+          # Longest first, so a construct is never read as a shorter one.
+          kept = Regex.union(written.keys.sort_by! { |text| -text.bytesize })
+          String.build do |io|
+            pos = 0
+            html.scan(kept) do |m|
+              io << literal.call(html.byte_slice(pos, m.byte_begin - pos)) << written[m[0]]
+              pos = m.byte_end
+            end
+            io << literal.call(html.byte_slice(pos))
           end
         end
 

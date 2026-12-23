@@ -1,0 +1,147 @@
+require "../../spec_helper"
+require "../../support/build_helper"
+require "xml"
+
+# Page text and data that reached the output as markup or template source.
+
+private def event_handlers(html : String) : Array(String)
+  XML.parse_html("<body>#{html}</body>").xpath_nodes("//*").flat_map do |node|
+    node.attributes.compact_map { |attr| "#{node.name}[#{attr.name}]" if attr.name.starts_with?("on") }
+  end
+end
+
+private def live_images(markdown : String) : Int32
+  html = Hwaro::Processor::Markdown.render(markdown)[0]
+  XML.parse_html("<body>#{html}</body>").xpath_nodes("//img|//a[starts-with(@href,'javascript:')]").size
+end
+
+describe "inline Markdown in tables, footnotes and definition lists" do
+  inline = Hwaro::Content::Processors::InlineMarkdown
+
+  it "never reads a generated tag's attributes as Markdown again" do
+    {
+      %(![a](x "[b](onerror=alert(1)//)")),
+      %([x](http://a "<http://a/onmouseover=alert(3)//>")),
+      %(![a](x "[b](<\tonerror=alert(1)\tx=>)")),
+      "![[]()](on)",
+      "![]([<](on))",
+      "[_](![](onerror=alert(1)))",
+      "<http://a![x](onerror=1)>",
+    }.each do |text|
+      html = inline.render(text)
+      event_handlers(html).should be_empty, "#{text} => #{html}"
+      html.should_not match(/="[^"]*<(?:a|img)\b/)
+    end
+  end
+
+  it "keeps the text of a link or image inside a title or destination" do
+    inline.render(%(![a](x "[b](c)"))).should eq(%(<img src="x" alt="a" title="[b](c)">))
+    inline.render(%([x](y "<http://z>"))).should eq(%(<a href="y" title="&lt;http://z&gt;">x</a>))
+    inline.render("[_](![](on))").should eq(%(<a href="![](on)">_</a>))
+    inline.render(%([![a](b "c"){width=10 height=20}](d "e"))).should eq(%(<a href="d" title="e"><img src="b" alt="a" title="c" width="10" height="20"></a>))
+  end
+
+  it "escapes a shortcode placeholder inside an autolink" do
+    html = inline.render("<http://a<!--HWARO-SHORTCODE-PLACEHOLDER-0-->>")
+    html.should_not contain("<!--HWARO-SHORTCODE-PLACEHOLDER-0-->")
+  end
+end
+
+describe "shortcodes called from a layout" do
+  config = BASIC_CONFIG + "\n[markdown]\nsafe = true\n"
+
+  it "prints template syntax from front matter and data files as text" do
+    front = <<-TOML
+      +++
+      title = '{{ 7*7 }} {{ env(name=page.extra.n) }} {{ page.extra.h | safe }} {'
+      [extra]
+      n = "HWARO_SPEC_CANARY"
+      h = "<img src=x onerror=alert(1)>"
+      f = "config.toml"
+      v = '{{ load_data(path=page.extra.f) }}'
+      p = '% if %} {#'
+      +++
+      Body
+      TOML
+    ENV["HWARO_SPEC_CANARY"] = "s3cret"
+    build_site(config, {"p.md" => front}, {
+      "page.html"            => "A{{ card() }}\nB{{ lead() }}\n{{ content }}",
+      "shortcodes/card.html" => "<b>{{ page.title }}</b>|{{ page.extra.v }}|{{ site.data.d.k }}",
+      "shortcodes/lead.html" => "{{ page.extra.p }}",
+    }, data_files: {"d.json" => %({"k": "{{ env(name=page.extra.n) }}"})}) do
+      html = File.read("public/p/index.html")
+      html.should contain("A<b>{{ 7*7 }} {{ env(name=page.extra.n) }} {{ page.extra.h | safe }} {</b>|{{ load_data(path=page.extra.f) }}|{{ env(name=page.extra.n) }}")
+      html.should contain("B% if %} {#")
+      html.should_not contain("s3cret")
+      html.should_not contain("onerror")
+    end
+  ensure
+    ENV.delete("HWARO_SPEC_CANARY")
+  end
+
+  it "still compiles what the layout wrote in the call's arguments and body" do
+    layout = <<-HTML
+      {% note(t="{{ page.title }}") %}<i>{{ content }}</i>{% if page.title %}yes{% endif %}{{ "q" | upper }}{% note(t="in") %}{{ page.title }}{% end %}{% end %}
+      {% for i in [1, 2] %}{% note(t="n") %}[{{ i }}]{% end %}{% endfor %}
+      {{ js() }}
+      HTML
+    build_site(BASIC_CONFIG, {"p.md" => "+++\ntitle = \"{{ 1 }}\"\n+++\nBody {{ 2 }}\n"}, {
+      "page.html"            => layout,
+      "shortcodes/note.html" => %(<div title="{{ t }}">{{ body }}</div>),
+      "shortcodes/js.html"   => %(<script>var a={"b":{"c":1}}</script>),
+    }) do
+      html = File.read("public/p/index.html")
+      html.should contain(%(<div title="{{ 1 }}"><i><p>Body {{ 2 }}</p>\n</i>yesQ<div title="in">{{ 1 }}</div></div>))
+      html.should contain(%(<div title="n">[1]</div><div title="n">[2]</div>))
+      html.should contain(%(<script>var a={"b":{"c":1}}</script>))
+    end
+  end
+end
+
+describe "text imported from WordPress HTML" do
+  convert = ->(html : String) { Hwaro::Services::Importers::HtmlToMarkdown.convert(html) }
+
+  it "keeps escaped sample code inert wherever its <pre> sits" do
+    sample = "&lt;img src=x onerror=alert(1)&gt;"
+    {
+      "Example:<pre>#{sample}</pre>",
+      "<table><tr><td>h</td></tr><tr><td><pre>#{sample}</pre></td></tr></table>",
+      "<ul><li>step<pre>a\n\n#{sample}</pre></li></ul>",
+      "<ul><li><pre>a\n#{sample}</pre></li></ul>",
+      "<ol><li>x</li><li>y<pre>#{sample}</pre>z</li></ol>",
+      "<ul><li>a<ol><li>b<pre>c\n\n#{sample}</pre></li></ol></li></ul>",
+      "<blockquote><p>q</p><pre>a\n\n#{sample}</pre>r</blockquote>",
+      "<h2>t<pre>a\n#{sample}</pre></h2>",
+      "<p>use <code>a\n\n#{sample}</code></p>",
+      "<pre>a</pre> <pre>#{sample}</pre>b<pre>#{sample}</pre>",
+    }.each { |html| live_images(convert.call(html)).should eq(0), "#{html}\n=>\n#{convert.call(html)}" }
+  end
+
+  it "keeps typed Markdown links as text" do
+    {
+      "<p>[click](javascript:alert(7))</p>",
+      "<p>[click]<span>(javascript:alert(7))</span></p>",
+      "<p>[click]&#40;javascript:alert(7))</p>",
+      "<p>[a\\](javascript:alert(7))</p>",
+      "<p>[x]</p><p>[x]: javascript:alert(8)</p>",
+      "<p>[x][y]</p><p>[y]: javascript:alert(8)</p>",
+    }.each { |html| live_images(convert.call(html)).should eq(0), "#{html} => #{convert.call(html)}" }
+    convert.call("<p>[click](/x) and <a href=\"/y\">a [b]</a></p>").should eq("[click\\](/x) and [a [b]](/y)")
+  end
+
+  it "writes a fence with its container's prefix on every line" do
+    convert.call("<ul><li>step<pre>a\n\nb</pre></li><li>next</li></ul>").should eq("- step\n  ```\n  a\n\n  b\n  ```\n- next")
+    convert.call("<blockquote><p>q</p><pre>a\n\nb</pre></blockquote>").should eq("> q\n>\n> ```\n> a\n>\n> b\n> ```")
+    convert.call("Example:<pre>a</pre>").should eq("Example:\n```\na\n```")
+  end
+end
+
+describe "a NUL in page metadata" do
+  it "does not abort the build" do
+    build_site(BASIC_CONFIG + "\n[content]\nbacklinks = true\n",
+      {"a.md" => "+++\ntitle = \"A\"\nimage = \"a\\u0000b.png\"\n+++\n[x](b\0c)\n"},
+      {"page.html" => "{{ og_tags }}{{ twitter_tags }}{{ jsonld }}{{ content }}"}) do
+      File.exists?("public/a/index.html").should be_true
+    end
+  end
+end
