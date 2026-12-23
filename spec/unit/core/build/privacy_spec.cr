@@ -45,6 +45,8 @@ private def fixture_handler(hits : Hits) : HTTP::Server::Context ->
       css.call(%(@import "../css/inner.css";\nbody { background: url('../img/pic.png'); }\n))
     when "/css/inner.css"
       css.call(%(.i { background: url("/img/copy.png?v=2#hash"); }\n))
+    when "/css/escaped.css"
+      css.call(%(.content-\\[\\'\\'\\] { background: url("/img/pic.png"); }\n.\\" { background: url(a'b.png); }\n.z { background: url(/img/copy.png); }\n))
     when "/css/quoted.css"
       css.call(%(.q::after { content: "/*"; }\n.r::after { content: 'it\\'s /*'; }\n.q { background: url("/img/pic.png"); }\n))
     when "/css2"
@@ -510,6 +512,22 @@ describe Hwaro::Core::Build::Privacy do
       with_privacy(privacy_config) do |privacy, dir|
         url = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/quoted.css">))[/href="([^"]+)"/, 1]
         read_published(dir, url).should_not contain("/img/pic.png")
+      end
+    end
+  end
+
+  it "ends an element and a CSS token where a browser does" do
+    ["<svg><title/></svg>", "<svg><style /></svg>", "<!-- x --!>", "<script>a</script x>", "<title-x>", "<style>.a{}</style/>"].each do |before|
+      with_cdn do |cdn, _hits, _server|
+        with_privacy(privacy_config) do |privacy, _dir|
+          rewrite(privacy, %(#{before}<script src="#{cdn}/js/app.js"></script>)).should_not contain(cdn), before
+        end
+      end
+    end
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, dir|
+        url = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/escaped.css">))[/href="([^"]+)"/, 1]
+        read_published(dir, url).should_not contain("/img/")
       end
     end
   end

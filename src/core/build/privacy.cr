@@ -181,7 +181,8 @@ module Hwaro
         # as in a browser; without that branch every further `<!--` or
         # `<style>` rescanned the rest of it. Any other tag is matched whole,
         # last, so a `<!--` or `<style>` inside its attributes opens nothing.
-        HTML_RE = /<!--(?:-?>|[\s\S]*?(?:-->|\z))|<(script|style|textarea|title)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>([\s\S]*?)(?:<\/\1\s*+>|\z)|<(link|img|source|video|audio)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>|<\/?[a-z]#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
+        # A self-closed one (`<title/>` in an inline SVG) has no body.
+        HTML_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|\z))|<(script|style|textarea|title)(?=[\s\/>])(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(?:(?<=[\s"']\/>|script\/>|style\/>|title\/>)|([\s\S]*?)(?:<\/\1(?=[\s\/>])[^>]*+>|\z))|<(link|img|source|video|audio)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>|<\/?[a-z]#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
         LINK_RE = /<link\b#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
         ATTR_RE = /\s([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/
         SRI_RE  = /\s(?:integrity|crossorigin)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?/i
@@ -189,8 +190,10 @@ module Hwaro
         # unquoted `url(` stops at `(` (invalid there anyway) and an unclosed
         # comment runs to the end, so no input makes the scan backtrack. Any
         # other string is matched whole, last (an unclosed one ends with its
-        # line), so a `/*` in `content: "/*"` opens nothing.
-        CSS_RE = /\/\*[\s\S]*?(?:\*\/|\z)|((?:-webkit-)?image-set\((?:[^()]++|\([^()]*+\))*+\))|url\(\s*+(?:"([^"]*+)"|'([^']*+)'|([^()"'\s]*+))\s*+\)|@import\s*+(?:"([^"]*+)"|'([^']*+)')|"(?:[^"\\\n]++|\\[\s\S])*+"?|'(?:[^'\\\n]++|\\[\s\S])*+'?/i
+        # line), so a `/*` in `content: "/*"` opens nothing. Nor does an
+        # escaped quote (`.content-\[\'\'\]`) or one in an unquoted `url(`,
+        # which runs to its `)`.
+        CSS_RE = /\/\*[\s\S]*?(?:\*\/|\z)|((?:-webkit-)?image-set\((?:[^()]++|\([^()]*+\))*+\))|url\(\s*+(?:"([^"]*+)"|'([^']*+)'|([^()"'\s]*+))\s*+\)|url\(\s*+(?!["'])(?:[^)\\]++|\\[\s\S])*+(?:\)|\z)|@import\s*+(?:"([^"]*+)"|'([^']*+)')|\\[\s\S]|"(?:[^"\\\n]++|\\[\s\S])*+"?|'(?:[^'\\\n]++|\\[\s\S])*+'?/i
         # A reference inside `image-set(...)`: `url(...)` or a bare string.
         # A `type("image/avif")` argument is a MIME type, matched first so
         # it passes through untouched.

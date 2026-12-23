@@ -76,6 +76,11 @@ describe Hwaro::Core::Build::Csp do
       scan.styles.should be_empty
     end
 
+    it "reads on after a self-closed text element in an inline SVG" do
+      Csp.scan("<svg><title/></svg><script>a</script>").scripts.should eq([sha("a")])
+      Csp.scan("<svg><title /></svg><style>b{}</style>").styles.should eq([sha("b{}")])
+    end
+
     it "hashes <noscript> styles, which apply when scripting is off" do
       Csp.scan(%(<noscript><style>.js{display:none}</style></noscript>)).styles.should eq([sha(".js{display:none}")])
     end

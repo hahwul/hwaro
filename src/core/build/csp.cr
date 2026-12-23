@@ -120,6 +120,8 @@ module Hwaro
             i = tag_end
             name = TEXT_ELEMENTS.find { |e| e.bytesize == name_end - lt - 1 && name_at?(bytes, lt + 1, e) }
             next unless name
+            # `<title/>` in an inline SVG has no text and no end tag.
+            next if bytes[tag_end - 2]? == '/'.ord && OPAQUE_ELEMENTS.includes?(name)
             close = find_end_tag(bytes, name, i) || n
             if name == "script"
               scripts << hash(String.new(bytes[i, close - i])) if executed_inline_script?(bytes, attrs)
