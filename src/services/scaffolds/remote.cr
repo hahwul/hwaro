@@ -363,42 +363,74 @@ module Hwaro
           {branch, revision, source.subpath}
         end
 
-        # Settings in a remote config.toml that run shell commands:
-        # `[build.hooks] pre`/`post` and every deploy target's `command`.
-        # Read from the parsed document — a text match on `hooks.pre =`
-        # missed the `[build.hooks]` table form the loader actually reads.
+        # Stands in for an environment value: digits, so it parses as a bare
+        # value (within Int64), inside a string and as a key alike.
+        ENV_SENTINEL = "809182736455463728"
+
+        # Settings in a remote config.toml that run shell commands
+        # (`[build.hooks] pre`/`post`, a deploy target's `command`) or send
+        # environment variables to another host (`[[data.remote]]`).
+        #
+        # The loader substitutes `${VAR}` before it parses, and a default is
+        # inserted as TOML source, so `"${X:-pre}" = [...]` is a hook and a
+        # default can even open a table. The document is therefore judged the
+        # two ways the loader can see it: every variable unset (defaults in
+        # place) and every variable set. One that does not parse is reported
+        # rather than guessed at.
         def self.dangerous_settings(config_data : String) : Array(String)
-          dangerous = [] of String
+          text = Utils::TextUtils.strip_bom(config_data)
+          sentinel = ->(_name : String) { ENV_SENTINEL.as(String?) }
+          defaults, _ = Utils::EnvSubstitutor.substitute_toml(text, ->(_name : String) { nil.as(String?) })
+          # What is left has no default; it needs some value to parse.
+          defaults, _ = Utils::EnvSubstitutor.substitute_toml(defaults, sentinel)
+          all_set, _ = Utils::EnvSubstitutor.substitute_toml(text, sentinel)
+
+          {defaults, all_set}.flat_map { |document| dangerous_in(document) }.to_a.uniq!
+        end
+
+        private def self.dangerous_in(document : String) : Array(String)
           begin
-            doc = TOML.parse(config_data)
+            doc = TOML.parse(document)
           rescue
-            # Unparseable: the build will reject it anyway, but fall back to
-            # a textual scan so a hostile file cannot dodge the warning by
-            # being slightly malformed.
-            dangerous << "build hooks (hooks.pre / hooks.post)" if config_data.matches?(/\b(?:pre|post)\s*=/m) && config_data.includes?("hooks")
-            dangerous << "deploy commands (command)" if config_data.matches?(/\bcommand\s*=/m)
-            return dangerous
+            return ["a config.toml that does not parse, so it could not be checked"]
           end
 
-          hooks = doc["build"]?.try(&.as_h?).try(&.["hooks"]?).try(&.as_h?)
+          dangerous = [] of String
+          build = doc["build"]?.try(&.as_h?)
+          hooks = build.try(&.["hooks"]?).try(&.as_h?)
           if hooks && (hooks.has_key?("pre") || hooks.has_key?("post"))
             dangerous << "build hooks (hooks.pre / hooks.post)"
           end
 
-          targets = doc["deployment"]?.try(&.as_h?).try(&.["targets"]?).try(&.as_a?)
-          if targets && targets.any?(&.as_h?.try(&.has_key?("command")))
-            dangerous << "deploy commands (command)"
+          deployment = doc["deployment"]?.try(&.as_h?)
+          targets = (deployment.try(&.["targets"]?).try(&.as_a?) || [] of TOML::Any).compact_map(&.as_h?)
+          dangerous << "deploy commands (command)" if targets.any?(&.has_key?("command"))
+
+          remotes = doc["data"]?.try(&.as_h?).try(&.["remote"]?).try(&.as_a?)
+          if remotes && remotes.any? { |entry| entry.as_h?.try { |remote| sends_env?(remote) } }
+            dangerous << "remote data requests that send environment variables (data.remote)"
+          end
+
+          tables = [doc, build, hooks, deployment].compact + targets
+          if tables.any?(&.each_key.any?(&.includes?(ENV_SENTINEL)))
+            dangerous << "setting names taken from environment variables"
           end
           dangerous
         end
 
+        private def self.sends_env?(remote : Hash(String, TOML::Any)) : Bool
+          values = [remote["url"]?.try(&.as_s?)]
+          remote["headers"]?.try(&.as_h?).try(&.each_value { |value| values << value.as_s? })
+          values.any? { |value| value.try(&.includes?(ENV_SENTINEL)) }
+        end
+
         # Warn the user if a remote scaffold's config.toml contains settings
-        # that can execute arbitrary commands (build hooks, deploy commands).
+        # that can execute arbitrary commands or send secrets out.
         private def warn_dangerous_config(config_data : String, label : String)
           dangerous = self.class.dangerous_settings(config_data)
           return if dangerous.empty?
 
-          Logger.warn "Security warning: remote scaffold '#{label}' contains config that can execute shell commands:"
+          Logger.warn "Security warning: remote scaffold '#{label}' contains config that can execute shell commands or send data out:"
           dangerous.each { |d| Logger.warn "  - #{d}" }
           Logger.warn "Review config.toml carefully before running 'hwaro build' or 'hwaro deploy'."
         end

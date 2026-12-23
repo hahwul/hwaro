@@ -93,7 +93,11 @@ module Hwaro
       # - a bare placeholder (`paginate = ${N}`) is still inserted raw, so
       #   numbers, booleans and whole values keep working;
       # - comments are never substituted.
-      def self.substitute_toml(input : String) : {String, Array(String)}
+      #
+      # `lookup` answers a variable's value (nil when unset). It is a parameter
+      # for a caller that must judge a document under an environment other than
+      # this process's (see `Scaffolds::Remote.dangerous_settings`).
+      def self.substitute_toml(input : String, lookup : String -> String? = ->(name : String) { ENV[name]? }) : {String, Array(String)}
         missing = Set(String).new
         bytes = input.to_slice
         size = bytes.size
@@ -144,7 +148,7 @@ module Hwaro
                         else
                           TomlContext::Literal
                         end
-              io << resolve_toml(m, context, missing, delimiter)
+              io << resolve_toml(m, context, missing, delimiter, lookup)
               i = m.byte_end(0)
               next
             end
@@ -158,9 +162,9 @@ module Hwaro
 
       # One placeholder's replacement: the same POSIX-shell semantics as
       # `substitute`, with an environment value escaped for a basic string.
-      private def self.resolve_toml(m : Regex::MatchData, context : TomlContext, missing : Set(String), delimiter : String) : String
+      private def self.resolve_toml(m : Regex::MatchData, context : TomlContext, missing : Set(String), delimiter : String, lookup : String -> String?) : String
         name = m[1]? || m[3]
-        env_value = ENV[name]?
+        env_value = lookup.call(name)
         if m[1]? && m[0].includes?(":-")
           return escape_toml_value(env_value, context, delimiter) if env_value && !env_value.empty?
           return m[2]? || ""

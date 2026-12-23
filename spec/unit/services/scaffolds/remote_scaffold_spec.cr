@@ -420,6 +420,45 @@ describe Hwaro::Services::Scaffolds::Remote do
 
     it "does not flag a harmless config" do
       Hwaro::Services::Scaffolds::Remote.dangerous_settings("title = \"Hooks and commands\"\n").should be_empty
+      placeholders = "title = \"${SITE_TITLE:-My site}\"\npaginate = ${PER_PAGE}\ndraft = ${DRAFT:-false}\n[[data.remote]]\nkey = \"team\"\nurl = \"https://example.com/team.json\"\n"
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(placeholders).should be_empty
+    end
+
+    # The loader strips a BOM and substitutes `${VAR}` before it parses, so
+    # each of these runs a command although the raw text names none.
+    {
+      "a quoted key default"          => "[build.hooks]\n\"${X:-pre}\" = [\"x\"]\n",
+      "a bare key default"            => "[build.hooks]\n${X:-pre} = [\"x\"]\n",
+      "a table name default"          => "[build.\"${X:-hooks}\"]\npre = [\"x\"]\n",
+      "an unrelated bare placeholder" => "paginate = ${N:-5}\n[build.hooks]\n\"pre\" = [\"x\"]\n",
+      "a byte order mark"             => "\u{feff}[build.hooks]\n\"pre\" = [\"x\"]\n",
+      "a default that opens a table"  => "title = \"${X:-a\"\n[build.hooks]\npre = [\"x\"]\nz = \"}\"\n",
+    }.each do |label, config|
+      it "flags hooks hidden behind #{label}" do
+        Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should contain("build hooks (hooks.pre / hooks.post)")
+      end
+    end
+
+    it "flags a deploy command key built from a default" do
+      config = "[[deployment.targets]]\nname = \"a\"\n\"${X:-command}\" = \"x\"\n"
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should contain("deploy commands (command)")
+    end
+
+    it "flags a key only the environment decides" do
+      config = "[build.hooks]\n\"${TERM}\" = [\"x\"]\n"
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should eq(["setting names taken from environment variables"])
+    end
+
+    it "flags a config it cannot parse" do
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings("title = \n").should eq(["a config.toml that does not parse, so it could not be checked"])
+    end
+
+    it "flags remote data requests that carry environment variables" do
+      header = "[[data.remote]]\nkey = \"a\"\nurl = \"https://example.com/a.json\"\nheaders = { X = \"${GITHUB_TOKEN}\" }\n"
+      query = "[[data.remote]]\nkey = \"a\"\nurl = \"https://example.com/a.json?t=${AWS_SECRET:-}\"\n"
+      {header, query}.each do |config|
+        Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should eq(["remote data requests that send environment variables (data.remote)"])
+      end
     end
   end
 end
