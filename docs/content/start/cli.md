@@ -18,7 +18,7 @@ and AI agents that want clean output.
 | `-q`, `--quiet` | Suppress informational output and the startup banner. Warnings and errors still appear on stderr. The result a command exists to print (`--help`, listings such as `tool list` / `tool stats` / `tool unused-assets` / `tool urls` / `--list-*`, the version, completion scripts) is still printed on stdout. |
 | `NO_COLOR` (env) | When set to any non-empty value, suppresses ANSI color codes from every command's output. Follows the [no-color.org](https://no-color.org) cross-tool convention. |
 | `GC_MARKERS` (env) | GC marker-thread count. For `hwaro build` only, Hwaro defaults this to `1`. Export it to override. Other commands keep the garbage collector's stock behavior. |
-| `GC_INITIAL_HEAP_SIZE` (env) | Initial GC heap size. For `hwaro build` only, Hwaro defaults this to `48M` and lets the heap grow as needed. Export it to override. Hwaro skips this default when `--memory-limit` / `HWARO_MEMORYLIMIT` is set. |
+| `GC_INITIAL_HEAP_SIZE` (env) | Initial GC heap size. For `hwaro build` only, Hwaro defaults this to `40M` and lets the heap grow as needed. Export it to override. Hwaro skips this default when `--memory-limit` / `HWARO_MEMORYLIMIT` is set. |
 
 Colors are also disabled automatically when stdout is not a TTY (for
 example when piping to `cat`, redirecting to a file, or running inside

@@ -207,7 +207,7 @@ shards build --release --no-debug
 > deprecated 되었고, 해당 스케줄러는 프로세스 종료 시 멈출 수 있습니다.
 >
 > `hwaro build` 실행 시(소스 빌드뿐 아니라 모든 설치 방식에서) Hwaro는
-> Boehm GC를 함께 튜닝합니다(`GC_MARKERS=1`, `GC_INITIAL_HEAP_SIZE=48M`).
+> Boehm GC를 함께 튜닝합니다(`GC_MARKERS=1`, `GC_INITIAL_HEAP_SIZE=40M`).
 > 힙은 사이트에 필요한 메모리에 따라 더 커질 수 있습니다. 각 환경 변수를
 > 직접 설정하면 해당 기본값보다 우선합니다. `--memory-limit` 또는
 > `HWARO_MEMORYLIMIT`을 지정하면 초기 힙 크기를 자동으로 설정하지 않습니다.

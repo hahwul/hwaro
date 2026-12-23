@@ -211,7 +211,7 @@ The binary is created at `./bin/hwaro` (`bin\hwaro.exe` on Windows).
 >
 > For `hwaro build` (any install method, not just source builds), Hwaro
 > tunes the Boehm GC at startup (`GC_MARKERS=1` and
-> `GC_INITIAL_HEAP_SIZE=48M`). The heap can grow as the site needs more memory.
+> `GC_INITIAL_HEAP_SIZE=40M`). The heap can grow as the site needs more memory.
 > Export either variable to override its default. Setting `--memory-limit`
 > or `HWARO_MEMORYLIMIT` disables the automatic heap presize. See the
 > [global flags table](@/start/cli.md#global-flags) for details.

@@ -18,7 +18,7 @@ Hwaro는 사이트를 만들고, 빌드하고, 서빙하는 명령을 제공합�
 | `-q`, `--quiet` | 정보성 출력과 시작 배너를 숨김. 경고와 오류는 stderr에 계속 표시. 명령이 출력하려는 결과(`--help`, `tool list` / `tool stats` / `tool unused-assets` / `tool urls` / `--list-*` 같은 목록, 버전, 자동 완성 스크립트)는 `--quiet`에서도 stdout에 출력됨 |
 | `NO_COLOR` (env) | 비어 있지 않은 값이면 모든 명령 출력에서 ANSI 색상 코드를 제거. [no-color.org](https://no-color.org)의 도구 공통 규약을 따름 |
 | `GC_MARKERS` (env) | GC 마커 스레드 수. `hwaro build`에 한해 Hwaro가 `1`을 기본값으로 지정합니다. 직접 export 하면 덮어쓸 수 있습니다. 다른 명령은 가비지 컬렉터의 기본 동작을 그대로 씁니다 |
-| `GC_INITIAL_HEAP_SIZE` (env) | GC 초기 힙 크기. `hwaro build`에 한해 Hwaro가 `48M`을 기본값으로 지정하며 힙은 필요에 따라 더 커질 수 있습니다. 직접 export 하면 덮어쓸 수 있습니다. `--memory-limit` / `HWARO_MEMORYLIMIT`가 설정되어 있으면 자동으로 건너뜁니다 |
+| `GC_INITIAL_HEAP_SIZE` (env) | GC 초기 힙 크기. `hwaro build`에 한해 Hwaro가 `40M`을 기본값으로 지정하며 힙은 필요에 따라 더 커질 수 있습니다. 직접 export 하면 덮어쓸 수 있습니다. `--memory-limit` / `HWARO_MEMORYLIMIT`가 설정되어 있으면 자동으로 건너뜁니다 |
 
 stdout이 TTY가 아니면(예: `cat`으로 파이프, 파일로 리디렉션, 대부분의
 CI 환경) 색상은 자동으로 꺼집니다. 어디서든 색상을 강제로 끄려면
