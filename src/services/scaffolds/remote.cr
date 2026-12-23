@@ -413,12 +413,13 @@ module Hwaro
           targets = (deployment.try(&.["targets"]?).try(&.as_a?) || [] of TOML::Any).compact_map(&.as_h?)
           dangerous << "deploy commands (command)" if targets.any?(&.has_key?("command"))
 
-          remotes = doc["data"]?.try(&.as_h?).try(&.["remote"]?).try(&.as_a?)
-          if remotes && remotes.any? { |entry| entry.as_h?.try { |remote| sends_env?(remote) } }
+          data = doc["data"]?.try(&.as_h?)
+          remotes = (data.try(&.["remote"]?).try(&.as_a?) || [] of TOML::Any).compact_map(&.as_h?)
+          if remotes.any? { |remote| sends_env?(remote) }
             dangerous << "remote data requests that send environment variables (data.remote)"
           end
 
-          tables = [doc, build, hooks, deployment].compact + targets
+          tables = [doc, build, hooks, deployment, data].compact + targets + remotes
           if tables.any?(&.each_key.any?(&.includes?(ENV_SENTINEL)))
             dangerous << "setting names taken from environment variables"
           end

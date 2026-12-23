@@ -105,17 +105,63 @@ module Hwaro
         {output, missing.to_a}
       end
 
+      # A default that means the same wherever it stands: nothing in it can
+      # end a string, start a comment or open a table.
+      PLAIN_DEFAULT_RE = /\A[\w \t.:\/@,+%?&;()~*!-]*+\z/
+
       # The first `${VAR:-default}` whose default does not stay inside the
       # string or value it stands in, or nil. Such a default changes what the
       # rest of the document means, and only while VAR is unset.
+      #
+      # `replace_in_toml` and the TOML parser can disagree about where a
+      # string ends, and then a default judged harmless in one kind of string
+      # closes another. So the parser has the last word: each default is
+      # replaced by a marker that a basic string, a literal string and a bare
+      # value read differently, and has to come back as the kind it was
+      # judged as. The markers are random, or the document could contain them.
       def self.uncontained_default(input : String) : String?
-        found = nil
-        replace_in_toml(input) do |m, delimiter|
-          default = m[2]?
-          found ||= m[0] if default && !contained_default?(default, delimiter)
-          ""
+        nonce = Random::Secure.hex(8)
+        number = Random::Secure.rand(100_000_000_000_000_000_i64..900_000_000_000_000_000_i64)
+        index = 0
+        judged = [] of {String, String, Int32}
+        probe = replace_in_toml(input) do |m, delimiter|
+          index += 1
+          if default = m[2]?
+            return m[0] unless contained_default?(default, delimiter)
+            judged << {m[0], delimiter, index} unless default.matches?(PLAIN_DEFAULT_RE)
+          end
+          delimiter.empty? ? (number + index).to_s : "\\u0048#{nonce}#{index};"
         end
-        found
+        return if judged.empty?
+
+        numbers = Set(Int64).new
+        text = String.build do |io|
+          collect_leaves(TOML::Any.new(TOML.parse(probe)), io, numbers)
+        rescue
+          return judged.first[0]
+        end
+        judged.each do |(placeholder, delimiter, at)|
+          kept = case delimiter[0]?
+                 when nil then numbers.includes?(number + at)
+                 when '"' then text.includes?("H#{nonce}#{at};")
+                 else          text.includes?("\\u0048#{nonce}#{at};")
+                 end
+          return placeholder unless kept
+        end
+        nil
+      end
+
+      private def self.collect_leaves(node : TOML::Any, io : IO, numbers : Set(Int64)) : Nil
+        case raw = node.raw
+        when Hash
+          raw.each do |key, value|
+            io << key << '\n'
+            collect_leaves(value, io, numbers)
+          end
+        when Array  then raw.each { |value| collect_leaves(value, io, numbers) }
+        when String then io << raw << '\n'
+        when Int64  then numbers << raw
+        end
       end
 
       private def self.contained_default?(default : String, delimiter : String) : Bool
@@ -173,8 +219,14 @@ module Hwaro
                 next
               end
               if input.byte_slice(i, delimiter.bytesize) == delimiter
-                io << delimiter
-                i += delimiter.bytesize
+                stop = i + delimiter.bytesize
+                # Up to two quotes before the closing three are part of the
+                # string (`"""say "hi""""`).
+                if delimiter.bytesize == 3
+                  2.times { stop += 1 if bytes[stop]? == byte }
+                end
+                io.write(bytes[i, stop - i])
+                i = stop
                 delimiter = ""
                 next
               end
