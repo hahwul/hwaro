@@ -1375,6 +1375,26 @@ describe "ImageProcessor.implausible_size? by format" do
   end
 end
 
+describe "ImageProcessor.implausible_size? for pictures too large to decode" do
+  it "refuses a valid file past the pixel limit and keeps the largest phone photo" do
+    processor = Hwaro::Content::Processors::ImageProcessor
+    png = ->(w : UInt32, h : UInt32) do
+      bytes = Bytes.new(300_000)
+      PNG_1X1.copy_to(bytes)
+      IO::ByteFormat::BigEndian.encode(w, bytes[16, 4])
+      IO::ByteFormat::BigEndian.encode(h, bytes[20, 4])
+      bytes
+    end
+    Dir.mktmpdir do |dir|
+      processor.implausible_size?(write_bytes(dir, "phone.png", png.call(16_320_u32, 12_240_u32)), 4).should be_false
+      large = write_bytes(dir, "large.png", png.call(16_000_u32, 16_000_u32))
+      log = with_captured_log { processor.implausible_size?(large).should be_true }
+      log.should contain("16000x16000 is past the 200 megapixels")
+      processor.resize_and_lqip(large, File.join(dir, "out"), [20], 85, 0, 20)[0].should be_empty
+    end
+  end
+end
+
 describe "ImageProcessor.dimensions on absurd header sizes" do
   processor = Hwaro::Content::Processors::ImageProcessor
 

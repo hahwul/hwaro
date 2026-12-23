@@ -61,6 +61,11 @@ module Hwaro
         # scaled to a few pixels. No real picture is near this.
         MAX_RESIZE_SIDE = 1 << 20
 
+        # Most pixels a source may have. A flat 16000x16000 PNG is a few
+        # hundred KB and took 1.3 GB to decode. The largest phone cameras
+        # write 16320x12240.
+        MAX_SOURCE_PIXELS = 200_000_000_i64
+
         # Largest width or height `dimensions` reports: stb refuses anything
         # bigger (STBI_MAX_DIMENSIONS), so a header claiming more is corrupt
         # and must not reach a page as `width="2147483647"`.
@@ -72,8 +77,8 @@ module Hwaro
         @@implausible_mutex = Mutex.new
 
         # True (with a warning) when `path`'s header claims far more pixels
-        # than the file could hold, or a side stb cannot resize, so it must
-        # not be handed to `stbi_load`.
+        # than the file could hold, more than a build should decode, or a side
+        # stb cannot resize, so it must not be handed to `stbi_load`.
         # `desired` is the channel count the caller decodes to (0 = stored).
         def implausible_size?(path : String, desired : Int32 = 0) : Bool
           w = uninitialized LibC::Int
@@ -83,19 +88,27 @@ module Hwaro
           return false unless info = File.info?(path)
           # A BMP stored top-down has a negative height.
           rows = h.to_i64.abs
-          too_long = w > MAX_RESIZE_SIDE || rows > MAX_RESIZE_SIDE
-          unless too_long
-            claimed = w.to_i64 * rows * (desired > 0 ? desired : comp)
-            return false unless claimed > info.size * MIN_DECODE_RATIO
-            head = Bytes.new(8)
-            kind = sniff(head[0, read_header(path, head)])
-            limit = (kind && DECODE_RATIOS[kind]?) || MAX_DECODE_RATIO
-            return false unless claimed > info.size * limit
-          end
+          reason = if w > MAX_RESIZE_SIDE || rows > MAX_RESIZE_SIDE
+                     "#{w}x#{rows} is past the #{MAX_RESIZE_SIDE} pixels a side that can be resized"
+                   elsif over_claimed?(path, w.to_i64 * rows * (desired > 0 ? desired : comp), info.size)
+                     "its header claims #{w}x#{rows} pixels but the file is only #{info.size} bytes (truncated or corrupt)"
+                   elsif w.to_i64 * rows > MAX_SOURCE_PIXELS
+                     "#{w}x#{rows} is past the #{MAX_SOURCE_PIXELS // 1_000_000} megapixels a source image may have"
+                   end
+          return false unless reason
           if @@implausible_mutex.synchronize { @@implausible_warned.add?("#{path}:#{info.size}:#{info.modification_time.to_unix_ms}") }
-            Logger.warn(too_long ? "#{path}: not processed, #{w}x#{rows} is past the #{MAX_RESIZE_SIDE} pixels a side that can be resized" : "#{path}: not processed, its header claims #{w}x#{rows} pixels but the file is only #{info.size} bytes (truncated or corrupt)")
+            Logger.warn "#{path}: not processed, #{reason}"
           end
           true
+        end
+
+        # True when `claimed` decoded bytes are more than a file of `size` bytes
+        # can hold in its format.
+        private def over_claimed?(path : String, claimed : Int64, size : Int64) : Bool
+          return false unless claimed > size * MIN_DECODE_RATIO
+          head = Bytes.new(8)
+          kind = sniff(head[0, read_header(path, head)])
+          claimed > size * ((kind && DECODE_RATIOS[kind]?) || MAX_DECODE_RATIO)
         end
 
         # Decoded pixels held at once, over all image workers. A picture larger
