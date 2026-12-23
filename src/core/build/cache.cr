@@ -754,6 +754,16 @@ module Hwaro
           "output_size_changed" if size && info.size != size
         end
 
+        # The sequential filter runs before render workers start recording
+        # entries. An empty snapshot misses every source with the same reason.
+        def empty_rebuild_reason : String?
+          @mutex.synchronize { missing_entry_reason if @entries.empty? }
+        end
+
+        private def missing_entry_reason : String
+          @invalidation_reason || "no_entry"
+        end
+
         # Return the filter decision so each successful gate can exit immediately.
         def select_for_rebuild(path : String, reason : String) : Bool
           @rebuild_reasons.try { |reasons| reasons[path] = reason }
@@ -774,7 +784,7 @@ module Hwaro
           return "disabled" unless @enabled
 
           entry, pending = @mutex.synchronize { {@entries[file_path]?, @rendered_paths.includes?(file_path)} }
-          return @invalidation_reason || "no_entry" unless entry
+          return missing_entry_reason unless entry
 
           # A parent section's [cascade] changed what this page inherits —
           # the source file is unchanged but the rendered output isn't.

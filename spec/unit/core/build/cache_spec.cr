@@ -53,6 +53,22 @@ describe Hwaro::Core::Build::Cache do
     end
   end
 
+  describe "#empty_rebuild_reason" do
+    it "matches a normal miss only while the cache is empty" do
+      Dir.mktmpdir do |dir|
+        source = File.join(dir, "post.md")
+        File.write(source, "post")
+        cache = Hwaro::Core::Build::Cache.new(cache_path: File.join(dir, "cache.json"))
+        cache.empty_rebuild_reason.should eq("no_entry")
+        cache.update(source)
+        cache.empty_rebuild_reason.should be_nil
+        cache.clear
+        cache.empty_rebuild_reason.should eq("full_rebuild")
+        cache.empty_rebuild_reason.should eq(cache.change_reason(source))
+      end
+    end
+  end
+
   # ===========================================================================
   # changed? — core change detection
   # ===========================================================================
