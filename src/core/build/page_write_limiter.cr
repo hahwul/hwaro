@@ -9,18 +9,16 @@ class Hwaro::Core::Build::PageWriteLimiter
   private WINDOW     = 32
   private SLOW_WRITE = 500.microseconds
 
-  @slots = Channel(Nil).new(BASE_WRITERS + 1)
   @mutex = Mutex.new
+  @available = BASE_WRITERS
+  @waiting = 0
+  @ready = Channel(Nil).new(BASE_WRITERS + 1)
   @expanded = false
   @samples = 0
   @slow = 0
 
-  def initialize
-    BASE_WRITERS.times { @slots.send(nil) }
-  end
-
   def synchronize(&) : Nil
-    @slots.receive
+    acquire
     # Waiting for admission is not part of the filesystem latency.
     start = Time.instant
     begin
@@ -31,30 +29,47 @@ class Hwaro::Core::Build::PageWriteLimiter
     end
   end
 
-  private def release(elapsed : Time::Span?) : Nil
-    # Failed writes must return their permits without training the limiter.
-    unless elapsed
-      @slots.send(nil)
-      return
-    end
-
+  # Only park a fiber if all permits are in use. A release reserves its
+  # permit for a waiter before waking it, so arrivals cannot take it.
+  private def acquire : Nil
     @mutex.synchronize do
-      @samples += 1
-      @slow += 1 if elapsed >= SLOW_WRITE
-      if @samples == WINDOW
-        slow = @slow
-        @samples = @slow = 0
-        # Separate thresholds prevent flapping near the boundary. Retire
-        # the finishing writer's permit, never wait for an active writer.
-        if @expanded && slow >= WINDOW // 4
-          @expanded = false
-          return
-        elsif !@expanded && slow <= WINDOW // 16
-          @expanded = true
-          @slots.send(nil)
-        end
+      if @available > 0
+        @available -= 1
+        return
       end
+      @waiting += 1
     end
-    @slots.send(nil)
+    @ready.receive
+  end
+
+  private def release(elapsed : Time::Span?) : Nil
+    wake = @mutex.synchronize do
+      permits = elapsed ? record_write(elapsed) : 1
+      count = Math.min(permits, @waiting)
+      @waiting -= count
+      @available += permits - count
+      count
+    end
+    wake.times { @ready.send(nil) }
+  end
+
+  # Called under @mutex. Return zero to retire the finishing writer's
+  # permit, one to keep it, or two to admit an extra writer.
+  private def record_write(elapsed : Time::Span) : Int32
+    @samples += 1
+    @slow += 1 if elapsed >= SLOW_WRITE
+    return 1 if @samples < WINDOW
+
+    slow = @slow
+    @samples = @slow = 0
+    if @expanded && slow >= WINDOW // 4
+      @expanded = false
+      0
+    elsif !@expanded && slow <= WINDOW // 16
+      @expanded = true
+      2
+    else
+      1
+    end
   end
 end
