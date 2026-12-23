@@ -563,17 +563,21 @@ module Hwaro::Core::Build::Phases::Write
     # unique, so bypass both memo locks on fresh non-serve builds. The
     # mkdir helper still tolerates an existing or concurrently created dir.
     dir = Path[output_path].dirname.to_s
-    slots = @fresh_write_slots
-    slots.try(&.send(nil))
-    begin
+    with_page_write_slot do
       @output_tree_fresh ? mkdir_output(dir) : ensure_dir(dir)
       publish_output(output_path, content)
-    ensure
-      slots.try(&.receive)
     end
     record_html_stats(content, output_path) if content.is_a?(String)
     note_published_page
     Logger.action :create, output_path if verbose
+  end
+
+  private def with_page_write_slot(&) : Nil
+    if limiter = @page_write_limiter
+      limiter.synchronize { yield }
+    else
+      yield
+    end
   end
 
   # Write one per-page output (page, pagination page, output format, alias

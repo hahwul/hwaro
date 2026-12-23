@@ -400,7 +400,7 @@ A homepage that lists every page does not count against this. The estimate is th
 hwaro build --jobs 4   # override the automatic count
 ```
 
-When Hwaro builds into a fresh output tree, automatic mode lets up to two workers create page directories and write their main files at once. Other workers can keep rendering templates. An explicit `--jobs N` skips this separate write limit. `--jobs` has no effect together with `--no-parallel`.
+When building into a fresh output tree, automatic mode starts with up to two workers creating page directories and writing their main files at once. It allows a third writer when writes are consistently fast and returns to two if delays persist. Other workers can keep rendering templates. An explicit `--jobs N` skips this separate write limit. `--jobs` has no effect together with `--no-parallel`.
 
 **About `-i, --input`:**
 

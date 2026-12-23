@@ -56,8 +56,8 @@ module Hwaro::Core::Build::Phases::Render
 
     # Keep template work parallel. Only throttle fresh page creation when
     # auto sizing would send more writers than needed to the filesystem.
-    if @output_tree_fresh && @render_workers == 0 && worker_count > FRESH_PAGE_WRITERS
-      @fresh_write_slots = Channel(Nil).new(FRESH_PAGE_WRITERS)
+    if @output_tree_fresh && @render_workers == 0 && worker_count > PageWriteLimiter::BASE_WRITERS
+      @page_write_limiter = PageWriteLimiter.new
     end
 
     # Each worker renders with its own Crinja env and template cache.
@@ -118,7 +118,7 @@ module Hwaro::Core::Build::Phases::Render
     # the incremental/serve callers each get their own number.
     @published_pages.get - published_before
   ensure
-    @fresh_write_slots = nil
+    @page_write_limiter = nil
   end
 
   # Shared failure epilogue for the parallel and sequential render loops —

@@ -23,6 +23,7 @@ require "crinja"
 require "./cache"
 require "./cache_manager"
 require "./parallel"
+require "./page_write_limiter"
 require "./data_disk"
 require "./remote_data"
 require "./privacy"
@@ -563,7 +564,7 @@ module Hwaro
         # process serves the tree (see `publish_output`).
         @output_tree_fresh : Bool = false
         # Shared only by the render fibers of one parallel batch.
-        @fresh_write_slots : Channel(Nil)? = nil
+        @page_write_limiter : PageWriteLimiter? = nil
         # The working directory output paths resolve against, captured when a
         # build (or serve pass) starts: `get_output_path` runs for every
         # output and `Dir.current` is a getcwd syscall each time. Per build,
