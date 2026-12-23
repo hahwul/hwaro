@@ -174,6 +174,9 @@ module Hwaro::Core::Build::Phases::Render
       # Stash for the Write phase's 404 page (see @render_global_vars).
       @render_global_vars = global_vars
       @pages_by_path = build_pages_by_path(site)
+      if cache_enabled && rendered_every_page
+        build_cache.reserve_render_entries(pages_to_build.count { |page| page.render && !page.output_suppressed && !page.synthesized? })
+      end
       # Freeze the Crinja value caches for the fan-out so workers read them
       # lock-free (see @crinja_caches_frozen). Streaming mode is excluded:
       # it clears these caches every Nth batch and relies on lazy refill,

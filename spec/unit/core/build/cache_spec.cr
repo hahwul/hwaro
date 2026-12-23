@@ -62,6 +62,31 @@ describe Hwaro::Core::Build::Cache do
     end
   end
 
+  describe "#reserve_render_entries" do
+    it "keeps pending size checks and warm entries when the next batch reserves space" do
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, "cache.json")
+        source = File.join(dir, "post.md")
+        output = File.join(dir, "index.html")
+        File.write(source, "body")
+        File.write(output, "initial")
+        cache = Hwaro::Core::Build::Cache.new(cache_path: file)
+        cache.reserve_render_entries(32)
+        cache.update(source, output)
+        cache.reserve_render_entries(64)
+        # A final rewrite must be included in the persisted size.
+        File.write(output, "published")
+        cache.save
+
+        warm = Hwaro::Core::Build::Cache.new(cache_path: file)
+        warm.reserve_render_entries(128)
+        warm.change_reason(source, output).should be_nil
+        File.write(output, "")
+        warm.change_reason(source, output).should eq("output_size_changed")
+      end
+    end
+  end
+
   describe "#empty_rebuild_reason" do
     it "matches a normal miss only while the cache is empty" do
       Dir.mktmpdir do |dir|
