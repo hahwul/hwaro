@@ -62,7 +62,7 @@ module Hwaro
         MAX_TITLE_BYTES = 2000
         # `{width=300}` / `{width=300 height=200}` right after an image is its
         # size, the attribute block `![[pic.png|300]]` is rewritten to.
-        IMAGE_SIZE_RE = /(<img\b[^>]*)>\{width=(\d+)(?: height=(\d+))?\}/
+        IMAGE_SIZE_RE = /\x00IMTAG(\d{1,9})\x00(\{width=(\d+)(?: height=(\d+))?\})/
         # Flanking guards (`(?=\S)` … `(?<=\S)`): a delimiter run that touches
         # whitespace on the inside must NOT open/close emphasis, so literal
         # `2 * 3 and 4 * 5` (arithmetic in a table cell or footnote) is left
@@ -244,7 +244,8 @@ module Hwaro
         CODESPAN_TOKEN_RE                   = /\x00CODESPAN(\d{1,9})\x00/
         LINK_TAG_TOKEN_RE                   = /\x00IMTAG(\d{1,9})\x00/
         # A CommonMark URI autolink (`<https://…>`) as `HTML.escape` left it.
-        AUTOLINK_RE = /&lt;([a-zA-Z][a-zA-Z0-9+.\-]{1,31}:(?:[^\s&]|&(?!lt;|gt;))*+)&gt;/
+        # One holding a link or image rendered before it is not a URL.
+        AUTOLINK_RE = /&lt;([a-zA-Z][a-zA-Z0-9+.\-]{1,31}:(?:[^\s&<\x00]|\x00(?!IMTAG)|&(?!lt;|gt;))*+)&gt;/
         # An entity or numeric character reference as `HTML.escape` left it.
         ESCAPED_ENTITY_RE = /&amp;(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/
         # An inline HTML open or close tag as `HTML.escape` left it: the
@@ -317,25 +318,41 @@ module Hwaro
           # would double-encode `&` into `&amp;amp;`). Escape tokens are
           # restored in the URL/title BEFORE the scheme check, so
           # `javascript\:` cannot hide its colon from `safe_url?`.
+          #
+          # Each generated tag becomes an opaque token at once. Left in
+          # `result`, its alt text and title were read again by the passes
+          # below: a link or `<https://…>` inside a title put a second tag
+          # and its quotes into the attribute, which let page text add an
+          # `onerror` under `safe = true`. A token that lands in another
+          # tag's destination or title goes back to its source text.
+          link_tags = [] of String
+          image_sources = [] of String
           result = replace_links(result, INLINE_IMAGE_OPEN_RE) do |alt, url, title, rest|
             alt = escape_placeholder_tokens(alt, placeholders)
             url = restore_escapes(escape_placeholder_tokens(url, placeholders), escapes)
-            if safe_url?(url)
-              %(<img src="#{url}" alt="#{alt}"#{title_attribute(title, placeholders, escapes)}>)
-            else
-              "![#{alt}](#{escape_placeholder_tokens(rest, placeholders)})"
-            end
+            source = "![#{alt}](#{escape_placeholder_tokens(rest, placeholders)})"
+            next source unless safe_url?(url)
+            image_sources << source
+            link_tags << %(<img src="#{url}" alt="#{alt}"#{title_attribute(title, placeholders, escapes)}>)
+            "\x00IMTAG#{link_tags.size - 1}\x00"
           end
-          # Every `<img` in `result` is one generated above (the text was
-          # HTML-escaped first), so the size block can be read off the tag.
+          # Only images are tokens here, so the size block belongs to one.
           if result.includes?("{width=")
-            result = result.gsub(IMAGE_SIZE_RE) { %(#{$1} width="#{$2}"#{$3? ? %( height="#{$3}") : ""}>) }
+            result = result.gsub(IMAGE_SIZE_RE) do |match|
+              next match unless (index = $1.to_i) < link_tags.size
+              link_tags[index] = %(#{link_tags[index].rchop} width="#{$3}"#{$4? ? %( height="#{$4}") : ""}>)
+              image_sources[index] += $2
+              "\x00IMTAG#{index}\x00"
+            end
           end
 
           result = replace_links(result, INLINE_LINK_OPEN_RE) do |link_text, url, title, rest|
+            url = restore_image_sources(url, image_sources)
+            title = title.try { |text| restore_image_sources(text, image_sources) }
             url = restore_escapes(escape_placeholder_tokens(url, placeholders), escapes)
             if safe_url?(url)
-              %(<a href="#{url}"#{title_attribute(title, placeholders, escapes)}>#{link_text}</a>)
+              link_tags << %(<a href="#{url}"#{title_attribute(title, placeholders, escapes)}>)
+              "\x00IMTAG#{link_tags.size - 1}\x00#{link_text}</a>"
             else
               "[#{link_text}](#{escape_placeholder_tokens(rest, placeholders)})"
             end
@@ -346,7 +363,7 @@ module Hwaro
           # URL text stays literal.
           if result.includes?("&lt;")
             result = result.gsub(AUTOLINK_RE) do |match|
-              url = restore_escapes($1, escapes)
+              url = restore_escapes(escape_placeholder_tokens($1, placeholders), escapes)
               next match unless safe_url?(url)
               escapes << %(<a href="#{url}">#{url}</a>)
               "\x00ESC#{escapes.size - 1}\x00"
@@ -354,14 +371,9 @@ module Hwaro
           end
 
           # The emphasis-like passes below run over rendered inline HTML so
-          # link text gets formatting too. Keep generated <a>/<img> opening
-          # tags opaque during those passes; otherwise delimiters in a valid
+          # link text gets formatting too. The generated <a>/<img> opening
+          # tags stay opaque through them; otherwise delimiters in a valid
           # URL are inserted into an href/src attribute.
-          link_tags = [] of String
-          result = result.gsub(/<(?:a|img)\b[^>]*>/i) do |tag|
-            link_tags << tag
-            "\x00IMTAG#{link_tags.size - 1}\x00"
-          end
 
           # The author's inline tags, back in their raw form and opaque like
           # the tags above. Done here because everything a tag must not be
@@ -561,6 +573,11 @@ module Hwaro
         private def title_attribute(title : String?, placeholders : Array(String), escapes : Array(String)) : String
           return "" unless title
           %( title="#{restore_escapes(escape_placeholder_tokens(title, placeholders), escapes)}")
+        end
+
+        private def restore_image_sources(text : String, sources : Array(String)) : String
+          return text if sources.empty? || !text.includes?('\u{0}')
+          text.gsub(LINK_TAG_TOKEN_RE) { sources[$1.to_i]? || $0 }
         end
 
         private def restore_escapes(text : String, escapes : Array(String)) : String
