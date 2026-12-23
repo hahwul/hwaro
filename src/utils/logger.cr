@@ -596,7 +596,7 @@ module Hwaro
     def self.item(message : String, glyph glyph_key : Symbol = :bullet, indent : Int32 = 2) : Nil
       return if @@quiet
       clear_active_line
-      @@io.puts "#{" " * indent}#{glyph(glyph_key)} #{message}"
+      @@io.puts "#{" " * indent}#{glyph(glyph_key)} #{mark_continuations(message)}"
     end
 
     # A dim lowercase label that groups the items below it, with an optional
@@ -604,6 +604,8 @@ module Hwaro
     # "label: note" so piped output stays grep-friendly.
     def self.section(label : String, note : String? = nil) : Nil
       return if @@quiet
+      label = mark_continuations(label)
+      note = note.try { |text| mark_continuations(text) }
       clear_active_line
       if color_enabled?
         line = "  #{paint(label, Role::Dim, bold: true)}"
@@ -646,6 +648,7 @@ module Hwaro
     # flattened like the other plain forms).
     def self.heading(kind : String, title : String? = nil) : Nil
       return if @@quiet
+      title = title.try { |text| mark_continuations(text) }
       clear_active_line
       if color_enabled?
         @@io.puts heading_str(kind, title)
@@ -697,7 +700,8 @@ module Hwaro
       @rows : Array(Row)
       @outcome : NamedTuple(verb: String, value: String, glyph: Symbol, ms: Float64?)?
 
-      def initialize(@kind : String, @title : String? = nil)
+      def initialize(@kind : String, title : String? = nil)
+        @title = title.try { |text| Logger.mark_continuations(text) }.as(String?)
         @rows = [] of Row
         @outcome = nil
       end
@@ -708,12 +712,13 @@ module Hwaro
       # trailing note (e.g. a phase timing) rendered on the TTY only — plain
       # output stays byte-identical for scripts that parse it.
       def row(label : String, value : String, role : Role = Role::Plain, emphasis : String? = nil, emphasis_role : Role = Role::Warn, detail : String? = nil) : self
+        value = Logger.mark_continuations(value)
         @rows << Row.new(label, value, role, emphasis, emphasis_role, detail) unless value.empty? && emphasis.nil?
         self
       end
 
       def outcome(verb : String, value : String, glyph : Symbol = :result, ms : Float64? = nil) : self
-        @outcome = {verb: verb, value: value, glyph: glyph, ms: ms}
+        @outcome = {verb: verb, value: Logger.mark_continuations(value), glyph: glyph, ms: ms}
         self
       end
 

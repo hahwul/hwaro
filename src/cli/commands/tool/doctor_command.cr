@@ -280,7 +280,7 @@ module Hwaro
             issues.each do |issue|
               next if issue.level == :info
               file_part = issue.file ? "#{issue.file}: " : ""
-              Logger.err_io.puts "[#{issue.level}] #{file_part}#{issue.message}"
+              Logger.err_io.puts Logger.mark_continuations("[#{issue.level}] #{file_part}#{issue.message}")
             end
           end
 
