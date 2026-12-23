@@ -941,10 +941,11 @@ module Hwaro
       # so giving nothing back changes no match.
       HTML_TAG_ATTRS = %q((?:[^>"']++|"[^"]*+"|'[^']*+')*+)
 
-      # Like HTML_TAG_ATTRS, but a quote opens a value only right after `=`,
-      # as in HTML: a stray quote (`alt=Bob's`, `alt="55" TV"`) is plain text,
-      # so the tag still ends at its `>` exactly as a `[^>]*` scan did.
-      HTML_TAG_ATTRS_QUOTED_VALUES = %q((?:[^>=]++|=\s*+"[^"]*+"|=\s*+'[^']*+'|=)*+)
+      # Like HTML_TAG_ATTRS, but a quote opens a value only right after the `=`
+      # of an attribute, as in HTML: a stray quote (`alt=Bob's`, `alt="55" TV"`,
+      # `href=x?y="z`, `<a =">`) is plain text, so the tag still ends at its `>`
+      # exactly as a `[^>]*` scan did.
+      HTML_TAG_ATTRS_QUOTED_VALUES = %q((?:[\s\/]++|=?[^\s\/>=]++(?:\s*+=\s*+(?:"[^"]*+"|'[^']*+'|[^\s"'>][^\s>]*+))?+|=)*+)
 
       # `html.scan(heading)`, where `heading` matches `<hN …>…</hN>`, without
       # reading to the end of the page for every `<h2>` that has no `</h2>`
@@ -998,13 +999,15 @@ module Hwaro
       # RAW_TEXT_ELEMENT: an unterminated or same-tag-nested element just
       # falls through to the tag stripper, which is harmless here because the
       # result is text either way.
-      ARIA_HIDDEN_ELEMENT = /<([a-zA-Z][a-zA-Z0-9]*)\s[^>]*aria-hidden=["']true["'][^>]*>/
+      ARIA_HIDDEN_ELEMENT = /<([a-zA-Z][a-zA-Z0-9]*)\s(?:[^>]*aria-hidden=["']true["'][^>]*>|[^>]*+(*SKIP)(*F))/
 
       # Replace each `opener` match (capture 1 = tag name) and everything up to
       # the first matching `</tag>` with a space; an opener with no closer is
       # left to the tag stripper. A lazy `[\s\S]*?</\1>` regex rescans to the
       # end for every unclosed opener (quadratic on `<script>` x 20k), so the
       # closer is searched here and a tag with no closer left is not retried.
+      # Nor is every `<script` in the attributes of such a tag: past a few,
+      # the scan goes on after it.
       private def drop_elements(text : String, opener : Regex, ignore_case : Bool) : String
         match = opener.match(text) || return text
         # That match validated the UTF-8 (or raised); PCRE2 would redo it over
@@ -1012,6 +1015,7 @@ module Hwaro
         opts = Regex::MatchOptions::NO_UTF_CHECK
         closers = {} of String => Regex
         dead = Set(String).new
+        dead_end = nested = 0
         pos = 0
         copied = 0
         String.build do |io|
@@ -1027,7 +1031,9 @@ module Hwaro
               copied = pos = c.byte_end
             else
               dead << tag
-              pos = start + 1
+              nested = start < dead_end ? nested + 1 : 0
+              dead_end = m.byte_end if start >= dead_end
+              pos = nested > 10 ? dead_end : start + 1
             end
             match = opener.match_at_byte_index(text, pos, opts) || break
           end

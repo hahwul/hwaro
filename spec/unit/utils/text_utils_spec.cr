@@ -400,7 +400,14 @@ describe Hwaro::Utils::TextUtils do
       Hwaro::Utils::TextUtils.strip_html("<script>" * 20_000 + "x").should eq("x")
       Hwaro::Utils::TextUtils.strip_html(%(<b aria-hidden="true">) * 20_000 + "x").should eq("x")
       Hwaro::Utils::TextUtils.excerpt_text("<pre>" * 20_000 + "x").should eq("x")
+      Hwaro::Utils::TextUtils.strip_html("#{"<script " * 100_000}>x").should eq("x")
+      Hwaro::Utils::TextUtils.strip_html(%(<i aria-hidden="true">y</i>#{"<b " * 200_000}>x)).should eq("x")
+      Hwaro::Utils::TextUtils.excerpt_text("#{"<h2 " * 200_000}>x").should eq("x")
       (Time.instant - t).should be < 10.seconds # quadratic took 16s+; slack for a loaded suite
+    end
+
+    it "still drops an element that follows a start tag with a stray quote" do
+      Hwaro::Utils::TextUtils.excerpt_text("<h2 title=Bob's>A</h2> it's <pre>code</pre> b").should_not contain("code")
     end
 
     it "stays linear on many closed aria-hidden elements" do

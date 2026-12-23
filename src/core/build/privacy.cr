@@ -181,11 +181,27 @@ module Hwaro
         # as in a browser; without that branch every further `<!--` or
         # `<style>` rescanned the rest of it. Any other tag is matched whole,
         # last, so a `<!--` or `<style>` inside its attributes opens nothing.
-        # A self-closed one (`<title/>` in an inline SVG) has no body.
-        HTML_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|\z))|<(script|style|textarea|title)(?=[\s\/>])(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(?:(?<=[\s"']\/>|script\/>|style\/>|title\/>)|([\s\S]*?)(?:<\/\1(?=[\s\/>])[^>]*+>|\z))|<(link|img|source|video|audio)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>|<\/?[a-z]#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
-        LINK_RE = /<link\b#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
-        ATTR_RE = /\s([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/
-        SRI_RE  = /\s(?:integrity|crossorigin)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?/i
+        # A self-closed one (`<title/>` in an inline SVG) has no body. `<!x>`
+        # and `<?x>` are comments too, up to their first `>`. A tag that never
+        # ends takes the rest of the page with it, for the same reason.
+        HTML_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|\z))|<[!?][^>]*+(?:>|\z)|<(script|style|textarea|title|iframe|xmp|noembed|noframes)(?=[\s\/>])(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(?:(?<=[\s"']\/>|script\/>|style\/>|title\/>)|([\s\S]*?)(?:<\/\1(?=[\s\/>])[^>]*+>|\z))|<(link|img|source|video|audio)(?=[\s\/>])(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>|<\/?[a-z][^\s\/>]*+#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}(?:>|\z)/i
+        LINK_RE = /<link(?=[\s\/>])#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
+        # One attribute: what separates it from the last one in $1, name in $2,
+        # value in $3, $4 or $5.
+        ATTR_RE = /([\s\/]*+)(=?[^\s\/>=]++)(?:\s*+=\s*+(?:"([^"]*+)"|'([^']*+)'|([^\s"'>][^\s>]*+)))?+/
+
+        # `name` as CSS reads it, each letter also as an escape (`\\75rl`).
+        private def self.css_name(name : String) : String
+          name.chars.join do |char|
+            hex = {char.downcase, char.upcase}.map(&.ord.to_s(16)).join('|')
+            plain = Regex.escape(char.to_s)
+            "(?:#{plain}|\\\\0{0,4}(?:#{hex})(?:\\r\\n|\\s)?+#{"|\\\\#{plain}" unless char.to_i?(16)})"
+          end
+        end
+
+        CSS_STRING  = %q("(?:[^"\\\n\r\f]++|\\\\[\s\S])*+"|'(?:[^'\\\n\r\f]++|\\\\[\s\S])*+')
+        CSS_COMMENT = %q(\/\*[\s\S]*?(?:\*\/|\z))
+        CSS_URL     = "(?:#{css_name("url")}|#{css_name("src")}(?=\\(\\s*+[\"']))"
         # Fetched CSS is a third party's: every repetition is possessive, an
         # unquoted `url(` stops at `(` (invalid there anyway) and an unclosed
         # comment runs to the end, so no input makes the scan backtrack. Any
@@ -193,11 +209,22 @@ module Hwaro
         # line), so a `/*` in `content: "/*"` opens nothing. Nor does an
         # escaped quote (`.content-\[\'\'\]`) or one in an unquoted `url(`,
         # which runs to its `)`.
-        CSS_RE = /\/\*[\s\S]*?(?:\*\/|\z)|((?:-webkit-)?image-set\((?:[^()]++|\([^()]*+\))*+\))|url\(\s*+(?:"([^"]*+)"|'([^']*+)'|([^()"'\s]*+))\s*+\)|url\(\s*+(?!["'])(?:[^)\\]++|\\[\s\S])*+(?:\)|\z)|@import\s*+(?:"([^"]*+)"|'([^']*+)')|\\[\s\S]|"(?:[^"\\\n]++|\\[\s\S])*+"?|'(?:[^'\\\n]++|\\[\s\S])*+'?/i
+        CSS_RE = Regex.new(
+          "#{CSS_COMMENT}" \
+          "|((?:-webkit-)?#{css_name("image-set")}\\((?:[^()\"']++|#{CSS_STRING}|[\"']|\\((?:[^()\"']++|#{CSS_STRING}|[\"'])*+\\))*+\\))" \
+          "|#{CSS_URL}\\(\\s*+(?:\"([^\"]*+)\"|'([^']*+)'|([^()\"'\\s]*+))\\s*+\\)" \
+          "|#{CSS_URL}\\(\\s*+(?![\"'])(?:[^)\\\\]++|\\\\[\\s\\S])*+(?:\\)|\\z)" \
+          "|@#{css_name("import")}(?:\\s++|#{CSS_COMMENT})*+(?:\"([^\"]*+)\"|'([^']*+)')" \
+          "|\\\\[\\s\\S]|#{CSS_STRING}|\"(?:[^\"\\\\\\n\\r\\f]++|\\\\[\\s\\S])*+|'(?:[^'\\\\\\n\\r\\f]++|\\\\[\\s\\S])*+",
+          Regex::Options::IGNORE_CASE)
+        CSS_ESCAPE_RE = /\\(?:([0-9a-f]{1,6})(?:\r\n|\s)?|\r?\n|(\P{Cc}))/i
         # A reference inside `image-set(...)`: `url(...)` or a bare string.
         # A `type("image/avif")` argument is a MIME type, matched first so
         # it passes through untouched.
-        IMAGE_SET_REF_RE = /type\(\s*+(?:"[^"]*+"|'[^']*+')\s*+\)|url\(\s*+(?:"([^"]*+)"|'([^']*+)'|([^()"'\s]*+))\s*+\)|"([^"]*+)"|'([^']*+)'/
+        IMAGE_SET_REF_RE = Regex.new(
+          "type\\(\\s*+(?:\"[^\"]*+\"|'[^']*+')\\s*+\\)" \
+          "|#{CSS_URL}\\(\\s*+(?:\"([^\"]*+)\"|'([^']*+)'|([^()\"'\\s]*+))\\s*+\\)|\"([^\"]*+)\"|'([^']*+)'",
+          Regex::Options::IGNORE_CASE)
 
         URL_ATTRS = {
           "link"   => %w[href],
@@ -404,13 +431,15 @@ module Hwaro
 
           localized = [] of Localized
           changed = attrs.gsub(ATTR_RE) do |full, m|
-            name = m[1].downcase
-            raw = m[2]? || m[3]? || m[4]?
+            name = m[2].downcase
+            raw = m[3]? || m[4]? || m[5]?
             next full unless raw && targets.includes?(name)
             kind = link_kind || attr_kind(tag, name)
             value = HTML.unescape(raw)
             new_value = name == "srcset" ? rewrite_srcset(value, kind, localized, pass) : localize_one(value, kind, localized, pass)
-            new_value ? %( #{m[1]}="#{HTML.escape(new_value)}") : full
+            next full unless new_value
+            space = m[1].ends_with?('/') ? m[1] : "#{m[1].rchop} "
+            %(#{space}#{m[2]}="#{HTML.escape(new_value)}")
           end
           return if localized.empty?
           localized.each { |l| pass.add(l) }
@@ -427,11 +456,15 @@ module Hwaro
           if sri_root
             # Hwaro's own value over the bytes it serves.
             relative = "/#{@privacy.output_dir}/#{File.basename(local.path)}"
-            changed = append_attrs(changed.gsub(SRI_RE, ""), Models.integrity_attr(sri_root, relative))
+            changed = append_attrs(without_integrity(changed), Models.integrity_attr(sri_root, relative))
           elsif integrity && !integrity_matches?(integrity, local.path)
-            changed = changed.gsub(SRI_RE, "")
+            changed = without_integrity(changed)
           end
           changed
+        end
+
+        private def without_integrity(attrs : String) : String
+          attrs.gsub(ATTR_RE) { |full, m| m[2].downcase.in?("integrity", "crossorigin") ? "" : full }
         end
 
         private def attr_kind(tag : String, attr : String) : Kind
@@ -465,7 +498,7 @@ module Hwaro
         private def parse_attrs(attrs : String) : Hash(String, String)
           parsed = {} of String => String
           attrs.scan(ATTR_RE) do |m|
-            parsed[m[1].downcase] ||= HTML.unescape(m[2]? || m[3]? || m[4]? || "")
+            parsed[m[2].downcase] ||= HTML.unescape(m[3]? || m[4]? || m[5]? || "")
           end
           parsed
         end
@@ -565,7 +598,7 @@ module Hwaro
                 next ref_match if ref_match.starts_with?("type")
                 raw = r[1]? || r[2]? || r[3]? || r[4]? || r[5]? || ""
                 next ref_match unless target = css_ref(raw, base_uri, depth, chain, pass)
-                ref_match.starts_with?("url") ? %(url("#{target}")) : %("#{target}")
+                ref_match.ends_with?(')') ? %(url("#{target}")) : %("#{target}")
               end
             end
             raw = m[2]? || m[3]? || m[4]? || m[5]? || m[6]? || ""
@@ -574,10 +607,19 @@ module Hwaro
           end
         end
 
+        private def css_unescape(text : String) : String
+          return text unless text.includes?('\\')
+          text.gsub(CSS_ESCAPE_RE) do |_, m|
+            next m[2]? || "" unless hex = m[1]?
+            code = hex.to_i(16)
+            code == 0 || 0xD800 <= code <= 0xDFFF || code > Char::MAX_CODEPOINT ? Char::REPLACEMENT : code.chr
+          end
+        end
+
         # What one stylesheet reference becomes: the local sibling filename,
         # or the absolute remote URL. Nil = leave it as written.
         private def css_ref(raw : String, base_uri : URI, depth : Int32, chain : Array(String), pass : Pass) : String?
-          ref = raw.strip
+          ref = css_unescape(raw).strip
           return if ref.empty? || ref.starts_with?('#') || ref.downcase.starts_with?("data:")
           fragment = ""
           if hash = ref.index('#')

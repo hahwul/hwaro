@@ -188,9 +188,13 @@ module Hwaro
         # Neither runs past a `<`: every `</iframe` before an unclosed tail
         # rescanned to the end of the page (quadratic).
         AMP_END_TAG_TAIL = %q((?:[\s\/](?:[^<>=]++|=\s*+"[^"<]*+"|=\s*+'[^'<]*+'|=)*+)?>)
-        AMP_VIDEO_RE     = /<video(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/video#{AMP_END_TAG_TAIL}/mi
-        AMP_IFRAME_RE    = /<iframe(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/iframe#{AMP_END_TAG_TAIL}/mi
-        AMP_SCRIPT_RE    = /<script(?=[\s\/>])(?![^>]*type=["']application\/ld\+json["'])(?![^>]*src=["']https:\/\/cdn\.ampproject\.org)[^>]*>[\s\S]*?<\/script#{AMP_END_TAG_TAIL}/mi
+        # `(*SKIP)(*F)`: with no end tag after this start tag there is none
+        # after a later one either, so the scan ends here instead of running
+        # to the end of the page for each. A script that may stay is skipped
+        # with its body, where a `<script>` is text.
+        AMP_VIDEO_RE  = /<video(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/video#{AMP_END_TAG_TAIL}|<video[\s\S]*+(*SKIP)(*F)/mi
+        AMP_IFRAME_RE = /<iframe(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/iframe#{AMP_END_TAG_TAIL}|<iframe[\s\S]*+(*SKIP)(*F)/mi
+        AMP_SCRIPT_RE = /<script(?=[\s\/>])(?:(?=[^>]*(?:type=["']application\/ld\+json["']|src=["']https:\/\/cdn\.ampproject\.org))[^>]*+(?:>[\s\S]*?(?:<\/script#{AMP_END_TAG_TAIL}|\z))?+(*SKIP)(*F)|[^>]*+>[\s\S]*?<\/script#{AMP_END_TAG_TAIL}|[\s\S]*+(*SKIP)(*F))/mi
 
         AMP_COMMENT_OR_TAG_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|\z))|<[a-zA-Z][^\s\/<>]*+#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
         # One attribute with the space before it: name in $1, value in $2.
@@ -349,7 +353,7 @@ module Hwaro
             # fallback (the WebP sources `formats = ["webp"]` adds, or an
             # author's own picture), which the next step turns into amp-img.
             # Quote-aware like the <img> scan below (`media="(width > 600px)"`).
-            chunk = chunk.gsub(/<picture\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>([\s\S]*?)<\/picture\s*>/i) do |_, m|
+            chunk = chunk.gsub(/<picture\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>(?:([\s\S]*?)<\/picture\s*>|[\s\S]*+(*SKIP)(*F))/i) do |_, m|
               m[1].gsub(/<source\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>/i, "")
             end
 
@@ -466,12 +470,12 @@ module Hwaro
             # its <style> blocks untouched). A block ends at its end tag in any
             # form (`</style >`), and `<style-x>` is not one.
             theme_css = [] of String
-            result = result.gsub(/<style(?=[\s\/>])(?![^>]*amp-boilerplate)(?![^>]*amp-custom)[^>]*>([\s\S]*?)<\/style#{AMP_END_TAG_TAIL}/mi) do
+            result = result.gsub(/<style(?=[\s\/>])(?:(?=[^>]*amp-(?:boilerplate|custom))[^>]*+(*SKIP)(*F)|[^>]*+>([\s\S]*?)<\/style#{AMP_END_TAG_TAIL}|[\s\S]*+(*SKIP)(*F))/mi) do
               theme_css << $1
               ""
             end
             # `!important` is disallowed inside amp-custom.
-            extracted_css = strip_disallowed_at_rules(theme_css.join("\n").gsub(/\s*!important/i, ""))
+            extracted_css = strip_disallowed_at_rules(theme_css.join("\n").gsub(/(?<!\s)\s*+!important/i, ""))
 
             amp_boilerplate = <<-HTML
               <style amp-boilerplate>body{-webkit-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-moz-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-ms-animation:-amp-start 8s steps(1,end) 0s 1 normal both;animation:-amp-start 8s steps(1,end) 0s 1 normal both}@-webkit-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-moz-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-ms-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-o-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}</style><noscript><style amp-boilerplate>body{-webkit-animation:none;-moz-animation:none;-ms-animation:none;animation:none}</style></noscript>

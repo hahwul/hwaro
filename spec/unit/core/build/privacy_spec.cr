@@ -47,6 +47,16 @@ private def fixture_handler(hits : Hits) : HTTP::Server::Context ->
       css.call(%(.i { background: url("/img/copy.png?v=2#hash"); }\n))
     when "/css/escaped.css"
       css.call(%(.content-\\[\\'\\'\\] { background: url("/img/pic.png"); }\n.\\" { background: url(a'b.png); }\n.z { background: url(/img/copy.png); }\n))
+    when "/css/spelled.css"
+      css.call(<<-'CSS')
+        @import/**/"inner.css";
+        @\69mport "../css/inner.css?2";
+        .a::after { content: "open\r /* "; }
+        .b { background: image-set("/img/pic.png?)" 1x, url("/img/copy.png?(") 2x); }
+        .c { background: u\72l(/img/pic.png?c); }
+        .d { background: \000055 rl( "/img/p\69 c.png?d" ); }
+        .e { background: src("/img/pic.png?e"); }
+        CSS
     when "/css/quoted.css"
       css.call(%(.q::after { content: "/*"; }\n.r::after { content: 'it\\'s /*'; }\n.q { background: url("/img/pic.png"); }\n))
     when "/css2"
@@ -468,6 +478,12 @@ describe Hwaro::Core::Build::Privacy do
       "image-set(" + "a" * 200_000,
       "image-set(" * 50_000,
       "a { background: image-set(url(" + " " * 200_000 + " 1x); }",
+      "image-set(\\\"" * 40_000,
+      "image-set(\"image-set('" * 20_000,
+      "@import/**/" * 40_000,
+      "@import/*" * 40_000,
+      "\\0" * 100_000,
+      "u\\" * 100_000,
     ]
     server = HTTP::Server.new do |ctx|
       ctx.response.content_type = "text/css"
@@ -492,7 +508,7 @@ describe Hwaro::Core::Build::Privacy do
   it "scans a page of unclosed comments and raw-text elements in linear time" do
     with_privacy(privacy_config) do |privacy, _dir|
       started = Time.instant
-      {"<!-- //", "<style //>", "<script //>"}.each do |unit|
+      {"<!-- //", "<style //>", "<script //>", "<iframe //>", "<! //", "<img a='//", "<img a=\"//' ", "<a =\"//", "<img //= ", "<img / = / "}.each do |unit|
         page = unit * 40_000
         rewrite(privacy, page).should eq(page)
       end
@@ -528,6 +544,43 @@ describe Hwaro::Core::Build::Privacy do
       with_privacy(privacy_config) do |privacy, dir|
         url = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/escaped.css">))[/href="([^"]+)"/, 1]
         read_published(dir, url).should_not contain("/img/")
+      end
+    end
+  end
+
+  it "reads attributes and raw text as a browser does" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, _dir|
+        script = %(<script src="#{cdn}/js/app.js"></script>)
+        {
+          %(<img alt="a"src="#{cdn}/img/pic.png">),
+          "<img/src=#{cdn}/img/pic.png>",
+          %(<img / alt=x"y / src='#{cdn}/img/pic.png'/>),
+          %(<a =">#{script}<a b=">),
+          %(<a href=x?y="z>#{script}<b c=">),
+          "<iframe><!-- </iframe>#{script}",
+          "<xmp><!-- </xmp>#{script}",
+          "<noframes><style></noframes>#{script}",
+          "<svg><![CDATA[ <!-- ]]></svg>#{script}",
+          "<?x <style> ?>#{script}",
+          %(<script async\n  src="#{cdn}/js/app.js"crossorigin></script>),
+        }.each do |html|
+          rewrite(privacy, html).should_not contain(cdn), html
+        end
+        rewrite(privacy, %(<img alt="a"src="#{cdn}/img/pic.png"\n  width=1>)).should match(/\A<img alt="a" src="[^"]+"\n  width=1>\z/)
+        # No request leaves for these: the first is text, the second another element.
+        {"<textarea>#{script}</textarea>", %(<img-x src="#{cdn}/img/pic.png">)}.each { |html| rewrite(privacy, html).should eq(html) }
+      end
+    end
+  end
+
+  it "reads escaped and unusual references in a stylesheet" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, dir|
+        url = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/spelled.css">))[/href="([^"]+)"/, 1]
+        css = read_published(dir, url)
+        css.should_not match(/\/img\/|inner\.css"?;.*\n.*mport "\.\./)
+        css.scan(/[0-9a-f]{12}-/).size.should eq(7)
       end
     end
   end
