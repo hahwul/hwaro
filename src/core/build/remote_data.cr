@@ -328,7 +328,10 @@ module Hwaro
 
         private def read_body(cache_dir : String, key : String) : String?
           path = body_path(cache_dir, key)
-          File.file?(path) ? File.read(path) : nil
+          return unless File.file?(path)
+          # A cache written before CACHE_PERMISSIONS was world-readable.
+          File.chmod(path, CACHE_PERMISSIONS) if File.info(path).permissions != CACHE_PERMISSIONS
+          File.read(path)
         rescue IO::Error
           nil
         end

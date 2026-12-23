@@ -414,6 +414,8 @@ describe Hwaro::Core::Build::Phases::Initialize do
             File.write("static/.DS_Store", "junk")
             File.write("static/css/.DS_Store", "junk")
             File.write("static/.git/config", "[core]")
+            FileUtils.mkdir_p("static/sub/.GIT")
+            File.write("static/sub/.GIT/config", "[core]")
             File.write("static/.main.css.swp", "swap")
             FileUtils.mkdir_p("public")
 
@@ -424,6 +426,7 @@ describe Hwaro::Core::Build::Phases::Initialize do
             File.exists?("public/.DS_Store").should be_false
             File.exists?("public/css/.DS_Store").should be_false
             File.exists?("public/.git/config").should be_false
+            File.exists?("public/sub/.GIT/config").should be_false
             File.exists?("public/.main.css.swp").should be_false
           end
         end

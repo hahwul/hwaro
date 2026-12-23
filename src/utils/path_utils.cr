@@ -424,18 +424,22 @@ module Hwaro
         relative = relative_path(path, root)
         return false unless relative
 
-        relative.split(/[\/\\]/).none? do |part|
-          name = part.downcase
-          name == ".git" || name == ".hwaro" || dotenv_name?(name)
-        end
+        relative.split(/[\/\\]/).none? { |part| protected_name?(part) }
       end
+
+      # A path segment nothing is published from or copied out of.
+      def protected_name?(segment : String) : Bool
+        name = segment.downcase
+        name == ".git" || name == ".hwaro" || dotenv_name?(name)
+      end
+
+      DOTENV_NAME_RE = /\A\.env(?:rc)?(?:\z|\.(?!(?:example|sample|template)\z))/
 
       # Files that hold the credentials a build runs with: dotenv files and
       # direnv's `.envrc`. The committed samples are documentation. `name` is
       # one lowercase path segment.
       def dotenv_name?(name : String) : Bool
-        (name == ".env" || name.starts_with?(".env.") || name.starts_with?(".envrc")) &&
-          !name.in?(".env.example", ".env.sample", ".env.template")
+        DOTENV_NAME_RE.matches?(name)
       end
 
       # True when `path` is `root` or lies under it. Both must already be in
