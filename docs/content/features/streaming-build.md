@@ -51,7 +51,7 @@ hwaro build
 
 The CLI `--memory-limit` flag always overrides the environment variable.
 
-Setting either also disables the GC heap presize that `hwaro build` normally applies (`GC_INITIAL_HEAP_SIZE=256M`): a presized heap never shrinks below its floor, which would work against the memory cap you asked for.
+Setting either also disables the GC heap presize that `hwaro build` normally applies (`GC_INITIAL_HEAP_SIZE=40M`): a presized heap never shrinks below its floor, which would work against the memory cap you asked for.
 
 ### Combined flags
 
@@ -78,8 +78,13 @@ hwaro build --stream --memory-limit 512M
 2. Each batch is rendered using the same parallel/sequential logic as a normal build
 3. After each batch is written to disk, `page.content` is cleared to free memory —
    but only when nothing downstream reads it back (see below)
-4. The garbage collector is invoked to reclaim the released memory
+4. Every fourth batch, Hwaro clears template caches and normally requests a full garbage collection
 5. After the Generate phase (feeds, sitemap, search index), `page.raw_content` is also cleared — except under `hwaro serve`, which keeps it to re-render pages on later edits
+
+During `hwaro build --stream` without a memory limit, Hwaro can skip a full
+collection at the last batch or after Generate if little memory has been
+allocated since the previous collection. This optimization leaves the collection
+schedule for `hwaro serve` and builds with a memory limit unchanged.
 
 ### When `page.content` is kept
 

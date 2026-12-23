@@ -54,6 +54,12 @@ module Hwaro::Core::Build::Phases::Render
     indexed_failures = [] of Tuple(Int32, String)
     io_signatures = {} of String => String
 
+    # Keep template work parallel. Only throttle fresh page creation when
+    # auto sizing would send more writers than needed to the filesystem.
+    if @output_tree_fresh && @render_workers == 0 && worker_count > PageWriteLimiter::BASE_WRITERS
+      @page_write_limiter = PageWriteLimiter.new
+    end
+
     # Each worker renders with its own Crinja env and template cache.
     ParallelHelper.each_indexed(pages, worker_count) do |page, worker_id, idx|
       page_start = profiler ? Time.instant : nil
@@ -111,6 +117,8 @@ module Hwaro::Core::Build::Phases::Render
     # not be reported as built. Returned as a delta so streaming batches and
     # the incremental/serve callers each get their own number.
     @published_pages.get - published_before
+  ensure
+    @page_write_limiter = nil
   end
 
   # Shared failure epilogue for the parallel and sequential render loops —

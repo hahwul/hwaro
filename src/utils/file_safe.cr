@@ -206,16 +206,55 @@ module Hwaro
         atomic_write(target, content, File.info?(target).try(&.permissions))
       end
 
-      # `atomic_write` for a target that does not exist yet and that no
-      # reader can be watching: a plain create-and-write. Same classified
-      # error when a directory stands where the file must go.
+      # A fresh output tree can already contain static files and symlinks.
+      # Publish those by rename, just as we do for a kept tree.
       def self.write_new(path : String | Path, content : String | Bytes) : Nil
-        write_unbuffered(path, content)
-      rescue ex
         target = path.to_s
-        raise directory_in_the_way_error(target, ex) if Dir.exists?(target)
-        raise ex
+        {% if flag?(:linux) %}
+          return if create_exclusive(target, content.to_slice)
+        {% else %}
+          return write_unbuffered(target, content) unless File.info?(target, follow_symlinks: false)
+        {% end %}
+        atomic_write(target, content)
       end
+
+      {% if flag?(:linux) %}
+        # O_EXCL checks for an existing directory entry (even a dangling
+        # link) in the create itself. This descriptor is always a new
+        # regular file, so it needs neither nonblocking setup nor a
+        # GC-finalized IO wrapper. As in Crystal's polling event loop,
+        # notify the scheduler around open and write/close directly.
+        private def self.create_exclusive(path : String, bytes : Bytes) : Bool
+          path.check_no_null_byte
+          flags = LibC::O_CREAT | LibC::O_EXCL | LibC::O_WRONLY | LibC::O_CLOEXEC
+          fd = loop do
+            result, error = Fiber.syscall { {LibC.open(path, flags, File::DEFAULT_CREATE_PERMISSIONS), Errno.value} }
+            break result if result >= 0
+            return false if error == Errno::EEXIST
+            next if error == Errno::EINTR
+            raise File::Error.from_os_error("Error opening file with mode 'w'", error, file: path)
+          end
+
+          begin
+            until bytes.empty?
+              count = LibC.write(fd, bytes, bytes.size)
+              if count < 0
+                error = Errno.value
+                next if error == Errno::EINTR
+                raise File::Error.from_os_error("Error writing file", error, file: path)
+              end
+              raise IO::Error.new("No progress writing '#{path}'") if count == 0
+              bytes = bytes[count.to_i..]
+            end
+          ensure
+            # Linux releases the descriptor even if close reports EINTR.
+            status = LibC.close(fd)
+            close_error = Errno.value
+          end
+          raise File::Error.from_os_error("Error closing file", close_error, file: path) if status != 0
+          true
+        end
+      {% end %}
 
       # One `write(2)` straight from the string's bytes. `File.write` with a
       # String goes through `IO::Buffered`, which allocates a 32 KiB buffer

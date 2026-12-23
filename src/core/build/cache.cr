@@ -754,6 +754,28 @@ module Hwaro
           "output_size_changed" if size && info.size != size
         end
 
+        # Size the two cold indexes before parallel writers start. Growing
+        # the entry table copies every CacheEntry while holding @mutex.
+        # Never replace a populated index or lose pending size checks.
+        def reserve_render_entries(count : Int32) : Nil
+          return unless @enabled && count > 0
+          @mutex.synchronize do
+            return unless @entries.empty? && @rendered_paths.empty?
+            @entries = Hash(String, CacheEntry).new(initial_capacity: count)
+            @rendered_paths = Set(String).new(initial_capacity: count)
+          end
+        end
+
+        # The sequential filter runs before render workers start recording
+        # entries. An empty snapshot misses every source with the same reason.
+        def empty_rebuild_reason : String?
+          @mutex.synchronize { missing_entry_reason if @entries.empty? }
+        end
+
+        private def missing_entry_reason : String
+          @invalidation_reason || "no_entry"
+        end
+
         # Return the filter decision so each successful gate can exit immediately.
         def select_for_rebuild(path : String, reason : String) : Bool
           @rebuild_reasons.try { |reasons| reasons[path] = reason }
@@ -774,7 +796,7 @@ module Hwaro
           return "disabled" unless @enabled
 
           entry, pending = @mutex.synchronize { {@entries[file_path]?, @rendered_paths.includes?(file_path)} }
-          return @invalidation_reason || "no_entry" unless entry
+          return missing_entry_reason unless entry
 
           # A parent section's [cascade] changed what this page inherits —
           # the source file is unchanged but the rendered output isn't.
@@ -989,7 +1011,7 @@ module Hwaro
         # matches: the next build re-renders it, or, when it never comes
         # back, still finds the files to remove.
         # Thread-safe: protected by mutex for concurrent parallel builds.
-        def update(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, output_paths : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", derived_paths : Array(String) = [] of String, relations_hash : String = "", source_read : {Int64, Int64, String?}? = nil)
+        def update(file_path : String, output_path : String = "", cascade_hash : String = "", template_hash : String? = nil, output_paths : Array(String) = [] of String, assets_hash : String = "", git_hash : String = "", derived_paths : Array(String) = [] of String, relations_hash : String = "", source_read : {Int64, Int64, String?}? = nil, *, cold_source_digest : String? = nil)
           return unless @enabled
 
           output_path = anchored(output_path)
@@ -1009,22 +1031,27 @@ module Hwaro
             read_digest = source_read.try(&.[2])
             edited_since_read = source_read && read_digest.nil? && {source_read[0], source_read[1]} != {mtime, size}
 
-            # Fast path: skip update if entry is unchanged (protected by mutex)
-            @mutex.synchronize do
-              existing = @entries[file_path]?
-              if existing && !read_digest && !edited_since_read && existing.mtime == mtime && existing.size == size && existing.output_path == output_path &&
-                 existing.cascade_hash == cascade_hash && existing.template_hash == effective_template_hash &&
-                 existing.output_paths == output_paths && existing.assets_hash == assets_hash &&
-                 existing.git_hash == git_hash && existing.derived_paths == derived_paths &&
-                 existing.relations_hash == relations_hash
-                @rendered_paths << file_path
-                return
+            # A racy or edited source always needs a new entry.
+            unless read_digest || edited_since_read
+              @mutex.synchronize do
+                existing = @entries[file_path]?
+                if existing && existing.mtime == mtime && existing.size == size && existing.output_path == output_path &&
+                   existing.cascade_hash == cascade_hash && existing.template_hash == effective_template_hash &&
+                   existing.output_paths == output_paths && existing.assets_hash == assets_hash &&
+                   existing.git_hash == git_hash && existing.derived_paths == derived_paths &&
+                   existing.relations_hash == relations_hash
+                  @rendered_paths << file_path
+                  return
+                end
               end
             end
 
             # Compute hash outside the lock to minimize contention
             unless edited_since_read
-              content_hash = read_digest || compute_file_hash(file_path)
+              # Only reuse the cold parser's digest behind the same stamp
+              # check as a stable read. Linked/racy reads keep their own
+              # digest and must never acquire a trusted mtime here.
+              content_hash = read_digest || (source_read ? cold_source_digest : nil) || compute_file_hash(file_path)
               stable = Cache.stable_mtime?(mtime, now) && read_digest.nil?
             end
           rescue ex
@@ -1050,7 +1077,7 @@ module Hwaro
           )
 
           @mutex.synchronize do
-            if previous = @entries[file_path]?
+            if previous = @entries.put(file_path, entry) { nil }
               # Most pages only own their primary output. Avoid copying
               # both sets of paths while the other workers wait.
               {previous.output_paths, previous.derived_paths}.each do |paths|
@@ -1058,7 +1085,6 @@ module Hwaro
               end
               retire_output(previous.output_path, output_path, output_paths, derived_paths)
             end
-            @entries[file_path] = entry
             @rendered_paths << file_path
             @dirty = true
           end
@@ -1176,7 +1202,9 @@ module Hwaro
               stamped = @metadata
               stamped.generator_version = Hwaro::VERSION
               stamped.nfc_output_names = true
-              CacheData.new(metadata: stamped, entries: @entries.values.map! { |entry| portable(entry) })
+              entries = Array(CacheEntry).new(@entries.size)
+              @entries.each_value { |entry| entries << portable(entry) }
+              CacheData.new(metadata: stamped, entries: entries)
             end
             # SERVE_CACHE_FILE lives under `.hwaro/`, which may not exist yet.
             parent = File.dirname(@cache_path)

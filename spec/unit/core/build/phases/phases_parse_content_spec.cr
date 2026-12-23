@@ -4,8 +4,8 @@ require "../../../../../src/core/build/builder"
 # Reopen Builder to expose private ParseContent helpers for testing.
 module Hwaro::Core::Build
   class Builder
-    def test_parse_single_page(page : Models::Page)
-      parse_single_page(page)
+    def test_parse_single_page(page : Models::Page, *, cold_cache : Bool = false)
+      parse_single_page(page, cold_cache: cold_cache)
     end
 
     def test_parse_content_sequential(pages : Array(Models::Page))
@@ -64,6 +64,28 @@ describe Hwaro::Core::Build::Phases::ParseContent do
 
         fresh.source_read.should eq({File.info("content/post.md").modification_time.to_unix_ms, body.bytesize.to_i64, Digest::MD5.hexdigest(body)})
         settled.source_read.should eq({File.info("content/old.md").modification_time.to_unix_ms, body.bytesize.to_i64, nil})
+      end
+    end
+
+    it "hashes the full stable source only for a cold cache and clears it on reparse" do
+      body = "---\ntitle: Hello\n---\nBody"
+      with_content_dir({"post.md" => body}) do
+        path = "content/post.md"
+        File.touch(path, Time.utc - 1.hour)
+        builder = Hwaro::Core::Build::Builder.new
+        builder.test_set_parse_config(Hwaro::Models::Config.new)
+        page = Hwaro::Models::Page.new("post.md")
+        builder.test_parse_single_page(page, cold_cache: true)
+        page.cold_source_digest.should eq(Digest::MD5.hexdigest(body))
+        page.source_read.not_nil![2].should be_nil
+
+        builder.test_parse_single_page(page)
+        page.cold_source_digest.should be_nil
+
+        File.touch(path, Time.utc + 1.minute)
+        builder.test_parse_single_page(page, cold_cache: true)
+        page.source_read.not_nil![2].should eq(Digest::MD5.hexdigest(body))
+        page.cold_source_digest.should be_nil
       end
     end
 

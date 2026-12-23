@@ -3,6 +3,36 @@ require "../../../src/utils/html_minifier"
 
 describe Hwaro::Utils::HtmlMinifier do
   describe ".minify" do
+    it "restores protected byte ranges into a reusable worker buffer" do
+      buffer = IO::Memory.new
+      long = "<pre>#{("  한글\n" * 4096)}<code>a  b</code></pre>"
+      short = "<code>x  y</code><script>  z  </script>"
+      [long, short].each do |expected|
+        html = " \t<!-- remove -->#{expected}\n "
+        bytes = Hwaro::Utils::HtmlMinifier.minify(html, buffer).as(Bytes)
+        String.new(bytes).should eq(expected)
+        bytes.should eq(buffer.to_slice)
+        Hwaro::Utils::HtmlMinifier.minify(html).should eq(expected)
+      end
+    end
+
+    it "keeps protected offsets relative to the scrubbed input" do
+      html = "한\0글<pre> a\0 b </pre><!-- drop --><style>  p  </style>"
+      bytes = Hwaro::Utils::HtmlMinifier.minify(html, IO::Memory.new).as(Bytes)
+      String.new(bytes).should eq("한글<pre> a b </pre><style>  p  </style>")
+    end
+
+    it "trims text lines and folds blank lines without touching quoted or protected whitespace" do
+      html = "<div  title='one \n\n two'>첫째 \t\n \n\t\n둘째 \r\n끝</div>\n<PrE>  a \n\n b </PrE>\t"
+      expected = "<div title='one \n\n two'>첫째\n둘째 \r\n끝</div><PrE>  a \n\n b </PrE>"
+      Hwaro::Utils::HtmlMinifier.minify(html).should eq(expected)
+    end
+
+    it "trims runs joined by removed comments before collapsing text and tag whitespace" do
+      html = "<p>a \t<!-- drop --> \n\n b</p>\n<a title='<!-- keep -->'  href='/'>x</a>"
+      Hwaro::Utils::HtmlMinifier.minify(html).should eq("<p>a\n b</p><a title='<!-- keep -->' href='/'>x</a>")
+    end
+
     it "removes HTML comments" do
       html = "<p>Hello</p><!-- this is a comment --><p>World</p>"
       result = Hwaro::Utils::HtmlMinifier.minify(html)

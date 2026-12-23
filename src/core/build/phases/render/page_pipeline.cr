@@ -407,14 +407,13 @@ module Hwaro::Core::Build::Phases::Render
     else
       section_list_html = ""
 
-      # In the ordinary build path the final HTML lives only until
-      # write_output returns. Keep page.content (used by feeds and search)
-      # separate, and leave all string transformations on their usual path.
-      buffer = (crinja_env_override || crinja_env).page_buffer if template_content && !minify && !error_overlay && !@privacy && !@html_stats
+      # Borrow the worker buffer only for the last transformation before
+      # write_output. Feeds and search keep their own page.content.
+      buffer = (crinja_env_override || crinja_env).page_buffer if template_content && !error_overlay && !@privacy && !@html_stats
       final_html = if template_content
                      apply_template(template_content, html_content, page, site, section_list_html, toc_html, templates, toc_headers, global_vars: global_vars,
                        crinja_env_override: crinja_env_override, template_cache_override: template_cache_override,
-                       prebuilt_vars: shortcode_context, template_name: template_name, output: buffer)
+                       prebuilt_vars: shortcode_context, template_name: template_name, output: minify ? nil : buffer)
                    else
                      no_template_fallback(page, html_content)
                    end
@@ -431,8 +430,7 @@ module Hwaro::Core::Build::Phases::Render
         # what makes the minifier's `\x00`-delimited sentinels forgeable, but
         # scrubbing it only under --minify made the two build modes emit
         # different page bytes for the same source.
-        final_html = Utils::HtmlMinifier.scrub_nul(final_html)
-        final_html = Utils::HtmlMinifier.minify(final_html) if minify
+        final_html = minify ? Utils::HtmlMinifier.minify(final_html, buffer) : Utils::HtmlMinifier.scrub_nul(final_html)
       end
 
       write_output(page, output_dir, final_html, verbose)

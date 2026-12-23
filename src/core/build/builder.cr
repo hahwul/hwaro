@@ -23,6 +23,7 @@ require "crinja"
 require "./cache"
 require "./cache_manager"
 require "./parallel"
+require "./page_write_limiter"
 require "./data_disk"
 require "./remote_data"
 require "./privacy"
@@ -562,6 +563,8 @@ module Hwaro
         # reader can see a torn file where none existed, and nothing in this
         # process serves the tree (see `publish_output`).
         @output_tree_fresh : Bool = false
+        # Shared only by the render fibers of one parallel batch.
+        @page_write_limiter : PageWriteLimiter? = nil
         # The working directory output paths resolve against, captured when a
         # build (or serve pass) starts: `get_output_path` runs for every
         # output and `Dir.current` is a getcwd syscall each time. Per build,
@@ -1189,7 +1192,7 @@ module Hwaro
           # renders as an empty body with no backlinks.
           if ctx.options.streaming? && !ctx.options.serve_mode
             ctx.all_pages.each(&.raw_content=(""))
-            GC.collect
+            collect_streaming_garbage(force: !ctx.options.memory_limit.nil?)
           end
 
           # Phase: Write

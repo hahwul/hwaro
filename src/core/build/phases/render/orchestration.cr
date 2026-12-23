@@ -174,6 +174,9 @@ module Hwaro::Core::Build::Phases::Render
       # Stash for the Write phase's 404 page (see @render_global_vars).
       @render_global_vars = global_vars
       @pages_by_path = build_pages_by_path(site)
+      if cache_enabled && rendered_every_page
+        build_cache.reserve_render_entries(pages_to_build.count { |page| page.render && !page.output_suppressed && !page.synthesized? })
+      end
       # Freeze the Crinja value caches for the fan-out so workers read them
       # lock-free (see @crinja_caches_frozen). Streaming mode is excluded:
       # it clears these caches every Nth batch and relies on lazy refill,
@@ -184,7 +187,8 @@ module Hwaro::Core::Build::Phases::Render
       end
       begin
         count = if ctx.options.streaming?
-                  render_streaming(pages_to_build, site, templates, output_dir, minify, build_cache, use_highlight, verbose, global_vars, error_overlay, parallel, ctx.options.batch_size, !generated_outputs_read_content?(site))
+                  render_streaming(pages_to_build, site, templates, output_dir, minify, build_cache, use_highlight, verbose, global_vars, error_overlay, parallel, ctx.options.batch_size, !generated_outputs_read_content?(site),
+                    may_skip_final_gc: !ctx.options.serve_mode && ctx.options.memory_limit.nil?)
                 elsif parallel && pages_to_build.size > 1
                   process_files_parallel(pages_to_build, site, templates, output_dir, minify, build_cache, use_highlight, verbose, global_vars, error_overlay: error_overlay, profiler: active_profiler)
                 else
@@ -351,9 +355,11 @@ module Hwaro::Core::Build::Phases::Render
     parallel : Bool,
     batch_size : Int32,
     release_content : Bool,
+    may_skip_final_gc : Bool = false,
   ) : Int32
     total_count = 0
     batch_num = 0
+    remaining = pages.size
 
     # Create the per-worker Crinja envs and compiled-template caches ONCE
     # for the whole streaming render — every batch used to rebuild
@@ -370,6 +376,7 @@ module Hwaro::Core::Build::Phases::Render
 
     pages.each_slice(batch_size) do |batch|
       batch_num += 1
+      remaining -= batch.size
       Logger.debug "  Streaming batch #{batch_num} (#{batch.size} pages)"
 
       count = if parallel && batch.size > 1
@@ -408,10 +415,24 @@ module Hwaro::Core::Build::Phases::Render
         # Workers can each retain one AST per distinct layout and escape
         # mode, even for templates only used by an earlier batch.
         template_cache_pool.try(&.each(&.clear))
-        GC.collect
+        # Keep intermediate batches, serve and explicit limits on the
+        # regular cadence. A full build also checks after Generate.
+        collect_streaming_garbage(force: !may_skip_final_gc || remaining > 0)
       end
     end
 
     total_count
+  end
+
+  # A natural collection can fall just before either end-of-build
+  # checkpoint. Avoid scanning the live set again after little allocation,
+  # but keep the pre-Generate collection when enough garbage has built up
+  # that deferring it could force the heap to grow.
+  private def collect_streaming_garbage(*, force : Bool) : Nil
+    unless force
+      stats = GC.stats
+      return if stats.bytes_since_gc < stats.heap_size // 16
+    end
+    GC.collect
   end
 end

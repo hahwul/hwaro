@@ -96,6 +96,14 @@ module Hwaro
       private RAW_CLOSERS = %w[script style textarea title iframe xmp noembed noframes noscript].to_h do |name|
         {name, Regex.new("</#{name}[ \\t\\r\\n\\f]*>", Regex::Options::IGNORE_CASE)}
       end
+      private PROTECTED_INITIALS = begin
+        initials = StaticArray(Bool, 128).new(false)
+        PROTECTED_TAGS.each do |name|
+          initials[name.byte_at(0)] = true
+          initials[name[0].upcase.ord] = true
+        end
+        initials
+      end
       private PROTECTED_TAG = Regex.new(
         "</?(#{PROTECTED_TAGS.join('|')})(?=[ \\t\\r\\n\\f/>])",
         Regex::Options::IGNORE_CASE
@@ -185,6 +193,12 @@ module Hwaro
       end
 
       def minify(html : String) : String
+        minify(html, nil).as(String)
+      end
+
+      # An immediate writer can borrow its worker's scratch buffer for the
+      # last pass. Other callers still receive an owned string.
+      def minify(html : String, output : IO::Memory?) : String | Bytes
         # Re-established here too, not only at the call site: this module's
         # placeholder scheme must not depend on a caller having scrubbed for
         # it. The probe is a single memchr on the common (clean) page.
@@ -195,19 +209,34 @@ module Hwaro
         # delimiters, so what they hand on stays valid. Invalid input keeps
         # the checked matching (and its error) it always had.
         opts = utf8_opts(html)
-        preserves = [] of String
+        preserves = [] of {Int32, Int32}
         result = protect_sensitive_blocks(html, preserves, opts)
-        result = strip_comments_and_trailing_space(result)
-        result = collapse_intra_tag_whitespace(result)
+        # Removing a comment can join whitespace runs or even form a tag.
+        # Keep that ordering. On comment-free pages trim line endings in
+        # the tag scan itself, saving a whole-document copy.
+        comments = ByteScan.includes?(result, "<!--")
+        result = strip_comments_and_trailing_space(result) if comments
+        result = collapse_intra_tag_whitespace(result, trim_lines: !comments)
         result = collapse_inter_token_whitespace(result)
-        result = restore_sensitive_blocks(result, preserves)
-        result.strip
+        # Tokens start/end in NUL and their replacements in < and >, so
+        # stripping here trims the same edges without copying restored HTML.
+        result = result.strip
+        return result if preserves.empty?
+        # Extraction records disjoint ranges of the NUL-free original. None
+        # can introduce another placeholder, so one pass suffices.
+        io = output || String::Builder.new(html.bytesize)
+        io.clear if io.is_a?(IO::Memory)
+        restore_pass(result, preserves.size, io) do |index|
+          start, length = preserves[index]
+          io.write(html.to_slice[start, length])
+        end
+        io.is_a?(IO::Memory) ? io.to_slice : io.to_s
       end
 
       # Walk complete tags so a quoted attribute, comment or raw-text
       # body cannot close an enclosing block. Only the outer name needs a
       # depth counter: we save the entire subtree in a single placeholder.
-      private def protect_sensitive_blocks(html : String, preserves : Array(String), opts : Regex::MatchOptions) : String
+      private def protect_sensitive_blocks(html : String, preserves : Array({Int32, Int32}), opts : Regex::MatchOptions) : String
         bytes = html.to_slice
         n = bytes.size
         anchored = opts | Regex::MatchOptions::ANCHORED
@@ -235,6 +264,14 @@ module Hwaro
           tag_end = find_tag_end(bytes, start, n)
           break if tag_end < 0
           cursor = tag_end + 1
+          # Still walk every tag to skip quoted values. Avoid a regex call
+          # for ordinary tags and unmatched closers. Keep Unicode folding
+          # and invalid-encoding errors on the original PCRE path.
+          if opts == Regex::MatchOptions::NO_UTF_CHECK
+            first = bytes[start + 1]
+            next if first == '/'.ord && depth == 0
+            next if first != '/'.ord && first < 0x80 && !PROTECTED_INITIALS[first]
+          end
           next unless tag = PROTECTED_TAG.match_at_byte_index(html, start, anchored)
           name = tag[1].downcase(:fold)
           if bytes[start + 1] == '/'.ord
@@ -272,7 +309,7 @@ module Hwaro
           stream = output ||= String::Builder.new(n)
           stream.write(bytes[copied, block_start - copied])
           stream << prefix << preserves.size << PRESERVE_SUFFIX
-          preserves << html.byte_slice(block_start, cursor - block_start)
+          preserves << {block_start, cursor - block_start}
           copied = cursor
           outer = ""
         end
@@ -303,6 +340,20 @@ module Hwaro
           cursor += 1
         end
         !after_eq && !unquoted
+      end
+
+      # Copy unmatched bytes verbatim, including unknown or malformed tokens.
+      private def restore_pass(html : String, count : Int32, io : IO, &) : Nil
+        bytes = html.to_slice
+        copied = 0
+        html.scan(REGEX_PRESERVE_TOKEN, options: utf8_opts(html)) do |match|
+          next unless index = match[1].to_i?
+          next unless index < count
+          io.write(bytes[copied, match.byte_begin - copied])
+          yield index
+          copied = match.byte_end
+        end
+        io.write(bytes[copied, bytes.size - copied])
       end
 
       # Restore in a fixed-point loop: a caller's preserved block may hold
@@ -339,13 +390,8 @@ module Hwaro
           # pay one full confirming regex pass over the document.
           break unless ByteScan.includes?(html, PRESERVE_TOKEN_PROBE)
           # Checked per pass: a caller's preserves need not be valid UTF-8.
-          replaced = html.gsub(REGEX_PRESERVE_TOKEN, options: utf8_opts(html)) do
-            # to_i? (not to_i) so a counterfeit token whose digits overflow
-            # Int32 (e.g. \x00HW_HTML_PB_99999999999999999999\x00 forged in
-            # author input) returns nil → emit $0 unchanged instead of raising
-            # ArgumentError and aborting minification of the whole page.
-            idx = $1.to_i?
-            idx && idx < preserves.size ? preserves[idx] : $0
+          replaced = String.build(html.bytesize) do |io|
+            restore_pass(html, preserves.size, io) { |index| io << preserves[index] }
           end
           break if replaced == html
           html = replaced
@@ -754,32 +800,60 @@ module Hwaro
       # Runs of blank lines in TEXT collapse to one newline here too. A
       # quoted value keeps its own: a whole-document `\n{2,}` pass rewrote
       # `data-copy="a\n\nb"` and multi-paragraph `content="…"` values.
-      private def collapse_intra_tag_whitespace(html : String) : String
+      private def collapse_intra_tag_whitespace(html : String, *, trim_lines : Bool) : String
         return html if html.empty?
         bytes = html.to_slice
         n = bytes.size
-        String.build(n) do |io|
-          i = 0
-          prev_newline = false
-          while i < n
-            b = bytes[i]
-            if b == '<'.ord
-              if i + 1 < n && tag_start_byte?(bytes[i + 1])
-                tag_end = find_tag_end(bytes, i, n)
-                if tag_end >= 0
-                  emit_collapsed_tag(io, bytes, i, tag_end)
-                  i = tag_end + 1
-                  prev_newline = false
-                  next
-                end
+        # Copy unchanged spans only when an edit is needed. Most generated
+        # tags are already compact, so check them while finding their end.
+        output = nil
+        copied = i = 0
+        while i < n
+          if bytes[i] == '<'.ord && i + 1 < n && tag_start_byte?(bytes[i + 1])
+            verbatim = true
+            tag_end = scan_tag(bytes, i, n) do |pos, quoted|
+              next if quoted
+              b = bytes[pos]
+              if b == '\t'.ord || b == '\n'.ord || b == '\r'.ord || (b == ' '.ord && bytes[pos - 1] == ' '.ord)
+                verbatim = false
               end
             end
-            newline = b == '\n'.ord
-            io.write_byte(b) unless newline && prev_newline
-            prev_newline = newline
-            i += 1
+            if tag_end >= 0
+              last = bytes[tag_end - 1]
+              if !verbatim || last >= 0x80 || last == '/'.ord || last.unsafe_chr.ascii_whitespace?
+                io = output ||= String::Builder.new(n)
+                io.write(bytes[copied, i - copied])
+                emit_collapsed_tag(io, bytes, i, tag_end)
+                copied = tag_end + 1
+              end
+              i = tag_end + 1
+              next
+            end
           end
+          if bytes[i] == '\n'.ord
+            # Only text reaches this branch. Whitespace before a newline
+            # in a quoted attribute belongs to the value. Keep CR in CRLF.
+            stop = trim_lines ? line_content_end(bytes, i) : i
+            blank = stop > 0 && bytes[stop - 1] == '\n'.ord
+            if stop < i || blank
+              io = output ||= String::Builder.new(n)
+              io.write(bytes[copied, stop - copied])
+              copied = blank ? i + 1 : i
+            end
+          end
+          i += 1
         end
+        stop = trim_lines ? line_content_end(bytes, n) : n
+        return html.byte_slice(0, stop) unless output
+        output.write(bytes[copied, stop - copied])
+        output.to_s
+      end
+
+      private def line_content_end(bytes : Bytes, stop : Int32) : Int32
+        while stop > 0 && (bytes[stop - 1] == ' '.ord || bytes[stop - 1] == '\t'.ord)
+          stop -= 1
+        end
+        stop
       end
 
       # The byte immediately following `<` must look like the start of
@@ -843,34 +917,12 @@ module Hwaro
         -1
       end
 
-      # True when `emit_collapsed_tag` would copy the tag unchanged, as most
-      # tags (`<li>`, `</a>`, `<a href="x">`) are: outside quotes, only
-      # single spaces (a tab/newline/CR becomes a space, a run collapses),
-      # and an ASCII last byte that is neither whitespace nor `/` (nothing
-      # for its trailing strip). Spares a String per tag.
-      private def tag_verbatim?(bytes : Bytes, start : Int32, tag_end : Int32) : Bool
-        last = bytes[tag_end - 1]
-        return false if last >= 0x80 || last == '/'.ord || last.unsafe_chr.ascii_whitespace?
-        scan_tag(bytes, start, tag_end + 1) do |i, quoted|
-          next if quoted
-          b = bytes[i]
-          if b == '\t'.ord || b == '\n'.ord || b == '\r'.ord || (b == ' '.ord && bytes[i - 1] == ' '.ord)
-            return false
-          end
-        end
-        true
-      end
-
       # Write the tag at `bytes[start..tag_end]` to `io` with internal
       # whitespace collapsed. The tag-name run is copied verbatim;
       # then we collapse whitespace between attributes, preserve
       # quoted values, and strip any trailing whitespace before the
       # final `>` (or `/>` for self-closing).
       private def emit_collapsed_tag(io : IO, bytes : Bytes, start : Int32, tag_end : Int32) : Nil
-        if tag_verbatim?(bytes, start, tag_end)
-          io.write(bytes[start, tag_end - start + 1])
-          return
-        end
         # Buffer the tag body (minus the closing `>`) into a slice so
         # we can collapse and trim, then emit `>` at the end.
         # We can't easily trim trailing whitespace from an already-

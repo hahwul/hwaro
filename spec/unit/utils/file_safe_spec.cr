@@ -314,6 +314,30 @@ describe Hwaro::Utils::FileSafe do
       end
     end
 
+    it "replaces an unexpected symlink without writing through it" do
+      Dir.mktmpdir do |root|
+        target = File.join(root, "static.html")
+        path = File.join(root, "index.html")
+        File.write(target, "original")
+        File.symlink(target, path)
+        Hwaro::Utils::FileSafe.write_new(path, Bytes[0, 255])
+        File.read(target).should eq("original")
+        File.symlink?(path).should be_false
+        File.read(path).to_slice.should eq(Bytes[0, 255])
+      end
+    end
+
+    it "creates an empty file with the same permissions as File.write" do
+      Dir.mktmpdir do |root|
+        reference = File.join(root, "reference")
+        path = Path[root] / "index.html"
+        File.write(reference, "")
+        Hwaro::Utils::FileSafe.write_new(path, "")
+        File.size(path).should eq(0)
+        File.info(path).permissions.should eq(File.info(reference).permissions)
+      end
+    end
+
     it "raises the classified error when a directory stands at the target" do
       Dir.mktmpdir do |root|
         path = File.join(root, "sitemap.xml")

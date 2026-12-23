@@ -322,18 +322,26 @@ module Hwaro::Core::Build::Phases::Render
     # Resolved once for the static-collision gate below; nil (the common warm
     # build, where no static file changed) skips the gate entirely.
     static_cwd = static_copies_recorded? ? Dir.current : nil
+    cold_reason = cache.empty_rebuild_reason unless static_cwd
     changed = pages.select do |page|
       # A synthesized page has no source file to fingerprint and records no
       # cache entry (see record_page_cache_entry) — it is always dirty, so
       # skip computing its template/asset hashes just to find that out.
       next cache.select_for_rebuild(page.path, "synthesized") if page.synthesized?
-      source_path, output_path = cache_paths_for(page, output_dir)
       formats = effective_output_formats(page, site.config)
-      fmt_paths = formats.empty? ? formats : format_output_paths(page, output_dir, formats)
       # Taken for every page, including the ones a gate below re-renders
       # regardless, so each recorded entry carries the comparison-time value.
       relations_hash = page_relations_hash(page, templates, site, link_targets)
       relations[page.path] = relations_hash
+      # Preserve format warnings and the pre-hook template/relations snapshot.
+      # On a guaranteed miss only the later cache write needs output paths
+      # and asset/git hashes. A static collision still takes priority below.
+      if cold_reason
+        page_template_hash(page, templates, site)
+        next cache.select_for_rebuild(page.path, cold_reason)
+      end
+      source_path, output_path = cache_paths_for(page, output_dir)
+      fmt_paths = formats.empty? ? formats : format_output_paths(page, output_dir, formats)
       # The static copy in the Initialize phase wrote a file this page owns (a
       # `static/` path that collides with the page's URL). A cold build lets
       # the render overwrite it; skipping the page here left the static bytes
@@ -939,9 +947,15 @@ module Hwaro::Core::Build::Phases::Render
     # A failed `[privacy]` download is transient: forget the entry so the
     # next warm build retries instead of keeping the external URL forever.
     return cache.invalidate(source_path) if privacy_incomplete
-    fmt_paths = format_output_paths(page, output_dir, effective_output_formats(page, site.config))
-    relations_hash = @page_template_hash_mutex.synchronize { @filter_relations_hashes.delete(page.path) } ||
-                     page_relations_hash(page, templates, site, @pages_by_path || build_pages_by_path(site))
+    formats = effective_output_formats(page, site.config)
+    fmt_paths = formats.empty? ? formats : format_output_paths(page, output_dir, formats)
+    # The filter already computed both fingerprints before render hooks.
+    # Read that snapshot under one lock, keeping the incremental fallback.
+    relations_hash, template_hash = @page_template_hash_mutex.synchronize do
+      cached_template = @page_template_hash_memo[page.path]? if @per_page_template_hash && @template_deps
+      {@filter_relations_hashes.delete(page.path), cached_template}
+    end
+    relations_hash ||= page_relations_hash(page, templates, site, @pages_by_path || build_pages_by_path(site))
     # A page a warm `serve --cache` start skipped has no in-session record of
     # what its last render derived; its cache entry does. Without it the
     # serve sweep never learned which alias stub, `/page/N/` file or
@@ -950,7 +964,7 @@ module Hwaro::Core::Build::Phases::Render
       previous = cache.derived_paths_for(source_path)
       @page_derived_mutex.synchronize { @rendered_derived_outputs[page.path] ||= previous } unless previous.empty?
     end
-    cache.update(source_path, output_path, page.cascade_fingerprint, page_template_hash(page, templates, site), output_paths: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), derived_paths: derived, relations_hash: relations_hash, source_read: page.source_read)
+    cache.update(source_path, output_path, page.cascade_fingerprint, template_hash || page_template_hash(page, templates, site), output_paths: fmt_paths, assets_hash: page_assets_hash(page), git_hash: page_git_hash(page), derived_paths: derived, relations_hash: relations_hash, source_read: page.source_read, cold_source_digest: page.cold_source_digest)
   end
 
   # Drop the hashes of pages the render skipped, so a later serve rebuild

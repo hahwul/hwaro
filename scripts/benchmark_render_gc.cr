@@ -27,4 +27,54 @@ class Hwaro::Profiler
   end
 end
 
+# TIME rows are cumulative elapsed nanoseconds and call counts. Use
+# --no-parallel for attribution: intervals can overlap across workers.
+# These are subsets of build time, not extra phases to add to the total.
+class BuildTimer
+  @nanos = Atomic(Int64).new(0_i64)
+  @calls = Atomic(Int64).new(0_i64)
+
+  def measure(&)
+    start = Time.instant
+    result = yield
+    @nanos.add((Time.instant - start).total_nanoseconds.to_i64)
+    @calls.add(1_i64)
+    result
+  end
+
+  def report(name : String)
+    STDERR.puts "TIME #{name} #{@nanos.get} #{@calls.get}"
+  end
+end
+
+module Hwaro::Core::Build::Phases::Render
+  PATH_TIMER = BuildTimer.new
+
+  private def get_output_path(page : Models::Page, output_dir : String, filename : String = "index.html") : String?
+    PATH_TIMER.measure { previous_def(page, output_dir, filename) }
+  end
+end
+
+module Hwaro::Core::Build::Phases::Write
+  PUBLISH_TIMER = BuildTimer.new
+
+  def publish_output(path : String, content : String | Bytes) : Nil
+    PUBLISH_TIMER.measure { previous_def(path, content) }
+  end
+end
+
+class Hwaro::Core::Build::Cache
+  SAVE_TIMER = BuildTimer.new
+
+  def save
+    SAVE_TIMER.measure { previous_def }
+  end
+end
+
+at_exit do
+  Hwaro::Core::Build::Phases::Render::PATH_TIMER.report("OutputPath")
+  Hwaro::Core::Build::Phases::Write::PUBLISH_TIMER.report("PublishOutput")
+  Hwaro::Core::Build::Cache::SAVE_TIMER.report("CacheSave")
+end
+
 require "../src/main"

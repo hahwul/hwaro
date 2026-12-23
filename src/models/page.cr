@@ -227,6 +227,9 @@ module Hwaro
       # Linked files and files still inside their timestamp tick include
       # a digest. Nil for pages without a disk file.
       property source_read : {Int64, Int64, String?}? = nil
+      # A cold cache also needs the hash of a stable file. Keep it separate
+      # from source_read[2], which forces revalidation on the next build.
+      property cold_source_digest : String? = nil
       property path : String      # Relative path from content/ (e.g. "projects/a.md")
       property section : String   # Parent directory path (e.g. "blog/news"), not just the first component
       getter url : String         # Calculated relative URL (e.g. "/projects/a/"), written through #url=

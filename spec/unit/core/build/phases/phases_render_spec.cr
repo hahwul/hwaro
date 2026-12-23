@@ -86,10 +86,18 @@ end
 # Every page write fails the way a full disk does: an `IO::Error` raised on
 # the open output file, whose message names that file.
 private class FullDiskBuilder < Hwaro::Core::Build::Builder
+  @writing = Atomic(Int32).new(0)
+  getter peak_writers = Atomic(Int32).new(0)
+
   def publish_output(path : String, content : String | Bytes) : Nil
+    @peak_writers.max(@writing.add(1) + 1)
+    # Let competing fibers reach publish even on a single runtime thread.
+    Fiber.yield
     File.open(path, "w") do |file|
       raise IO::Error.from_os_error("write", Errno::ENOSPC, target: file)
     end
+  ensure
+    @writing.sub(1)
   end
 end
 
@@ -607,13 +615,17 @@ describe Hwaro::Core::Build::Phases::Render do
             File.write("templates/page.html", "{{ content }}")
             12.times { |i| File.write("content/posts/p#{i}.md", "+++\ntitle = \"P#{i}\"\n+++\nbody") }
 
+            builder = FullDiskBuilder.new
             error = nil
             log = with_captured_log do
               error = expect_raises(Hwaro::HwaroError) do
-                FullDiskBuilder.new.run(Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: parallel, highlight: false))
+                builder.run(Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: parallel, highlight: false))
               end
             end
             error.not_nil!.code.should eq(Hwaro::Errors::HWARO_E_IO)
+            # All 12 failures surface even though each failed write has to
+            # return its slot before waiting pages can make progress.
+            builder.peak_writers.get.should be <= (parallel ? 2 : 1)
             # The classified error still names the first failing file.
             error.not_nil!.message.to_s.should match(/write \(.*index\.html\): No space left on device/)
 

@@ -9,16 +9,16 @@ require "./hwaro"
 # unset (any value the user exported wins, preserving both env vars as
 # escape hatches).
 #
-# Why these defaults (measured on the harsh benchmark corpus, 3000 pages,
-# scripts/benchmark_run.cr, release binary, Apple M-series 14-core):
+# Why these defaults for a short-lived build:
 #
-#   - GC_MARKERS=1: Boehm spawns one marker thread per core (13 here) and
+#   - GC_MARKERS=1: Boehm spawns marker threads based on core count and
 #     their per-collection coordination dominates alloc-heavy builds. Marker
-#     count alone took the default build from 64s to 20s.
-#   - GC_INITIAL_HEAP_SIZE=256M: the build is a short-lived, allocate-heavy
-#     process where almost nothing survives a collection — the worst shape
-#     for growing the heap from Boehm's tiny default via repeated collect +
-#     expand cycles. Presizing (with markers=1) reached 13.6s.
+#     count alone took the 3000-page harsh benchmark from 64s to 20s
+#     on a 14-core Apple M-series.
+#   - GC_INITIAL_HEAP_SIZE=40M: start collecting transient page data before
+#     the live cache grows. At 48M a 2k-page build alternated between
+#     two heap sizes a full growth step apart. Keep the initial heap
+#     modest and let larger live sets grow it as needed.
 #
 # Scope: `hwaro build` only, and the heap presize additionally steps aside
 # for --memory-limit / HWARO_MEMORYLIMIT (the presized floor never shrinks,
@@ -29,7 +29,7 @@ require "./hwaro"
 #     presize would become an all-day RSS floor, and single-threaded
 #     marking over its large live set is an unbenchmarked latency risk.
 #     Its watch rebuilds simply keep the pre-tuning performance.
-#   - If the 256M reservation cannot be satisfied (tight RLIMIT_AS),
+#   - If the initial reservation cannot be satisfied (tight RLIMIT_AS),
 #     bdwgc's GC_init aborts the process — that must not be able to take
 #     down `--version` or the shell-rc `completion` path.
 #
@@ -89,7 +89,7 @@ fun main(argc : Int32, argv : UInt8**) : Int32
     set_markers = LibC.getenv("GC_MARKERS").null?
     set_heap = !memory_limited && LibC.getenv("GC_INITIAL_HEAP_SIZE").null?
     gc_setenv("GC_MARKERS", "1") if set_markers
-    gc_setenv("GC_INITIAL_HEAP_SIZE", "256M") if set_heap
+    gc_setenv("GC_INITIAL_HEAP_SIZE", "40M") if set_heap
     if set_markers && set_heap
       gc_setenv("HWARO_GC_TUNED", "mh")
     elsif set_markers
