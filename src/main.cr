@@ -15,10 +15,10 @@ require "./hwaro"
 #     their per-collection coordination dominates alloc-heavy builds. Marker
 #     count alone took the 3000-page harsh benchmark from 64s to 20s
 #     on a 14-core Apple M-series.
-#   - GC_INITIAL_HEAP_SIZE=48M: avoid repeated growth from Boehm's tiny
-#     default, but collect short-lived page data sooner. With a 256M initial
-#     heap a cold cache build can touch most of its transient allocations
-#     before the next collection. Larger live sets can still grow the heap.
+#   - GC_INITIAL_HEAP_SIZE=40M: start collecting transient page data before
+#     the live cache grows. At 48M a 2k-page build alternated between
+#     two heap sizes a full growth step apart. Keep the initial heap
+#     modest and let larger live sets grow it as needed.
 #
 # Scope: `hwaro build` only, and the heap presize additionally steps aside
 # for --memory-limit / HWARO_MEMORYLIMIT (the presized floor never shrinks,
@@ -89,7 +89,7 @@ fun main(argc : Int32, argv : UInt8**) : Int32
     set_markers = LibC.getenv("GC_MARKERS").null?
     set_heap = !memory_limited && LibC.getenv("GC_INITIAL_HEAP_SIZE").null?
     gc_setenv("GC_MARKERS", "1") if set_markers
-    gc_setenv("GC_INITIAL_HEAP_SIZE", "48M") if set_heap
+    gc_setenv("GC_INITIAL_HEAP_SIZE", "40M") if set_heap
     if set_markers && set_heap
       gc_setenv("HWARO_GC_TUNED", "mh")
     elsif set_markers
