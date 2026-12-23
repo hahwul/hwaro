@@ -4,6 +4,7 @@
 # Supports running multiple commands sequentially with proper error handling.
 
 require "./logger"
+require "./text_utils"
 
 module Hwaro
   module Utils
@@ -76,7 +77,8 @@ module Hwaro
         return true if commands.empty?
 
         commands.each_with_index do |command, index|
-          Logger.action(:Running, "#{label} [#{index + 1}/#{commands.size}]: #{command}")
+          shown = TextUtils.hide_userinfo(command)
+          Logger.action(:Running, "#{label} [#{index + 1}/#{commands.size}]: #{shown}")
 
           result = run(command, working_dir)
 
@@ -87,7 +89,7 @@ module Hwaro
           end
 
           unless result.success
-            Logger.error "Command failed with exit code #{result.exit_code}: #{command}"
+            Logger.error "Command failed with exit code #{result.exit_code}: #{shown}"
             unless result.error.empty?
               result.error.each_line do |line|
                 Logger.raw { Logger.error "  #{line}" }

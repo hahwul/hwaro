@@ -52,7 +52,7 @@ module Hwaro
       ) : PreflightTarget
         if command = target.command
           expanded = expand_placeholders(command, source_dir, target)
-          destination = target.url.presence || "(custom command)"
+          destination = Utils::TextUtils.hide_userinfo(target.url).presence || "(custom command)"
           return PreflightTarget.new(destination, command, expanded, custom_command: true)
         end
 
@@ -98,7 +98,7 @@ module Hwaro
 
       private def preflight_publish_description(preflight : PreflightTarget) : String
         if expanded = preflight.expanded_command
-          "Run command: #{expanded}"
+          "Run command: #{Utils::TextUtils.hide_userinfo(expanded)}"
         else
           "Publish the built site"
         end
@@ -118,7 +118,7 @@ module Hwaro
         risky = !effective.force && cmd && expanded && risky_deploy_command?(cmd, expanded, source_dir, target)
         return {true, false} unless effective.confirm || risky
 
-        Logger.info "  Command: #{expanded}" if expanded
+        Logger.info "  Command: #{Utils::TextUtils.hide_userinfo(expanded)}" if expanded
         if risky
           Logger.warn "Deploy command contains shell metacharacters (pipes, redirects, subshells, etc.)."
         end

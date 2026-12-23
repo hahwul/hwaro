@@ -43,14 +43,14 @@ module Hwaro
 
         if effective.dry_run
           Logger.info "Dry run: would run command:"
-          Logger.info "  #{expanded}"
+          Logger.info "  #{Utils::TextUtils.hide_userinfo(expanded)}"
           log_planned_uploads(uploads) unless uploads.empty?
           return true
         end
 
         # Always show the command that will be executed (unless pre-build
         # confirmation already printed it for this target).
-        Logger.info "  Command: #{expanded}" unless confirmed
+        Logger.info "  Command: #{Utils::TextUtils.hide_userinfo(expanded)}" unless confirmed
 
         # Warn and require confirmation for commands with shell
         # metacharacters. Judge the *template* the author wrote: placeholder
@@ -93,10 +93,23 @@ module Hwaro
         source_dir : String,
         target : Models::DeploymentTarget,
       ) : Bool
+        command = without_known_variables(command)
+        expanded = without_known_variables(expanded)
         DANGEROUS_SHELL_PATTERNS.matches?(command) ||
           (quoted_placeholder?(command) && DANGEROUS_SHELL_PATTERNS.matches?(expanded)) ||
           quoted_value_breakout?(command, source_dir, target) ||
           ({{ flag?(:windows) }} && expanded.count('%') > command.count('%'))
+      end
+
+      # A set variable reaches the shell as data, so naming it is no reason to
+      # ask. An unset one still is: `$HOST:/srv` would then name another place.
+      private def without_known_variables(command : String) : String
+        command.gsub(Utils::EnvSubstitutor::PATTERN) do |placeholder|
+          name = $~[1]? || $~[3]
+          default = $~[2]?
+          next placeholder if default.try(&.matches?(/[`$]/))
+          default || ENV.has_key?(name) || name.starts_with?("HWARO_DEPLOY_") ? "" : placeholder
+        end
       end
 
       private def raise_command_failed!(status : Process::Status, stderr : String, command : String) : NoReturn
@@ -115,7 +128,7 @@ module Hwaro
               end
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_IO,
-          message: "Deploy command failed (#{how}): #{command}",
+          message: "Deploy command failed (#{how}): #{Utils::TextUtils.hide_userinfo(command)}",
           hint: "Inspect the stderr above for details from the deploy tool.",
         )
       end

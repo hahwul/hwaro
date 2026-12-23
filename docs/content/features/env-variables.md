@@ -43,6 +43,20 @@ Missing variables without a default value are left unchanged and produce a build
 [WARN] Environment variable 'SITE_URL' is not set (referenced in config.toml)
 ```
 
+### Hooks and Deploy Commands
+
+[Build hooks](/features/build-hooks/) (`hooks.pre`, `hooks.post`) and the `command` of a [deployment target](/deploy/config/) are shell commands, so Hwaro leaves their variables to the shell. The command runs with your environment, and a value such as `$(…)` or `a; b` stays data instead of becoming part of the command. The log shows the variable's name, not its value.
+
+```toml
+[build]
+hooks.pre = ["curl -fsS -H \"Authorization: Bearer $API_TOKEN\" https://api.example.com/team -o data/team.json"]
+```
+
+- The usual shell rules apply: a variable inside single quotes is not expanded. Hwaro warns when a set variable stands there.
+- Quote a variable whose value may contain spaces: `"$DIR"`.
+- A variable that is not set, and that the command does not set itself, still produces the warning above.
+- On Windows, `cmd.exe` does not read `$VAR`, so Hwaro writes the value into the command. A value holding `&`, `|`, `<`, `>`, `^`, `"`, `%`, `!` or a line break is not written in, with a warning: read that variable from a script.
+
 ## Template Function
 
 Use the `env()` function to read environment variables inside templates.

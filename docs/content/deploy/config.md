@@ -182,9 +182,9 @@ outside `include`/`exclude`), the deploy refuses before writing anything.
 stderr included. On an interactive terminal the tool can read your input (a
 login or confirmation prompt); in pipes, CI, `--quiet` and `--json` runs stdin
 is closed. The command also gets `HWARO_DEPLOY_TARGET`, `HWARO_DEPLOY_URL` and
-`HWARO_DEPLOY_SOURCE` in its environment. Read them from a script the command
-runs: config.toml expands `$VAR` and `${VAR}` itself when it is loaded, and
-warns about every one that is unset at that point.
+`HWARO_DEPLOY_SOURCE` in its environment. The shell expands these and every
+other `$VAR` in the command, not Hwaro (see
+[Hooks and Deploy Commands](/features/env-variables/#hooks-and-deploy-commands)).
 
 Placeholder values are single-quoted, which keeps them one inert word where
 the placeholder stands on its own (`rsync -a {source}/ host:`). Do not wrap a
@@ -194,7 +194,8 @@ confirmation when it finds any.
 
 A command whose own text contains shell metacharacters (`|`, `;`, `&`, a
 backtick or `$`, or `sudo` / `rm -rf`) also warns and asks for confirmation
-before it runs, such as `cd {source} && ./publish.sh`. Without a terminal to
+before it runs, such as `cd {source} && ./publish.sh`. A variable that is set
+(`$BUCKET`) does not count. Without a terminal to
 answer (CI, pipes), that prompt fails the deploy with a usage error (exit 2).
 Move the logic into a script the command calls, or pass `--force` (or set
 `force = true`) to skip the check.

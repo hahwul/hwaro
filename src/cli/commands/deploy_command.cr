@@ -254,13 +254,13 @@ module Hwaro
             mapped = deployment.targets.map do |t|
               item = {
                 "name"    => t.name,
-                "url"     => t.url,
-                "command" => t.command,
+                "url"     => Utils::TextUtils.hide_userinfo(t.url),
+                "command" => t.command.try { |command| Utils::TextUtils.hide_userinfo(command) },
                 "build"   => t.build.nil? ? deployment.build : t.build,
               } of String => String | Bool?
               if pages = t.git_branch
                 item["type"] = pages.type
-                item["remote"] = pages.remote
+                item["remote"] = Utils::TextUtils.hide_userinfo(pages.remote)
                 item["branch"] = pages.branch
               end
               item

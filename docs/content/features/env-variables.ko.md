@@ -43,6 +43,20 @@ fb_app_id = "${FB_APP_ID:-}"
 [WARN] Environment variable 'SITE_URL' is not set (referenced in config.toml)
 ```
 
+### 훅과 배포 명령
+
+[빌드 훅](/ko/features/build-hooks/)(`hooks.pre`, `hooks.post`)과 [배포 대상](/ko/deploy/config/)의 `command`는 셸 명령이므로, 그 안의 변수는 Hwaro가 치환하지 않고 셸이 풉니다. 명령은 현재 환경 변수를 그대로 받으며, `$(…)`나 `a; b` 같은 값도 명령의 일부가 되지 않고 데이터로 남습니다. 로그에는 값이 아니라 변수 이름이 나옵니다.
+
+```toml
+[build]
+hooks.pre = ["curl -fsS -H \"Authorization: Bearer $API_TOKEN\" https://api.example.com/team -o data/team.json"]
+```
+
+- 셸 규칙을 그대로 따르므로 작은따옴표 안의 변수는 풀리지 않습니다. 설정된 변수가 그 안에 있으면 경고합니다.
+- 값에 공백이 들어갈 수 있는 변수는 `"$DIR"`처럼 따옴표로 감싸세요.
+- 설정되지 않았고 명령이 직접 만들지도 않는 변수는 위와 같은 경고를 냅니다.
+- Windows의 `cmd.exe`는 `$VAR`를 읽지 못하므로 Hwaro가 값을 명령에 써넣습니다. 값에 `&`, `|`, `<`, `>`, `^`, `"`, `%`, `!`, 줄바꿈이 있으면 써넣지 않고 경고합니다. 그런 변수는 스크립트에서 읽으세요.
+
 ## 템플릿 함수
 
 템플릿 안에서 환경 변수를 읽으려면 `env()` 함수를 사용합니다.

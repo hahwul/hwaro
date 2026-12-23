@@ -331,6 +331,40 @@ describe Hwaro::Services::Deployer do
       end
     end
 
+    it "runs a command naming a set variable without asking, and one naming an unset variable not" do
+      posix_only!("sh")
+      Dir.mktmpdir do |dir|
+        ENV["HWARO_SPEC_BUCKET"] = "b; echo pwned"
+        ENV.delete("HWARO_SPEC_UNSET")
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: dest_spec_site(dir), targets: ["cmd"])
+        log = with_captured_log do
+          Hwaro::Services::Deployer.new.run(options, dest_spec_command_config(%(printf '%s,' "$HWARO_SPEC_BUCKET" "$HWARO_DEPLOY_TARGET" ${HWARO_SPEC_UNSET:-d})))
+        end
+        log.should contain("b; echo pwned,cmd,d,")
+        {"echo $HWARO_SPEC_UNSET", "echo ${HWARO_SPEC_UNSET:-`id`}", "echo $(id)"}.each do |command|
+          expect_raises(Hwaro::HwaroError, /Cannot prompt/) do
+            with_captured_log { Hwaro::Services::Deployer.new.run(options, dest_spec_command_config(command)) }
+          end
+        end
+      ensure
+        ENV.delete("HWARO_SPEC_BUCKET")
+      end
+    end
+
+    it "hides URL credentials in the plan and the log" do
+      posix_only!("sh")
+      Dir.mktmpdir do |dir|
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: dest_spec_site(dir), targets: ["cmd"])
+        config = dest_spec_command_config("true {url} https://bot:s3cret@mirror.example/x")
+        config.deployment.targets.first.url = "https://user:s3cret@host.example/r"
+        log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+        log.should contain("https://***@host.example/r")
+        log.should_not contain("s3cret")
+        op = Hwaro::Services::Deployer.new.plan(options, config).first
+        "#{op.path} #{op.destination}".should_not contain("s3cret")
+      end
+    end
+
     # `"{url}"` makes shell_escape's single quotes literal. A `"` in the
     # value closes the template quotes, and the newline is a new command.
     it "asks before a quoted placeholder can close its quotes" do

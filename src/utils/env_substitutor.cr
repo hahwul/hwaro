@@ -311,12 +311,52 @@ module Hwaro
       # Substitute and log warnings for missing variables
       def self.substitute_with_warnings(input : String, source : String = "config") : String
         result, missing = substitute_toml(input)
+        warn_missing(missing, source)
+        result
+      end
 
-        missing.each do |var_name|
+      def self.warn_missing(names : Array(String), source : String) : Nil
+        names.each do |var_name|
           Logger.warn "Environment variable '#{var_name}' is not set (referenced in #{source})"
         end
+      end
 
-        result
+      # The document `substitute_toml` parses, but with the placeholders inside
+      # strings left as written, for a caller that hands the string to a shell.
+      # Also returns the unset names among the ones substituted, and a marker
+      # that stands where a placeholder could not be left: its default would
+      # end the string around it.
+      def self.keep_in_strings(input : String) : {String, Array(String), String}
+        lookup = ->(name : String) { ENV[name]? }
+        missing = Set(String).new
+        rejected = "hwaro-env-#{Random::Secure.hex(8)}"
+        output = replace_in_toml(input) do |m, delimiter|
+          if delimiter.empty?
+            resolve_toml(m, missing, delimiter, lookup)
+          elsif (default = m[2]?) && !contained_default?(default, delimiter)
+            rejected
+          else
+            m[0]
+          end
+        end
+        {output, missing.to_a, rejected}
+      end
+
+      # What makes cmd.exe read a value as more than text.
+      CMD_SPECIAL_RE = /[&|<>^"%!\r\n]/
+
+      # `command` with the values of set variables written in, for cmd.exe. A
+      # value it would act on stays out: the placeholder is left as written.
+      def self.fill_cmd_command(command : String, label : String) : String
+        command.gsub(PATTERN) do |placeholder|
+          name = $~[1]? || $~[3]
+          value = ENV[name]?
+          value = $~[2]? || "" if value.presence.nil? && placeholder.includes?(":-")
+          next placeholder unless value
+          next value unless value.matches?(CMD_SPECIAL_RE)
+          Logger.warn "#{label}: the value of #{name} holds a character cmd.exe acts on, so it was not written into the command. Read the variable from a script the command runs."
+          placeholder
+        end
       end
     end
   end

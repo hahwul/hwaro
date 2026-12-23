@@ -64,11 +64,11 @@ module Hwaro
       # contracts hwaro prints elsewhere are byte-preserved.
       MAX_ERROR_CHARS = 4000
 
-      # `url` for a message, without the credentials of
-      # `https://user:token@host/…`, which `$VAR` often puts there. A token
-      # may hold a raw `/`; `host:8080/@scope` is no token.
+      # A URL, or a command naming some, for a message: without the
+      # credentials of `https://user:token@host/…`, which `$VAR` often puts
+      # there. A token may hold a raw `/`; `host:8080/@scope` is no token.
       def hide_userinfo(url : String) : String
-        url.sub(/:\/\/(?:[^\/\s]*@|[^\/\s:@]*:(?!\d*+(?:\/|\z))\S*@)/, "://***@")
+        url.gsub(/:\/\/(?:[^\/\s]*@|[^\/\s:@]*:(?!\d*+(?:\/|\z))\S*@)/, "://***@")
       end
 
       # Clamp `message` to `max` CHARACTERS (not bytes — the count is what the

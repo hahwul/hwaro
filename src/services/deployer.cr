@@ -119,9 +119,9 @@ module Hwaro
             ops << PlannedOp.new(
               target: target.name,
               action: "command",
-              path: expand_placeholders(command, source_dir, target),
+              path: Utils::TextUtils.hide_userinfo(expand_placeholders(command, source_dir, target)),
               source: source_dir,
-              destination: target.url,
+              destination: Utils::TextUtils.hide_userinfo(target.url),
             )
             next
           end
@@ -161,9 +161,9 @@ module Hwaro
             ops << PlannedOp.new(
               target: target.name,
               action: "command",
-              path: expand_placeholders(auto_command, source_dir, target),
+              path: Utils::TextUtils.hide_userinfo(expand_placeholders(auto_command, source_dir, target)),
               source: source_dir,
-              destination: url,
+              destination: Utils::TextUtils.hide_userinfo(url),
             )
             classify_io_errors(target) { metadata_uploads(url, source_dir, matchers) }.each do |upload|
               ops << PlannedOp.new(

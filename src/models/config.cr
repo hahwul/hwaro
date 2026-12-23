@@ -25,6 +25,7 @@ require "./config/content"
 require "./config/i18n"
 require "./config/assets"
 require "./config/build_serve"
+require "./config/commands"
 require "./config/deployment"
 require "./config/toml_helpers"
 
@@ -368,10 +369,7 @@ module Hwaro
           )
         end
 
-        # Read file content and substitute environment variables before TOML parsing
-        raw_content = read_config_file(config_path)
-        substituted_content = Utils::EnvSubstitutor.substitute_with_warnings(raw_content, config_path)
-        config.raw = parse_toml(substituted_content, config_path)
+        config.raw = load_toml(config_path)
         config.loaded_paths << config_path
         # Checked per file, before the merge, so a typo in the environment
         # override is reported against that file rather than config.toml.
@@ -388,9 +386,7 @@ module Hwaro
         if env_name = env
           env_path = config_path.sub(/\.toml$/, ".#{env_name}.toml")
           if File.exists?(env_path)
-            env_content = read_config_file(env_path)
-            env_substituted = Utils::EnvSubstitutor.substitute_with_warnings(env_content, env_path)
-            env_raw = parse_toml(env_substituted, env_path)
+            env_raw = load_toml(env_path)
             reject_null_bytes!(env_raw, env_path)
             warn_unknown_top_level_keys(env_raw, env_path)
             warn_mistyped_sections(env_raw, env_path)
