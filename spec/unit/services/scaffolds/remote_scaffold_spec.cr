@@ -597,6 +597,23 @@ class FetchStubRemote < Hwaro::Services::Scaffolds::Remote
   end
 end
 
+class SmallLimitRemote < FetchStubRemote
+  private def total_limit : Int64
+    100_i64
+  end
+end
+
+# Real requests against a local server, through the methods that talk to GitHub.
+class BoundedGetRemote < FetchStubRemote
+  def initialize(@port : Int32, @started : Time::Instant = Time.instant)
+    super("github:o/r")
+  end
+
+  def get(max_bytes : Int64) : {Int32, String}
+    bounded_get(HTTP::Client.new("127.0.0.1", @port), "/", HTTP::Headers.new, max_bytes)
+  end
+end
+
 class MovingBranchRemote < FetchStubRemote
   private def fetch_file(owner : String, repo : String, revision : String, path : String) : String
     return "title = \"Later commit\"" if revision == "main" && path == "config.toml"
@@ -658,6 +675,38 @@ describe "Remote scaffold fetching" do
   it "fails instead of using a partial scaffold if a fallback listing is incomplete" do
     error = expect_raises(Hwaro::HwaroError, /truncated/) { TruncatedTreeRemote.new(incomplete_level: true) }
     error.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
+  end
+
+  it "refuses a scaffold with too many files or too many bytes before writing anything" do
+    FetchStubRemote.calls.clear
+    many = (0..Hwaro::Services::Scaffolds::Remote::MAX_FILES).map { |i| "static/#{i}.txt" }
+    FetchStubRemote.stray_entries = JSON.parse(many.map { |path| {path: path, type: "blob"} }.to_json).as_a
+    error = expect_raises(Hwaro::HwaroError, /more than 2000 files/) { FetchStubRemote.new("github:o/r") }
+    error.code.should eq(Hwaro::Errors::HWARO_E_CONTENT)
+
+    SmallLimitRemote.stray_entries = JSON.parse(%([{"path": "static/a.bin", "type": "blob", "size": 101}])).as_a
+    expect_raises(Hwaro::HwaroError, /more than 100B of files/) { SmallLimitRemote.new("github:o/r") }
+    (FetchStubRemote.calls + SmallLimitRemote.calls).none?(&.starts_with?("file:")).should be_true
+
+    # The listing may understate what the files hold.
+    SmallLimitRemote.stray_entries = [] of JSON::Any
+    SmallLimitRemote.file_bodies = {"static/a.txt" => "x" * 101, "static/b.txt" => "y"}
+    expect_raises(Hwaro::HwaroError, /more than 100B of files/) { SmallLimitRemote.new("github:o/r") }
+  ensure
+    FetchStubRemote.stray_entries = [] of JSON::Any
+  end
+
+  it "bounds the size and the time of each request" do
+    server = HTTP::Server.new(&.response.print("x" * 1000))
+    port = server.bind_tcp("127.0.0.1", 0).port
+    spawn { server.listen }
+    begin
+      BoundedGetRemote.new(port).get(1000_i64).should eq({200, "x" * 1000})
+      expect_raises(Hwaro::Core::Build::RemoteFetch::FetchError, /size cap/) { BoundedGetRemote.new(port).get(999_i64) }
+      expect_raises(IO::TimeoutError, /10 minutes/) { BoundedGetRemote.new(port, Time.instant - 11.minutes).get(1000_i64) }
+    ensure
+      server.close
+    end
   end
 
   it "downloads files from the commit used to list the tree even when the branch moves" do

@@ -277,8 +277,8 @@ module Hwaro
         # Chunk-at-a-time rather than `IO.copy` so the wall-clock deadline is
         # re-checked between reads: each individual read can complete inside
         # READ_TIMEOUT forever while the transfer as a whole never ends.
-        private def read_capped(response : HTTP::Client::Response, max_bytes : Int64,
-                                started : Time::Instant, deadline : Time::Span) : String
+        def read_capped(response : HTTP::Client::Response, max_bytes : Int64,
+                        started : Time::Instant, deadline : Time::Span) : String
           io = response.body_io?
           unless io
             body = response.body

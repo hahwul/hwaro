@@ -16,6 +16,7 @@ require "uri"
 require "./base"
 require "../../utils/errors"
 require "../../utils/path_utils"
+require "../../core/build/remote_fetch"
 
 module Hwaro
   module Services
@@ -36,6 +37,20 @@ module Hwaro
         # file) ran a large scaffold out of file descriptors, and every
         # failed request used to become an empty file.
         FETCH_CONCURRENCY = 8
+
+        # What one scaffold may bring in. The repository is somebody else's,
+        # and its files are held in memory until all of them have arrived.
+        MAX_FILES         = 2_000
+        MAX_FILE_BYTES    = 20_i64 * 1024 * 1024
+        MAX_TOTAL_BYTES   = 100_i64 * 1024 * 1024
+        MAX_API_BYTES     = 32_i64 * 1024 * 1024
+        FETCH_DEADLINE    = 10.minutes
+        MAX_TREE_LISTINGS = 500
+
+        # The clock every request of this scaffold shares, and the bytes its
+        # files have brought in.
+        @started : Time::Instant = Time.instant
+        @downloaded = Atomic(Int64).new(0_i64)
 
         # Match the build's Markdown extension check, including its case fold.
         CONTENT_EXTENSIONS = {".md", ".markdown"}
@@ -238,6 +253,7 @@ module Hwaro
 
           # Collect files to download
           targets = [] of {category: Symbol, key: String, full_path: String, display: String}
+          announced = 0_i64
 
           tree.each do |entry|
             next unless entry = entry.as_h?
@@ -253,6 +269,9 @@ module Hwaro
             if classified = self.class.classify(path)
               category, key = classified
               targets << {category: category, key: key, full_path: full_path, display: path}
+              announced += (entry["size"]?.try(&.as_i64?) || 0_i64).clamp(0_i64, MAX_TOTAL_BYTES)
+              too_large!(label, "more than #{MAX_FILES} files") if targets.size > MAX_FILES
+              too_large!(label, "more than #{total_limit.humanize_bytes} of files") if announced > total_limit
             end
           end
 
@@ -281,7 +300,12 @@ module Hwaro
                 error = nil
                 # One retry: a transient reset should not sink the scaffold.
                 2.times do
+                  if @downloaded.get > total_limit
+                    error = "over the #{total_limit.humanize_bytes} a scaffold may have"
+                    break
+                  end
                   body = fetch_file(owner, repo, revision, target[:full_path])
+                  @downloaded.add(body.bytesize.to_i64)
                   error = nil
                   break
                 rescue ex
@@ -319,6 +343,7 @@ module Hwaro
             Logger.action :fetch, result[:display]
           end
 
+          too_large!(label, "more than #{total_limit.humanize_bytes} of files") if @downloaded.get > total_limit
           unless failed.empty?
             shown = failed.sort.first(5).join(", ")
             more = failed.size > 5 ? " (and #{failed.size - 5} more)" : ""
@@ -332,6 +357,18 @@ module Hwaro
           Logger.info "Fetched #{targets.size} files from remote scaffold."
 
           warn_dangerous_config(@config_data, label) unless @config_data.empty?
+        end
+
+        private def total_limit : Int64
+          MAX_TOTAL_BYTES
+        end
+
+        private def too_large!(label : String, what : String) : NoReturn
+          raise Hwaro::HwaroError.new(
+            code: Hwaro::Errors::HWARO_E_CONTENT,
+            message: "The scaffold #{label} has #{what}.",
+            hint: "Nothing was written. Name a subdirectory (github:owner/repo/path), or clone the repository yourself.",
+          )
         end
 
         # Use one commit for the tree and every file, even if the branch moves
@@ -513,7 +550,9 @@ module Hwaro
 
           entries = [] of JSON::Any
           pending = [{ref, subpath}]
+          listings = 0
           while node = pending.pop?
+            too_large!("#{owner}/#{repo}", "more than #{MAX_TREE_LISTINGS} directories") if (listings += 1) > MAX_TREE_LISTINGS
             tree_ref, prefix = node
             fetch_tree_level(owner, repo, tree_ref).each do |entry|
               next unless attrs = entry.as_h?
@@ -589,13 +628,22 @@ module Hwaro
             headers["Authorization"] = "Bearer #{token}"
           end
 
-          begin
-            response = client.get(target, headers: headers)
-            raise "HTTP #{response.status_code}" unless response.status_code == 200
-            response.body
-          ensure
-            client.close
+          status, body = bounded_get(client, target, headers, MAX_FILE_BYTES)
+          raise "HTTP #{status}" unless status == 200
+          body
+        end
+
+        # GET within the scaffold's time budget: the status and the body, read
+        # up to `max_bytes` after decompression. Past that the request fails.
+        private def bounded_get(client : HTTP::Client, target : String, headers : HTTP::Headers, max_bytes : Int64) : {Int32, String}
+          remaining = FETCH_DEADLINE - (Time.instant - @started)
+          Core::Build::RemoteFetch.with_deadline(client, remaining, "exceeded the #{FETCH_DEADLINE.total_minutes.to_i} minutes a scaffold download may take") do
+            client.get(target, headers: headers) do |response|
+              {response.status_code, Core::Build::RemoteFetch.read_capped(response, max_bytes, @started, FETCH_DEADLINE)}
+            end
           end
+        ensure
+          client.close
         end
 
         private def encode_path(path : String) : String
@@ -631,15 +679,14 @@ module Hwaro
           end
 
           begin
-            client.get(path, headers: headers)
-          rescue ex : Socket::Error | IO::Error | OpenSSL::SSL::Error
+            status, body = bounded_get(client, path, headers, MAX_API_BYTES)
+            HTTP::Client::Response.new(status, body)
+          rescue ex : Core::Build::RemoteFetch::FetchError | Socket::Error | IO::Error | OpenSSL::SSL::Error
             raise Hwaro::HwaroError.new(
               code: Hwaro::Errors::HWARO_E_NETWORK,
               message: "Failed to reach GitHub API (#{path}): #{ex.message}",
               hint: "Check your network connection and try again.",
             )
-          ensure
-            client.close
           end
         end
       end
