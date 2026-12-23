@@ -6,6 +6,8 @@ Requires Python 3.9+ on Linux or macOS and Crystal for corpus generation.
 Build both binaries with the same compiler and flags. Run on an idle host.
 Time and memory cover only the CLI process. Check every output tree after
 timing, including the cold seeds for warm runs. No default timing threshold.
+Generated sources have stable timestamps unless --source-stamps racy is set.
+The CSV splits process CPU time into user and system time for I/O comparisons.
 """
 
 import argparse
@@ -79,7 +81,7 @@ def measure(binary, site, mode, workers, pages, args):
         raise RuntimeError(f"unexpected {mode} receipt from {binary}: {receipt}")
     cpu = usage.ru_utime + usage.ru_stime
     rss = usage.ru_maxrss / (1024**2 if sys.platform == "darwin" else 1024)
-    return elapsed * 1000, cpu * 1000, rss
+    return elapsed * 1000, cpu * 1000, rss, usage.ru_utime * 1000, usage.ru_stime * 1000
 
 
 def compare(args, root, writer):
@@ -88,7 +90,14 @@ def compare(args, root, writer):
     subprocess.run(["crystal", "run", generator, "--", "--generate-only",
                     "--dir", source, "--shape", args.shape, "--count", str(args.count)],
                    check=True)
-    pages = sum(1 for _ in (source / "content").rglob("*.md"))
+    # A just-generated corpus crosses Cache's two-second racy window
+    # mid-comparison. Keep both binaries on the same path for every round.
+    # A future stamp forces revalidation even when a run takes minutes.
+    stamp = int(time.time()) + (86400 if args.source_stamps == "racy" else -60)
+    pages = 0
+    for path in (source / "content").rglob("*.md"):
+        os.utime(path, (stamp, stamp))
+        pages += 1
     if not pages:
         raise RuntimeError("corpus has no pages")
     binaries = {"baseline": args.baseline.resolve(), "candidate": args.candidate.resolve()}
@@ -97,6 +106,8 @@ def compare(args, root, writer):
     for workers in args.workers:
         for mode in args.modes:
             label = f"{args.shape} {pages} pages  workers={workers}  {mode}"
+            if args.source_stamps == "racy":
+                label += " (racy stamps)"
             if args.jobs:
                 label += f" --jobs {args.jobs}"
             if args.stream:
@@ -111,7 +122,13 @@ def compare(args, root, writer):
 def run_case(args, source, binaries, pages, workers, mode, label, expected, writer):
     samples = {key: [] for key in binaries}
     with tempfile.TemporaryDirectory(dir=source.parent) as work:
-        sites = {key: shutil.copytree(source, Path(work) / key) for key in binaries}
+        # Reuse the same directory for cold comparisons. Both the output
+        # tree and cache are removed before each run. Warm hits must come
+        # from each binary's own seed, so they always use separate sites.
+        if mode == "cold":
+            sites = dict.fromkeys(binaries, shutil.copytree(source, Path(work) / "cold"))
+        else:
+            sites = {key: shutil.copytree(source, Path(work) / key) for key in binaries}
         # Round zero primes both binaries and seeds separate warm caches.
         for run in range(args.runs + 1):
             order = reversed(binaries) if run and run % 2 == 0 else binaries
@@ -131,7 +148,7 @@ def run_case(args, source, binaries, pages, workers, mode, label, expected, writ
                     if writer:
                         writer.writerow([args.shape, pages, workers, args.jobs or "auto",
                                          mode, args.stream, run, key,
-                                         len(files), *(round(x, 3) for x in stats)])
+                                         len(files), *(round(x, 3) for x in stats), args.source_stamps])
     return samples, len(files)
 
 
@@ -159,6 +176,8 @@ def main():
     parser.add_argument("--runs", type=positive, default=5)
     parser.add_argument("--workers", nargs="+", type=positive, default=[1, 4],
                         help="CRYSTAL_WORKERS values for the runtime")
+    parser.add_argument("--source-stamps", choices=("stable", "racy"), default="stable",
+                        help="keep source mtimes outside the cache race window or force revalidation")
     parser.add_argument("--jobs", type=positive, help="override automatic render concurrency")
     parser.add_argument("--stream", action="store_true", help="build in streaming mode")
     parser.add_argument("--modes", nargs="+", choices=MODES, default=MODES)
@@ -175,7 +194,7 @@ def main():
             with args.csv.open("x", newline="") as handle:
                 writer = csv.writer(handle)
                 writer.writerow(["shape", "pages", "workers", "jobs", "mode", "stream", "run", "binary",
-                                 "files", *METRICS])
+                                 "files", *METRICS, "user_ms", "system_ms", "source_stamps"])
                 passed = compare(args, Path(tmp), writer)
         else:
             passed = compare(args, Path(tmp), None)
