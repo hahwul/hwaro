@@ -183,6 +183,26 @@ jobs:
             hwaro:ci
 
           test -f smoke/dist/index.html
+
+          # 4. A build hook must not find the deploy token, neither in its own
+          #    environment nor in that of the entrypoint (PID 1).
+          mkdir -p token/content token/templates
+          printf 'title = "t"\nbase_url = "http://localhost"\n[build]\nhooks.pre = ["sh ./hook.sh"]\n' > token/config.toml
+          printf 'env > hook-env.txt\ncat /proc/[0-9]*/environ >> hook-env.txt 2>/dev/null || true\n' > token/hook.sh
+          printf -- '+++\ntitle = "t"\n+++\n' > token/content/index.md
+          printf '{{ content }}' > token/templates/page.html
+          docker run --rm -v "$PWD/token":/github/workspace -w /github/workspace \
+            -e GITHUB_ACTIONS=true \
+            -e GITHUB_REPOSITORY="$REPO" \
+            -e GITHUB_ACTOR="$ACTOR" \
+            -e BUILD_ONLY=true \
+            -e INPUT_TOKEN=smoke-token-value \
+            hwaro:ci
+          grep -aq GITHUB_REPOSITORY token/hook-env.txt
+          if grep -aq smoke-token-value token/hook-env.txt; then
+            echo "::error::a build hook could read the deploy token"
+            exit 1
+          fi
           echo "Smoke test passed."
   lint:
     runs-on: ubuntu-latest
