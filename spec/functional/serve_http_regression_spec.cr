@@ -252,6 +252,26 @@ end
       end
     end
 
+    # The stdlib reads the file once per listed range, even for a HEAD whose
+    # body is dropped: a 15 KB header cost gigabytes of reads.
+    it "ignores a Range that lists many ranges or overflows" do
+      with_dev_server(base_path: mount || "") do |port, _|
+        many = HTTP::Headers{"Range" => "bytes=#{Array.new(500, "0-").join(',')}"}
+        overflow = HTTP::Headers{"Range" => "bytes=--9223372036854775807"}
+        {many, overflow}.each do |headers|
+          head = dev_client(port, &.head(at.call("/large.txt"), headers))
+          {head.status_code, head.headers["Content-Length"]}.should eq({200, "40000"})
+          get = dev_client(port, &.get(at.call("/large.txt"), headers))
+          {get.status_code, get.body.bytesize}.should eq({200, 40_000})
+        end
+        two = HTTP::Headers{"Range" => "bytes=0-9, 20-29"}
+        dev_client(port, &.get(at.call("/large.txt"), two)).status_code.should eq(206)
+        dev_client(port, &.head(at.call("/large.txt"), two)).headers["Content-Length"].should eq("40000")
+        suffix = HTTP::Headers{"Range" => "bytes=-5"}
+        dev_client(port, &.get(at.call("/large.txt"), suffix)).body.should eq("aaaaa")
+      end
+    end
+
     it "reports the same Content-Length for HEAD and GET" do
       with_dev_server(base_path: mount || "") do |port, _|
         head_length = dev_client(port, &.head(at.call("/"))).headers["Content-Length"]

@@ -22,6 +22,13 @@ module Hwaro
     class DevHTTPServer < HTTP::Server
       BAD_REQUEST_BODY = "400 Bad Request\n"
 
+      # A client that connects and says nothing, stalls inside a header or
+      # stops reading would otherwise hold its descriptor for the whole
+      # session; a few hundred of those are the default limit on macOS. It
+      # also ends an idle keep-alive connection, which browsers reopen.
+      # LiveReloadHandler lifts the read side for its sockets.
+      IDLE_TIMEOUT = 30.seconds
+
       # Mirrors `HTTP::Server#handle_client` minus its TLS branch (the dev
       # server only ever binds plain TCP) plus the ArgumentError rescue.
       # Wrapping `super` instead would not work: the parent's `ensure` closes
@@ -31,8 +38,16 @@ module Hwaro
           io.sync = false
         end
 
+        if io.is_a?(Socket)
+          io.read_timeout = IDLE_TIMEOUT
+          io.write_timeout = IDLE_TIMEOUT
+        end
+
         begin
-          @processor.process(io, io)
+          # The one-IO form, like the stdlib: `process(io, io)` staples the
+          # socket to itself, which hides it (and the client address) from the
+          # handlers.
+          @processor.process(io)
         rescue ex : ArgumentError
           # Only the request parser can raise out here — an exception from a
           # handler is already turned into a 500 inside the processor — so this
