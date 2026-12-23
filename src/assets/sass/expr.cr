@@ -246,8 +246,10 @@ module Hwaro
             @pieces = template.pieces
             @piece_i = 0
             @char_i = 0
+            @chars = nil.as(Array(Char)?)
             @toks = [] of Tok
             @space = false
+            load_piece
           end
 
           def lex : Array(Tok)
@@ -275,6 +277,13 @@ module Hwaro
           private def next_piece
             @piece_i += 1
             @char_i = 0
+            load_piece
+          end
+
+          # Indexing a String that is not ASCII walks it from the start.
+          private def load_piece : Nil
+            piece = current_piece
+            @chars = piece.is_a?(String) && !piece.ascii_only? ? piece.chars : nil
           end
 
           private def push(tok : Tok)
@@ -286,20 +295,37 @@ module Hwaro
             @pieces[@piece_i].as(String)
           end
 
+          private def text_size : Int32
+            @chars.try(&.size) || text.bytesize
+          end
+
           private def peek(offset = 0) : Char?
-            t = text
             idx = @char_i + offset
-            idx < t.size ? t[idx] : nil
+            if chars = @chars
+              idx < chars.size ? chars[idx] : nil
+            else
+              t = text
+              idx < t.bytesize ? t.byte_at(idx).unsafe_chr : nil
+            end
           end
 
           private def advance : Char
-            c = text[@char_i]
+            c = peek || raise IndexError.new
             @char_i += 1
             c
           end
 
           private def eop? : Bool
-            @char_i >= text.size
+            @char_i >= text_size
+          end
+
+          # The text from `start` up to `stop`.
+          private def text_slice(start : Int32, stop : Int32 = @char_i) : String
+            if chars = @chars
+              String.build { |io| start.upto(stop - 1) { |i| io << chars[i] } }
+            else
+              text.byte_slice(start, stop - start)
+            end
           end
 
           private def fail : NoReturn
@@ -377,9 +403,9 @@ module Hwaro
                 advance
               end
             end
-            lexeme = text[start...@char_i]
-            unit = text[num_end...@char_i]
-            value = text[start...num_end].to_f64? || fail
+            lexeme = text_slice(start)
+            unit = text_slice(num_end)
+            value = text_slice(start, num_end).to_f64? || fail
             push(Tok.new(TokKind::Number, lexeme, @space, num_value: value, num_unit: unit))
           end
 
@@ -397,8 +423,7 @@ module Hwaro
                 parts << buf.to_s
                 buf = String::Builder.new
                 loop do
-                  @piece_i += 1
-                  @char_i = 0
+                  next_piece
                   nxt = current_piece
                   fail unless nxt
                   case nxt
@@ -437,7 +462,7 @@ module Hwaro
             while peek.try(&.ascii_alphanumeric?)
               advance
             end
-            push(Tok.new(TokKind::Raw, text[start...@char_i], @space))
+            push(Tok.new(TokKind::Raw, text_slice(start), @space))
           end
 
           private def lex_ident : Nil
@@ -446,7 +471,7 @@ module Hwaro
               advance
               advance if c == '\\' # the escaped character
             end
-            name = text[start...@char_i]
+            name = text_slice(start)
 
             # `U+0025-00FF` unicode-range tokens.
             if (name == "u" || name == "U") && peek == '+' && (n = peek(1)) &&
@@ -455,7 +480,7 @@ module Hwaro
               while (c = peek) && (c.ascii_alphanumeric? || c == '?' || c == '-')
                 advance
               end
-              push(Tok.new(TokKind::Raw, text[start...@char_i], @space))
+              push(Tok.new(TokKind::Raw, text_slice(start), @space))
               return
             end
 
@@ -471,7 +496,7 @@ module Hwaro
               while Scanner.ident_char?(peek)
                 advance
               end
-              push(Tok.new(TokKind::QualIdent, text[start...@char_i], @space))
+              push(Tok.new(TokKind::QualIdent, text_slice(start), @space))
               return
             end
 
@@ -498,7 +523,7 @@ module Hwaro
             space = @space
             parts = [] of Ast::Piece
             buf = String::Builder.new
-            buf << text[start...@char_i] # function name (cursor on '(')
+            buf << text_slice(start) # function name (cursor on '(')
             depth = 0
             done = false
             until done
@@ -509,8 +534,7 @@ module Hwaro
                 parts << flushed unless flushed.empty?
                 buf = String::Builder.new
                 loop do
-                  @piece_i += 1
-                  @char_i = 0
+                  next_piece
                   piece = current_piece
                   fail unless piece # unterminated span at template end
                   case piece
@@ -672,7 +696,7 @@ module Hwaro
             space = @space
             lex_number
             last = @toks.pop
-            lexeme = text[start...@char_i]
+            lexeme = text_slice(start)
             @toks << Tok.new(TokKind::Number, lexeme, space,
               num_value: -last.num_value, num_unit: last.num_unit)
             @space = false
@@ -731,9 +755,15 @@ module Hwaro
           # a located error where `parse!` is used.
           MAX_DEPTH = 512
 
+          # `1 + 1 + 1…` parses in a loop, but its tree is as deep as the chain
+          # is long and evaluating it recurses: 60,000 operators ended the
+          # process.
+          MAX_CHAIN = 2_000
+
           def initialize(@toks : Array(Tok), @storage : Bool = false)
             @pos = 0
             @depth = 0
+            @chain = 0
           end
 
           def parse : Node
@@ -817,11 +847,27 @@ module Hwaro
             nxt.nil? || nxt.space_before
           end
 
+          # Depth of the operator tree under the item being parsed. The items of
+          # a list do not add up: the deepest one counts.
           private def parse_or : Node
+            outer = @chain
+            @chain = 0
+            node = parse_or_chain
+            @chain = Math.max(outer, @chain)
+            node
+          end
+
+          private def binary(op : Symbol, left : Node, right : Node) : Node
+            @chain += 1
+            raise DepthExceeded.new("expression chains more than #{MAX_CHAIN} operators") if @chain > MAX_CHAIN
+            Binary.new(op, left, right)
+          end
+
+          private def parse_or_chain : Node
             left = parse_and
             while (tok = peek) && tok.kind.ident? && tok.text == "or"
               @pos += 1
-              left = Binary.new(:or, left, parse_and)
+              left = binary(:or, left, parse_and)
             end
             left
           end
@@ -830,7 +876,7 @@ module Hwaro
             left = parse_equality
             while (tok = peek) && tok.kind.ident? && tok.text == "and"
               @pos += 1
-              left = Binary.new(:and, left, parse_equality)
+              left = binary(:and, left, parse_equality)
             end
             left
           end
@@ -839,9 +885,9 @@ module Hwaro
             left = parse_relational
             loop do
               if accept(TokKind::EqEq)
-                left = Binary.new(:eq, left, parse_relational)
+                left = binary(:eq, left, parse_relational)
               elsif accept(TokKind::NotEq)
-                left = Binary.new(:neq, left, parse_relational)
+                left = binary(:neq, left, parse_relational)
               else
                 break
               end
@@ -853,13 +899,13 @@ module Hwaro
             left = parse_additive
             loop do
               if accept(TokKind::Lt)
-                left = Binary.new(:lt, left, parse_additive)
+                left = binary(:lt, left, parse_additive)
               elsif accept(TokKind::Gt)
-                left = Binary.new(:gt, left, parse_additive)
+                left = binary(:gt, left, parse_additive)
               elsif accept(TokKind::Le)
-                left = Binary.new(:le, left, parse_additive)
+                left = binary(:le, left, parse_additive)
               elsif accept(TokKind::Ge)
-                left = Binary.new(:ge, left, parse_additive)
+                left = binary(:ge, left, parse_additive)
               else
                 break
               end
@@ -874,10 +920,10 @@ module Hwaro
               break unless tok
               if tok.kind.plus? && binary_shape?(tok)
                 @pos += 1
-                left = Binary.new(:plus, left, parse_multiplicative)
+                left = binary(:plus, left, parse_multiplicative)
               elsif tok.kind.minus? && binary_shape?(tok)
                 @pos += 1
-                left = Binary.new(:minus, left, parse_multiplicative)
+                left = binary(:minus, left, parse_multiplicative)
               else
                 break
               end
@@ -895,12 +941,12 @@ module Hwaro
             left = parse_unary
             loop do
               if accept(TokKind::Star)
-                left = Binary.new(:times, left, parse_unary)
+                left = binary(:times, left, parse_unary)
               elsif accept(TokKind::Slash)
-                left = Binary.new(:div, left, parse_unary)
+                left = binary(:div, left, parse_unary)
               elsif (tok = peek) && tok.kind.percent?
                 @pos += 1
-                left = Binary.new(:mod, left, parse_unary)
+                left = binary(:mod, left, parse_unary)
               else
                 break
               end
@@ -916,7 +962,7 @@ module Hwaro
             # Sole recursion choke point — see MAX_DEPTH.
             @depth += 1
             begin
-              raise DepthExceeded.new("expression nesting exceeds #{MAX_DEPTH}") if @depth > MAX_DEPTH
+              raise DepthExceeded.new("expression nesting exceeds #{MAX_DEPTH} levels") if @depth > MAX_DEPTH
               if (tok = peek) && tok.kind.ident? && tok.text == "not"
                 @pos += 1
                 Unary.new(:not, parse_unary)
@@ -1145,12 +1191,12 @@ module Hwaro
           toks = Lexer.new(template, host, parse_calc).lex
           return if toks.empty?
           Parser.new(toks).parse
-        rescue DepthExceeded
+        rescue ex : DepthExceeded
           # The lenient fallback ships the value's raw lexeme, which for a
           # deeply nested expression is `((((…1…))))` — syntactically invalid
           # CSS. Silence here is how an author deploys a broken stylesheet
           # after a build that exited 0 with no diagnostic at all.
-          Logger.warn "Sass expression nesting exceeds #{Parser::MAX_DEPTH} levels; the value is emitted verbatim and may not be valid CSS. Simplify the nested parentheses/calls in this declaration."
+          Logger.warn "Sass #{ex.message}; the value is emitted verbatim and may not be valid CSS. Simplify the nested parentheses/calls in this declaration."
           nil
         rescue ParseFailure
           nil
@@ -1525,6 +1571,12 @@ module Hwaro
             value = node.value
             return value.is_a?(Raw) && !calc_with_sass_calls(value.text, host).nil?
           end
+          # The caller knows that no operand of this one forces it to divide;
+          # asking again at each level of `1/1/1/…` was quadratic.
+          if node.is_a?(Binary) && node.op == :div
+            return slash_operand_computes?(node.left, host, fold_calc, amp) ||
+              slash_operand_computes?(node.right, host, fold_calc, amp)
+          end
           computes?(node, host, fold_calc: fold_calc, amp: amp)
         end
 
@@ -1554,6 +1606,10 @@ module Hwaro
           # not resolve to the built-in (the normal call path then runs).
           def expr_keywords(name : String, var_ns : String?, call_ns : String?) : Value?
             nil
+          end
+
+          # `count` more parts of expressions evaluated.
+          def expr_step(count : Int32) : Nil
           end
         end
 
@@ -1772,6 +1828,7 @@ module Hwaro
           end
 
           def eval(node : Node) : Value
+            @host.expr_step(1)
             case node
             when Lit
               # A static `calc(...)` span folds to its number (dart-sass
@@ -1866,6 +1923,7 @@ module Hwaro
                 end
               end
             end
+            @host.expr_step(text.bytesize // 32)
             Str.new(text, quoted: true, quote_char: node.quote)
           end
 
@@ -2242,10 +2300,18 @@ module Hwaro
             when Raw
               Expr.coerce(value.text).as?(Number)
             when Str
-              value.quoted ? nil : Expr.coerce(value.text).as?(Number)
+              value.quoted || plain_word?(value.text) ? nil : Expr.coerce(value.text).as?(Number)
             when ListV
               Expr.slash_division?(value)
             end
+          end
+
+          # One identifier, which is never a number (bytes over 0x7F are letters). Parsing the growing left
+          # side of `x + x + x…` each time was quadratic.
+          private def plain_word?(text : String) : Bool
+            bytes = text.to_slice
+            return false unless (first = bytes[0]?) && (first > 0x7F || first.unsafe_chr.ascii_letter? || first == '_'.ord)
+            bytes.all? { |byte| byte > 0x7F || byte.unsafe_chr.ascii_alphanumeric? || byte == '_'.ord || byte == '-'.ord }
           end
 
           private def number!(value : Value, context : String) : Number

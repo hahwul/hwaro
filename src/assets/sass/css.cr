@@ -20,6 +20,9 @@ module Hwaro
           # the serializer separates such groups with a blank line
           # (dart-sass's `isGroupEnd`). At-rule statements never set it.
           property group_end : Bool = false
+
+          # Bytes of its own text, without the nodes inside it.
+          abstract def text_size : Int32
         end
 
         class Decl < Node
@@ -29,12 +32,20 @@ module Hwaro
 
           def initialize(@name, @value, @important)
           end
+
+          def text_size : Int32
+            name.bytesize + value.bytesize
+          end
         end
 
         class Comment < Node
           getter text : String
 
           def initialize(@text)
+          end
+
+          def text_size : Int32
+            text.bytesize
           end
         end
 
@@ -51,6 +62,10 @@ module Hwaro
           end
 
           getter items = [] of Node
+
+          def text_size : Int32
+            selectors.sum { |selector| selector.bytesize + 16 }
+          end
         end
 
         class AtRule < Node
@@ -60,6 +75,10 @@ module Hwaro
 
           def initialize(@name, @prelude)
           end
+
+          def text_size : Int32
+            name.bytesize + prelude.bytesize
+          end
         end
 
         # Statement at-rule kept verbatim (@charset, plain-CSS @import, ...).
@@ -68,6 +87,10 @@ module Hwaro
           getter text : String
 
           def initialize(@name, @text)
+          end
+
+          def text_size : Int32
+            text.bytesize
           end
         end
 

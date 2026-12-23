@@ -34,6 +34,9 @@ module Hwaro
         NTH_PSEUDOS         = {"nth-child", "nth-last-child"}
         NTH_SELECTOR_CLAUSE = /\A(.+?\s+of)\b\s*(.+)\z/i
         MAX_PSEUDO_DEPTH    = 256
+        # `:not(:not(…))` levels an `@extend` looks into. Each one writes out
+        # everything inside it again: 500 levels took 14 seconds.
+        MAX_EXTEND_DEPTH = 32
 
         # One `@extend` directive: the extending rule's resolved selectors,
         # one target selector, and the location for error reporting.
@@ -60,7 +63,7 @@ module Hwaro
         # which rewrites the extended selector itself) so the caller can
         # carry the extender's line-break flag.
         def extend_selector(selector : String, target : String,
-                            extenders : Array(String)) : Array({String, Int32})?
+                            extenders : Array(String), depth : Int32 = 0) : Array({String, Int32})?
           items = parse_items(selector)
           return unless items
           found = false
@@ -93,7 +96,7 @@ module Hwaro
             # `:is(.b)` extended by `.c` → `:is(.b, .c)` (dart-sass
             # semantics for selector pseudos).
             item.simples.each_with_index do |simple, si|
-              extended = extend_pseudo_args(simple, target, extenders)
+              extended = extend_pseudo_args(simple, target, extenders, depth)
               next unless extended
               found = true
               next if extended == simple
@@ -111,14 +114,14 @@ module Hwaro
 
         # Every simple selector `extend_selector` compares with a target:
         # those of `selector`, and of its selector pseudos' arguments.
-        def simple_selectors(selector : String) : Array(String)
+        def simple_selectors(selector : String, depth : Int32 = 0) : Array(String)
           found = [] of String
           parse_items(selector).try &.each do |item|
             next unless item.is_a?(Compound)
             item.simples.each do |simple|
               found << simple
-              next unless parts = selector_pseudo_parts(simple)
-              Parser.split_top_level_commas(parts[2]).each { |arg| found.concat(simple_selectors(arg.strip)) }
+              next unless depth < MAX_EXTEND_DEPTH && (parts = selector_pseudo_parts(simple))
+              Parser.split_top_level_commas(parts[2]).each { |arg| found.concat(simple_selectors(arg.strip, depth + 1)) }
             end
           end
           found
@@ -128,8 +131,8 @@ module Hwaro
         # the target; otherwise the pseudo with every extension appended
         # to its argument list (unchanged text when nothing unified).
         private def extend_pseudo_args(simple : String, target : String,
-                                       extenders : Array(String)) : String?
-          return unless parts = selector_pseudo_parts(simple)
+                                       extenders : Array(String), depth : Int32) : String?
+          return unless depth < MAX_EXTEND_DEPTH && (parts = selector_pseudo_parts(simple))
           _, prefix, inner = parts
           args = Parser.split_top_level_commas(inner).map(&.strip).reject(&.empty?)
           found = false
@@ -138,7 +141,7 @@ module Hwaro
           seen = args.to_set
           args.each do |arg|
             expanded << arg
-            results = extend_selector(arg, target, extenders)
+            results = extend_selector(arg, target, extenders, depth + 1)
             next unless results
             found = true
             # Placeholder arms will disappear from the output. Put their

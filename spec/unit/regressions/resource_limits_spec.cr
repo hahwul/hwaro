@@ -37,6 +37,10 @@ private def jpeg_without_scan(side : UInt16) : Bytes
   io.to_slice
 end
 
+class Hwaro::Assets::Sass::Evaluator
+  setter imports
+end
+
 describe "resource limits on untrusted input" do
   describe "Markdown" do
     it "gives up on a link destination whose parentheses never close" do
@@ -95,6 +99,58 @@ describe "resource limits on untrusted input" do
       end
     end
 
+    it "reads long values with characters outside ASCII once" do
+      css = within(3.seconds) { compile("$a: é; @for $i from 1 through 3000 { $a: $a + x; } a { b: $a; c: é #{"x " * 20_000}; }") }
+      css.should contain("b: é#{"x" * 3000};")
+      compile("$é: 3é; a { b: $é * 2; c: \"ü#{"\#{1 + 1}"}ö\" + é; d: map.get((ä: 1px), ä); }".sub("map.get", "map-get"))
+        .should contain(%(b: 6é;\n  c: "ü2öé";\n  d: 1px;))
+    end
+
+    it "decides once whether a chain of slashes divides" do
+      within(3.seconds) { compile("a { b: #{"1/" * 1_900}1; c: #{"x + " * 1_900}x; }") }.should contain("1/1/1")
+      compile("$n: 6px; a { b: $n/2/3; c: 6px/2/3; d: (6px/2)/3; e: x + 1px + 2px; f: 1px + 2px + x; }")
+        .should contain("b: 1px;\n  c: 6px/2/3;\n  d: 1px;\n  e: x1px2px;\n  f: 3pxx;")
+    end
+
+    # Evaluating the tree of a chain recurses once per operator.
+    it "does not overflow the stack on a chain of operators" do
+      {"1 + ", "1/", "$n * "}.each do |link|
+        with_captured_log { compile("$n: 2; a { b: #{link * 60_000}1; }") }.should contain("chains more than 2000 operators")
+      end
+      {"true and ", "1 == ", "1 + "}.each do |link|
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, "chains more than 2000 operators") { compile("@if #{link * 60_000}1 { a { b: c; } }") }
+      end
+      compile("a { b: #{(["1 + 1"] * 5_000).join(", ")}; }").should contain("b: 2, 2, 2")
+    end
+
+    it "lets a stylesheet read a large map of tokens thousands of times" do
+      tokens = String.build { |io| 400.times { |i| io << "'color-" << i << "': #" << (i + 100_000).to_s(16).rjust(6, '0') << ", " } }
+      (tokens.bytesize.to_i64 * 100_000).should be < Hwaro::Assets::Sass::Evaluator::MAX_READ_BYTES
+      (tokens.bytesize.to_i64 * 1_000).should be < Hwaro::Assets::Sass::Evaluator::MAX_ASSIGNED_BYTES
+      compile("$t: (#{tokens}); @for $i from 1 through 20 { .a\#{$i} { b: map-get($t, 'color-\#{$i}'); } }").should contain(".a20")
+    end
+
+    # Loops and calls were counted, but not what each of them holds.
+    it "limits what loops, imports and nested media queries add up to" do
+      error = ->(scss : String, message : String) do
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, message) { within(10.seconds) { compile(scss) } }
+      end
+      error.call("@for $i from 1 through 1000000 {\n  /* #{"x" * 5_000} */ }", "writes more than 300 MB").line.should eq(2)
+      error.call("#{(1..8_000).map { |i| ".a#{i}" }.join(",")} { @for $i from 1 through 1000000 { @media (x) { b: c } } }", "writes more than 300 MB")
+      error.call("#{"@media (a), (b) {" * 20}x { c: d }#{"}" * 20}", "combine to more than 8192 queries")
+      error.call("@for $i from 1 through 1000000 { @if str-length(\"#{"x" * 50_000}\") == 1 { a { b: c } } }", "too many steps")
+      compile("@media (a), (b) { @media (c), (d) { x { e: f } } }").should contain("@media (a) and (c), (a) and (d), (b) and (c), (b) and (d) {")
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "_a.scss"), "x { y: $z }")
+        importer = Hwaro::Assets::Sass::Importer.new(dir)
+        sheet = Hwaro::Assets::Sass::Parser.parse("$z: 1; @import 'a'; $z: 2; @import 'a';", "s.scss")
+        Hwaro::Assets::Sass::Evaluator.new(importer, "s.scss").evaluate(sheet).size.should eq(2)
+        evaluator = Hwaro::Assets::Sass::Evaluator.new(importer, "s.scss")
+        evaluator.imports = Hwaro::Assets::Sass::Evaluator::MAX_IMPORTS - 1
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, "exceeded 100000 @imports") { evaluator.evaluate(sheet) }
+      end
+    end
+
     it "resolves a long chain of extends without trying every pair" do
       scss = String.build do |io|
         400.times { |i| io << ".a" << i << "{@extend .a" << i + 1 << ";x:y}" }
@@ -109,6 +165,12 @@ describe "resource limits on untrusted input" do
       expect_raises(Hwaro::Assets::Sass::SyntaxError, "@extend went through more than 30 MB") do
         compile("#{rules}.#{"l" * 400_000}{@extend .b;}")
       end
+    end
+
+    it "stops looking for a target in deeply nested pseudo-classes" do
+      nested = ->(depth : Int32) { "#{":not(" * depth}.x#{")" * depth}{b:c} .x{d:e} .y{@extend .x}" }
+      within(3.seconds) { compile(nested.call(2_000)) }.should contain(".x, .y")
+      compile(nested.call(3)).should contain(":not(:not(:not(.x))), :not(:not(:not(.x)), :not(:not(.x), :not(.x, .y))) {")
     end
 
     it "extends the arguments of a pseudo-class once each" do

@@ -45,11 +45,21 @@ module Hwaro
         # Mixin, function and `@content` calls in ONE compile. The depth limits above allow
         # 2^100 calls to a mixin that includes itself twice.
         MAX_CALLS = 500_000
-        # Bytes of ONE variable's value, and of all values read in ONE compile.
-        # Values only grow by being read again, so this stops `$s: $s + $s` in
-        # a loop, which took gigabytes after 30 rounds.
-        MAX_VALUE_SIZE  =      16_000_000
-        MAX_VALUE_BYTES = 500_000_000_i64
+        # `@import`s evaluated in ONE compile. Unlike `@use`, each one runs the
+        # sheet again: 18 files importing the next one twice are 2^18.
+        MAX_IMPORTS = 100_000
+        # Statements and parts of expressions evaluated, and bytes of CSS
+        # written, in ONE compile. The limits above count loops and calls, not
+        # what each of them holds.
+        MAX_STEPS        = 100_000_000_i64
+        MAX_OUTPUT_BYTES = 300_000_000_i64
+        # Bytes of ONE variable's value (`$s: $s + $s` in a loop took gigabytes
+        # after 30 rounds), and of all values assigned and read in ONE compile.
+        # A design system reads its map of tokens thousands of times, so reads
+        # get ten times the room.
+        MAX_VALUE_SIZE     =        16_000_000
+        MAX_ASSIGNED_BYTES =   500_000_000_i64
+        MAX_READ_BYTES     = 5_000_000_000_i64
         # Bytes of selectors `@extend` may read and write in ONE compile. The
         # limit per rule below does not help when each selector is itself long:
         # ten rules that extend each other inside `:not()` ran for minutes.
@@ -116,7 +126,13 @@ module Hwaro
         @include_depth : Int32
         @loop_iterations : Int64
         @calls : Int32
-        @value_bytes : Int64
+        @imports : Int32
+        @steps : Int64
+        @output_bytes : Int64
+        # What is being evaluated, for errors that no single statement causes.
+        @statement : Ast::Node?
+        @assigned_bytes : Int64
+        @read_bytes : Int64
         @extend_bytes : Int64
         @path : String
 
@@ -132,7 +148,11 @@ module Hwaro
           @include_depth = 0
           @loop_iterations = 0_i64
           @calls = 0
-          @value_bytes = 0_i64
+          @imports = 0
+          @steps = 0_i64
+          @output_bytes = 0_i64
+          @assigned_bytes = 0_i64
+          @read_bytes = 0_i64
           @extend_bytes = 0_i64
           @path = path
           # Sink the current rule was emitted into; when it is no longer
@@ -152,6 +172,8 @@ module Hwaro
           @return_value = nil.as(Value?)
           # Expression trees of this compile's templates (see `parse_expr`).
           @parsed_exprs = {} of Ast::TextTemplate => Expr::Node
+          # Sheets parsed for `@import`, by path, with the text they came from.
+          @imported_sheets = {} of String => {String, Ast::Stylesheet}
           @has_scoped_span_functions = false
           @call_depth = 0
           # Bumped when text spliced into a quoted string carries that
@@ -200,6 +222,8 @@ module Hwaro
         end
 
         private def eval_node(node : Ast::Node) : Nil
+          @statement = node
+          expr_step(1)
           if @in_function
             case node
             when Ast::VarDeclNode, Ast::IfNode, Ast::EachNode, Ast::ForNode,
@@ -216,7 +240,11 @@ module Hwaro
 
           case node
           when Ast::VarDeclNode
-            @env.assign_var(node.name, node.default, node.global) { resolve_value(node.value) }
+            @env.assign_var(node.name, node.default, node.global) do
+              value = resolve_value(node.value)
+              @assigned_bytes += value.bytesize
+              check_value(value, node.name, node.line, node.column)
+            end
           when Ast::MixinDefNode
             @env.declare_mixin(node.name, MixinClosure.new(node, @env, @path))
           when Ast::FunctionDefNode
@@ -303,7 +331,7 @@ module Hwaro
           else
             selectors, breaks = combine_selectors(parts, part_breaks, node)
           end
-          rule = Css::Rule.new(selectors, breaks)
+          rule = written(Css::Rule.new(selectors, breaks))
           emit(rule)
 
           with_rule_scope(rule, selectors, breaks) { eval_nodes(node.children) }
@@ -371,7 +399,7 @@ module Hwaro
           if (frame = @at_frames.last?) && @sink.same?(frame.at.children) &&
              !frame.container.last?.same?(frame.at)
             stale = frame.at
-            fresh = Css::AtRule.new(stale.name, stale.prelude)
+            fresh = written(Css::AtRule.new(stale.name, stale.prelude))
             frame.container << fresh
             frame.at = fresh
             @sink = fresh.children
@@ -720,7 +748,7 @@ module Hwaro
           if !node.raw_value && (null_value || value.empty?) && !node.important
             return
           end
-          decl = Css::Decl.new(name, value, node.important)
+          decl = written(Css::Decl.new(name, value, node.important))
           if rule = open_rule
             rule.items << decl
           elsif @current_at
@@ -740,7 +768,7 @@ module Hwaro
           return unless rule
           sink = @current_rule_sink
           return rule if sink.nil? || sink.last?.same?(rule)
-          fresh = Css::Rule.new(rule.selectors, rule.breaks)
+          fresh = written(Css::Rule.new(rule.selectors, rule.breaks))
           sink << fresh
           @current_rule = fresh
           fresh
@@ -748,9 +776,9 @@ module Hwaro
 
         private def emit_comment(text : String) : Nil
           if rule = open_rule
-            rule.items << Css::Comment.new(text)
+            rule.items << written(Css::Comment.new(text))
           else
-            emit(Css::Comment.new(text))
+            emit(written(Css::Comment.new(text)))
           end
         end
 
@@ -766,7 +794,7 @@ module Hwaro
           children = node.children
           unless children
             text = prelude.empty? ? "@#{node.name};" : "@#{node.name} #{prelude};"
-            statement = Css::Raw.new(name, text)
+            statement = written(Css::Raw.new(name, text))
             # A statement like `@apply` belongs to the same selector as a
             # declaration. Reopen the rule after nested output to keep order.
             if rule = open_rule
@@ -789,14 +817,14 @@ module Hwaro
             # The enclosing frame carries any conditions it was able to
             # merge. Its container still enforces unmerged ancestors.
             parent = @at_frames.last
-            if merged = merge_media_pair(parent.at.prelude, prelude)
+            if merged = merge_media_pair(parent.at.prelude, prelude, node)
               return if merged.empty?
               prelude = merged
               container = parent.container
             end
           end
 
-          at = Css::AtRule.new(node.name, prelude)
+          at = written(Css::AtRule.new(node.name, prelude))
           if container.same?(@sink)
             emit(at)
           else
@@ -828,7 +856,7 @@ module Hwaro
             # `@media (x) { .a { color } }`). Descriptor at-rules
             # (@font-face, @page, @property, ...) never take a selector
             # wrapper — their declarations belong to the at-rule itself.
-            synthetic = Css::Rule.new(rule.selectors, rule.breaks)
+            synthetic = written(Css::Rule.new(rule.selectors, rule.breaks))
             at.children << synthetic
             @current_rule = synthetic
             @current_rule_sink = at.children
@@ -856,12 +884,15 @@ module Hwaro
 
         private record MediaQuery, media_type : String?, only : Bool, features : Array(String)
 
-        private def merge_media_pair(outer : String, inner : String) : String?
+        private def merge_media_pair(outer : String, inner : String, node : Ast::Node) : String?
           # If any branch cannot be represented by this merge, keep both
           # blocks. Dropping it would narrow a comma list's OR.
           outer_qs = parse_media_list(outer)
           inner_qs = parse_media_list(inner)
           return unless outer_qs && inner_qs
+          if outer_qs.size.to_i64 * inner_qs.size > MAX_RULE_SELECTORS
+            error_at(node.line, node.column, "nested @media rules combine to more than #{MAX_RULE_SELECTORS} queries")
+          end
 
           combined = [] of String
           outer_qs.each do |o|
@@ -1527,7 +1558,7 @@ module Hwaro
           error_at(node.line, node.column, "expected selector") if parts.empty?
           selectors, breaks = at_root_selectors(parts, part_breaks, parents, node.line, node.column)
 
-          rule = Css::Rule.new(selectors, breaks)
+          rule = written(Css::Rule.new(selectors, breaks))
           emit(rule)
           with_rule_scope(rule, selectors, breaks) { eval_nodes(node.children) }
           # A rule lifted to the root is its own output group — dart-sass
@@ -1600,7 +1631,7 @@ module Hwaro
           @at_frames = frames.first(first_escaped)
           frames.each_with_index do |frame, index|
             next if index <= first_escaped || query.escapes_at?(frame.at.name)
-            at = Css::AtRule.new(frame.at.name, frame.at.prelude)
+            at = written(Css::AtRule.new(frame.at.name, frame.at.prelude))
             emit(at)
             @at_frames << AtFrame.new(at, @sink)
             @sink = at.children
@@ -1637,7 +1668,7 @@ module Hwaro
               # Rules kept: re-wrap the body in the enclosing selectors so
               # declarations keep their rule (`e { @at-root (without:
               # media) { f {} } }` → `e f` outside the media).
-              rule = Css::Rule.new(saved_parents, saved_breaks || [] of Bool)
+              rule = written(Css::Rule.new(saved_parents, saved_breaks || [] of Bool))
               emit(rule)
               @current_rule = rule
               @current_rule_sink = @sink
@@ -2239,10 +2270,18 @@ module Hwaro
         end
 
         private def eval_import(node : Ast::ImportNode) : Nil
+          if (@imports += 1) > MAX_IMPORTS
+            error_at(node.line, node.column, "stylesheet exceeded #{MAX_IMPORTS} @imports (sheets importing each other repeatedly?)")
+          end
           canonical, source = @importer.load(node.url, @path, @path, node.line, node.column, legacy_import: true)
           check_cycle(canonical, node.line, node.column)
           display = @importer.display_path(canonical)
-          sheet = Parser.parse(source, display)
+          expr_step(source.bytesize // 32)
+          cached = @imported_sheets[canonical]?
+          unless cached && cached[0] == source
+            cached = @imported_sheets[canonical] = {source, Parser.parse(source, display)}
+          end
+          sheet = cached[1]
 
           saved_path = @path
           @path = display
@@ -2815,7 +2854,7 @@ module Hwaro
           elsif fn = @env.lookup_function(norm)
             invoke_fn(fn, name, args, kwargs)
           elsif builtin = Builtins::GLOBAL_FNS[norm]?
-            builtin.call(args, kwargs)
+            count_result(builtin.call(args, kwargs))
           end
         rescue ShapeMismatch
           # A CSS-shadowing built-in declining this call shape. Answering
@@ -2830,8 +2869,18 @@ module Hwaro
           in FunctionClosure
             call_user_function(fn, name, args, kwargs)
           in Builtins::Fn
-            fn.call(args, kwargs)
+            count_result(fn.call(args, kwargs))
           end
+        end
+
+        # What a built-in returns took it at least that long to build.
+        private def count_result(value : Value) : Value
+          case value
+          when Str, Raw then expr_step(value.text.bytesize // 32)
+          when ListV    then expr_step(value.items.size)
+          when MapV     then expr_step(value.entries.size)
+          end
+          value
         end
 
         # :nodoc:
@@ -3190,10 +3239,32 @@ module Hwaro
         end
 
         # `value` on its way out of a variable (see MAX_VALUE_SIZE).
-        private def count_value(value : String, name : String, line : Int32 = 1, column : Int32 = 1) : String
-          @value_bytes += value.bytesize
-          return value if value.bytesize <= MAX_VALUE_SIZE && @value_bytes <= MAX_VALUE_BYTES
+        private def count_value(value : String, name : String, line : Int32? = nil, column : Int32? = nil) : String
+          @read_bytes += value.bytesize
+          check_value(value, name, line || @statement.try(&.line) || 1, column || @statement.try(&.column) || 1)
+        end
+
+        private def check_value(value : String, name : String, line : Int32, column : Int32) : String
+          return value if value.bytesize <= MAX_VALUE_SIZE && @assigned_bytes <= MAX_ASSIGNED_BYTES && @read_bytes <= MAX_READ_BYTES
           raise SyntaxError.new("the value of $#{name} is too large (runaway loop?)", @path, line, column)
+        end
+
+        # Work done evaluating an expression, or one statement (see MAX_STEPS).
+        def expr_step(count : Int32) : Nil
+          return if (@steps += count) <= MAX_STEPS
+          runaway("stylesheet takes too many steps to evaluate (runaway loop?)")
+        end
+
+        # `node` on its way into the stylesheet (see MAX_OUTPUT_BYTES), counted
+        # as its text and the memory of the node itself.
+        private def written(node : T) : T forall T
+          @output_bytes += node.text_size + 100
+          runaway("stylesheet writes more than #{MAX_OUTPUT_BYTES // 1_000_000} MB of CSS (runaway loop?)") if @output_bytes > MAX_OUTPUT_BYTES
+          node
+        end
+
+        private def runaway(message : String) : NoReturn
+          error_at(@statement.try(&.line) || 1, @statement.try(&.column) || 1, message)
         end
 
         # One tick of the shared loop budget (see MAX_LOOP_ITERATIONS).
