@@ -156,6 +156,7 @@ Output conventions:
 - A post moved into `_posts/` gets `permalink: /<section>/<name>/` (its hwaro address) unless it already has a `path` or `permalink`, so rewritten `@/` links and inbound URLs keep working instead of moving to Jekyll's `/YYYY/MM/DD/name.html`
 - A regular page with a `slug` gets a permalink for its renamed URL when it has no explicit `path` or `permalink`.
 - Draft posts (under `posts/` or `blog/`, exported with `--drafts`) go to `_drafts/` without date prefix
+- `{{` and `{%` in page text are escaped, because Jekyll would run them as Liquid, code blocks included. The page shows them as written. A Hwaro shortcode therefore appears as text; replace it by hand
 - `redirect_from` only redirects when the [jekyll-redirect-from](https://github.com/jekyll/jekyll-redirect-from) plugin is enabled under `plugins:` in the Jekyll `_config.yml` (it is allow-listed, not on by default, on GitHub Pages)
 - Section index files (`_index.md`, and translations such as `_index.ko.md`) become `index.md` (`index.ko.md`) pages
 - Frontmatter is converted from TOML, YAML, or JSON to YAML (`---`)

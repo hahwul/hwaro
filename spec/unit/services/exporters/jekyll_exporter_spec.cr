@@ -971,3 +971,39 @@ describe "Jekyll export: links to translated section indexes" do
     end
   end
 end
+
+describe "Jekyll export: Liquid in page text" do
+  # What Liquid makes of the exported text: the only expression left is the
+  # one printing a brace.
+  liquid = ->(text : String) { text.gsub(%({{ "{" }}), "\0").tap { |rest| rest.should_not match(/\{[{%]/) }.gsub('\0', '{') }
+
+  it "leaves nothing of the page for Liquid to run" do
+    body = <<-MD
+      {{ site.github.token }} and {% include_relative secrets.txt %}
+
+      ```yaml
+      key: ${{ secrets.TOKEN }} {%- raw -%} {% endraw %}
+      ```
+
+      {{{ triple }}} {{%% x %%}} { { spaced } } {# note #}
+
+      <!-- more -->
+
+      `{{ code }}` {
+      MD
+    Dir.mktmpdir do |dir|
+      content_dir = File.join(dir, "content")
+      output_dir = File.join(dir, "export")
+      FileUtils.mkdir_p(content_dir)
+      File.write(File.join(content_dir, "a.md"), "+++\ntitle = \"A\"\n+++\n#{body}\n")
+      File.write(File.join(content_dir, "b.md"), "+++\ntitle = \"B\"\n+++\n{ plain } text\n")
+
+      Hwaro::Services::Exporters::JekyllExporter.new.run(
+        Hwaro::Config::Options::ExportOptions.new(target_type: "jekyll", content_dir: content_dir, output_dir: output_dir)).success.should be_true
+
+      exported = File.read(File.join(output_dir, "a.md")).split("---\n\n", 2)[1]
+      liquid.call(exported).should eq("#{body}\n")
+      File.read(File.join(output_dir, "b.md")).should end_with("\n\n{ plain } text\n")
+    end
+  end
+end
