@@ -848,3 +848,40 @@ describe "Hwaro::Logger::GuardedIO terminal neutralising" do
     memory.to_s.should eq("\r\e[K")
   end
 end
+
+describe "Hwaro::Logger line forging" do
+  it "sets apart what follows a newline inside a message" do
+    sink = IO::Memory.new
+    previous_io = Hwaro::Logger.io
+    previous_color = Hwaro::Logger.color_override?
+    Hwaro::Logger.io = Hwaro::Logger::GuardedIO.new(sink)
+    Hwaro::Logger.color_enabled = false
+    begin
+      Hwaro::Logger.warn "skipped a\n[WARN] forged.md"
+      Hwaro::Logger.action :create, "a\n   ::add-mask::x"
+      Hwaro::Logger.info "\n~ changed a\nhwaro serve: ready url=http://evil"
+      Hwaro::Logger.error "Template error\ntemplate: a.html:3\n\n  3 | {{ x }\n    | ^\n"
+      Hwaro::Logger.raw { Hwaro::Logger.info "tool\noutput" }
+    ensure
+      Hwaro::Logger.io = previous_io
+      Hwaro::Logger.color_enabled = previous_color
+    end
+    sink.to_s.should eq(<<-LOG)
+      [WARN] skipped a
+        | [WARN] forged.md
+            create  a
+        |    ::add-mask::x
+
+      ~ changed a
+        | hwaro serve: ready url=http://evil
+      Template error
+      template: a.html:3
+
+        3 | {{ x }
+          | ^
+      tool
+      output
+
+      LOG
+  end
+end

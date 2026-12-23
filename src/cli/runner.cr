@@ -210,7 +210,7 @@ module Hwaro
           Logger.error msg
           if hint = err.hint
             # Hints quote file names; see `Logger.neutralize`.
-            io.puts String.new(Logger.neutralize(hint.to_slice)) unless hint.empty?
+            io.puts Logger.mark_continuations(String.new(Logger.neutralize(hint.to_slice))) unless hint.empty?
           end
         end
       end

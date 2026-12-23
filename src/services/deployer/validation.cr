@@ -280,9 +280,8 @@ module Hwaro
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
           message: "No deployment targets configured.",
-          hint: "Add a target to config.toml, for example:\n\n" \
-                "[[deployment.targets]]\nname = \"pages\"\ntype = \"github-pages\"\nbuild = true\n\n" \
-                "Run 'hwaro deploy --help' for other destination types.",
+          hint: "Add a target to config.toml (see 'hwaro deploy --help' for the destination types), for example:\n\n" \
+                "  [[deployment.targets]]\n  name = \"pages\"\n  type = \"github-pages\"\n  build = true",
         )
       end
 

@@ -137,6 +137,32 @@ module Hwaro
       io.to_slice
     end
 
+    CONTINUATION_MARK = "  | "
+
+    # `message` with every line after the first set apart. A file name or a
+    # front matter value may hold a newline, and what follows it read as a
+    # line of its own: a forged `[WARN]`, or a `::command::` GitHub Actions
+    # runs. Hwaro's own multi-line messages indent what they continue with,
+    # but for the `template: ` line of a template error. Blank lines, and one
+    # the message starts with, stay as they are. Text that is Hwaro's own
+    # (usage, a script) goes through `raw`.
+    def self.mark_continuations(message : String) : String
+      return message if !message.includes?('\n') || Fiber.current.hwaro_log_raw
+      first = true
+      String.build(message.bytesize + 16) do |io|
+        message.each_line(chomp: false) do |line|
+          text = line.lstrip
+          unless text.empty?
+            own = text.bytesize < line.bytesize || text.starts_with?("template: ")
+            # GitHub Actions reads a command behind leading spaces, too.
+            io << CONTINUATION_MARK unless first || (own && !text.starts_with?("::"))
+            first = false
+          end
+          io << line
+        end
+      end
+    end
+
     # Inside the block this fiber's log lines reach the terminal as they are.
     # For relaying the output of a command the site's own config runs (a
     # build hook, a deploy tool): its progress bars and colours are its own,
@@ -266,6 +292,7 @@ module Hwaro
     def self.debug(message : String)
       return if @@level > Level::Debug
       return if @@quiet
+      message = mark_continuations(message)
       clear_active_line
       @@io.puts paint("[DEBUG] #{message}", Role::Dim)
     end
@@ -304,6 +331,7 @@ module Hwaro
     def self.info(message : String)
       return if @@level > Level::Info
       return if @@quiet
+      message = mark_continuations(message)
       clear_active_line
       @@io.puts message
     end
@@ -312,6 +340,7 @@ module Hwaro
     # message body; plain form stays the bare message (no escapes, no glyph)
     # for pipes / CI.
     def self.error(message : String)
+      message = mark_continuations(message)
       clear_active_line
       if color_enabled?
         @@err_io.puts "#{glyph(:err)} #{paint(message, Role::Error)}"
@@ -325,6 +354,7 @@ module Hwaro
     def self.warn(message : String)
       return if @@level > Level::Warn
       return if (seen = Fiber.current.hwaro_warned) && !seen.add?(message)
+      message = mark_continuations(message)
       clear_active_line
       if color_enabled?
         @@err_io.puts "#{glyph(:warn)} #{paint(message, Role::Warn)}"
@@ -392,6 +422,7 @@ module Hwaro
 
     def self.success(message : String)
       return if @@quiet
+      message = mark_continuations(message)
       clear_active_line
       @@io.puts paint(message, Role::Success)
     end
@@ -402,6 +433,7 @@ module Hwaro
     # else. The plain form (`"      create  path"`) is unchanged.
     def self.action(label : String | Symbol, message : String, role : Role = Role::Success)
       return if @@quiet
+      message = mark_continuations(message)
       clear_active_line
       label_s = label.to_s.rjust(12)
       if color_enabled?
@@ -643,6 +675,7 @@ module Hwaro
     # `:warn`/`:err` for problems) while the verb is always ember.
     def self.outcome(verb : String, value : String, glyph : Symbol = :result, ms : Float64? = nil) : Nil
       return if @@quiet
+      value = mark_continuations(value)
       clear_active_line
       @@io.puts outcome_str(verb, value, glyph, ms, !color_enabled?)
     end
