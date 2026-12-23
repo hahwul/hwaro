@@ -12,7 +12,10 @@ module Hwaro
       # command through the environment instead, so the shell reads it as data.
       private def self.load_toml(path : String) : Hash(String, TOML::Any)
         content = read_config_file(path)
-        text, missing = Utils::EnvSubstitutor.substitute_toml(content)
+        # A command does not need its values written in, so one that does not
+        # fit is an error only if it is still there afterwards.
+        unfit = "hwaro-env-#{Random::Secure.hex(8)}"
+        text, missing = Utils::EnvSubstitutor.substitute_toml(content, unfit: unfit)
         begin
           raw = parse_toml(text, path)
         rescue ex
@@ -21,6 +24,7 @@ module Hwaro
         end
         missing = restore_command_variables(raw, content, missing, path) if content.includes?('$')
         Utils::EnvSubstitutor.warn_missing(missing, path)
+        each_text(raw) { |value| raise Utils::EnvSubstitutor.unfit_value_error if value.includes?(unfit) } if text.includes?(unfit)
         raw
       end
 
@@ -30,7 +34,7 @@ module Hwaro
         slots = command_slots(raw)
         return missing if slots.empty?
 
-        text, bare, rejected = Utils::EnvSubstitutor.keep_in_strings(content)
+        text, bare = Utils::EnvSubstitutor.keep_in_strings(content)
         written = begin
           parse_toml(text, path)
         rescue Hwaro::HwaroError
@@ -42,7 +46,6 @@ module Hwaro
           _, source, _ = written_slots.find { |slot| slot[0] == label } || raise unreadable_command!(label, path)
           value = source[key]
           lines = [value.as_s?].compact.concat((value.as_a? || [] of TOML::Any).compact_map(&.as_s?))
-          raise unreadable_command!(label, path) if lines.any?(&.includes?(rejected))
           commands.concat(lines)
           lines.each { |line| warn_quoted_variables(line, label) }
           table[key] = {{ flag?(:windows) }} ? cmd_value(value, label) : value
@@ -50,7 +53,9 @@ module Hwaro
         end
 
         elsewhere = bare.to_set
-        collect_variables(written, elsewhere)
+        each_text(written) do |value|
+          value.scan(Utils::EnvSubstitutor::PATTERN) { |m| elsewhere << (m[1]? || m[3]) }
+        end
         missing.select do |name|
           elsewhere.includes?(name) || commands.any? { |line| reads_unset_variable?(line, name) }
         end
@@ -60,7 +65,7 @@ module Hwaro
         Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
           message: "Cannot tell the environment variables of #{label} in #{path} from its text.",
-          hint: "Write the setting's name without a variable, and escape quotes in a ${VAR:-default}.",
+          hint: "Write the setting's name without a variable.",
         )
       end
 
@@ -80,19 +85,19 @@ module Hwaro
         slots
       end
 
-      # Names of the placeholders in every key and string of `root`. Iterative
-      # for the reason given at `reject_null_bytes!`.
-      private def self.collect_variables(root : Hash(String, TOML::Any), into names : Set(String)) : Nil
+      # Every key and string of `root`. Iterative for the reason given at
+      # `reject_null_bytes!`.
+      private def self.each_text(root : Hash(String, TOML::Any), & : String ->) : Nil
         pending = [TOML::Any.new(root)]
         while node = pending.pop?
           case raw = node.raw
           when Hash
             raw.each do |key, value|
-              key.scan(Utils::EnvSubstitutor::PATTERN) { |m| names << (m[1]? || m[3]) }
+              yield key
               pending << value
             end
           when Array  then pending.concat(raw)
-          when String then raw.scan(Utils::EnvSubstitutor::PATTERN) { |m| names << (m[1]? || m[3]) }
+          when String then yield raw
           end
         end
       end
@@ -100,7 +105,7 @@ module Hwaro
       # `HWARO_DEPLOY_*` is set for the command, and a loop or assignment
       # names a variable of its own.
       private def self.reads_unset_variable?(command : String, name : String) : Bool
-        return false if name.starts_with?("HWARO_DEPLOY_")
+        return false if name.starts_with?(Utils::EnvSubstitutor::DEPLOY_PREFIX)
         return false unless command.scan(Utils::EnvSubstitutor::PATTERN).any? { |m| (m[1]? || m[3]?) == name }
         !command.matches?(/\b#{name}=|\b(?:for|read|local|export)\b[^;|&]*\b#{name}\b/)
       end
@@ -115,6 +120,9 @@ module Hwaro
           char = command[i]
           case char
           when '\\' then i += 1 unless quote == '\''
+          when '#'
+            # A comment, where an apostrophe opens nothing.
+            i = command.index('\n', i) || break if quote.nil? && (i == 0 || command[i - 1].whitespace?)
           when '\'', '"'
             if quote.nil?
               quote = char

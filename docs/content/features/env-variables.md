@@ -43,6 +43,8 @@ Missing variables without a default value are left unchanged and produce a build
 [WARN] Environment variable 'SITE_URL' is not set (referenced in config.toml)
 ```
 
+Inside a string, a value is only ever text. Outside one (`per_page = ${PER_PAGE}`) it is read as TOML, line breaks included, so use that form only for variables whose content you control, not for a branch name or a commit title.
+
 ### Hooks and Deploy Commands
 
 [Build hooks](/features/build-hooks/) (`hooks.pre`, `hooks.post`) and the `command` of a [deployment target](/deploy/config/) are shell commands, so Hwaro leaves their variables to the shell. The command runs with your environment, and a value such as `$(…)` or `a; b` stays data instead of becoming part of the command. The log shows the variable's name, not its value.
@@ -53,6 +55,7 @@ hooks.pre = ["curl -fsS -H \"Authorization: Bearer $API_TOKEN\" https://api.exam
 ```
 
 - The usual shell rules apply: a variable inside single quotes is not expanded. Hwaro warns when a set variable stands there.
+- A `${VAR:-default}` whose variable is unset or empty is replaced by the default as you wrote it, quotes and all.
 - Quote a variable whose value may contain spaces: `"$DIR"`.
 - A variable that is not set, and that the command does not set itself, still produces the warning above.
 - On Windows, `cmd.exe` does not read `$VAR`, so Hwaro writes the value into the command. A value holding `&`, `|`, `<`, `>`, `^`, `"`, `%`, `!` or a line break is not written in, with a warning: read that variable from a script.

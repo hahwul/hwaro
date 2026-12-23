@@ -99,9 +99,12 @@ module Hwaro
       # `lookup` answers a variable's value (nil when unset). It is a parameter
       # for a caller that must judge a document under an environment other than
       # this process's (see `Scaffolds::Remote.dangerous_settings`).
-      def self.substitute_toml(input : String, lookup : String -> String? = ->(name : String) { ENV[name]? }) : {String, Array(String)}
+      #
+      # `unfit` stands in for a value a literal string cannot hold, for a
+      # caller that may not need it; without one such a value is an error.
+      def self.substitute_toml(input : String, lookup : String -> String? = ->(name : String) { ENV[name]? }, *, unfit : String? = nil) : {String, Array(String)}
         missing = Set(String).new
-        output = replace_in_toml(input) { |m, delimiter| resolve_toml(m, missing, delimiter, lookup) }
+        output = replace_in_toml(input) { |m, delimiter| resolve_toml(m, missing, delimiter, lookup, unfit) }
         {output, missing.to_a}
       end
 
@@ -230,9 +233,10 @@ module Hwaro
                 delimiter = ""
                 next
               end
-              # An unterminated single-line string ends at the line; let the
-              # TOML parser report it rather than carrying string state on.
-              delimiter = "" if byte == '\n'.ord && delimiter.bytesize == 1
+              # An unterminated "…" ends at the line; let the TOML parser
+              # report it rather than carrying string state on. A '…' goes on:
+              # the parser reads a newline in it as text.
+              delimiter = "" if byte == '\n'.ord && delimiter == "\""
             end
 
             if byte == '$'.ord && (m = PATTERN.match_at_byte_index(input, i)) && m.byte_begin(0) == i
@@ -249,7 +253,7 @@ module Hwaro
 
       # One placeholder's replacement: the same POSIX-shell semantics as
       # `substitute`, with an environment value escaped for a basic string.
-      private def self.resolve_toml(m : Regex::MatchData, missing : Set(String), delimiter : String, lookup : String -> String?) : String
+      private def self.resolve_toml(m : Regex::MatchData, missing : Set(String), delimiter : String, lookup : String -> String?, unfit : String? = nil) : String
         context = if delimiter.empty?
                     TomlContext::Bare
                   elsif delimiter.starts_with?('"')
@@ -260,24 +264,26 @@ module Hwaro
         name = m[1]? || m[3]
         env_value = lookup.call(name)
         if m[1]? && m[0].includes?(":-")
-          return escape_toml_value(env_value, context, delimiter) if env_value && !env_value.empty?
+          return escape_toml_value(env_value, context, delimiter, unfit) if env_value && !env_value.empty?
           return m[2]? || ""
         end
         if env_value.nil?
           missing.add(name)
           return m[0]
         end
-        escape_toml_value(env_value, context, delimiter)
+        escape_toml_value(env_value, context, delimiter, unfit)
       end
 
-      private def self.escape_toml_value(value : String, context : TomlContext, delimiter : String) : String
-        if context.literal? && literal_value_breaks?(value, delimiter)
-          raise Hwaro::HwaroError.new(
-            Hwaro::Errors::HWARO_E_CONFIG,
-            "cannot insert an environment value into a literal TOML string because it would end the string",
-            "Put the placeholder in a double-quoted string so the value can be escaped.",
-          )
-        end
+      def self.unfit_value_error : Hwaro::HwaroError
+        Hwaro::HwaroError.new(
+          Hwaro::Errors::HWARO_E_CONFIG,
+          "cannot insert an environment value into a literal TOML string because it would end the string",
+          "Put the placeholder in a double-quoted string so the value can be escaped.",
+        )
+      end
+
+      private def self.escape_toml_value(value : String, context : TomlContext, delimiter : String, unfit : String?) : String
+        return unfit || raise unfit_value_error if context.literal? && literal_value_breaks?(value, delimiter)
         return value unless context.basic?
         String.build(value.bytesize) do |io|
           value.each_char do |char|
@@ -321,26 +327,26 @@ module Hwaro
         end
       end
 
-      # The document `substitute_toml` parses, but with the placeholders inside
-      # strings left as written, for a caller that hands the string to a shell.
-      # Also returns the unset names among the ones substituted, and a marker
-      # that stands where a placeholder could not be left: its default would
-      # end the string around it.
-      def self.keep_in_strings(input : String) : {String, Array(String), String}
+      # The document `substitute_toml` parses, but for a caller that hands its
+      # strings to a shell: there a set variable stays a placeholder. A default
+      # is the author's own text, so it is written in as it always was, unless
+      # the variable is one Hwaro sets for the command. Also returns the unset
+      # names among the ones substituted.
+      def self.keep_in_strings(input : String) : {String, Array(String)}
         lookup = ->(name : String) { ENV[name]? }
         missing = Set(String).new
-        rejected = "hwaro-env-#{Random::Secure.hex(8)}"
         output = replace_in_toml(input) do |m, delimiter|
-          if delimiter.empty?
-            resolve_toml(m, missing, delimiter, lookup)
-          elsif (default = m[2]?) && !contained_default?(default, delimiter)
-            rejected
-          else
-            m[0]
-          end
+          next resolve_toml(m, missing, delimiter, lookup) if delimiter.empty?
+          next m[0] unless default = m[2]?
+          name = m[1]
+          next "${#{name}}" unless (ENV[name]? || "").empty?
+          name.starts_with?(DEPLOY_PREFIX) && contained_default?(default, delimiter) ? m[0] : default
         end
-        {output, missing.to_a, rejected}
+        {output, missing.to_a}
       end
+
+      # Variables a deploy command gets from Hwaro, unset until it runs.
+      DEPLOY_PREFIX = "HWARO_DEPLOY_"
 
       # What makes cmd.exe read a value as more than text.
       CMD_SPECIAL_RE = /[&|<>^"%!\r\n]/
@@ -351,7 +357,7 @@ module Hwaro
         command.gsub(PATTERN) do |placeholder|
           name = $~[1]? || $~[3]
           value = ENV[name]?
-          value = $~[2]? || "" if value.presence.nil? && placeholder.includes?(":-")
+          next $~[2]? || "" if (value.nil? || value.empty?) && placeholder.includes?(":-")
           next placeholder unless value
           next value unless value.matches?(CMD_SPECIAL_RE)
           Logger.warn "#{label}: the value of #{name} holds a character cmd.exe acts on, so it was not written into the command. Read the variable from a script the command runs."
