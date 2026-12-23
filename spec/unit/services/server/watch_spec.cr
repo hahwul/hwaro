@@ -652,4 +652,26 @@ describe "serve: watch root traversal" do
       end
     end
   end
+
+  # The build rewrites that file each time, so watching it never ends.
+  it "does not watch a file through a link into .hwaro or out of the project" do
+    posix_only!("symlinks need privileges on Windows")
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "site", ".hwaro", "serve"))
+      File.write(File.join(dir, "outside.json"), "{}")
+      Dir.cd(File.join(dir, "site")) do
+        File.write("config.toml", "title = \"t\"\n")
+        {"data", "content", "shared"}.each { |name| Dir.mkdir(name) }
+        File.write(".hwaro/serve/search.json", "[]")
+        File.write("shared/ok.json", "{}")
+        File.symlink("../.hwaro/serve/search.json", "data/loop.json")
+        File.symlink("../../outside.json", "data/outside.json")
+        File.symlink("../shared/ok.json", "data/ok.json")
+        File.symlink("../.hwaro/serve/search.json", "content/loop.md")
+        watched = Hwaro::Services::Server.new.watch_spec_scan.keys.map { |path| File.basename(path) }
+        watched.should contain("ok.json")
+        (watched & ["loop.json", "outside.json", "loop.md"]).should be_empty
+      end
+    end
+  end
 end

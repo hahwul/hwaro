@@ -586,7 +586,11 @@ module Hwaro
                 end
                 next if Server.watcher_ignored?(file, scanned_name: name)
                 if info.symlink?
-                  next if linked_asset_root && !Utils::PathUtils.publishable_project_source?(file, Dir.current)
+                  # The build reads no file through a link that leaves the
+                  # project or enters `.hwaro/`. Watching one that led to the
+                  # serve output rebuilt the site without end.
+                  next if root != "templates" && !Utils::PathUtils.publishable_project_source?(file, Dir.current) &&
+                          (linked_asset_root || !Utils::PathUtils.publishable_project_source?(file, resolved))
                   info = File.info?(file)
                   next unless info && info.file?
                   target = File.realpath(file)
