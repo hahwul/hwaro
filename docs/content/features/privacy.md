@@ -180,8 +180,9 @@ is not cached; the next `--cache` build renders it again and retries.
 
 - **Subresource Integrity.** A rewritten `<link>` or `<script>` keeps its
   `integrity` attribute when the hash matches the bytes Hwaro serves.
-  Otherwise Hwaro drops `integrity` and `crossorigin` and warns once per
-  URL. With [`[assets] sri = true`](/features/asset-pipeline/#subresource-integrity), Hwaro
+  Otherwise Hwaro drops `integrity` and `crossorigin`. It warns once per URL
+  when the hash does not match the downloaded file, so check that the file is
+  the one you expect. With [`[assets] sri = true`](/features/asset-pipeline/#subresource-integrity), Hwaro
   writes its own `integrity` for every localized stylesheet and script.
 - **PWA.** External URLs in `[pwa] precache_urls` are replaced by their
   local copies.

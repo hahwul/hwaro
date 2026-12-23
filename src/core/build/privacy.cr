@@ -177,15 +177,21 @@ module Hwaro
         end
 
         # Tag attributes are quote-aware: `alt="a > b"` does not end the tag.
-        HTML_RE = /<!--[\s\S]*?-->|<(script|style|textarea)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>([\s\S]*?)<\/\1\s*>|<(link|img|source|video|audio)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>/i
+        # An unclosed comment or raw-text element runs to the end of the page,
+        # as in a browser; without that branch every further `<!--` or
+        # `<style>` rescanned the rest of it.
+        HTML_RE = /<!--(?:-?>|[\s\S]*?(?:-->|\z))|<(script|style|textarea)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>([\s\S]*?)(?:<\/\1\s*+>|\z)|<(link|img|source|video|audio)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>/i
         LINK_RE = /<link\b#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
         ATTR_RE = /\s([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/
         SRI_RE  = /\s(?:integrity|crossorigin)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?/i
-        CSS_RE  = /\/\*[\s\S]*?\*\/|((?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\))|url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)|@import\s*(?:"([^"]*)"|'([^']*)')/i
+        # Fetched CSS is a third party's: every repetition is possessive, an
+        # unquoted `url(` stops at `(` (invalid there anyway) and an unclosed
+        # comment runs to the end, so no input makes the scan backtrack.
+        CSS_RE = /\/\*[\s\S]*?(?:\*\/|\z)|((?:-webkit-)?image-set\((?:[^()]++|\([^()]*+\))*+\))|url\(\s*+(?:"([^"]*+)"|'([^']*+)'|([^()"'\s]*+))\s*+\)|@import\s*+(?:"([^"]*+)"|'([^']*+)')/i
         # A reference inside `image-set(...)`: `url(...)` or a bare string.
         # A `type("image/avif")` argument is a MIME type, matched first so
         # it passes through untouched.
-        IMAGE_SET_REF_RE = /type\(\s*(?:"[^"]*"|'[^']*')\s*\)|url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)|"([^"]*)"|'([^']*)'/
+        IMAGE_SET_REF_RE = /type\(\s*+(?:"[^"]*+"|'[^']*+')\s*+\)|url\(\s*+(?:"([^"]*+)"|'([^']*+)'|([^()"'\s]*+))\s*+\)|"([^"]*+)"|'([^']*+)'/
 
         URL_ATTRS = {
           "link"   => %w[href],
@@ -239,6 +245,9 @@ module Hwaro
           # Deprecated IPv4-compatible ::/96. Mapped ::ffff:0:0/96 is not this:
           # its sixth hextet is 0xffff, and Crystal prints that form with a dotted tail.
           ipv4s << ipv4_octets(hextets[6], hextets[7]) if hextets[0, 6].all?(&.zero?)
+          # IPv4-translated ::ffff:0:0:0/96 (RFC 2765), which a SIIT gateway
+          # turns back into the IPv4 it ends with.
+          ipv4s << ipv4_octets(hextets[6], hextets[7]) if hextets[0, 4].all?(&.zero?) && hextets[4] == 0xffff && hextets[5].zero?
           # Well-known NAT64 (RFC 6052) 64:ff9b::/96. `64:ff9b::` is 0.0.0.0;
           # the old parser skipped that empty tail.
           if hextets[0] == 0x64 && hextets[1] == 0xff9b && hextets[2, 4].all?(&.zero?)
@@ -403,15 +412,17 @@ module Hwaro
 
           local = localized.first
           sri_root = @sri_root
+          integrity = parsed["integrity"]?
+          if integrity && tampered?(integrity, local)
+            source = RemoteFetch.sanitized_url(local.source)
+            outcome = sri_root ? "replacing it with Hwaro's own ([assets] sri)" : "dropping integrity and crossorigin (enable [assets] sri to have Hwaro compute its own)"
+            warn_once("integrity:#{local.source}", "[privacy] #{source}: the integrity attribute does not match the downloaded bytes — #{outcome}. Check that the file is the one you expect.")
+          end
           if sri_root
             # Hwaro's own value over the bytes it serves.
             relative = "/#{@privacy.output_dir}/#{File.basename(local.path)}"
             changed = append_attrs(changed.gsub(SRI_RE, ""), Models.integrity_attr(sri_root, relative))
-          elsif (integrity = parsed["integrity"]?) && !integrity_matches?(integrity, local.path)
-            unless local.rewritten
-              source = RemoteFetch.sanitized_url(local.source)
-              warn_once("integrity:#{local.source}", "[privacy] #{source}: the integrity attribute does not match the downloaded bytes — dropping integrity and crossorigin (enable [assets] sri to have Hwaro compute its own).")
-            end
+          elsif integrity && !integrity_matches?(integrity, local.path)
             changed = changed.gsub(SRI_RE, "")
           end
           changed
@@ -499,7 +510,13 @@ module Hwaro
           end
           pass = Pass.new
           downloaded = body
-          body = rewrite_css(body, final_url, depth + 1, chain + [url], pass) if ext == ".css"
+          begin
+            body = rewrite_css(body, final_url, depth + 1, chain + [url], pass) if ext == ".css"
+          rescue ex : Regex::Error
+            # PCRE2 gave up on this stylesheet (a match or stack limit).
+            warn_once("css:#{url}", "[privacy] #{RemoteFetch.sanitized_url(url)}: could not scan the stylesheet for references (#{ex.message}) — keeping the external URL.")
+            return
+          end
           name = published_name(url, ext, body)
           path = File.join(@output_root, name)
           unless File.info?(path).try(&.size) == body.bytesize
@@ -688,14 +705,29 @@ module Hwaro
           "#{@base_path}/#{@privacy.output_dir}/#{name}"
         end
 
-        # `integrity` holds space-separated `<alg>-<base64>` tokens; any one
-        # matching the served bytes keeps the attribute valid.
+        # True when the author's hash names other bytes than the ones
+        # downloaded: the file is not the one the author vetted. A stylesheet
+        # whose references were rewritten is compared as it arrived (the
+        # download cache still holds that; without it nothing is claimed).
+        private def tampered?(integrity : String, local : Localized) : Bool
+          return !integrity_matches?(integrity, local.path) unless local.rewritten
+          entry = @mutex.synchronize { @index[local.source]? }
+          return false unless entry
+          downloaded = File.join(@cache_dir, File.basename(entry.file))
+          File.file?(downloaded) && !integrity_matches?(integrity, downloaded)
+        end
+
+        # `integrity` holds space-separated `<alg>-<base64>` tokens. Like a
+        # browser, only the tokens of the strongest algorithm count, and any
+        # one of those matching keeps the attribute valid.
         private def integrity_matches?(integrity : String, path : String) : Bool
-          integrity.split.any? do |token|
+          tokens = integrity.split.compact_map do |token|
             alg, _, expected = token.partition('-')
-            next false unless alg.downcase.in?("sha256", "sha384", "sha512")
-            Base64.strict_encode(OpenSSL::Digest.new(alg.upcase).file(path).final) == expected.split('?').first
+            {alg.downcase, expected.split('?').first} if alg.downcase.in?("sha256", "sha384", "sha512")
           end
+          return false unless strongest = tokens.max_of?(&.first)
+          actual = Base64.strict_encode(OpenSSL::Digest.new(strongest.upcase).file(path).final)
+          tokens.any? { |alg, expected| alg == strongest && expected == actual }
         rescue File::Error | IO::Error
           false
         end

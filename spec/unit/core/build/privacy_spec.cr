@@ -424,16 +424,82 @@ describe Hwaro::Core::Build::Privacy do
     end
   end
 
-  it "drops the integrity of a stylesheet it rewrote without a warning" do
+  # As in a browser, a weak hash that matches does not outvote a strong one.
+  it "judges integrity by its strongest algorithm" do
     with_cdn do |cdn, _hits, _server|
       with_privacy(privacy_config) do |privacy, _dir|
-        result = ""
+        weak = "sha256-#{Base64.strict_encode(OpenSSL::Digest.new("SHA256").update(JS).final)}"
         log = with_captured_log do
-          result = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/inner.css" integrity="sha384-AAAA" crossorigin="anonymous" />))
+          rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{weak} sha512-AAAA"></script>)).should_not contain("integrity")
         end
-        result.should_not contain("integrity")
-        result.should_not contain("crossorigin")
-        log.should_not contain("does not match")
+        log.should contain("does not match")
+      end
+    end
+  end
+
+  it "drops the integrity of a stylesheet it rewrote, warning only when the download did not match it" do
+    source = %(.i { background: url("/img/copy.png?v=2#hash"); }\n)
+    {Hwaro::Utils::DigestUtils.sri(source) => false, "sha384-AAAA" => true}.each do |integrity, warned|
+      with_cdn do |cdn, _hits, _server|
+        with_privacy(privacy_config) do |privacy, _dir|
+          result = ""
+          log = with_captured_log do
+            result = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/inner.css" integrity="#{integrity}" crossorigin="anonymous" />))
+          end
+          result.should_not contain("integrity")
+          result.should_not contain("crossorigin")
+          log.includes?("does not match").should eq(warned)
+        end
+      end
+    end
+  end
+
+  # The bodies a hostile stylesheet host can send: each took quadratic time
+  # or overflowed PCRE2's JIT stack, which aborted the build.
+  it "scans hostile stylesheets in linear time" do
+    bodies = [
+      "url(" + " " * 200_000,
+      "url(" * 100_000,
+      "/*" * 200_000,
+      "image-set(" + "a" * 200_000,
+      "image-set(" * 50_000,
+      "a { background: image-set(url(" + " " * 200_000 + " 1x); }",
+    ]
+    server = HTTP::Server.new do |ctx|
+      ctx.response.content_type = "text/css"
+      ctx.response.print bodies[ctx.request.path.lchop("/").rchop(".css").to_i]
+    end
+    port = server.bind_tcp("127.0.0.1", 0).port
+    spawn { server.listen }
+    Fiber.yield
+    begin
+      with_privacy(privacy_config) do |privacy, _dir|
+        started = Time.instant
+        bodies.each_index do |i|
+          rewrite(privacy, %(<link rel="stylesheet" href="http://127.0.0.1:#{port}/#{i}.css">)).should contain("/assets/external/")
+        end
+        (Time.instant - started).should be < 5.seconds
+      end
+    ensure
+      server.close
+    end
+  end
+
+  it "scans a page of unclosed comments and raw-text elements in linear time" do
+    with_privacy(privacy_config) do |privacy, _dir|
+      started = Time.instant
+      {"<!-- //", "<style //>", "<script //>"}.each do |unit|
+        page = unit * 40_000
+        rewrite(privacy, page).should eq(page)
+      end
+      (Time.instant - started).should be < 5.seconds
+    end
+  end
+
+  it "still localizes what follows an empty comment written <!-->" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, _dir|
+        rewrite(privacy, %(<!--><script src="#{cdn}/js/app.js"></script>)).should_not contain(cdn)
       end
     end
   end
@@ -441,9 +507,12 @@ describe Hwaro::Core::Build::Privacy do
   it "stamps Hwaro's own integrity with [assets] sri" do
     with_cdn do |cdn, _hits, _server|
       with_privacy(privacy_config, sri: true) do |privacy, _dir|
-        result = rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA"></script>))
+        result = ""
+        log = with_captured_log { result = rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA"></script>)) }
         result.should contain(%(integrity="#{Hwaro::Utils::DigestUtils.sri(JS)}" crossorigin="anonymous"))
         result.should_not contain("sha384-AAAA")
+        # The author's hash named another file; that must not pass silently.
+        log.should contain("does not match")
       end
     end
   end
