@@ -15,18 +15,16 @@ module Hwaro::Core::Build::Phases::ParseContent
     profiler.end_phase
     return result if result != Lifecycle::HookResult::Continue
 
-    # Link multilingual translations between pages/sections (for language switchers)
+    # Match term files before claiming URLs: matched indexes become headless.
     if config = ctx.config
-      # First, while nothing downstream has read `render` yet: translations,
-      # navigation, listings, output claims, the cache fingerprints and every
-      # discovery surface then see a matched term `_index.md` as headless.
       mark_term_metadata(ctx.sections, match_term_files(ctx.pages, ctx.sections, config))
+    end
+
+    # Translations, versions, navigation and backlinks all see the same
+    # writers here. Share one dry run locally, never across lifecycle hooks.
+    unwritten = output_losers(ctx.all_pages)
+    if config
       @translation_key_collisions.clear
-      # A page that loses its URL to another page is never written, so it is
-      # no one's translation or version counterpart (as it is no one's
-      # prev/next). Only the two linkers read it, and both are no-ops on a
-      # site with neither languages nor versions.
-      unwritten = config.multilingual? || config.versions.enabled? ? output_losers(ctx.all_pages) : Set(String).new
       warn_translation_key_collisions(Content::Multilingual.link_translations!(ctx.all_pages, config, unwritten))
       Content::Versions.link!(ctx.all_pages, config, unwritten)
     end
@@ -34,7 +32,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     # Build subsections first (needed for flat navigation ordering)
     build_subsections(ctx)
     # Link lower/higher page navigation
-    link_page_navigation(ctx)
+    link_page_navigation(ctx, unwritten)
     collect_assets(ctx)
     populate_taxonomies(ctx)
 
@@ -55,7 +53,7 @@ module Hwaro::Core::Build::Phases::ParseContent
       site.build_lookup_index
       # Pages linking to each page (`[content] backlinks`), which a summary
       # shortcode can print, as serve's re-rendered summaries do.
-      compute_backlinks(site) if site.config.backlinks
+      compute_backlinks(site, unwritten) if site.config.backlinks
       # The image hooks have not run yet: rerender_image_summaries redoes
       # the summaries they change once the resize map is filled.
       # Copy-mode summaries can link to any page's Markdown. Render them

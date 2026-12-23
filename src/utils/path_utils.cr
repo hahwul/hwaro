@@ -285,9 +285,7 @@ module Hwaro
       # "render: 2 pages", wrote one file, and never mentioned the page it
       # destroyed.
       def output_file_key(url : String) : String?
-        segments, refused = split_safe_segments(url.lchop("/"))
-        return if refused
-        segments.join("/")
+        joined_safe_segments(url.lchop("/"))
       end
 
       # Match the deployment prefix on the URL path, before decoding the

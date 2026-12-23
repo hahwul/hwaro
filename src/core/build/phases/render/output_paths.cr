@@ -275,7 +275,14 @@ module Hwaro::Core::Build::Phases::Render
   # never "whichever path sorts first". Sites without generated pages sort
   # identically to the plain path sort this replaces (every key is {0, path}).
   private def output_writers(pages : Array(Models::Page)) : Array(Models::Page)
-    pages.select(&.render).sort_by! { |p| {p.synthesized? ? 1 : 0, p.path} }
+    writers = pages.select(&.render)
+    # Discovery is already in path order on flat ASCII sites. Avoid the
+    # decorated sort there, but keep the original tie order on mixed sites.
+    ordered = writers.each_with_index.all? do |page, i|
+      !page.synthesized? && (i == 0 || writers[i - 1].path <= page.path)
+    end
+    return writers if ordered
+    writers.sort_by! { |p| {p.synthesized? ? 1 : 0, p.path} }
   end
 
   # The URL-claim pass of compute_output_url_winners: fills `winners`,
@@ -319,7 +326,8 @@ module Hwaro::Core::Build::Phases::Render
       output_path = Utils::PathUtils.output_file_key(url)
       suppressed << page.path if output_path.nil?
       if output_path
-        file_key = Path.posix(output_path, "index.html").to_s
+        # output_file_key already joined the nonempty segments with '/'.
+        file_key = output_path.empty? ? "index.html" : "#{output_path}/index.html"
         if prev_path = by_file[file_key]?
           Logger.warn "Duplicate output path '#{url}' — '#{page.path}' collides with '#{prev_path}' and is not written" unless quiet
           # Point the loser's own URL key at the winner: every sink asks
@@ -382,7 +390,7 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   private def each_index_directory(file : String, & : String ->) : Nil
-    return unless file.includes?("index.html/")
+    return unless Utils::ByteScan.includes?(file, "index.html/")
     dir = File.dirname(file)
     until dir == "."
       yield dir if File.basename(dir) == "index.html"
@@ -394,7 +402,11 @@ module Hwaro::Core::Build::Phases::Render
   # page state touched. Public for the doctor, which pairs translations the
   # way the build does and so must drop the same pages.
   def output_losers(pages : Array(Models::Page)) : Set(String)
-    claim_page_urls(output_writers(pages), {} of String => String, {} of String => String, {} of String => String, quiet: true)[0]
+    writers = output_writers(pages)
+    winners = Hash(String, String).new(initial_capacity: writers.size)
+    by_file = Hash(String, String).new(initial_capacity: writers.size)
+    by_fold = Hash(String, String).new(initial_capacity: writers.size)
+    claim_page_urls(writers, winners, by_file, by_fold, quiet: true)[0]
   end
 
   # The section whose render writes the pager page file `file_key`

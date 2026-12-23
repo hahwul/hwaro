@@ -1,5 +1,18 @@
 require "../../../../../support/build_helper"
 
+describe Hwaro::Core::Build::Builder, "#output_losers" do
+  it "uses the same source order for sorted and shuffled writers, including decoded file conflicts" do
+    builder = Hwaro::Core::Build::Builder.new
+    pages = ["/", "/blog/post-1/", "/blog/%70ost-1/", "/index.html/child/", "/blog//post-1/"].map_with_index do |url, i|
+      Hwaro::Models::Page.new("p#{i}.md").tap(&.url=(url))
+    end
+    expected = Set{"p2.md", "p3.md", "p4.md"}
+    builder.output_losers(pages).should eq(expected)
+    builder.output_losers(pages.reverse).should eq(expected)
+    pages.any?(&.output_suppressed).should be_false
+  end
+end
+
 # Authored pages whose output collides with a GENERATED path: a paginator's
 # `/page/N/`, a taxonomy page, or a generated file such as sitemap.xml.
 describe "Render output paths: authored vs generated collisions" do

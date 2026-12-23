@@ -39,9 +39,9 @@ module Hwaro::Core::Build::Phases::Transform
   # Builds a flat ordered list following sidebar/TOC order (like mdBook/Docusaurus):
   # section index → section pages → subsection index → subsection pages → ...
   # This enables cross-section navigation following the natural reading order.
-  private def link_page_navigation(ctx : Lifecycle::BuildContext)
+  private def link_page_navigation(ctx : Lifecycle::BuildContext, losers = output_losers(ctx.all_pages))
     default_lang = ctx.site.try(&.config.default_language) || ""
-    build_reading_orders(ctx.sections, ctx.pages, default_lang).each do |flat_list|
+    build_reading_orders(ctx.sections, ctx.pages, default_lang, losers).each do |flat_list|
       flat_list.each_with_index do |page, idx|
         page.lower = idx > 0 ? flat_list[idx - 1] : nil
         page.higher = idx < flat_list.size - 1 ? flat_list[idx + 1] : nil
@@ -66,10 +66,10 @@ module Hwaro::Core::Build::Phases::Transform
     sections : Array(Models::Section),
     pages : Array(Models::Page),
     default_lang : String,
+    losers = output_losers((pages + sections).as(Array(Models::Page))),
   ) : Array(Array(Models::Page))
     sections_by_lang = sections.group_by { |s| {s.language || default_lang, s.version.try(&.name)} }
     pages_by_lang = pages.group_by { |p| {p.language || default_lang, p.version.try(&.name)} }
-    losers = output_losers((pages + sections).as(Array(Models::Page)))
     # Every language's sections, for sort settings a partition lacks.
     all_sections = {} of {String, String?} => Models::Section
     sections.each { |s| all_sections[{s.section, s.language}] ||= s }
@@ -1132,10 +1132,9 @@ module Hwaro::Core::Build::Phases::Transform
   # shortcode call or body (the wikilink rewrite never reaches those either).
   # Sorted by date (newest first, undated last), then path. Rescans every
   # page's raw content on each call. Serve calls this once per content save.
-  private def compute_backlinks(site : Models::Site) : Nil
+  private def compute_backlinks(site : Models::Site, losers = site_output_losers(site)) : Nil
     pages = (site.pages + site.sections).as(Array(Models::Page))
     pages_by_path = build_pages_by_path(site)
-    losers = site_output_losers(site)
     # A URL is the page that publishes it, not a collision loser that sorts first.
     by_url = {} of String => Models::Page
     pages.each { |p| by_url[p.url] ||= p unless losers.includes?(p.path) }
