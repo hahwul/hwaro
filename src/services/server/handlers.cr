@@ -213,7 +213,7 @@ module Hwaro
 
         revision = @injector.try(&.current_revision)
         path_404 = File.join(@public_dir, "404.html")
-        body = File.exists?(path_404) ? File.read(path_404) : "404 Not Found"
+        body = File.file?(path_404) ? File.read(path_404) : "404 Not Found"
         if injector = @injector
           body = injector.inject_script(body, revision)
         end
