@@ -122,13 +122,13 @@ def compare(args, root, writer):
 def run_case(args, source, binaries, pages, workers, mode, label, expected, writer):
     samples = {key: [] for key in binaries}
     with tempfile.TemporaryDirectory(dir=source.parent) as work:
-        # Reuse the same directory for cold comparisons. Both the output
-        # tree and cache are removed before each run. Warm hits must come
-        # from each binary's own seed, so they always use separate sites.
-        if mode == "cold":
-            sites = dict.fromkeys(binaries, shutil.copytree(source, Path(work) / "cold"))
-        else:
+        # Warm hits need each binary's own seed. Every other mode removes
+        # both output and cache before timing, so keep the path identical:
+        # assigning a different directory to each binary confounds I/O costs.
+        if mode == "warm":
             sites = {key: shutil.copytree(source, Path(work) / key) for key in binaries}
+        else:
+            sites = dict.fromkeys(binaries, shutil.copytree(source, Path(work) / mode))
         # Round zero primes both binaries and seeds separate warm caches.
         for run in range(args.runs + 1):
             order = reversed(binaries) if run and run % 2 == 0 else binaries
