@@ -74,6 +74,18 @@ describe "resource limits on untrusted input" do
       html("x <?a\nb?> <?c?> <?d <![CDATA[e]]> <![CDATA[f").should eq("<p>x &lt;?a\nb?&gt; <?c?> &lt;?d <![CDATA[e]]> &lt;![CDATA[f</p>\n")
     end
 
+    it "searches for the end of code spans, comments and TeX once per page" do
+      markup = "title = \"T\"\nbase_url = \"http://localhost\"\n[markdown]\nmath = true\nfootnotes = true\nstrikethrough = true\nwikilinks = true\n"
+      pages = {} of String => String
+      {"\\``", "``\\`", "\\` ``", "<!--", "\\(", "\\"}.each_with_index do |open, i|
+        run = open * (100_000 // open.bytesize)
+        {"[[a]] {{ x }} #{run}", "| a | b |\n|---|---|\n| [[a]] #{run} | y |", "[[a]][^1]\n\n[^1]: x #{run}"}.each_with_index do |body, k|
+          pages["p#{i}#{k}.md"] = "+++\ntitle = \"p\"\n+++\n#{body}\n"
+        end
+      end
+      within(20.seconds) { build_site(markup, pages, {"page.html" => "{{ content }}"}) { Dir.glob("public/p*/index.html").size } }.should eq(pages.size)
+    end
+
     it "matches smart quotes across thousands of open delimiters" do
       within(2.seconds) { html(%(">**a +) * 14_000, smart: true) }.should contain("**a +")
       within(2.seconds) { html(%('a" *b) * 14_000, smart: true) }.should contain("*b")

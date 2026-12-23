@@ -3,6 +3,7 @@ require "crinja"
 require "../utils/text_utils"
 require "../utils/path_utils"
 require "../utils/byte_scan"
+require "../utils/code_spans"
 require "../content/processors/fence_tracker"
 require "./git_info"
 require "./config"
@@ -579,7 +580,7 @@ module Hwaro
         @raw_content.each_line(chomp: false) do |line|
           # A marker inside an inline code span (`` `<!-- more -->` ``) is
           # literal text too: blank the spans out, keeping byte offsets.
-          probe = line.includes?('`') ? line.gsub(Content::Processors::InlineMarkdown::INLINE_CODE_SPAN_RE) { |span| " " * span.bytesize } : line
+          probe = Utils::CodeSpans.gsub(line) { |span, _| " " * span.bytesize }
           if !tracker.fence_line?(line) && (match = probe.match(MORE_MARKER_REGEX))
             summary_md = @raw_content.byte_slice(0, offset + match.byte_begin(0)).strip
             @summary = summary_md unless summary_md.empty?

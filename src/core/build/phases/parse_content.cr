@@ -480,7 +480,7 @@ module Hwaro::Core::Build::Phases::ParseContent
         if !fenced && line.includes?("[^")
           # Refs inside inline code spans are literal text: blank the spans
           # out (byte offsets preserved) before looking.
-          probe = line.includes?('`') ? line.gsub(Content::Processors::InlineMarkdown::INLINE_CODE_SPAN_RE) { |span| " " * span.bytesize } : line
+          probe = Utils::CodeSpans.gsub(line) { |span, _| " " * span.bytesize }
           bytes = line.to_slice
           pos = 0
           probe.scan(SUMMARY_FOOTNOTE_REF_RE) do |match|

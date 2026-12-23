@@ -10,6 +10,7 @@
 require "html"
 require "./fence_tracker"
 require "./syntax_highlighter"
+require "../../utils/code_spans"
 require "../../utils/frontmatter_scanner"
 require "../../utils/errors"
 require "../../utils/path_utils"
@@ -365,8 +366,8 @@ module Hwaro
         private def visible_text(source : String) : String
           # Code spans are text as written, so they are set aside first.
           codes = [] of String
-          text = source.gsub(/(`+)(.+?)(?<!`)\1(?!`)/) do
-            codes << $2.strip
+          text = Utils::CodeSpans.gsub(source) do |span, ticks|
+            codes << span.byte_slice(ticks, span.bytesize - 2 * ticks).strip
             "\u{E000}#{codes.size - 1}\u{E001}"
           end
           text = text.gsub(/!\[([^\]]*)\]\([^)]*\)/, "\\1")

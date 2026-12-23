@@ -3,6 +3,7 @@ require "./fence_tracker"
 require "./inline_markdown"
 require "./markdown_attributes"
 require "../../models/config"
+require "../../utils/code_spans"
 require "../../utils/text_utils"
 
 require "./markdown_extensions/external_links"

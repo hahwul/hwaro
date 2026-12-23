@@ -11,6 +11,7 @@
 
 require "html"
 require "uri"
+require "../../utils/code_spans"
 
 module Hwaro
   module Content
@@ -24,33 +25,6 @@ module Hwaro
         UNSAFE_PROTOCOL_RE      = /^\s*(javascript|vbscript|file|data):/i
         UNSAFE_DATA_PROTOCOL_RE = /^\s*data:image\/(?:png|gif|jpeg|webp)/i
 
-        # CommonMark code spans: a run of N backticks opens, and the next run
-        # of EXACTLY N backticks closes. The single-backtick-only form this
-        # replaced could not see `` `tick` `` or ``a`b`` at all — it matched
-        # the inner backticks instead, shredding the span into stray `<code>`
-        # tags and literal delimiters inside table cells, footnote bodies, and
-        # definition lists (the three callers of `render`).
-        #
-        # The opening run is POSSESSIVE (`` `++ ``) and BOTH delimiters are
-        # fenced by `(?<!`)`/`(?!`)` so each is a whole run: without those,
-        # `\1` would happily match two of a three-backtick run and pair
-        # mismatched delimiters. The opener's lookbehind matters twice over:
-        #   * correctness — without it, an unmatched longer run bleeds into a
-        #     later shorter one: `` `` `a` `` became `` `<code> </code>a` ``
-        #     (the scan restarted on the SECOND backtick of the ``), where
-        #     CommonMark gives `` `` <code>a</code> ``;
-        #   * cost — without it, every backtick of a run is a fresh start
-        #     position that possessively re-consumes the rest of the run, so
-        #     an unclosed run of N backticks cost O(N²): a 200 KB cell of
-        #     backticks did not finish in ten minutes. With it, positions
-        #     inside a run are rejected in O(1) and the scan is linear again.
-        # `[\s\S]` (not `.`) because a footnote or definition body may still
-        # carry a newline at this point.
-        #
-        # `\\` and `` \` `` match on their own, without groups: an escaped
-        # backtick opens nothing. Reading it as an opener ended that span at
-        # the start of the next real one and swapped code and text from there.
-        INLINE_CODE_SPAN_RE = /\\[\\`]|(?:(?<!`)|\G)(`++)([\s\S]+?)(?<!`)\1(?!`)/
         # Link/image openers up to and including `(`; the destination and
         # optional title are read by `scan_link_tail`.
         INLINE_IMAGE_OPEN_RE = /!\[([^\]]*)\]\(/
@@ -285,9 +259,8 @@ module Hwaro
           result = HTML.escape(text)
 
           code_spans = [] of String
-          result = result.gsub(INLINE_CODE_SPAN_RE) do |match|
-            next match unless $1?
-            code_spans << strip_code_span_padding($2)
+          result = Utils::CodeSpans.gsub(result) do |span, ticks|
+            code_spans << strip_code_span_padding(span.byte_slice(ticks, span.bytesize - 2 * ticks))
             "\x00CODESPAN#{code_spans.size - 1}\x00"
           end
 

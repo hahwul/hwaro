@@ -261,4 +261,15 @@ describe "code spans after an escaped backtick" do
       html.should_not contain("PLACEHOLDER")
     end
   end
+
+  it "closes a span only at a run of the same length for math and strikethrough" do
+    config = BASIC_CONFIG + "\n[markdown]\nmath = true\nstrikethrough = true\n"
+    source = "``` a ` $x$ ~~y~~ ``` and $z$\n\n`` a ` $x$ ` ~~y~~ `` ~~w~~\n\nlone \\` $v$ ``\n"
+    build_site(config, {"a.md" => "+++\ntitle = \"A\"\n+++\n#{source}"}, {"page.html" => "{{ content }}"}) do
+      html = File.read("public/a/index.html")
+      html.should contain("<code>a ` $x$ ~~y~~</code>")
+      html.should contain("<code>a ` $x$ ` ~~y~~</code> <del>w</del>")
+      html.scan("math-inline").size.should eq(2)
+    end
+  end
 end

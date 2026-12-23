@@ -12,6 +12,7 @@
 
 require "crinja"
 require "digest/sha256"
+require "../../utils/code_spans"
 require "../../utils/logger"
 require "../../content/processors/fence_tracker"
 require "../../content/processors/inline_markdown"
@@ -68,28 +69,6 @@ module Hwaro
         # PREFIX/SUFFIX so the two can't drift).
         SHORTCODE_PLACEHOLDER_RE = Content::Processors::InlineMarkdown::SHORTCODE_PLACEHOLDER_RE
 
-        # Matches CommonMark-style inline code spans (a run of backticks up to
-        # the next run of the same length). `\\` and `` \` `` are matched on
-        # their own first (see `code_span?`): an escaped backtick opens
-        # nothing, and reading it as an opener ended that span at the start
-        # of the next real one, whose sample call then ran. A span may wrap
-        # onto the next line, as a hard-wrapped paragraph does, but never
-        # across a blank line or into a fence line: a call on the first line
-        # of a wrapped span was expanded while Markd rendered the span as
-        # `<code>`, leaking the escaped placeholder comment into it. The
-        # per-line scanners only ever see one line, so for them the span
-        # simply has to close there. Runs of non-backtick characters are
-        # possessive, wrapped lines included: one backtracking frame per
-        # backtick instead of per character or line, or a stray backtick
-        # before a long paragraph or table (~40k lines) overflows PCRE2's JIT
-        # stack ("Regex match error") and fails the page. Only a backtick
-        # can start the closer, so taking such a run whole matches the same.
-        INLINE_CODE_RE = /\\[\\`]|(?:(?<!`)|\G)(`++)(?:(?:[^\n`]++|\n(?![ \t]*(?:\r?\n|\r?\z|`{3}|~{3})))++|(?!\1(?!`))`++)++\1(?!`)/
-
-        private def code_span?(match : String) : Bool
-          !match.starts_with?('\\')
-        end
-
         # Fast pre-filter used by the render hot path (see render.cr).
         # Returns true only when {{ or {% appear *outside* fenced code blocks
         # (``` / ~~~) and *outside* inline code spans. This lets us skip the
@@ -122,18 +101,13 @@ module Hwaro
           false
         end
 
-        # Byte offsets and one UTF-8 check for the line (see
-        # `utf_checked_once`): a char-position match per code span converted
-        # the offset and re-validated the line each time, quadratic on a long
-        # line of spans.
         private def has_shortcode_token_outside_inline_code?(line : String) : Bool
-          options = utf_checked_once(line)
           pos = 0
-          while match = INLINE_CODE_RE.match_at_byte_index(line, pos, options)
-            before = line.byte_slice(pos, match.byte_begin - pos)
+          Utils::CodeSpans.each(line) do |start, _, finish|
+            before = line.byte_slice(pos, start - pos)
             return true if before.includes?("{{") || before.includes?("{%")
 
-            pos = match.byte_end
+            pos = finish
           end
 
           tail = line.byte_slice(pos)
@@ -432,10 +406,12 @@ module Hwaro
         # in markdown source, so the token can never collide with real text.
         INLINE_CODE_MASK_RE = /\x00HWARO-INLINE-CODE-(\d{1,9})\x00/
 
+        # A span may wrap onto the next line, as a hard-wrapped paragraph
+        # does, but never across a blank line or into a fence line: a call on
+        # the first line of a wrapped span was expanded while Markd rendered
+        # the span as `<code>`, leaking the escaped placeholder comment into it.
         private def mask_inline_code(content : String, spans : Array(String) = [] of String) : {String, Array(String)}
-          return {content, spans} unless content.includes?('`')
-          masked = content.gsub(INLINE_CODE_RE) do |span|
-            next span unless code_span?(span)
+          masked = Utils::CodeSpans.gsub(content, :paragraph) do |span, _|
             spans << span
             "\x00HWARO-INLINE-CODE-#{spans.size - 1}\x00"
           end

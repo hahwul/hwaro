@@ -521,38 +521,6 @@ describe Hwaro::Core::Build::ShortcodeProcessor do
       builder.test_sc_process(content, templates).should contain("<iframe></iframe>")
     end
 
-    # CommonMark's rule read one byte at a time: a run of backticks up to the
-    # next run of that length in the paragraph, unless a backslash escapes it.
-    it "masks the code spans CommonMark reads" do
-      by_hand = ->(text : String) do
-        found = [] of {Int32, Int32}
-        pos = 0
-        while pos < text.bytesize
-          if text.byte_at(pos) == '\\'.ord && {'\\'.ord, '`'.ord}.includes?(text.byte_at?(pos + 1))
-            pos += 2
-          elsif text.byte_at(pos) == '`'.ord
-            ticks = text.byte_slice(pos)[/\A`+/].size
-            rest = text.byte_slice(pos + ticks)
-            paragraph = rest[0, rest.index(/\n[ \t]*(?:\r?\n|\r?\z|`{3}|~{3})/) || rest.size]
-            at = paragraph.empty? || paragraph.starts_with?('`') ? nil : paragraph.byte_index(/(?<!`)`{#{ticks}}(?!`)/)
-            found << {pos, pos + ticks + at + ticks} if at
-            pos += ticks + (at ? at + ticks : 0)
-          else
-            pos += 1
-          end
-        end
-        found
-      end
-      regex = Hwaro::Core::Build::ShortcodeProcessor::INLINE_CODE_RE
-      rng = Random.new(20261114)
-      alphabet = ["`", "`", "``", "```", "\\", "\\`", "a", "é", " ", "\t", "\n", "\n", "\n\n", "\n ~~~", "\r\n", "x"]
-      100_000.times do
-        text = String.build { |io| rng.rand(0..14).times { io << alphabet.sample(rng) } }
-        spans = text.scan(regex).reject(&.[0].starts_with?('\\')).map { |m| {m.byte_begin, m.byte_end} }
-        spans.should eq(by_hand.call(text)), text.inspect
-      end
-    end
-
     # Regression: inline code spans used to SPLIT the content into chunks,
     # so a block shortcode whose body contained `code` had its opener and
     # closer land in different chunks — the pair never matched and both

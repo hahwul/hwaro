@@ -17,6 +17,7 @@ require "./markdown_extensions"
 require "./table_parser"
 require "../../models/page"
 require "../../utils/byte_scan"
+require "../../utils/code_spans"
 require "../../utils/logger"
 require "../../utils/text_utils"
 
@@ -27,13 +28,14 @@ module Hwaro
         extend self
 
         # Tokens kept verbatim, matched over one paragraph-sized chunk: a
-        # code span (which may cross a line break), an HTML comment, an HTML
+        # code span (which may cross a line break) and an HTML comment, both
+        # matched up to their opener only (see `transform`), an HTML
         # tag (Markd's grammar, so attribute values are never rewritten), an
         # autolink (`<https://x/[[y]]>`) and a backslash escape (`\[[x]]`
         # stays literal).
         VERBATIM_TOKENS = [
-          /(?<code>`+)(?s:.*?)(?<!`)\k<code>(?!`)/.source,
-          /(?<comment><!--(?s:.*?)-->)/.source,
+          /(?<code>`++)/.source,
+          /(?<comment><!--)/.source,
           "(?<tag>#{MarkdownExtensions::HTML_TAG_RE.source})",
           /(?<autolink><[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*>)/.source,
         ].join('|')
@@ -41,7 +43,7 @@ module Hwaro
         # `\(…\)` TeX math, kept verbatim with `[markdown] math` (the `$`
         # forms are stashed by MarkdownExtensions.protect_math). Precedes
         # ESC_TOKEN, which would otherwise take its `\(`.
-        TEX_TOKEN      = /(?<tex>\\\((?s:.*?)\\\))/.source
+        TEX_TOKEN      = /(?<tex>\\\()/.source
         WIKILINK_TOKEN = /(?<bang>!?)\[\[(?<inner>[^\[\]\n]+)\]\]/.source
         # The other link forms backlinks count: a Markdown destination
         # (`](url`, which `rewrite` also keeps verbatim, so a `[[x]]` inside
@@ -508,10 +510,31 @@ module Hwaro
         end
 
         private def transform(text : String, re : Regex, & : Regex::MatchData -> String?) : String
-          text.gsub(re) do |match|
-            md = $~
-            md["code"]? || md["comment"]? ? match : yield(md) || match
+          options = text.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
+          spans = Utils::CodeSpans.new(text.to_slice)
+          # Openers without an end, once one was searched for in vain: each of
+          # thousands would read the rest of the chunk again.
+          unclosed = Set(String).new
+          copied = pos = 0
+          result = String.build(text.bytesize) do |io|
+            while md = re.match_at_byte_index(text, pos, options)
+              pos = md.byte_end(0)
+              if ticks = md["code"]?
+                spans.closer(pos, ticks.bytesize).try { |closer| pos = closer + ticks.bytesize }
+              elsif md["comment"]? || md["tex"]?
+                close = md["comment"]? ? "-->" : "\\)"
+                next if unclosed.includes?(close)
+                stop = text.byte_index(close, pos)
+                stop ? (pos = stop + close.bytesize) : unclosed << close
+              elsif replacement = yield md
+                io.write text.to_slice[copied, md.byte_begin(0) - copied]
+                io << replacement
+                copied = pos
+              end
+            end
+            io.write text.to_slice[copied..]
           end
+          copied == 0 ? text : result
         end
       end
     end

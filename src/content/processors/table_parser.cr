@@ -26,6 +26,7 @@ require "html"
 require "./fence_tracker"
 require "./inline_markdown"
 require "./render_hooks"
+require "../../utils/code_spans"
 
 module Hwaro
   module Content
@@ -340,6 +341,7 @@ module Hwaro
           cells = [] of String
           current = String::Builder.new
           len = bytes.size
+          spans = Utils::CodeSpans.new(bytes)
           i = 0
 
           while i < len
@@ -348,8 +350,10 @@ module Hwaro
               # Escaped pipe - include literal pipe
               current << '|'
               i += 2
-            elsif byte == 0x5C_u8 && (taken = escaped_backtick_size(bytes, i)) > 0
-              # `` \` `` opens no code span.
+            elsif byte == 0x5C_u8
+              # Up to the backslash of a `\|`, or past the backtick of a
+              # `` \` ``, which opens no code span.
+              taken = backslashes_size(bytes, i)
               current.write(bytes[i, taken])
               i += taken
             elsif byte == 0x60_u8 # '`'
@@ -359,8 +363,8 @@ module Hwaro
               # resumes from the next character. `\|` is still unescaped to a
               # bare pipe inside the span (GFM tables collapse it before the
               # code span is rendered — see the spec's `b `\|` az` example).
-              run_len = backtick_run_length(bytes, i)
-              close = find_closing_backtick_run(bytes, i + run_len, run_len)
+              run_len = spans.run(i)
+              close = spans.closer(i + run_len, run_len)
               if close
                 end_index = close + run_len
                 k = i
@@ -403,43 +407,18 @@ module Hwaro
           cells
         end
 
-        # Size of the backslashes at `start` when a backtick follows them,
-        # with the backtick when it is escaped; 0 when none follows.
-        private def escaped_backtick_size(bytes : Bytes, start : Int32) : Int32
+        # Size of the backslashes at `start` to copy as they are: without the
+        # last one when it escapes a pipe, with the backtick when they escape one.
+        private def backslashes_size(bytes : Bytes, start : Int32) : Int32
           stop = start
           while bytes[stop]? == 0x5C_u8
             stop += 1
           end
-          return 0 unless bytes[stop]? == 0x60_u8
-          size = stop - start
-          size.odd? ? size + 1 : size
-        end
-
-        # Number of consecutive backticks starting at `start`.
-        private def backtick_run_length(bytes : Bytes, start : Int32) : Int32
-          run = 0
-          while start + run < bytes.size && bytes[start + run] == 0x60_u8
-            run += 1
+          case bytes[stop]?
+          when 0x7C_u8 then stop - start - 1
+          when 0x60_u8 then (stop - start).odd? ? stop - start + 1 : stop - start
+          else              stop - start
           end
-          run
-        end
-
-        # Index where a closing backtick run of exactly `run_len` backticks
-        # begins, scanning from `start`. Returns nil when the span is never
-        # closed (the opening run is then treated as literal text). Runs of a
-        # different length are skipped, per CommonMark's code-span rule.
-        private def find_closing_backtick_run(bytes : Bytes, start : Int32, run_len : Int32) : Int32?
-          i = start
-          while i < bytes.size
-            if bytes[i] == 0x60_u8
-              run = backtick_run_length(bytes, i)
-              return i if run == run_len
-              i += run
-            else
-              i += 1
-            end
-          end
-          nil
         end
 
         # Parse alignment from separator cell
