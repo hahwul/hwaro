@@ -151,6 +151,7 @@ describe "text imported from WordPress HTML" do
       "list"    => "<ul><li><pre>{{ include_code(\"config.toml\") }}\n\n{{ include_code(\"config.toml\") }}</pre></li></ul>",
       "table"   => "<table><tr><td>a &#96; b</td><td><code>{{ include_code(\"config.toml\") }}</code></td></tr></table>",
       "heading" => "<h2>x<pre>{{ include_code(\"config.toml\") }}</pre></h2>",
+      "both"    => "<ul><li><blockquote><pre>{{ include_code(\"config.toml\") }}</pre></blockquote></li></ul>",
       "quote"   => "<blockquote><pre>{{ include_code(\"config.toml\") }}</pre></blockquote>",
     }.to_h { |name, html| {"#{name}.md", "+++\ntitle = \"t\"\n+++\n#{convert.call(html)}\n"} }
     build_site("#{BASIC_CONFIG}\n# IMPORT-CANARY\n", posts, {"page.html" => "{{ content }}"}) do
@@ -160,6 +161,26 @@ describe "text imported from WordPress HTML" do
         html.should_not contain("IMPORT-CANARY"), name
       end
     end
+  end
+
+  it "takes each code element out whole, however its end is spelled" do
+    sample = "&lt;img src=x onerror=alert(1)&gt;"
+    {
+      "<p><pre>`</pre > <code>#{sample}</code></p>",
+      "<pre>```<pre><code>#{sample}</code></pre>",
+      %(<p>[caption <b title="]`"><code>#{sample}</code>[/caption]</p>),
+      %(<pre title="<">a</prefix>`</pre x="y"> <code title=">">#{sample}</code>),
+      "<p>&&#35;x60; and <code>#{sample}</code></p>",
+      %(<p><a href="/x">&&#35;x60;</a> and <code>#{sample}</code></p>),
+      "<ol><li>a</li><li>b<ol start=\"3\"><li><pre>#{sample}</pre></li></ol></li></ol>",
+      "Steps:<ol><li></li><li><pre>#{sample}</pre></li></ol>",
+      "&#12;<table><tr><td><pre>1</pre></td></tr><tr><td>&#10;<pre>#{sample}</pre></td></tr></table>",
+    }.each { |html| live_images(convert.call(html)).should eq(0), "#{html}\n=>\n#{convert.call(html)}" }
+    convert.call("<pre>```<pre><code>{{ boom() }}</code></pre>").should eq("\\`\\`\\`\n```\n{{ boom() }}\n```")
+    convert.call("<p>C:\\\nx</p><p>---\ny</p>").should eq("C:\\\\\nx\n\n\\---\ny")
+    convert.call(%(<p><a href="/x">if a &lt; b</a> and <a href="/y">List&lt;String&gt;</a></p>)).should eq("[if a < b](/x) and [List&lt;String>](/y)")
+    convert.call("<ol><li>a</li><li>b</li></ol>").should eq("1. a\n2. b")
+    convert.call(%(<p><img src="/x.png" alt="&#&#120;60;"></p>)).should eq("![&amp;#x60;](/x.png)")
   end
 
   it "keeps typed Markdown links as text" do
@@ -290,6 +311,14 @@ describe "AMP pages" do
     html.should contain(%(<script type="application/ld+json">{"a": "<script>"}</script>))
     html.should_not contain("/x.js")
     html.should contain(%(<amp-video src=/a.mp4 layout="responsive"></amp-video><video src=/b.mp4>b))
+  end
+
+  it "strips a script after a comment or text that mentions one" do
+    [%(<!-- <script type="application/ld+json"> -->), %(<style>a{}/* <!-- */</style>), %(<textarea><!-- <script type="application/ld+json"></textarea>), "<title/>"].each do |before|
+      html = convert.call(%(<html><head></head><body>#{before}<script src="/x.js"></script><p>end</p></body></html>))
+      html.should_not contain("/x.js"), before
+      html.should contain("<p>end</p>")
+    end
   end
 
   it "keeps backslashes in the page's CSS" do

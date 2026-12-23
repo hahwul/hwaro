@@ -584,7 +584,7 @@ describe "importer stability" do
   # still attached, leaving literal tags inside the emitted fence.
   describe "oversized pre+code blocks" do
     it "strips the code wrapper from a body past the bounded-pass ceiling" do
-      body = "line\n" * 15_000 # ~75k chars, past MAX_CODE_BODY_CHARS
+      body = "line\n" * 15_000 # ~75k chars
       converted = Hwaro::Services::Importers::HtmlToMarkdown.convert(
         "<p>Intro</p><pre><code class=\"language-x\">#{body}</code></pre>"
       )
