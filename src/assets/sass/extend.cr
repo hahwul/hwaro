@@ -109,6 +109,21 @@ module Hwaro
           found ? results : nil
         end
 
+        # Every simple selector `extend_selector` compares with a target:
+        # those of `selector`, and of its selector pseudos' arguments.
+        def simple_selectors(selector : String) : Array(String)
+          found = [] of String
+          parse_items(selector).try &.each do |item|
+            next unless item.is_a?(Compound)
+            item.simples.each do |simple|
+              found << simple
+              next unless parts = selector_pseudo_parts(simple)
+              Parser.split_top_level_commas(parts[2]).each { |arg| found.concat(simple_selectors(arg.strip)) }
+            end
+          end
+          found
+        end
+
         # nil when `simple` is not a pseudo whose argument list contains
         # the target; otherwise the pseudo with every extension appended
         # to its argument list (unchanged text when nothing unified).
@@ -120,6 +135,7 @@ module Hwaro
           found = false
           expanded = [] of String
           additions = [] of String
+          seen = args.to_set
           args.each do |arg|
             expanded << arg
             results = extend_selector(arg, target, extenders)
@@ -129,7 +145,7 @@ module Hwaro
             # replacements at the same position among the surviving arms.
             destination = target.starts_with?('%') ? expanded : additions
             results.each do |(sel, _)|
-              destination << sel unless args.includes?(sel) || destination.includes?(sel)
+              destination << sel if seen.add?(sel)
             end
           end
           return unless found

@@ -42,6 +42,18 @@ module Hwaro
         # of magnitude past any real stylesheet (palettes and grid systems land
         # in the hundreds).
         MAX_LOOP_ITERATIONS = 1_000_000
+        # Mixin, function and `@content` calls in ONE compile. The depth limits above allow
+        # 2^100 calls to a mixin that includes itself twice.
+        MAX_CALLS = 500_000
+        # Bytes of ONE variable's value, and of all values read in ONE compile.
+        # Values only grow by being read again, so this stops `$s: $s + $s` in
+        # a loop, which took gigabytes after 30 rounds.
+        MAX_VALUE_SIZE  =      16_000_000
+        MAX_VALUE_BYTES = 500_000_000_i64
+        # Bytes of selectors `@extend` may read and write in ONE compile. The
+        # limit per rule below does not help when each selector is itself long:
+        # ten rules that extend each other inside `:not()` ran for minutes.
+        MAX_EXTEND_BYTES = 30_000_000_i64
         # `&` slots per selector beyond which the parent cross-product is
         # not expanded (it grows as parents**slots).
         MAX_PARENT_REF_SLOTS = 4
@@ -103,6 +115,9 @@ module Hwaro
         @in_keyframes : Bool
         @include_depth : Int32
         @loop_iterations : Int64
+        @calls : Int32
+        @value_bytes : Int64
+        @extend_bytes : Int64
         @path : String
 
         def initialize(@importer : Importer, path : String)
@@ -116,6 +131,9 @@ module Hwaro
           @in_keyframes = false
           @include_depth = 0
           @loop_iterations = 0_i64
+          @calls = 0
+          @value_bytes = 0_i64
+          @extend_bytes = 0_i64
           @path = path
           # Sink the current rule was emitted into; when it is no longer
           # the sink's last node (a nested rule was emitted after it),
@@ -942,6 +960,7 @@ module Hwaro
 
         private def eval_include(node : Ast::IncludeNode) : Nil
           closure = lookup_mixin(node)
+          count_call("mixin #{node.name}", node.line, node.column)
 
           @include_depth += 1
           if @include_depth > MAX_INCLUDE_DEPTH
@@ -1210,6 +1229,7 @@ module Hwaro
         private def eval_content(node : Ast::ContentNode) : Nil
           block = @content
           return unless block # @include without a body: @content emits nothing
+          count_call("@content", node.line, node.column)
 
           # `@content(args)` arguments evaluate in the MIXIN body's scope
           # and bind to the include's `using (...)` parameters in the
@@ -1674,6 +1694,9 @@ module Hwaro
         private def apply_extends : Nil
           return if @extends.empty?
           matched = Array(Bool).new(@extends.size, false)
+          @extends_by_target = {} of String => Array(Int32)
+          @extends.each_with_index { |req, i| (@extends_by_target[req.target] ||= [] of Int32) << i }
+          @extender_bytes = @extends.map(&.extenders.sum(&.bytesize))
           extend_nodes(@sink, matched)
           @extends.each_with_index do |req, i|
             next if req.optional || matched[i]
@@ -1693,6 +1716,30 @@ module Hwaro
               extend_nodes(node.children, matched) unless Css.keyframes_name?(node.name)
             end
           end
+        end
+
+        # Requests by target, so that a selector is only tried against those
+        # that name one of its parts.
+        @extends_by_target = {} of String => Array(Int32)
+
+        # Total size of each request's extending selectors.
+        @extender_bytes = [] of Int32
+
+        private def count_extend_bytes(req : Extend::Request, size : Int32) : Nil
+          return if (@extend_bytes += size) <= MAX_EXTEND_BYTES
+          raise SyntaxError.new(
+            "@extend went through more than #{MAX_EXTEND_BYTES // 1_000_000} MB of selectors " \
+            "(rules extending each other?)",
+            req.path, req.line, req.column)
+        end
+
+        # Indices into `@extends`, ascending, of the requests that can apply.
+        private def extends_for(selector : String) : Array(Int32)
+          indices = [] of Int32
+          Extend.simple_selectors(selector).each do |simple|
+            @extends_by_target[simple]?.try { |found| indices.concat(found) }
+          end
+          indices.sort!.uniq!
         end
 
         # Grows the rule's selector list to a local fixpoint: selectors a
@@ -1719,7 +1766,10 @@ module Hwaro
           i = 0
           while i < selectors.size
             sel = selectors[i]
-            @extends.each_with_index do |req, ri|
+            pending = extends_for(sel)
+            while ri = pending.shift?
+              req = @extends[ri]
+              count_extend_bytes(req, sel.bytesize + @extender_bytes[ri])
               results = Extend.extend_selector(sel, req.target, req.extenders)
               next unless results
               matched[ri] = true
@@ -1730,7 +1780,9 @@ module Hwaro
               # %p }` (verified empirically; per-selector source order is
               # NOT preserved).
               offset = 1
+              tried = sel
               results.each do |(added, ext_i)|
+                count_extend_bytes(req, added.bytesize)
                 # Before placeholder pruning, replace the original pseudo
                 # in place. Keeping it too would let `:not(%p)` become `*`
                 # and match elements that extend the placeholder.
@@ -1773,6 +1825,8 @@ module Hwaro
                     req.path, req.line, req.column)
                 end
               end
+              # Rewritten in place: it may name other targets now.
+              pending = extends_for(sel).select!(&.>(ri)) unless sel.same?(tried)
             end
             i += 1
           end
@@ -1819,6 +1873,7 @@ module Hwaro
         # contexts report a located error.
         private def call_user_function(closure : FunctionClosure, name : String,
                                        args : Array(Value), kwargs : Hash(String, Value)) : Value
+          count_call("function #{name}", closure.node.line, closure.node.column)
           @call_depth += 1
           if @call_depth > MAX_CALL_DEPTH
             @call_depth -= 1
@@ -2693,12 +2748,13 @@ module Hwaro
           if ns
             mod = @env.module?(ns)
             raise NamespacedEvalError.new("there is no module namespace \"#{ns}\"") unless mod
-            mod.variable?(Sass.normalize_ident(name)) ||
-              raise NamespacedEvalError.new("undefined variable: \"#{ns}.$#{name}\"")
+            value = mod.variable?(Sass.normalize_ident(name)) ||
+                    raise NamespacedEvalError.new("undefined variable: \"#{ns}.$#{name}\"")
           else
-            @env.lookup_var(name) ||
-              raise SoftEvalError.new("undefined variable: \"$#{name}\"")
+            value = @env.lookup_var(name) ||
+                    raise SoftEvalError.new("undefined variable: \"$#{name}\"")
           end
+          count_value(value, name)
         end
 
         # :nodoc:
@@ -3070,12 +3126,13 @@ module Hwaro
           if ns = ref.namespace
             mod = @env.module?(ns)
             error_at(ref.line, ref.column, "there is no module namespace \"#{ns}\"") unless mod
-            mod.variable?(Sass.normalize_ident(ref.name)) ||
-              error_at(ref.line, ref.column, "undefined variable: \"#{ns}.$#{ref.name}\"")
+            value = mod.variable?(Sass.normalize_ident(ref.name)) ||
+                    error_at(ref.line, ref.column, "undefined variable: \"#{ns}.$#{ref.name}\"")
           else
-            @env.lookup_var(ref.name) ||
-              error_at(ref.line, ref.column, "undefined variable: \"$#{ref.name}\"")
+            value = @env.lookup_var(ref.name) ||
+                    error_at(ref.line, ref.column, "undefined variable: \"$#{ref.name}\"")
           end
+          count_value(value, ref.name, ref.line, ref.column)
         end
 
         # Collapse whitespace between tokens, preserving quoted strings
@@ -3125,6 +3182,18 @@ module Hwaro
 
         private def error_at(line : Int32, column : Int32, message : String) : NoReturn
           raise SyntaxError.new(message, @path, line, column)
+        end
+
+        private def count_call(name : String, line : Int32, column : Int32) : Nil
+          return if (@calls += 1) <= MAX_CALLS
+          error_at(line, column, "stylesheet exceeded #{MAX_CALLS} calls at #{name} (runaway recursion?)")
+        end
+
+        # `value` on its way out of a variable (see MAX_VALUE_SIZE).
+        private def count_value(value : String, name : String, line : Int32 = 1, column : Int32 = 1) : String
+          @value_bytes += value.bytesize
+          return value if value.bytesize <= MAX_VALUE_SIZE && @value_bytes <= MAX_VALUE_BYTES
+          raise SyntaxError.new("the value of $#{name} is too large (runaway loop?)", @path, line, column)
         end
 
         # One tick of the shared loop budget (see MAX_LOOP_ITERATIONS).
