@@ -124,5 +124,5 @@ nothing.
 
 ## Limitations
 
-- Asset filenames referenced dynamically via template variables (e.g., `{{ page.image }}`) may not be detected, resulting in false positives.
+- Asset filenames referenced dynamically via template variables (e.g., `{{ page.image }}`) may not be detected, resulting in false positives. The same goes for files read through a computed path (`load_data(path=file)`).
 - The detection is based on filename matching. If two files in different directories share the same name, both may be considered referenced even if only one is actually used.

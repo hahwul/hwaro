@@ -78,6 +78,7 @@ module Hwaro
       # Whether a source could not be read. Assets only it uses look unused,
       # so nothing may be deleted on the strength of this scan.
       getter? incomplete : Bool = false
+      @ignore : ContentWalk::Ignore?
 
       @content_dir : String
       @static_dir : String
@@ -271,7 +272,7 @@ module Hwaro
         end
 
         if Dir.exists?(@templates_dir)
-          collect_scan_sources(@templates_dir, scan_files, TEMPLATE_SCAN_EXTENSIONS)
+          collect_scan_sources(@templates_dir, scan_files, TEMPLATE_SCAN_EXTENSIONS, linked: Set(String).new)
         end
 
         # Stylesheets/scripts shipped under static/ commonly reference other
@@ -309,13 +310,13 @@ module Hwaro
           collect_scan_sources(dir, scan_files, DATA_SCAN_EXTENSIONS)
         end
 
-        # `include_md`, `include_code` and `load_data` read any file of the
-        # project; what they name is added as it is found.
+        # `include_md`, `include_code`, `load_data` and a stylesheet's imports
+        # read any file of the project; what they name is added as it is found.
         seen = scan_files.map { |file| File.expand_path(file) }.to_set
         String.build do |sb|
           scan_files.each do |file|
             text = readable_scan_source(file) || next
-            named_sources(text) { |path| scan_files << path if seen.add?(File.expand_path(path)) }
+            named_sources(file, text) { |path| scan_files << path if seen.add?(File.expand_path(path)) }
             append_source(sb, text)
             # Keep literal CSS/JS spellings as well as HTML attribute values.
             decoded = HTML.unescape(text)
@@ -324,18 +325,32 @@ module Hwaro
         end
       end
 
-      READING_CALL_RE = /\b(?:include_md|include_code|load_data)\s*+\(([^()]*+)\)/
+      READING_CALL_RE = /\b(?:include_md|include_code|load_data)\s*+\(((?:[^()"']++|"[^"]*+"|'[^']*+'|\((?:[^()"']++|"[^"]*+"|'[^']*+')*+\))*+)\)/
+      SASS_LOAD_RE    = /@(?:use|forward|import)\b((?:[^;{}"']++|"[^"]*+"|'[^']*+')*+)|\bload-css\(([^()]*+)\)/
 
-      # Files a literal argument of such a call names.
-      private def named_sources(text : String, &) : Nil
+      # Files named by a literal argument of such a call, or by a stylesheet.
+      private def named_sources(file : String, text : String, &) : Nil
         text.scan(READING_CALL_RE) do |call|
-          call[1].scan(/"([^"]++)"|'([^']++)'/) do |argument|
-            name = argument[1]? || argument[2]
-            next if name.includes?('\0')
-            path = rooted(name)
-            yield path if Utils::PathUtils.within?(File.expand_path(path), File.expand_path(@project_root)) && Utils::PathUtils.file?(path)
+          call[1].scan(/"([^"]++)"|'([^']++)'|([^\s,=()"']++)/) do |argument|
+            path = rooted(argument[1]? || argument[2]? || argument[3])
+            yield path if project_file?(path)
           end
         end
+        return unless File.extname(file).downcase.in?(".scss", ".sass")
+        text.scan(SASS_LOAD_RE) do |load|
+          (load[1]? || load[2]).scan(/"([^"]++)"|'([^']++)'/) do |argument|
+            path = File.join(File.dirname(file), argument[1]? || argument[2])
+            partial = File.join(File.dirname(path), "_#{File.basename(path)}")
+            {path, partial, File.join(path, "index"), File.join(path, "_index")}.each do |stem|
+              {"", ".scss", ".sass", ".css"}.each { |ext| yield stem + ext if project_file?(stem + ext) }
+            end
+          end
+        end
+      end
+
+      private def project_file?(path : String) : Bool
+        return false if path.includes?('\0')
+        Utils::PathUtils.within?(File.expand_path(path), File.expand_path(@project_root)) && Utils::PathUtils.file?(path)
       end
 
       # Decode before matching extensions and normalizing Unicode. A URL
@@ -349,8 +364,9 @@ module Hwaro
       end
 
       # The build copies static files regardless of extension case and
-      # includes directories such as .well-known.
-      private def collect_scan_sources(dir : String, files : Array(String), extensions : Array(String) = STATIC_SCAN_EXTENSIONS, match_hidden : Bool = false) : Nil
+      # includes directories such as .well-known. A template is also found
+      # through a linked directory; `linked` holds those already followed.
+      private def collect_scan_sources(dir : String, files : Array(String), extensions : Array(String) = STATIC_SCAN_EXTENSIONS, match_hidden : Bool = false, linked : Set(String)? = nil) : Nil
         match = File::MatchOptions.glob_default
         match |= File::MatchOptions::DotFiles if match_hidden
         check_directory(dir)
@@ -360,7 +376,10 @@ module Hwaro
           else
             check_directory(path)
             # The content walk leaves out a page whose link is broken.
-            @incomplete = true if ContentWalk.markdown?(path) && broken_link?(path)
+            incomplete_without(path) if ContentWalk.markdown?(path) && broken_link?(path)
+            if linked && File.symlink?(path) && (target = linked_directory(path)) && linked.add?(target)
+              collect_scan_sources(target, files, extensions, match_hidden, linked)
+            end
           end
         end
       end
@@ -374,9 +393,23 @@ module Hwaro
         unread(path, ex.message)
       end
 
+      private def linked_directory(path : String) : String?
+        target = File.realpath(path)
+        target if File.directory?(target)
+      rescue File::Error
+        nil
+      end
+
       private def unread(path : String, reason : String?) : Nil
         Logger.warn "Skipping #{path}: #{reason}"
-        @incomplete = true
+        incomplete_without(path)
+      end
+
+      # What `[content] ignore` hides is no part of the site.
+      private def incomplete_without(path : String) : Nil
+        ignore = @ignore ||= ContentWalk.ignore_rules(@content_dir)
+        hidden = Utils::PathUtils.within?(File.expand_path(path), File.expand_path(@content_dir)) && ignore.ignored?(path)
+        @incomplete = true unless hidden
       end
 
       # Read one reference source, or nil when it cannot be scanned.
@@ -389,7 +422,7 @@ module Hwaro
       private def readable_scan_source(file : String) : String?
         # A FIFO matching the glob would block `File.read` forever.
         unless ContentWalk.readable_file?(file)
-          @incomplete = true if broken_link?(file)
+          incomplete_without(file) if broken_link?(file)
           return
         end
         text = File.read(file)
@@ -475,7 +508,13 @@ module Hwaro
       private def load_site_config(path : String, env : String? = nil) : Models::Config?
         Models::Config.load(path, env: env)
       rescue ex : Exception
-        unread(env ? path.sub(/toml\z/, "#{env}.toml") : path, ex.message)
+        # An environment that does not load builds nothing, and may be no more
+        # than a `config.example.toml`. Its text is scanned all the same.
+        if env
+          Logger.warn "Skipping environment '#{env}': #{ex.message}"
+        else
+          unread(path, ex.message)
+        end
         nil
       end
 

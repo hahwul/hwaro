@@ -192,14 +192,14 @@ describe Hwaro::Services::UnusedAssets do
     end
 
     describe "unreadable reference sources (review finding 10)" do
-      it "skips a file containing invalid UTF-8 instead of aborting the scan" do
+      it "skips a UTF-16 file instead of aborting the scan" do
         # The corpus is concatenated and regex-scanned, so one bad byte made
         # every later PCRE2 call raise and the command exited 1 with no results.
         # Much more reachable now the static scan includes .json/.xml/.svg/.txt.
         Dir.mktmpdir do |dir|
           scaffold_project(dir)
           FileUtils.mkdir_p(File.join(dir, "static", "data"))
-          File.write(File.join(dir, "static", "data", "bad.json"), Bytes[0xFF, 0xFE, 0x7B, 0x7D])
+          File.write(File.join(dir, "static", "data", "bad.json"), Bytes[0xFF, 0xFE, 0x7B, 0, 0x7D, 0])
           File.write(File.join(dir, "templates", "index.html"), %(<img src="/used.png">))
           File.write(File.join(dir, "static", "used.png"), "png")
           File.write(File.join(dir, "static", "orphan.png"), "png")
