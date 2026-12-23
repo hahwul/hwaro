@@ -39,7 +39,9 @@ module Hwaro
         # `[privacy]` can localize while it still loads more from its host,
         # the shortcode's own markup. A page gets a row's sources only when
         # its final HTML contains a marker, so a CDN that `[privacy]` fully
-        # localized, or a shortcode the page does not use, adds nothing.
+        # localized, or a shortcode the page does not use, adds nothing. Text
+        # that only names such a URL (prose, a link, a comment) adds nothing
+        # either: see `feature_loads`.
         FEATURE_SOURCES = [
           {markers: ["https://cdnjs.cloudflare.com/ajax/libs/highlight.js/"], sources: {"script-src" => "https://cdnjs.cloudflare.com", "style-src" => "https://cdnjs.cloudflare.com"}},
           {markers: ["https://cdn.jsdelivr.net/npm/katex@"], sources: {"script-src" => "https://cdn.jsdelivr.net", "style-src" => "https://cdn.jsdelivr.net", "font-src" => "https://cdn.jsdelivr.net"}},
@@ -83,7 +85,8 @@ module Hwaro
 
         # --- scanning -------------------------------------------------------
 
-        def self.scan(html : String) : Scan
+        # `loads` collects what `feature_loads` looks for.
+        def self.scan(html : String, loads : IO? = nil) : Scan
           bytes = html.to_slice
           scripts = [] of String
           styles = [] of String
@@ -117,6 +120,7 @@ module Hwaro
                 handlers = true
               end
             end
+            note_loads(bytes, lt + 1, name_end, attrs, loads) if loads
             i = tag_end
             name = TEXT_ELEMENTS.find { |e| e.bytesize == name_end - lt - 1 && name_at?(bytes, lt + 1, e) }
             next unless name
@@ -124,13 +128,36 @@ module Hwaro
             next if bytes[tag_end - 2]? == '/'.ord && OPAQUE_ELEMENTS.includes?(name)
             close = find_end_tag(bytes, name, i) || n
             if name == "script"
-              scripts << hash(String.new(bytes[i, close - i])) if executed_inline_script?(bytes, attrs)
+              if executed_inline_script?(bytes, attrs)
+                body = String.new(bytes[i, close - i])
+                scripts << hash(body)
+                loads.try &.puts(body)
+              end
             elsif name == "style"
               styles << hash(String.new(bytes[i, close - i]))
             end
             i = close
           end
           Scan.new(scripts.uniq, styles.uniq, style_attrs.uniq, handlers)
+        end
+
+        # The parts of a page that can load a feature: the attributes of its
+        # scripts, links and frames, its inline scripts, and the class of an
+        # embed's own markup.
+        private def self.feature_loads(html : String) : String
+          String.build { |io| scan(html, io) }
+        end
+
+        private def self.note_loads(bytes : Bytes, name : Int32, name_end : Int32, attrs : Array(Attr), loads : IO) : Nil
+          loader = {"script", "iframe", "link"}.any? { |element| element.bytesize == name_end - name && name_at?(bytes, name, element) }
+          attrs.each do |attr|
+            next unless value = attr_value(bytes, attr)
+            if attr_named?(bytes, attr, "class")
+              loads.puts(%(class="#{value}"))
+            elsif loader
+              loads.puts(value)
+            end
+          end
         end
 
         # `'sha256-…'` of `body` as the browser hashes it: after the input
@@ -301,8 +328,10 @@ module Hwaro
             # such as `upgrade-insecure-requests`.
             value.empty? && dirs.has_key?(name) ? dirs.delete(name) : (dirs[name] = value)
           end
-          FEATURE_SOURCES.each do |row|
-            next unless row[:markers].any? { |marker| Utils::ByteScan.includes?(html, marker) }
+          rows = FEATURE_SOURCES.select(&.[:markers].any? { |marker| Utils::ByteScan.includes?(html, marker) })
+          loads = rows.empty? ? "" : feature_loads(html)
+          rows.each do |row|
+            next unless row[:markers].any? { |marker| loads.includes?(marker) }
             row[:sources].each { |directive, sources| sources.split.each { |source| add_source(dirs, directive, source) } }
           end
           add_hashes(dirs, "script-src", scan.scripts)

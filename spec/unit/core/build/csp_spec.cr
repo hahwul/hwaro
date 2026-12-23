@@ -155,6 +155,19 @@ describe Hwaro::Core::Build::Csp do
       directive(Csp.policy(csp_config, local), "style-src").should eq("'self'")
     end
 
+    it "adds no host for a page that only names it" do
+      baseline = Csp.policy(csp_config, "<p>x</p>")
+      [
+        %(<p>https://www.youtube.com/embed/x https://cdn.jsdelivr.net/npm/katex@1</p>),
+        %(<a href="https://gist.github.com/a/1">g</a> <a href="https://codepen.io/a">c</a>),
+        %(<!-- <script src="https://platform.twitter.com/widgets.js"></script> -->),
+        %(<code>class="twitter-tweet"</code><img alt="https://cdn.jsdelivr.net/npm/mermaid@1">),
+        %(<textarea><iframe src="https://codepen.io/a/embed/b"></iframe></textarea>),
+      ].each { |html| Csp.policy(csp_config, html).should eq(baseline) }
+      directive(Csp.policy(csp_config, %(<iframe data-src="https://codepen.io/a/embed/b"></iframe>)), "frame-src").to_s.should contain("https://codepen.io")
+      directive(Csp.policy(csp_config, %(<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@10/x.mjs";</script>)), "script-src").to_s.should contain("https://cdn.jsdelivr.net")
+    end
+
     it "recognizes the tweet and gist shortcodes after [privacy] localized their scripts" do
       tweet = %(<div class="sc-tweet"><blockquote class="twitter-tweet"><a href="https://twitter.com/a/status/1">t</a></blockquote><script async src="/assets/external/1a2b-widgets.js"></script></div>)
       policy = Csp.policy(csp_config, tweet)
