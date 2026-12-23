@@ -159,6 +159,11 @@ verify *ARGS:
     scripts/check_no_toplevel_effects.sh
     scripts/verify_byte_identity.sh "$base" bin/hwaro {{ ARGS }}
 
+# Compare release builds and check every output (--baseline PATH --candidate PATH).
+[group('development')]
+verify-perf *ARGS:
+    python3 scripts/benchmark_build.py {{ ARGS }}
+
 # Check version consistency across all files.
 [group('development')]
 version-check:
