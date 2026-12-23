@@ -577,6 +577,61 @@ describe "Path confinement" do
       end
     end
 
+    # On POSIX `..\\..\\x` is one file name. Read as a path, it named a file
+    # outside the destination to write, and to delete when the site lost it.
+    it "deploys a file with backslashes in its name as that one file" do
+      posix_only!("file names with backslashes")
+      confine_sandbox do |sandbox, proj|
+        name = "..\\..\\outside\\victim.txt"
+        confine_write_tree(proj, {"public/index.html" => "page", "public/#{name}" => "new", "public/a/index.html" => "a"})
+        dest = File.join(proj, "one", "two")
+        FileUtils.mkdir_p(dest)
+        before = confine_snapshot(sandbox, skip: proj)
+        config = Hwaro::Models::Config.new
+        target = Hwaro::Models::DeploymentTarget.new
+        target.name = "local"
+        target.url = "file://#{dest}"
+        config.deployment.targets << target
+        deploy = -> do
+          Dir.cd(proj) do
+            options = Hwaro::Config::Options::DeployOptions.new(source_dir: "public", targets: ["local"], force: true)
+            with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+          end
+        end
+        deploy.call
+        Dir.children(dest).sort!.should eq([name, "a", "index.html"])
+        File.write(File.join(dest, "..\\..\\config.toml"), "stale")
+        File.write(File.join(proj, "config.toml"), BASIC_CONFIG)
+        deploy.call
+        Dir.children(dest).sort!.should eq([name, "a", "index.html"])
+        File.read(File.join(proj, "config.toml")).should eq(BASIC_CONFIG)
+        Dir.children(File.join(proj, "one")).should eq(["two"])
+        confine_snapshot(sandbox, skip: proj).should eq(before)
+      end
+    end
+
+    it "neither reads nor writes hwaro's own state through a link" do
+      posix_only!("symlinks")
+      confine_sandbox do |sandbox, proj|
+        outside = File.join(sandbox, "outside", "victim.html")
+        kept = File.read(outside)
+        Dir.mkdir_p(File.join(proj, ".hwaro"))
+        {"outputs", "serve.lock", ".gitignore", "missing"}.each do |name|
+          File.symlink(outside, File.join(proj, ".hwaro", name))
+        end
+        state = Hwaro::Utils::HwaroDir
+        state.state_file?(File.join(proj, ".hwaro", "outputs")).should be_false
+        Hwaro::Utils::OutputOwnership.record(File.join(proj, "public"), proj)
+        Hwaro::Utils::OutputOwnership.recorded?(File.join(proj, "public"), proj).should be_true
+        state.append_line(File.join(proj, ".hwaro", "serve.lock"), "x")
+        File.delete(File.join(proj, ".hwaro", ".gitignore"))
+        File.symlink(File.join(sandbox, "outside", "new.txt"), File.join(proj, ".hwaro", ".gitignore"))
+        state.ensure_self_ignore(File.join(proj, ".hwaro"))
+        File.exists?(File.join(sandbox, "outside", "new.txt")).should be_false
+        File.read(outside).should eq(kept)
+      end
+    end
+
     it "exports and imports no link to a protected file" do
       posix_only!("symlinks")
       confine_sandbox do |sandbox, proj|

@@ -492,7 +492,7 @@ module Hwaro
         Hwaro::Utils::FileSafe.mkdir_p(File.dirname(lock_path))
         # "a", not "w": truncating a file another process holds locked fails
         # on Windows before the lock is even tried.
-        file = File.open(lock_path, "a")
+        file = Hwaro::Utils::HwaroDir.open_append(lock_path)
         begin
           file.flock_exclusive(blocking: false)
         rescue ex : IO::Error

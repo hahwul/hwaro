@@ -790,7 +790,7 @@ module Hwaro
         end
 
         private def read_index : Hash(String, IndexEntry)
-          return {} of String => IndexEntry unless File.file?(index_path)
+          return {} of String => IndexEntry unless Utils::HwaroDir.state_file?(index_path)
           # `Time.unix` raises past year 9999; a hand-edited or corrupt
           # `fetched_at` is just a stale entry, not a render failure.
           Hash(String, IndexEntry).from_json(File.read(index_path))
@@ -801,7 +801,7 @@ module Hwaro
 
         private def read_blob(file : String) : String?
           path = File.join(@cache_dir, File.basename(file))
-          File.file?(path) ? File.read(path) : nil
+          Utils::HwaroDir.state_file?(path) ? File.read(path) : nil
         rescue IO::Error
           nil
         end

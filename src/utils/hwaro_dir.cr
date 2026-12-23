@@ -43,10 +43,35 @@ module Hwaro
         return unless File.basename(dir) == DIR
         return unless Dir.exists?(dir)
         path = File.join(dir, ".gitignore")
-        return if File.exists?(path)
+        return if File.info?(path, follow_symlinks: false)
         File.write(path, GITIGNORE_CONTENT)
       rescue IO::Error
         nil
+      end
+
+      # hwaro never makes one of its own state files a link. A `.hwaro/` that
+      # came with a checkout or a restored CI cache can hold one, and reading
+      # it published a file from outside the project, appending to it wrote
+      # there. A link reads as missing and is replaced on the next write.
+      def state_file?(path : String) : Bool
+        File.info?(path, follow_symlinks: false).try(&.file?) || false
+      rescue IO::Error
+        false
+      end
+
+      # Open the state file at `path` for appending, never through a link.
+      def open_append(path : String) : File
+        File.delete(path) if File.info?(path, follow_symlinks: false).try(&.symlink?)
+        File.open(path, "a")
+      end
+
+      def append_line(path : String, line : String) : Nil
+        file = open_append(path)
+        begin
+          file.puts line
+        ensure
+          file.close
+        end
       end
     end
   end

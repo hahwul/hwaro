@@ -182,17 +182,11 @@ module Hwaro
           !Hwaro::Utils::PathUtils.publishable_project_path?(real, source_root_real)
       end
 
+      # The result names the file at the destination, so `\` becomes `/` only
+      # where it is a separator. On POSIX `..\..\x` is one file name, and
+      # folding it wrote and deleted outside the destination.
       private def relative_to(path : String, root : String) : String
-        normalized_root = root.gsub('\\', '/')
-        normalized_root += "/" unless normalized_root.ends_with?("/")
-        normalized_path = path.gsub('\\', '/')
-        rel =
-          if normalized_path.starts_with?(normalized_root)
-            normalized_path[normalized_root.size, normalized_path.size - normalized_root.size]
-          else
-            normalized_path
-          end
-        rel.starts_with?("/") ? rel.lchop('/') : rel
+        (Hwaro::Utils::PathUtils.relative_path(path, root) || path).lstrip('/')
       end
 
       # True when `b` is `a` or lies under it. Both are absolute, resolved

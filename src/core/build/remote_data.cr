@@ -314,7 +314,7 @@ module Hwaro
         # the query string, and the cache must not persist it.
         private def read_meta(cache_dir : String, key : String) : {url_digest: String, fetched_at: Time, format: String?}?
           path = meta_path(cache_dir, key)
-          return unless File.file?(path)
+          return unless Utils::HwaroDir.state_file?(path)
           # A root that is not an object makes `JSON::Any#[]?` raise.
           json = JSON.parse(File.read(path)).as_h? || return
           url_digest = json["url_digest"]?.try(&.as_s?)
@@ -328,7 +328,7 @@ module Hwaro
 
         private def read_body(cache_dir : String, key : String) : String?
           path = body_path(cache_dir, key)
-          return unless File.file?(path)
+          return unless Utils::HwaroDir.state_file?(path)
           # A cache written before CACHE_PERMISSIONS was world-readable.
           File.chmod(path, CACHE_PERMISSIONS) if File.info(path).permissions != CACHE_PERMISSIONS
           File.read(path)

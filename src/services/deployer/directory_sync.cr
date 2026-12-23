@@ -526,12 +526,7 @@ module Hwaro
       end
 
       private def strip_index_html(rel : String) : String
-        normalized = rel.gsub('\\', '/')
-        return normalized if normalized == "index.html"
-        if normalized.ends_with?("/index.html")
-          return normalized.rchop("/index.html")
-        end
-        normalized
+        rel.rchop("/index.html")
       end
 
       private def log_plan(to_copy : Array({String, String}), to_delete : Array(String), to_gzip : Array(String))
