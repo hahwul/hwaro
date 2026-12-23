@@ -49,12 +49,18 @@ module Hwaro
           def initialize(@headers, @alignments, @rows)
           end
 
+          # Cells GFM adds to rows shorter than the header.
+          def missing_cells : Int64
+            @rows.sum(0_i64) { |row| {@headers.size - row.size, 0}.max.to_i64 }
+          end
+
           # Convert table to HTML. `math: true` keeps `$…$` spans in cells
           # untransformed for the later math pass (see InlineMarkdown.render).
           # With a `hooks` context whose table hook is configured, the stock
           # markup (plus its thead/tbody sections) is handed to
-          # `hooks.render_table` instead of returned directly.
-          def to_html(math : Bool = false, flags : InlineMarkdown::Flags? = nil, hooks : RenderHooks::HookRenderContext? = nil) : String
+          # `hooks.render_table` instead of returned directly. `fill: false`
+          # leaves short rows short (see MAX_FILLED_CELLS).
+          def to_html(math : Bool = false, flags : InlineMarkdown::Flags? = nil, hooks : RenderHooks::HookRenderContext? = nil, fill : Bool = true) : String
             effective = flags || InlineMarkdown::Flags.new(math: math)
 
             header_html = String.build do |str|
@@ -80,7 +86,7 @@ module Hwaro
                                 str << "<td#{align_attr}>#{render_inline_markdown(cell.strip, effective)}</td>\n"
                               end
                               # Fill missing cells if row has fewer columns than headers
-                              if row.size < @headers.size
+                              if fill && row.size < @headers.size
                                 (@headers.size - row.size).times do |j|
                                   alignment = @alignments[row.size + j]? || Alignment::Left
                                   align_attr = alignment_attr(alignment)
@@ -119,6 +125,12 @@ module Hwaro
           end
         end
 
+        # Filling every short row costs header cells times rows: 60 KB of
+        # Markdown made 50 million cells and took gigabytes. Tables past this
+        # many added cells in one text keep their short rows, which a browser
+        # shows the same way. cmark-gfm has such a limit for the same reason.
+        MAX_FILLED_CELLS = 200_000_i64
+
         # Process markdown content and convert tables to HTML
         # Tables are converted to HTML placeholders, then markd processes the rest,
         # and placeholders are replaced with actual HTML tables.
@@ -144,6 +156,7 @@ module Hwaro
           # isn't converted to a real <table> — including ``` examples nested
           # in ```` fences and indented-code lines where ``` is literal text.
           tracker = FenceTracker.new
+          fillable = MAX_FILLED_CELLS
 
           while i < lines.size
             if tracker.fence_line?(lines[i])
@@ -173,7 +186,8 @@ module Hwaro
                 end
                 table, consumed = parse_table(quoted, 0)
                 if table
-                  MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks), trusted).each_line(chomp: true) do |html_line|
+                  fillable -= table.missing_cells
+                  MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted).each_line(chomp: true) do |html_line|
                     result << "#{quote}#{html_line}"
                   end
                   # A `<table>` starts a type-6 HTML block that runs until a
@@ -192,7 +206,8 @@ module Hwaro
               # Try to parse the table
               table, consumed = parse_table(lines, i)
               if table
-                html = MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks), trusted)
+                fillable -= table.missing_cells
+                html = MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted)
                 # A table inside a list item is indented by the item's content
                 # column. The HTML block must carry the same indent, or it
                 # ends the item (and the list), orphaning what follows. (A

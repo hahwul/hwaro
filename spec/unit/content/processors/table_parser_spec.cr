@@ -1,6 +1,15 @@
 require "../../../spec_helper"
 
 describe Hwaro::Content::Processors::TableParser do
+  # 60 KB of this made 50 million cells.
+  it "leaves short rows short when filling them would multiply the page" do
+    wide = "|a" * 3000 + "|\n" + "|-" * 3000 + "|\n" + "|b|\n" * 3000
+    html = Hwaro::Content::Processors::TableParser.process("|a|b|\n|-|-|\n|c|\n\n#{wide}")
+    html.should contain("<tr>\n<td>c</td>\n<td></td>\n</tr>")
+    html.scan("<td>b</td>").size.should eq(3000)
+    html.bytesize.should be < 500_000
+  end
+
   describe ".has_table?" do
     it "returns false for pipe-only header without separator row" do
       Hwaro::Content::Processors::TableParser.has_table?("| a | b |").should be_false
