@@ -422,20 +422,44 @@ describe Hwaro::Core::Build::Privacy do
     end
   end
 
-  it "keeps integrity that matches the downloaded bytes and drops one that does not" do
+  it "keeps integrity that matches the downloaded bytes, and the external tag when they do not match" do
     with_cdn do |cdn, _hits, _server|
       with_privacy(privacy_config) do |privacy, _dir|
         good = Hwaro::Utils::DigestUtils.sri(JS)
         result = rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{good}" crossorigin="anonymous"></script>))
         result.should contain(%(integrity="#{good}" crossorigin="anonymous"))
 
-        log = with_captured_log do
-          result = rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA" crossorigin="anonymous"></script>))
-        end
-        result.should_not contain("integrity")
-        result.should_not contain("crossorigin")
-        log.should contain("does not match")
+        tag = %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA" crossorigin="anonymous"></script>)
+        log = with_captured_log { result = rewrite(privacy, tag) }
+        result.should eq(tag)
+        log.should contain("do not match")
         log.should contain("#{cdn}/js/app.js")
+      end
+    end
+  end
+
+  it "publishes nothing of a download that breaks its integrity, and renders the page again next time" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config, sri: true) do |privacy, dir|
+        tag = %(<link rel="stylesheet" href="#{cdn}/css/inner.css" integrity="sha384-AAAA">)
+        with_captured_log do
+          html, files, incomplete = privacy.rewrite_html(tag)
+          html.should eq(tag)
+          files.should be_empty
+          incomplete.should be_true
+        end
+        Dir.glob(File.join(dir, "public", "**", "*.css")).should be_empty
+      end
+    end
+  end
+
+  it "fails the build on it with on_error = \"fail\"" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config(%(on_error = "fail"))) do |privacy, _dir|
+        error = expect_raises(Hwaro::HwaroError, /do not match the tag's integrity/) do
+          rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA"></script>))
+        end
+        error.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
       end
     end
   end
@@ -446,26 +470,25 @@ describe Hwaro::Core::Build::Privacy do
       with_privacy(privacy_config) do |privacy, _dir|
         weak = "sha256-#{Base64.strict_encode(OpenSSL::Digest.new("SHA256").update(JS).final)}"
         log = with_captured_log do
-          rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{weak} sha512-AAAA"></script>)).should_not contain("integrity")
+          rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{weak} sha512-AAAA"></script>)).should contain(cdn)
         end
-        log.should contain("does not match")
+        log.should contain("do not match")
       end
     end
   end
 
-  it "drops the integrity of a stylesheet it rewrote, warning only when the download did not match it" do
+  it "drops the integrity of a stylesheet it rewrote, which describes the file before that" do
     source = %(.i { background: url("/img/copy.png?v=2#hash"); }\n)
-    {Hwaro::Utils::DigestUtils.sri(source) => false, "sha384-AAAA" => true}.each do |integrity, warned|
-      with_cdn do |cdn, _hits, _server|
-        with_privacy(privacy_config) do |privacy, _dir|
-          result = ""
-          log = with_captured_log do
-            result = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/inner.css" integrity="#{integrity}" crossorigin="anonymous" />))
-          end
-          result.should_not contain("integrity")
-          result.should_not contain("crossorigin")
-          log.includes?("does not match").should eq(warned)
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, _dir|
+        result = ""
+        log = with_captured_log do
+          result = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/inner.css" integrity="#{Hwaro::Utils::DigestUtils.sri(source)}" crossorigin="anonymous" />))
         end
+        result.should_not contain("integrity")
+        result.should_not contain("crossorigin")
+        result.should_not contain(cdn)
+        log.should_not contain("do not match")
       end
     end
   end
@@ -595,7 +618,7 @@ describe Hwaro::Core::Build::Privacy do
         url_safe = Hwaro::Utils::DigestUtils.sri(JS).sub(/(?<=\d-).*/, &.tr("+/", "-_"))
         {"", "md5-AAAA", url_safe}.each do |integrity|
           log = with_captured_log { rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{integrity}"></script>)) }
-          log.should_not contain("does not match")
+          log.should_not contain("do not match")
         end
       end
     end
@@ -612,12 +635,12 @@ describe Hwaro::Core::Build::Privacy do
   it "stamps Hwaro's own integrity with [assets] sri" do
     with_cdn do |cdn, _hits, _server|
       with_privacy(privacy_config, sri: true) do |privacy, _dir|
-        result = ""
-        log = with_captured_log { result = rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA"></script>)) }
-        result.should contain(%(integrity="#{Hwaro::Utils::DigestUtils.sri(JS)}" crossorigin="anonymous"))
-        result.should_not contain("sha384-AAAA")
-        # The author's hash named another file; that must not pass silently.
-        log.should contain("does not match")
+        good = "sha256-#{Base64.strict_encode(OpenSSL::Digest.new("SHA256").update(JS).final)}"
+        {"", %( integrity="#{good}")}.each do |integrity|
+          result = rewrite(privacy, %(<script src="#{cdn}/js/app.js"#{integrity}></script>))
+          result.should contain(%(integrity="#{Hwaro::Utils::DigestUtils.sri(JS)}" crossorigin="anonymous"))
+          result.should_not contain(good)
+        end
       end
     end
   end
@@ -722,7 +745,7 @@ describe Hwaro::Core::Build::Privacy do
         hits["/js/app.js"].should eq(1)
       end
       with_privacy(privacy_config, sri: true) do |privacy, _dir|
-        rewritten = rewrite(privacy, "<script src=#{cdn}/js/app.js integrity=sha384-abc= crossorigin=anonymous></script>")
+        rewritten = rewrite(privacy, "<script src=#{cdn}/js/app.js integrity=#{Hwaro::Utils::DigestUtils.sri(JS)} crossorigin=anonymous></script>")
         rewritten.should match(/\A<script src="[^"]+" integrity="sha\d+-[^"]+" crossorigin="anonymous"><\/script>\z/)
       end
     end
@@ -885,7 +908,7 @@ describe Hwaro::Core::Build::Privacy do
   it "reads on after an escape in a CSS string, and writes escapes back" do
     with_cdn do |cdn, hits, _offline|
       with_privacy(privacy_config) do |privacy, dir|
-        result = rewrite(privacy, %(<link rel=stylesheet integrity="sha256-x"media=all href="#{cdn.sub("//", "&#47;&#47;")}/css/icons.css">))
+        result = rewrite(privacy, %(<link rel=stylesheet integrity="md5-x"media=all href="#{cdn.sub("//", "&#47;&#47;")}/css/icons.css">))
         result.should match(/\A<link rel=stylesheet media=all href="[^"]+">\z/)
         css = read_published(dir, result.match!(/href="([^"]+)"/)[1])
         local = /[0-9a-f]{12}/

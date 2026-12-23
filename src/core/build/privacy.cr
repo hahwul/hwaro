@@ -333,7 +333,8 @@ module Hwaro
         @warned = Set(String).new
         # Hosts something was downloaded from: their preconnect hints go.
         @localized_hosts = Set(String).new
-        # URLs whose download failed this build (not refused): see `Pass`.
+        # URLs whose download failed this build (not refused), or brought
+        # other bytes than the tag's `integrity` promises: see `Pass`.
         @network_failed = Set(String).new
         @index : Hash(String, IndexEntry)
         # One lock around the memo, the fetch and the index, so concurrent
@@ -388,11 +389,13 @@ module Hwaro
         # Localize one absolute (or protocol-relative) URL if the filters
         # allow it. Nil = keep the external URL (filtered out, refused, or a
         # failed fetch under `warn-and-keep`).
-        def localize(url : String, kind : Kind = Kind::Preload, pass : Pass? = nil) : Localized?
+        # `integrity` is the author's promise about the file: a download that
+        # breaks it is not published.
+        def localize(url : String, kind : Kind = Kind::Preload, pass : Pass? = nil, integrity : String? = nil) : Localized?
           absolute = absolute_url(url)
           return unless absolute && included?(absolute)
           return if SELF_LOCATING.any? { |prefix| absolute.starts_with?(prefix) }
-          localized = localize_absolute(absolute, kind, 0, [] of String)
+          localized = localize_absolute(absolute, kind, 0, [] of String, integrity)
           pass.incomplete = true if pass && localized.nil? && network_failed?(absolute)
           localized
         end
@@ -435,6 +438,7 @@ module Hwaro
             return unless link_kind
           end
 
+          integrity = parsed["integrity"]? if tag.in?("link", "script")
           localized = [] of Localized
           changed = attrs.gsub(ATTR_RE) do |full, m|
             name = m[2].downcase
@@ -442,7 +446,7 @@ module Hwaro
             next full unless raw && targets.includes?(name)
             kind = link_kind || attr_kind(tag, name)
             value = HTML.unescape(raw)
-            new_value = name == "srcset" ? rewrite_srcset(value, kind, localized, pass) : localize_one(value, kind, localized, pass)
+            new_value = name == "srcset" ? rewrite_srcset(value, kind, localized, pass) : localize_one(value, kind, localized, pass, integrity)
             next full unless new_value
             space = m[1].ends_with?('/') ? m[1] : "#{m[1].rchop} "
             %(#{space}#{m[2]}="#{HTML.escape(new_value)}")
@@ -452,18 +456,12 @@ module Hwaro
           return changed unless tag.in?("link", "script")
 
           local = localized.first
-          sri_root = @sri_root
-          integrity = parsed["integrity"]?
-          if integrity && tampered?(integrity, local)
-            source = RemoteFetch.sanitized_url(local.source)
-            outcome = sri_root ? "replacing it with Hwaro's own ([assets] sri)" : "dropping integrity and crossorigin (enable [assets] sri to have Hwaro compute its own)"
-            warn_once("integrity:#{local.source}", "[privacy] #{source}: the integrity attribute does not match the downloaded bytes — #{outcome}. Check that the file is the one you expect.")
-          end
-          if sri_root
+          if sri_root = @sri_root
             # Hwaro's own value over the bytes it serves.
             relative = "/#{@privacy.output_dir}/#{File.basename(local.path)}"
             changed = append_attrs(without_integrity(changed), Models.integrity_attr(sri_root, relative))
-          elsif integrity && !integrity_matches?(integrity, local.path)
+          elsif integrity && (local.rewritten || integrity_tokens(integrity).empty?)
+            # The hash describes the stylesheet before its references changed.
             changed = without_integrity(changed)
           end
           changed
@@ -514,8 +512,8 @@ module Hwaro
           parsed
         end
 
-        private def localize_one(value : String, kind : Kind, localized : Array(Localized), pass : Pass) : String?
-          return unless l = localize(value.strip, kind, pass)
+        private def localize_one(value : String, kind : Kind, localized : Array(Localized), pass : Pass, integrity : String? = nil) : String?
+          return unless l = localize(value.strip, kind, pass, integrity)
           localized << l
           l.url
         end
@@ -536,17 +534,22 @@ module Hwaro
           changed ? result : nil
         end
 
-        private def localize_absolute(url : String, kind : Kind, depth : Int32, chain : Array(String)) : Localized?
-          key = "#{kind}\t#{url}"
+        private def localize_absolute(url : String, kind : Kind, depth : Int32, chain : Array(String), integrity : String? = nil) : Localized?
+          key = "#{kind}\t#{url}\t#{integrity}"
           @mutex.synchronize do
             return @memo[key] if @memo.has_key?(key)
-            @memo[key] = localize_uncached(url, kind, depth, chain)
+            @memo[key] = localize_uncached(url, kind, depth, chain, integrity)
           end
         end
 
-        private def localize_uncached(url : String, kind : Kind, depth : Int32, chain : Array(String)) : Localized?
+        private def localize_uncached(url : String, kind : Kind, depth : Int32, chain : Array(String), integrity : String?) : Localized?
           return unless fetched = obtain(url)
+          # A copy from an earlier build may only predate the hash.
+          if breaks_promise?(integrity, fetched[0]) && @index[url]?.try { |entry| entry.fetched_at < @now.to_unix }
+            return unless fetched = obtain(url, refresh: true)
+          end
           body, content_type, final_url = fetched
+          return reject_tampered(url) if breaks_promise?(integrity, body)
           unless ext = extension_for(kind, url, content_type)
             warn_once("type:#{url}", "[privacy] #{RemoteFetch.sanitized_url(url)}: #{media_type(content_type) || "an unknown type"} is not a file type Hwaro publishes for this reference — keeping the external URL.")
             return
@@ -575,6 +578,23 @@ module Hwaro
           end
           host_of(url).try { |h| @localized_hosts << h }
           Localized.new(public_url(name), path, [path] + pass.files, url, pass.incomplete, body != downloaded)
+        end
+
+        # The browser refuses this file under the tag's own `integrity`, and it
+        # may be an attacker's: like a failed download, it stays external and
+        # the next build tries again.
+        private def reject_tampered(url : String) : Nil
+          shown = RemoteFetch.sanitized_url(url)
+          if @privacy.on_error == "fail"
+            raise Hwaro::HwaroError.new(
+              code: Hwaro::Errors::HWARO_E_NETWORK,
+              message: "[privacy] #{shown}: the downloaded bytes do not match the tag's integrity attribute",
+              hint: "Check that the file is the one you expect and correct the hash, or set [privacy] on_error = \"warn-and-keep\" to leave the URL external.",
+            )
+          end
+          warn_once("integrity:#{url}", "[privacy] #{shown}: the downloaded bytes do not match the tag's integrity attribute — keeping the external URL. Check that the file is the one you expect.")
+          @network_failed << url
+          nil
         end
 
         # The extension to publish under: the Content-Type's, else the URL
@@ -662,7 +682,8 @@ module Hwaro
         # The body, Content-Type and final URL for `url`: a fresh cache entry,
         # else the network, else (with a warning) a stale entry. Nil when
         # nothing is available under `warn-and-keep`; raises under `fail`.
-        private def obtain(url : String) : {String, String?, String}?
+        # `refresh` asks the network even when the cache entry is fresh.
+        private def obtain(url : String, refresh : Bool = false) : {String, String?, String}?
           entry = @index[url]?
           cached = entry.try { |e| read_blob(e.file) }
           # A literal address `vet_hop` would refuse must not come back from
@@ -671,7 +692,7 @@ module Hwaro
           if entry && cached
             refused = refused_literal_url?(url) || refused_literal_url?(entry.final_url)
           end
-          if entry && cached && !refused && Time.unix(entry.fetched_at) <= @now && @now - Time.unix(entry.fetched_at) < @privacy.cache_ttl
+          if entry && cached && !refused && !refresh && Time.unix(entry.fetched_at) <= @now && @now - Time.unix(entry.fetched_at) < @privacy.cache_ttl
             return {cached, entry.content_type, entry.final_url}
           end
 
@@ -768,29 +789,20 @@ module Hwaro
           "#{@base_path}/#{@privacy.output_dir}/#{name}"
         end
 
-        # True when the author's hash names other bytes than the ones
-        # downloaded: the file is not the one the author vetted. A stylesheet
-        # whose references were rewritten is compared as it arrived (the
-        # download cache still holds that; without it nothing is claimed).
-        private def tampered?(integrity : String, local : Localized) : Bool
-          return false if integrity_tokens(integrity).empty? # nothing was promised
-          return !integrity_matches?(integrity, local.path) unless local.rewritten
-          entry = @mutex.synchronize { @index[local.source]? }
-          return false unless entry
-          downloaded = File.join(@cache_dir, File.basename(entry.file))
-          File.file?(downloaded) && !integrity_matches?(integrity, downloaded)
-        end
-
         # `integrity` holds space-separated `<alg>-<base64>` tokens. Like a
         # browser, only the tokens of the strongest algorithm count, and any
         # one of those matching keeps the attribute valid.
-        private def integrity_matches?(integrity : String, path : String) : Bool
+        private def integrity_matches?(integrity : String, bytes : String) : Bool
           tokens = integrity_tokens(integrity)
           return false unless strongest = tokens.max_of?(&.first)
-          actual = Base64.strict_encode(OpenSSL::Digest.new(strongest.upcase).file(path).final)
+          actual = Base64.strict_encode(OpenSSL::Digest.new(strongest.upcase).update(bytes).final)
           tokens.any? { |alg, expected| alg == strongest && expected == actual }
-        rescue File::Error | IO::Error
-          false
+        end
+
+        # True when the author's hash names other bytes than these.
+        private def breaks_promise?(integrity : String?, bytes : String) : Bool
+          return false if integrity.nil? || integrity_tokens(integrity).empty? # nothing was promised
+          !integrity_matches?(integrity, bytes)
         end
 
         # `{algorithm, base64 digest}` of each token a browser would check. It

@@ -170,10 +170,12 @@ URL마다 파일, 가져온 시각, Content-Type, SHA-256이 기록됩니다. �
 
 ## 다른 기능과의 관계
 
-- **하위 리소스 무결성.** 다시 쓴 `<link>`나 `<script>`의 `integrity` 값이
-  Hwaro가 제공하는 바이트와 일치하면 그대로 둡니다. 일치하지 않으면
-  `integrity`와 `crossorigin`을 지웁니다. 해시가 내려받은 파일과 다르면
-  URL마다 한 번 경고하니, 의도한 파일이 맞는지 확인하세요.
+- **하위 리소스 무결성.** `<link>`나 `<script>`의 `integrity` 값을 내려받은
+  파일과 비교합니다. 일치하지 않는 파일은 다운로드 실패로 보고 `on_error`를
+  따릅니다. 경고와 함께 외부 태그를 그대로 두거나 빌드를 멈춥니다. 의도한
+  파일이 맞는지 확인하세요. 일치하면 `integrity`를 유지하지만, Hwaro가 참조를
+  다시 쓴 스타일시트에서는 해시가 원본을 가리키므로 `integrity`와
+  `crossorigin`을 지웁니다.
   [`[assets] sri = true`](/ko/features/asset-pipeline/#sri)이면 로컬로 옮긴
   스타일시트와 스크립트마다 Hwaro가 직접 `integrity`를 붙입니다.
 - **PWA.** `[pwa] precache_urls`의 외부 URL은 로컬 사본으로 바뀝니다.
