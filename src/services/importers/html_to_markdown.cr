@@ -447,6 +447,7 @@ module Hwaro
           missing = Set(String).new
           ends = {} of String => {Int32, Int32}
           next_pre = -1
+          next_pre_end = nil.as(Int32?)
           String.build(html.bytesize) do |io|
             pos = 0
             gt = -1.as(Int32?)
@@ -486,11 +487,16 @@ module Hwaro
                 close = end_tag(lower, name, pos) if close.nil? || close[0] < pos
                 if close
                   ends[name] = close
-                  if name == "pre"
-                    # One that opens before that end is another block, so this
-                    # one was never closed.
-                    next_pre = lower.byte_index("<pre", pos) || Int32::MAX if next_pre < pos
-                    if next_pre < close[0]
+                  # A `<pre>` that opens before that end is another block, so
+                  # this element was never closed, unless it is a `<code>`
+                  # around that block.
+                  if next_pre < pos
+                    next_pre = start_tag(lower, "pre", pos) || Int32::MAX
+                    next_pre_end = nil
+                  end
+                  if next_pre < close[0]
+                    next_pre_end ||= end_tag(lower, "pre", next_pre).try(&.[0]) || Int32::MAX if name == "code"
+                    if name == "pre" || next_pre_end.try(&.> close[0])
                       io << tag
                       next
                     end
@@ -503,6 +509,14 @@ module Hwaro
               end
               io << tag
             end
+          end
+        end
+
+        # Where the next `<name …>` starts.
+        private def self.start_tag(lower : String, name : String, pos : Int32) : Int32?
+          while start = lower.byte_index("<#{name}", pos)
+            pos = start + 1 + name.bytesize
+            return start if lower.byte_at?(pos).nil? || lower.byte_at(pos).unsafe_chr.in?(' ', '\t', '\n', '\r', '/', '>')
           end
         end
 

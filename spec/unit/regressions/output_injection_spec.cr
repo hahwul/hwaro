@@ -177,6 +177,8 @@ describe "text imported from WordPress HTML" do
       "&#12;<table><tr><td><pre>1</pre></td></tr><tr><td>&#10;<pre>#{sample}</pre></td></tr></table>",
     }.each { |html| live_images(convert.call(html)).should eq(0), "#{html}\n=>\n#{convert.call(html)}" }
     convert.call("<pre>```<pre><code>{{ boom() }}</code></pre>").should eq("\\`\\`\\`\n```\n{{ boom() }}\n```")
+    convert.call("<pre>List<PreparedStatement> l;</pre>").should eq("```\nList<PreparedStatement> l;\n```")
+    convert.call("<p>Use <code>foo to list.</p>\n<pre><code>ls\ncd /</code></pre>\n<p>end</p>").should contain("```\nls\ncd /\n```\n\nend")
     convert.call("<p>C:\\\nx</p><p>---\ny</p>").should eq("C:\\\\\nx\n\n\\---\ny")
     convert.call(%(<p><a href="/x">if a &lt; b</a> and <a href="/y">List&lt;String&gt;</a></p>)).should eq("[if a < b](/x) and [List&lt;String>](/y)")
     convert.call("<ol><li>a</li><li>b</li></ol>").should eq("1. a\n2. b")
