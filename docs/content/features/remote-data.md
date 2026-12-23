@@ -78,6 +78,11 @@ Each source allows 10 seconds to connect, 30 seconds per read, and 120 seconds
 overall across redirects and the full response body. Timeout failures follow
 the selected `on_error` policy.
 
+A redirect from `https` to `http` is refused, and so is one from a public
+source to a loopback, private, or link-local address. A source whose own host
+is on your internal network may redirect within that network. Refusals follow
+`on_error` too.
+
 ## Boundaries and Collisions
 
 Remote sources are intentionally config-only: `load_data()` and shortcodes

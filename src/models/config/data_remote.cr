@@ -161,7 +161,8 @@ module Hwaro
         scheme = uri.scheme.try(&.downcase)
         host = uri.host
         return if {"http", "https"}.includes?(scheme) && host && !host.empty?
-        raise remote_config_error("#{where}: url must be absolute http:// or https:// (got #{url.inspect}).")
+        # The value stays out: an interpolated `${VAR}` can put a credential in it.
+        raise remote_config_error("#{where}: url must be absolute http:// or https://#{scheme ? " (got scheme #{scheme.inspect})" : ""}.")
       end
 
       # "90s" / "30m" / "1h" / "7d", or combinations ("1h30m"). Returns nil
