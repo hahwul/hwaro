@@ -244,7 +244,8 @@ module Hwaro
             if depth == @fence_bq_depth && !(column && column < @fence_base) && !quote_left_of_item?(line, depth)
               if !indented_beyond?(line, content, depth, @fence_base) && closes_fence?(content.lstrip)
                 @in_fence = false
-                @prev_atx_heading = true # nor does a fence leave a paragraph open
+                # Nor does a fence leave a paragraph open. In raw HTML it was none.
+                @prev_atx_heading = @html_block.zero?
               end
               @prev_blank = false
               return true
@@ -266,7 +267,8 @@ module Hwaro
           #
           # Inside a generic HTML block every line is raw HTML — a `>` there
           # is text — so none of that applies.
-          in_html_block = @track_html_blocks && inside_html_block?(content, depth, blank)
+          in_html = inside_html_block?(content, depth, blank)
+          in_html_block = @track_html_blocks && in_html
           close_items_left_of_quote_markers(line, depth) unless depth.zero? || in_html_block
           quote_opened = !in_html_block && depth > @open_quote_depth
           if (blank || !paragraph_open) && !in_html_block
@@ -350,17 +352,21 @@ module Hwaro
           if depth.zero? && (holder = list_item_at(depth, column))
             @line_container_column, @line_container_item = holder[1], holder[2]
           end
-          marker_item = blank || in_html_block || (in_paragraph && !interrupting_item?(content, text_start)) ? nil : track_list_item(content, depth, column, text_start, prefix)
-          @list_item_line = !marker_item.nil?
-          @open_quote_depth = depth if marker_item && depth < @open_quote_depth
-          if marker_item && @item_is_code
+          marker_item = blank || in_html_block ? nil : track_list_item(content, depth, column, text_start, prefix)
+          # `in_paragraph` also holds after lines that are no paragraph to Markd
+          # (a thematic break, a comment, a lone template call), so an item it
+          # seems to forbid is tracked all the same, but protects no code.
+          @list_item_line = !marker_item.nil? && (!in_paragraph || interrupting_item?(content, text_start))
+          @open_quote_depth = depth if @list_item_line && depth < @open_quote_depth
+          item_text = @item_text if @list_item_line && !in_html
+          if marker_item && @list_item_line && !in_html && @item_is_code
             @in_indented_code = true
             @indented_code_column = marker_item + 4
             @indented_code_bq_depth = depth
             @prev_blank = false
             return true
           end
-          if marker_item && (start = @item_text) && content.byte_at?(start) === '>' && @list_items.size <= Hwaro::MarkdListFix::MAX_PER_LINE
+          if marker_item && (start = item_text) && content.byte_at?(start) === '>' && @list_items.size <= Hwaro::MarkdListFix::MAX_PER_LINE
             return quote_in_item?(line, content, depth, marker_item, start)
           end
           container_column = marker_item || list_content_column(depth, column)
@@ -368,8 +374,9 @@ module Hwaro
             holder = list_item_at(depth, column)
             @line_container_column, @line_container_item = holder ? {holder[1], holder[2]} : {0, nil}
           end
-          opened_html = !blank && !in_html_block && @track_html_blocks &&
-                        open_html_block(content, depth, column, container_column, paragraph_open && depth == @paragraph_depth && column >= @paragraph_column)
+          opened_html = !blank && !in_html &&
+                        open_html_block(content, depth, column, container_column, paragraph_open && depth == @paragraph_depth && column >= @paragraph_column) &&
+                        @track_html_blocks
 
           @html_block_line = in_html_block || opened_html
           stripped = content.lstrip
@@ -468,16 +475,18 @@ module Hwaro
           leading_columns(content, prefix, tab_consumed)[0]
         end
 
-        # The spaces before a blockquote marker at `pos` and the offset after
+        # The columns before a blockquote marker at `pos` and the offset after
         # it: at most 3, beyond the content column of the list item (of the
-        # quote `level`) that holds the marker.
+        # quote `level`) that holds the marker. Tabs count at the start of the
+        # line only, where their width is known.
         private def blockquote_marker(slice : Bytes, pos : Int32, level : Int32) : {Int32, Int32}?
-          start = pos
-          while pos < slice.size && slice[pos] === ' '
+          tabs = pos.zero?
+          spaces = 0
+          while pos < slice.size && (slice[pos] === ' ' || (tabs && slice[pos] === '\t'))
+            spaces += slice[pos] === ' ' ? 1 : 4 - spaces % 4
             pos += 1
           end
           return unless pos < slice.size && slice[pos] === '>'
-          spaces = pos - start
           return if spaces > 3 && spaces - list_content_column(level, spaces) > 3
           {spaces, pos + 1}
         end

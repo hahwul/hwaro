@@ -222,8 +222,9 @@ module Hwaro
                 # As in the quoted branch: a blank line ends the `<table>`
                 # HTML block, or the next line (a heading, a quote, text) is
                 # swallowed into it verbatim. The next list item ends it too,
-                # and a blank there would make a tight list loose.
-                if i < lines.size && !lines[i].blank? && !(indent && next_item?(lines[i], indent))
+                # and a blank there would make a tight list loose. Inside a
+                # `<div>` the author's own lines are HTML either way.
+                if i < lines.size && !lines[i].blank? && !(indent && (tracker.html_block_line? || ended_by_item?(lines, i, indent)))
                   result << ""
                 end
                 next
@@ -237,10 +238,23 @@ module Hwaro
           result.join("\n")
         end
 
-        # A list marker further left than a table indented by `indent`.
-        private def next_item?(line : String, indent : String) : Bool
-          marker = line.match(/\A([ \t]*+)(?:[-+*]|\d{1,9}[.)])(?=[ \t]|\z)/)
-          !marker.nil? && marker[1].size < indent.size
+        # Whether a list marker further left ends a table indented by `indent`,
+        # or a blank line does. Comments between, which is what a template call
+        # is at this point, are HTML after the table as they would be alone.
+        private def ended_by_item?(lines : Array(String), i : Int32, indent : String) : Bool
+          first = i
+          while i < lines.size && COMMENT_LINE_RE.matches?(lines[i])
+            i += 1
+          end
+          return i > first if i == lines.size || lines[i].blank?
+          marker = lines[i].match(/\A([ \t]*+)(?:[-+*]|\d{1,9}[.)])(?=[ \t]|\z)/)
+          !marker.nil? && columns(marker[1]) < columns(indent)
+        end
+
+        COMMENT_LINE_RE = /\A[ \t]*+(?:<!--(?:[^-]++|-(?!->))*+-->[ \t]*+)++\r?\z/
+
+        private def columns(indent : String) : Int32
+          indent.each_char.reduce(0) { |column, char| char == '\t' ? column + 4 - column % 4 : column + 1 }
         end
 
         # The blockquote marker of a single-level quote line: up to three

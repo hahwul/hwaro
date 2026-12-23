@@ -1037,7 +1037,15 @@ describe "raw inline HTML in table cells" do
     html, _ = Hwaro::Processor::Markdown.render(" | a |\n | - |\n | b |\n**t**\n")
     html.should contain("<p><strong>t</strong></p>")
     # The next item ends it: the list stays tight.
-    html, _ = Hwaro::Processor::Markdown.render("- x\n  | a |\n  | - |\n  | b |\n- y\n")
-    html.should contain("<li>y</li>")
+    {
+      "- x\n  | a |\n  | - |\n  | b |\n- y\n",
+      "- x\n  | a |\n  | - |\n  | b |\n  <!-- c -->\n- y\n",
+      "- x\n  - z\n\t| a |\n\t| - |\n\t| b |\n  - y\n",
+    }.each do |text|
+      html, _ = Hwaro::Processor::Markdown.render(text)
+      html.should contain("<li>y</li>")
+    end
+    html, _ = Hwaro::Processor::Markdown.render("<div>\n  | a |\n  | - |\n  | b |\n  <b>x</b> *t*\n</div>\n")
+    html.should contain("  <b>x</b> *t*\n</div>")
   end
 end

@@ -320,11 +320,23 @@ describe Hwaro::Content::Processors::FenceTracker do
       # These markers start no item.
       feed(["<!--", "-     x", "- > ```", "x"]).should eq [false, false, false, false]
       feed(["a", "10. > ```", "    > x"]).should eq [false, false, false]
+      # The same with tabs, whose width counts.
+      feed(["- > ```", "\t> x", "\t> ```", "y"]).should eq [true, true, true, false]
+    end
+
+    it "keeps the text of an item that follows no paragraph" do
+      {"{{ fig() }}", "<!-- c -->", "***", "Steps\n-----", "| a | b |\n|---|---|\n| 1 | 2 |"}.each do |before|
+        feed(before.lines + ["2. b", "", "    x", "    - c", "", "        y"]).none?.should be_true, before
+      end
     end
 
     it "knows code on a marker line and right after a fence" do
       feed(["-     x", "", "      y", "  z"]).should eq [true, true, true, false]
       feed(["```", "x", "```", "    y", "z"]).should eq [true, true, true, true, false]
+      # In raw HTML neither is, also for a walker that reads on in it.
+      tracker = Hwaro::Content::Processors::FenceTracker.new(raw_html_code: false)
+      ["<div>", "-     x", "- > ```", "```", "x", "```", "    y"].map { |line| tracker.fence_line?(line) }
+        .should eq [false, false, false, true, true, true, false]
     end
 
     it "opens no fence after a marker followed by indented code" do
