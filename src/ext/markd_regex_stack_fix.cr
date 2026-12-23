@@ -339,6 +339,10 @@ module Markd::Parser
                  when '('
                    @pos += 1
                    open_parens += 1
+                   # As in cmark. Every `[](` in a run of them opens one more
+                   # level for the links before it, each of which read on to
+                   # the next space.
+                   return if open_parens > 32
                  when ')'
                    break if open_parens < 1
 

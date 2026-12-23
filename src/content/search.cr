@@ -41,9 +41,11 @@ module Hwaro
       # An h2/h3 element of the rendered page, and the `id` attribute in its
       # attribute list (quote-aware: `title="a > b"` does not end the tag).
       # `split_by_heading` cuts the page body at these.
-      SPLIT_HEADING_RE = /<h([23])\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/h\1\s*>/im
-      HEADING_ID_ATTR  = /\sid\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i
-      HTML_COMMENT     = /<!--.*?-->/m
+      SPLIT_HEADING_RE       = /<h([23])\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/h\1\s*>/im
+      SPLIT_HEADING_OPEN_RE  = /<h([23])\b#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
+      SPLIT_HEADING_CLOSE_RE = /<\/h([23])\s*>/i
+      HEADING_ID_ATTR        = /\sid\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i
+      HTML_COMMENT           = /<!--.*?-->/m
 
       def self.manifest_path(output_dir : String) : String
         File.join(output_dir, SHARDS_DIR, MANIFEST_FILENAME)
@@ -628,7 +630,7 @@ module Hwaro
         # A heading inside an HTML comment has no anchor on the page.
         html = html.gsub(HTML_COMMENT, "") if Utils::ByteScan.includes?(html, "<!--")
         pending = nil
-        html.scan(SPLIT_HEADING_RE) do |match|
+        Utils::TextUtils.scan_headings(html, SPLIT_HEADING_RE, SPLIT_HEADING_OPEN_RE, SPLIT_HEADING_CLOSE_RE) do |match|
           if previous = pending
             if section = heading_section(html, previous, match.byte_begin)
               yield section

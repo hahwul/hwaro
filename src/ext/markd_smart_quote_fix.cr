@@ -39,10 +39,15 @@ module Markd::Parser
           '\'' => delimiter,
           '"'  => delimiter,
         } of Char => Delimiter?
+        # hwaro: upstream sets no floor when the last opener it looked at was
+        # ruled out by the rule of 3, so each later closer walked the whole
+        # stack again. This one holds for closers the rule treats alike.
+        same_kind_bottom = Hash({Char, Bool, Int32}, Delimiter?).new(delimiter)
 
         # move forward, looking for closers, and handling each
         while closer
           closer_char = closer.char
+          closer_kind = {closer_char, closer.can_open, closer.orig_delims % 3}
 
           unless closer.can_close
             closer = closer.next?
@@ -52,7 +57,11 @@ module Markd::Parser
           # found emphasis closer. now look back for first matching opener:
           opener = closer.previous?
           opener_found = false
-          while opener && opener != delimiter && opener != openers_bottom[closer_char]
+          # hwaro: a matched quote opener stays, so closers far from it would
+          # each walk back over everything in between. Past this many it only
+          # keeps its default (closing) shape.
+          steps = closer_char.in?('\'', '"') ? 1000 : Int32::MAX
+          while opener && (steps -= 1) > 0 && opener != delimiter && opener != openers_bottom[closer_char] && opener != same_kind_bottom[closer_kind]
             odd_match = (closer.can_open || opener.can_close) &&
                         closer.orig_delims % 3 != 0 &&
                         (opener.orig_delims + closer.orig_delims) % 3 == 0
@@ -132,8 +141,9 @@ module Markd::Parser
             nil # ameba:disable Lint/ElseNil -- verbatim upstream
           end
 
-          if !opener && !odd_match
-            openers_bottom[closer_char] = old_closer.previous?
+          unless opener
+            openers_bottom[closer_char] = old_closer.previous? unless odd_match
+            same_kind_bottom[closer_kind] = old_closer.previous?
             remove_delimiter(old_closer) if !old_closer.can_open
           end
         end
