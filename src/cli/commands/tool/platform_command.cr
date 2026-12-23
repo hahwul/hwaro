@@ -4,6 +4,7 @@ require "../../metadata"
 require "./file_generator"
 require "../../../utils/command_suggester"
 require "../../../utils/errors"
+require "../../../utils/source_root"
 require "../../../utils/logger"
 require "../../../utils/file_safe"
 require "../../../services/platform_config"
@@ -107,6 +108,7 @@ module Hwaro
                        Logger.warn "config.toml not found. Running outside a Hwaro project directory?"
                        Models::Config.new
                      end
+            Utils::SourceRoot.guard_project!
             generator = Services::PlatformConfig.new(config, plan_aliases: has_project_config)
             content = generator.generate(platform_name)
             filename = if op = output_path

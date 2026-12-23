@@ -10,6 +10,7 @@ require "uri"
 require "./content_lister"
 require "../models/config"
 require "../utils/logger"
+require "../utils/source_root"
 
 module Hwaro
   module Services
@@ -138,6 +139,9 @@ module Hwaro
       end
 
       def run : UnusedAssetsResult
+        # Before anything is listed as unused: `--delete` removes it.
+        Utils::SourceRoot.guard!(@content_dir)
+        Utils::SourceRoot.guard!(@static_dir)
         assets = collect_assets
         return UnusedAssetsResult.new if assets.empty?
 

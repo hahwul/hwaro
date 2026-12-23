@@ -11,6 +11,7 @@ require "../../../services/exporters/base"
 require "../../../services/exporters/hugo_exporter"
 require "../../../services/exporters/jekyll_exporter"
 require "../../../utils/errors"
+require "../../../utils/source_root"
 require "../../../utils/logger"
 
 module Hwaro
@@ -78,6 +79,7 @@ module Hwaro
             # place and still exiting 0. Validate before the receipt so the
             # failure is reported instead of a bogus "exported" header.
             Services::Exporters::Base.guard_output_dir!(options.output_dir, options.content_dir)
+            Utils::SourceRoot.guard!(options.content_dir)
 
             receipt = Logger::Receipt.new(NAME, options.target_type)
               .row("source", options.content_dir)

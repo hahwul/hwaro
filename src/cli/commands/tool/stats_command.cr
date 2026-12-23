@@ -11,6 +11,7 @@ require "../../metadata"
 require "../../../services/content_stats"
 require "../../../services/output_budget"
 require "../../../utils/errors"
+require "../../../utils/source_root"
 require "../../../utils/logger"
 require "../../../utils/text_utils"
 
@@ -111,6 +112,7 @@ module Hwaro
                 message: "Use --strict, --output, and --env with --budgets.")
             end
 
+            Utils::SourceRoot.guard!(content_dir)
             stats = Services::ContentStats.new(content_dir: content_dir)
             begin
               result = stats.run

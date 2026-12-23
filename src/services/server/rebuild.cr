@@ -8,6 +8,9 @@ module Hwaro
     class Server
       # Choose the cheapest rebuild strategy for a given ChangeSet and execute it.
       private def apply_changeset(changeset : ChangeSet, build_options : Config::Options::BuildOptions)
+        # `static/` or `content/` may just have become a link; the partial
+        # rebuilds below read them without the build's own check.
+        Utils::SourceRoot.guard_project!
         output_dir = sanitize_output_dir(build_options.output_dir)
         strategy = effective_strategy(changeset, output_dir)
         # Recreate a vanished output root before anything writes into it.

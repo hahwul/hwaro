@@ -2,6 +2,7 @@ require "uri"
 require "../../../utils/dev_marker"
 require "../../../utils/hwaro_dir"
 require "../../../utils/output_ownership"
+require "../../../utils/source_root"
 
 # Phase: Initialize — output dir setup, cache init, config loading, template loading
 #
@@ -16,6 +17,9 @@ module Hwaro::Core::Build::Phases::Initialize
   private def execute_initialize_phase(ctx : Lifecycle::BuildContext, profiler : Profiler) : Lifecycle::HookResult
     profiler.start_phase("Initialize")
     result = @lifecycle.run_phase(Lifecycle::Phase::Initialize, ctx) do
+      # After the pre hooks, which may create a link, and before the output
+      # directory is cleared.
+      Utils::SourceRoot.guard_project!
       output_dir = ctx.options.output_dir
       verbose = ctx.options.verbose
       cache_enabled = ctx.options.cache

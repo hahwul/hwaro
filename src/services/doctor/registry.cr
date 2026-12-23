@@ -119,7 +119,7 @@ module Hwaro
         default_heading: "content/",
         checks: [
           CheckSpec.new("directory present",
-            ["content-dir-missing"]),
+            ["content-dir-missing", "source-dir-outside-project"]),
           CheckSpec.new("front matter (TOML/YAML parse)",
             ["content-frontmatter-invalid", "content-read-error"]),
           CheckSpec.new("front matter menus (declared in config)",

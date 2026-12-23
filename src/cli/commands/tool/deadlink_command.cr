@@ -18,6 +18,7 @@ require "../../../services/page_route_index"
 require "../../../utils/frontmatter_scanner"
 require "../../../utils/text_utils"
 require "../../../utils/errors"
+require "../../../utils/source_root"
 require "../../../utils/logger"
 require "../../../utils/build_output"
 require "../../../utils/markdown_code"
@@ -215,6 +216,7 @@ module Hwaro
               exit(err.exit_code)
             end
 
+            Utils::SourceRoot.guard!(target_dir)
             Logger.heading("check-links", target_dir) unless json_output
 
             external_links = internal_only ? [] of Link : find_external_links(target_dir)
