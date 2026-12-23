@@ -2298,15 +2298,22 @@ describe Hwaro::Content::Processors::Markdown do
       result[:content].should eq("Just body text\n")
     end
 
-    # A self-referencing YAML anchor parses fine and yields a CYCLIC
-    # YAML::Any; walking it into `extra` used to blow the stack (exit 11,
-    # unrescuable) rather than surface as a front-matter error.
+    it "reports invalid UTF-8 in JSON front matter as a content error" do
+      ex = expect_raises(Hwaro::HwaroError, "not valid UTF-8 text") do
+        processor.parse(String.new("{\"title\": \"T\xFF\"}\n\nBody\n".to_slice), "post.md")
+      end
+      ex.code.should eq(Hwaro::Errors::HWARO_E_CONTENT)
+    end
+
+    # A self-referencing YAML anchor used to yield a CYCLIC YAML::Any;
+    # walking it into `extra` blew the stack (exit 11, unrescuable) rather
+    # than surface as a front-matter error.
     it "reports a self-referencing YAML anchor as a content error" do
       ex = expect_raises(Hwaro::HwaroError) do
         processor.parse("---\ntitle: T\nextra:\n  x: &a\n    b: *a\n---\nBody\n", "post.md")
       end
       ex.code.should eq(Hwaro::Errors::HWARO_E_CONTENT)
-      ex.message.to_s.should contain("nesting")
+      ex.message.to_s.should contain("refers to the node that contains it")
     end
   end
 

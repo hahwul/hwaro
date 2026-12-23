@@ -11,9 +11,11 @@
 #       b: *a
 #     ---
 #
-# Crystal's `YAML.parse` accepts that happily and hands back a `YAML::Any`
-# whose object graph is CYCLIC. Two lines of front matter, three levels of
-# source nesting, and every recursive walker over the result runs forever:
+# Crystal's `YAML.parse` accepted that happily and handed back a `YAML::Any`
+# whose object graph is CYCLIC (`src/ext/yaml_alias_limit_fix.cr` now rejects
+# it; these guards remain as the second line). Two lines of front matter,
+# three levels of source nesting, and every recursive walker over the result
+# ran forever:
 # `Markdown#extract_extra_value` blew the stack at ~8000 frames and took the
 # whole build down with `Stack overflow`, exit 11. Crystal cannot rescue a
 # stack overflow, so the call sites' careful `rescue` clauses never ran.

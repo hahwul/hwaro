@@ -408,6 +408,9 @@ module Hwaro
         # Extract front matter fields from JSON content
         private def extract_from_json(raw : String, file_path : String, declared_keys : Set(String)?, taxonomy_names : Set(String)?)
           json_fm = begin
+            # The YAML and TOML parsers check this themselves; past here a
+            # bad byte ends the build in the first regex over the value.
+            raise ArgumentError.new("not valid UTF-8 text") unless raw.valid_encoding?
             JSON.parse(raw)
           rescue ex
             if file_path.empty?
