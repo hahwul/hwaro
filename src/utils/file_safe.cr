@@ -176,6 +176,9 @@ module Hwaro
         tmp = temp_path(target)
         published = false
         begin
+          # Private from the start: until the `chmod`, the umask would let
+          # others read the content of a 0600 file.
+          File.open(tmp, "w", perm: permissions | File::Permissions::OwnerWrite) { } if permissions
           yield tmp
           File.chmod(tmp, permissions) if permissions
           File.rename(tmp, target)

@@ -420,7 +420,7 @@ module Hwaro
 
         private def self.sends_env?(remote : Hash(String, TOML::Any)) : Bool
           values = [remote["url"]?.try(&.as_s?)]
-          remote["headers"]?.try(&.as_h?).try(&.each_value { |value| values << value.as_s? })
+          remote["headers"]?.try(&.as_h?).try(&.each { |name, value| values << name << value.as_s? })
           values.any? { |value| value.try(&.includes?(ENV_SENTINEL)) }
         end
 

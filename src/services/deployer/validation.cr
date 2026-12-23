@@ -88,7 +88,7 @@ module Hwaro
       private def raise_unsupported_scheme!(target : Models::DeploymentTarget, url : String) : NoReturn
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
-          message: "Unsupported deploy target URL scheme for '#{target.name}': #{url}",
+          message: "Unsupported deploy target URL scheme for '#{target.name}': #{Utils::TextUtils.hide_userinfo(url)}",
           hint: "Set 'command' for this target to use external tools (rsync/aws/gsutil/etc). " \
                 "Example: command = \"aws s3 sync {source}/ {url} --delete\"",
         )

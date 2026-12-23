@@ -33,8 +33,9 @@ module Hwaro
         "refs/heads/#{branch}"
       end
 
+      # For messages and plans: a token in the remote's URL stays out.
       def destination : String
-        "#{remote}:#{ref}"
+        "#{Utils::TextUtils.hide_userinfo(remote)}:#{ref}"
       end
     end
 

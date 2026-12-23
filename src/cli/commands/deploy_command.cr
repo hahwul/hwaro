@@ -313,7 +313,7 @@ module Hwaro
           if pages = target.git_branch
             return "#{pages.destination} (#{pages.type})"
           end
-          url = target.url.empty? ? "(no url)" : target.url
+          url = target.url.empty? ? "(no url)" : Utils::TextUtils.hide_userinfo(target.url)
           extra = target.command ? " (command)" : ""
           "#{url}#{extra}"
         end

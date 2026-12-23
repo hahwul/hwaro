@@ -143,14 +143,14 @@ module Hwaro
 
       private def pages_push_url(pages : Models::GitBranchTarget) : String
         output = pages_git!(["remote", "get-url", "--push", "--all", "--", pages.remote],
-          "#{pages.label} remote #{pages.remote.inspect} is unavailable.", Hwaro::Errors::HWARO_E_CONFIG,
+          "#{pages.label} remote #{Utils::TextUtils.hide_userinfo(pages.remote).inspect} is unavailable.", Hwaro::Errors::HWARO_E_CONFIG,
           "Run deploy from your site's Git repository and configure this Git remote.")
         urls = output.lines
         url = urls.first?
         if urls.size != 1 || url.nil? || url.blank?
           raise Hwaro::HwaroError.new(
             code: Hwaro::Errors::HWARO_E_CONFIG,
-            message: "#{pages.label} remote #{pages.remote.inspect} must have one non-empty push URL.",
+            message: "#{pages.label} remote #{Utils::TextUtils.hide_userinfo(pages.remote).inspect} must have one non-empty push URL.",
             hint: "Use a dedicated remote for the publishing repository.",
           )
         end

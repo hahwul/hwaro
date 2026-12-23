@@ -826,4 +826,15 @@ describe Hwaro::Utils::TextUtils do
       Hwaro::Utils::TextUtils.count_words_and_cjk("x\u{1F600}y \u4E2D").should eq({2, 1})
     end
   end
+
+  describe ".hide_userinfo" do
+    it "drops only the credentials of a URL" do
+      hide = ->(url : String) { Hwaro::Utils::TextUtils.hide_userinfo(url) }
+      hide.call("https://user:t@ken@host/r.git").should eq("https://***@host/r.git")
+      hide.call("https://ghp_x@github.com/o/r").should eq("https://***@github.com/o/r")
+      hide.call("https://host/a@b").should eq("https://host/a@b")
+      hide.call("git@github.com:o/r.git").should eq("git@github.com:o/r.git")
+      hide.call("origin").should eq("origin")
+    end
+  end
 end

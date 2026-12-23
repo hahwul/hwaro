@@ -64,6 +64,12 @@ module Hwaro
       # contracts hwaro prints elsewhere are byte-preserved.
       MAX_ERROR_CHARS = 4000
 
+      # `url` for a message, without the credentials of
+      # `https://user:token@host/…`, which `$VAR` often puts there.
+      def hide_userinfo(url : String) : String
+        url.sub(/:\/\/[^\/\s]*@/, "://***@")
+      end
+
       # Clamp `message` to `max` CHARACTERS (not bytes — the count is what the
       # suffix reports, and slicing on a character boundary can never split a
       # codepoint in the terminal). Returns the message untouched when it fits,
