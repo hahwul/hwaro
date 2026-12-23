@@ -1308,6 +1308,34 @@ describe "ImageProcessor animated PNG" do
   end
 end
 
+describe "ImageProcessor.hold_decode_memory" do
+  it "makes large pictures wait for each other and small ones share" do
+    processor = Hwaro::Content::Processors::ImageProcessor
+    header = ->(side : Int32) { "BM".bytes + le32(0) + le32(0) + le32(54) + le32(40) + le32(side) + le32(side) + le16(1) + le16(24) + le32(0) + le32(0) + le32(0) + le32(0) + le32(0) + le32(0) }
+    Dir.mktmpdir do |dir|
+      small = write_bytes(dir, "s.bmp", header.call(10).to_unsafe.to_slice(54))
+      large = write_bytes(dir, "l.bmp", header.call(30_000).to_unsafe.to_slice(54))
+      first = processor.hold_decode_memory(small)
+      first.should eq(1)
+      processor.hold_decode_memory(write_bytes(dir, "x.bmp", Bytes[1, 2])).should eq(0)
+      done = Channel(Int32).new(1)
+      spawn { done.send(processor.hold_decode_memory(large)) }
+      select
+      when done.receive then fail "did not wait"
+      when timeout(100.milliseconds)
+      end
+      processor.release_decode_memory(first)
+      held = select
+      when slots = done.receive then slots
+      when timeout(5.seconds) then fail "never got its share"
+      end
+      held.should eq(Hwaro::Content::Processors::ImageProcessor::DECODE_SLOTS)
+      processor.release_decode_memory(held)
+      processor.release_decode_memory(nil)
+    end
+  end
+end
+
 describe "ImageProcessor.implausible_size? by format" do
   processor = Hwaro::Content::Processors::ImageProcessor
 
