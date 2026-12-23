@@ -326,7 +326,9 @@ module Hwaro
       end
 
       READING_CALL_RE = /\b(?:include_md|include_code|load_data)\s*+\(((?:[^()"']++|"[^"]*+"|'[^']*+'|\((?:[^()"']++|"[^"]*+"|'[^']*+')*+\))*+)\)/
-      SASS_LOAD_RE    = /@(?:use|forward|import)\b((?:[^;{}"']++|"[^"]*+"|'[^']*+')*+)|\bload-css\(([^()]*+)\)/
+      SASS_LOAD_RE    = /@(?:use|forward|import)\b((?:[^;{}"']++|"[^"\n]*+"|'[^'\n]*+')*+)/
+      # A comment, or text in which `//` starts none.
+      SASS_COMMENT_RE = /\/\/[^\n]*+|\/\*(?:[^*]++|\*(?!\/))*+(?:\*\/|\z)|("(?:[^"\\\n]++|\\.)*+"|'(?:[^'\\\n]++|\\.)*+'|url\([^)\n]*+\))/
 
       # Files named by a literal argument of such a call, or by a stylesheet.
       private def named_sources(file : String, text : String, &) : Nil
@@ -337,12 +339,13 @@ module Hwaro
           end
         end
         return unless File.extname(file).downcase.in?(".scss", ".sass")
-        text.scan(SASS_LOAD_RE) do |load|
-          (load[1]? || load[2]).scan(/"([^"]++)"|'([^']++)'/) do |argument|
-            path = File.join(File.dirname(file), argument[1]? || argument[2])
+        # An apostrophe in a comment opens no string.
+        text.gsub(SASS_COMMENT_RE) { $1? || " " }.scan(SASS_LOAD_RE) do |load|
+          load[1].scan(/"([^"]++)"|'([^']++)'/) do |argument|
+            path = File.join(File.dirname(file), argument[1]? || argument[2]).chomp(".scss")
             partial = File.join(File.dirname(path), "_#{File.basename(path)}")
             {path, partial, File.join(path, "index"), File.join(path, "_index")}.each do |stem|
-              {"", ".scss", ".sass", ".css"}.each { |ext| yield stem + ext if project_file?(stem + ext) }
+              {"", ".scss", ".import.scss", ".css"}.each { |ext| yield stem + ext if project_file?(stem + ext) }
             end
           end
         end

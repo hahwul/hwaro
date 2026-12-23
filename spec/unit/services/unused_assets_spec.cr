@@ -39,13 +39,14 @@ describe Hwaro::Services::UnusedAssets do
     it "finds assets named by a Latin-1 script and by files a page or template reads" do
       Dir.mktmpdir do |dir|
         {
-          "static/a.png" => "x", "static/b.png" => "x", "static/c.png" => "x", "static/d.png" => "x", "static/e.png" => "x", "static/f.png" => "x", "static/no.png" => "x",
+          "static/a.png" => "x", "static/b.png" => "x", "static/c.png" => "x", "static/d.png" => "x", "static/e.png" => "x", "static/f.png" => "x", "static/g.png" => "x", "static/no.png" => "x",
           "static/old.js" => "/* \xE9 */ show('/a.png')",
           "content/p.md" => "{{ include_md(path=\"notes/one (1).md\", region='x') }}\n{{ include_code('../outside.txt') }}\n",
           "notes/one (1).md" => "![](/b.png)\n{{ include_code(\"notes/two.txt\") }}\n",
           "notes/two.txt" => "/c.png",
           "templates/page.html" => "<script src=\"/old.js\"></script>{% set d = load_data(path=(\"extra/x.json\")) %}",
-          "static/css/s.scss" => "@use \"../../vendor/v\" as *;",
+          "static/css/s.scss" => "// @use doesn't, url(//x) 'it /* is */\n@use \"../../vendor/v\" as *; /* that's */ @import '../../vendor/w';\na { content: 'b' }",
+          "vendor/_w.import.scss" => "a { background: url(/g.png) }",
           "vendor/_v.scss" => "a { background: url(/f.png) }",
           "extra/x.json" => %({"logo": "/d.png"}),
           "templates/robots.txt" => "/e.png",
