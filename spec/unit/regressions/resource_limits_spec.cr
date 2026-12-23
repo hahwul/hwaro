@@ -93,6 +93,17 @@ describe "resource limits on untrusted input" do
       css = within(6.seconds) { compile(scss) }
       css.should contain(".a400, .a399, .a398")
     end
+
+    it "refuses extends that multiply the size of the stylesheet" do
+      rules = String.build { |io| 100.times { |i| io << ".b .c" << i << "{x:y}" } }
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, "@extend went through more than 30 MB") do
+        compile("#{rules}.#{"l" * 400_000}{@extend .b;}")
+      end
+    end
+
+    it "extends the arguments of a pseudo-class once each" do
+      compile(".a:not(.b, .c){x:y} .d{@extend .b; @extend .c;}").should contain(".a:not(.b, .c, .d)")
+    end
   end
 
   describe "minifiers" do
