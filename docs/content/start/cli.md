@@ -144,6 +144,8 @@ Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`,
 Nested files under `templates/shortcodes/` keep their directory structure.
 Percent sequences in repository filenames are preserved, so `logo%20dark.svg` and `logo dark.svg` remain separate files.
 
+A remote scaffold may bring up to 2,000 files and 100 MiB in total, 20 MiB per file, and has 10 minutes to arrive. Past any of these `init` stops before it writes anything; name a subdirectory (`github:owner/repo/path`) to fetch less.
+
 Hwaro resolves the selected ref to a commit and downloads every scaffold file from that commit, even if the branch changes during the download.
 If GitHub truncates the recursive file listing, Hwaro walks the selected scaffold directories individually. If a directory listing is still incomplete, initialization stops before writing any files.
 
@@ -522,6 +524,7 @@ under its deployment path.
 **Request handling:**
 
 - The server answers `GET`, `HEAD`, and `OPTIONS`. Any other method returns `405 Method Not Allowed` with an `Allow: GET, HEAD, OPTIONS` header before any directory or mount-point redirects.
+- Up to 128 connections are served at once. A further one gets `503 Service Unavailable`, so a client that holds connections open cannot use up the file descriptors a rebuild needs.
 - Malformed request paths (for example a percent-encoded NUL byte) return `400 Bad Request`.
 - `HEAD` returns exactly the same headers as the matching `GET`, including the `Content-Length` of the live-reload-injected HTML, with no body.
 - By default, responses use `Cache-Control: no-store`, and static files are sent without timestamp-based validators so quick saves can be seen immediately. Setting a custom `Cache-Control` header restores timestamp-based revalidation for static files.
