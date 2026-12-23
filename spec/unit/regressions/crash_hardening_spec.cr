@@ -165,6 +165,23 @@ describe "crash hardening" do
   describe "regexes over author content" do
     url_args = "url=https://example.com/s?" + (1..20).map { |i| "k#{i}=#{i}" }.join("&") + "&u=a%20b"
 
+    # Every opener without a closer rescanned the rest of the page, and every
+    # block walked back to the start of its line: 240 KB took a minute.
+    it "pairs block shortcodes in linear time" do
+      {
+        "{% x %}" * 40_000,
+        "{% x %}" * 40_000 + "{% end %}",
+        "{% x %}" * 20_000 + "{% end %}" * 20_000,
+        "{% x %}a{% end %}" * 20_000,
+      }.each do |body|
+        started = Time.instant
+        build_site(BASIC_CONFIG, {"a.md" => "+++\ntitle = \"A\"\n+++\n#{body}\n"}, {"page.html" => "{{ content }}", "shortcodes/x.html" => "<i>{{ body }}</i>"}) do
+          File.exists?("public/a/index.html").should be_true
+        end
+        (Time.instant - started).should be < 6.seconds
+      end
+    end
+
     it "fails a shortcode tag with many k=v pairs and a stray % without raising" do
       tag = "{% embed #{url_args} %}"
       Hwaro::Core::Build::ShortcodeProcessor::BLOCK_OPEN_RE.match(tag).should be_nil

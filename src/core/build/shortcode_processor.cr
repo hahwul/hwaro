@@ -743,6 +743,25 @@ module Hwaro
           nil
         end
 
+        # The next match of one tag pattern for a scan that only moves
+        # forward: a match ahead of the scan stays the next one until the scan
+        # passes it, and once there is none there never will be. Searching
+        # again from every position was quadratic on tag-dense pages.
+        private class TagCursor
+          @match : Regex::MatchData? = nil
+          @exhausted = false
+
+          def next(from : Int32, & : -> Regex::MatchData?) : Regex::MatchData?
+            return if @exhausted
+            if (match = @match) && match.byte_begin >= from
+              return match
+            end
+            match = yield
+            @exhausted = match.nil?
+            @match = match
+          end
+        end
+
         # Stack-based block shortcode parser that correctly handles nested
         # block shortcodes of the same type. Scans for opening tags {% name(...) %}
         # and closing tags {% end %}, tracking nesting depth to pair them correctly.
@@ -784,27 +803,18 @@ module Hwaro
           pos = 0
           content_bytesize = content.bytesize
 
-          # Memoized scans: a match found ahead of the cursor stays the next
-          # match until the cursor passes it, so re-running the regex from
-          # every new position is pure waste — consuming each stray
-          # `{% end %}` used to rescan every control tag ahead of it,
-          # quadratic on keyword-dense pages (Jinja documentation).
-          cached_open : Regex::MatchData? = nil
-          cached_close : Regex::MatchData? = nil
+          # Each opener found so far => its `{% end %}`, nil when it has none.
+          closers = {} of Int32 => Regex::MatchData?
+          opens = TagCursor.new
+          closes = TagCursor.new
+          pair_opens = TagCursor.new
+          pair_closes = TagCursor.new
 
           while pos < content_bytesize
             # Find next opening tag (control tags skipped)
-            open_match = if (c = cached_open) && c.byte_begin >= pos
-                           c
-                         else
-                           cached_open = next_block_open(content, pos, match_opts)
-                         end
+            open_match = opens.next(pos) { next_block_open(content, pos, match_opts) }
             # Find next closing tag (to handle stray {% end %} gracefully)
-            close_match = if (c = cached_close) && c.byte_begin >= pos
-                            c
-                          else
-                            cached_close = close_re.match_at_byte_index(content, pos, match_opts)
-                          end
+            close_match = closes.next(pos) { close_re.match_at_byte_index(content, pos, match_opts) }
 
             # No more opening tags — append rest and done
             unless open_match
@@ -842,46 +852,30 @@ module Hwaro
               next
             end
 
-            # Find the matching {% end %} by tracking nesting depth. Same
-            # memoization as the outer loop: matches ahead of scan_pos stay
-            # valid until the scan passes them.
-            nesting = 1
-            scan_pos = body_start
-            body_end = nil
-            nest_open : Regex::MatchData? = nil
-            nest_close : Regex::MatchData? = nil
-
-            while nesting > 0 && scan_pos < content_bytesize
-              next_open = if (c = nest_open) && c.byte_begin >= scan_pos
-                            c
-                          else
-                            nest_open = next_block_open(content, scan_pos, match_opts)
-                          end
-              next_close = if (c = nest_close) && c.byte_begin >= scan_pos
-                             c
-                           else
-                             nest_close = close_re.match_at_byte_index(content, scan_pos, match_opts)
-                           end
-
-              break unless next_close
-              next_close_start = next_close.byte_begin
-
-              if next_open
-                next_open_start = next_open.byte_begin
-                if next_open_start < next_close_start
-                  nesting += 1
-                  scan_pos = next_open_start + next_open[0].bytesize
-                  next
+            # Find the matching {% end %}. One scan pairs every opener it
+            # passes, so openers left unclosed do not each rescan the rest of
+            # the page (quadratic: 240 KB of `{% x %}` took a minute).
+            unless closers.has_key?(open_start)
+              pending = [open_start]
+              scan_pos = body_start
+              while !pending.empty? && scan_pos < content_bytesize
+                break unless next_close = pair_closes.next(scan_pos) { close_re.match_at_byte_index(content, scan_pos, match_opts) }
+                next_open = pair_opens.next(scan_pos) { next_block_open(content, scan_pos, match_opts) }
+                if next_open && next_open.byte_begin < next_close.byte_begin
+                  pending << next_open.byte_begin
+                  scan_pos = next_open.byte_begin + next_open[0].bytesize
+                else
+                  closers[pending.pop] = next_close
+                  scan_pos = next_close.byte_begin + next_close[0].bytesize
                 end
               end
+              pending.each { |start| closers[start] = nil }
+            end
 
-              nesting -= 1
-              if nesting == 0
-                body_end = next_close_start
-                pos = next_close_start + next_close[0].bytesize
-              else
-                scan_pos = next_close_start + next_close[0].bytesize
-              end
+            body_end = nil
+            if closer = closers[open_start]
+              body_end = closer.byte_begin
+              pos = body_end + closer[0].bytesize
             end
 
             unless body_end
@@ -933,7 +927,11 @@ module Hwaro
         # starts its line.
         private def body_line_prefix(content : String, open_start : Int32) : String?
           line_start = open_start
-          while line_start > 0 && content.byte_at(line_start - 1) != '\n'.ord
+          while line_start > 0 && (byte = content.byte_at(line_start - 1)) != '\n'.ord
+            # Anything else cannot be a prefix: stop here instead of walking
+            # to the line start for every block on a long line.
+            char = byte.unsafe_chr
+            return unless char.ascii_number? || char.in?(' ', '\t', '>', '-', '*', '+', '.', ')')
             line_start -= 1
           end
           return if line_start == open_start
