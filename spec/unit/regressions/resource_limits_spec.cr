@@ -38,7 +38,7 @@ private def jpeg_without_scan(side : UInt16) : Bytes
 end
 
 class Hwaro::Assets::Sass::Evaluator
-  setter imports
+  setter imports, started
 end
 
 describe "resource limits on untrusted input" do
@@ -163,6 +163,69 @@ describe "resource limits on untrusted input" do
       end
     end
 
+    it "refuses recursion that only adds up to a deep one" do
+      error = "nested too deeply (runaway recursion?)"
+      chain = " + 1" * 200
+      blocks = ->(depth : Int32, body : String) { "#{"@if true {" * depth}#{body}#{"}" * depth}" }
+      {
+        "@function f($n) { @if $n > 0 { @return f($n - 1)#{chain}; } @return 0; } a { b: f(90); }",
+        "@function f($n) { @if $n > 0 { @return \"\#{\#{\#{#{"(" * 60}f($n - 1)#{")" * 60}}}}\"; } @return 0; } a { b: f(90); }",
+        "@mixin m($n) { @if $n > 0 { #{blocks.call(200, "@include m($n - 1);")} } } @include m(90);",
+        "@mixin m($n) { @if $n > 0 { #{blocks.call(100, "@include m($n - 1) { #{blocks.call(100, "@content;")} }")} } @content; } @include m(90) { a { b: c; } }",
+      }.each do |scss|
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, error) { compile(scss) }
+      end
+      compile("@function f($n) { @if $n > 0 { @return 1 + f($n - 1); } @return 0; } a { b: f(90); }").should contain("b: 90;")
+      compile("a { b: 1#{" + 1" * 1_900}; }").should contain("b: 1901;")
+    end
+
+    it "refuses selectors and values that multiply before building them" do
+      error = "too large, over 16 MB"
+      list = (0...3_000).join(",") { |i| ".class-name-#{i}" }
+      {
+        ".a { #{"& " * 1_500} { #{"& " * 1_500} { #{"& " * 1_500} { b: c; } } } }",
+        "#{(0...10).join(",") { |i| ".a#{i}" }} { #{":is(& " * 10}#{")" * 10} { b: c; } }",
+        "$l: \"#{list}\"; a { b: selector-nest($l, $l); }",
+        "$l: \"#{list}\"; a { b: selector-append($l, $l); }",
+        "$l: \"#{list}\"; a { b: selector-unify($l, $l); }",
+        "$l: \"#{list}\"; a { b: selector-replace($l, \".class-name-1\", $l); c: selector-replace(\".a .a .a\", \".a\", $l); }",
+        "$s: \"#{"x" * 60_000}\"; a { b: \"#{"\#{$s}" * 400}\"; }",
+        "$s: \"#{"x" * 60_000}\"; a { b: #{"\#{$s}" * 400}; }",
+        "$s: #{"x" * 9_000_000}; a { b: $s + $s; }",
+      }.each do |scss|
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, error) { within(5.seconds) { compile(scss) } }
+      end
+      compile("a { b: selector-nest(\".x, .y\", \"&:hover, .z\"); }").should contain("b: .x:hover, .x .z, .y:hover, .y .z;")
+    end
+
+    it "counts the indentation of nested at-rules as output" do
+      nested = "#{"@supports (a:b) {" * 200}@include m($n - 1);#{"}" * 200}"
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, "writes more than 300 MB") do
+        compile("@mixin m($n) { @if $n > 0 { #{nested} } @else { @for $i from 1 through 100000 { a { b: c; } } } } @include m(8);")
+      end
+    end
+
+    it "limits the time and memory of one stylesheet" do
+      sheet = Hwaro::Assets::Sass::Parser.parse("a {\n  b: #{"x" * 400_000}; }", "s.scss")
+      evaluator = Hwaro::Assets::Sass::Evaluator.new(Hwaro::Assets::Sass::Importer.new(Dir.current), "s.scss")
+      evaluator.started = Time.instant - 1.hour
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, "more than 5 minutes") { evaluator.evaluate(sheet) }
+    end
+
+    it "names the statement at fault after a call into another file" do
+      files = {
+        "s.scss"  => "@import 'f';\n$s: #{"x" * 9_000_000};\na {\n  b: f(1) + $s + $s; }",
+        "_f.scss" => "#{"\n" * 50}@function f($x) {\n  @return $x;\n}",
+      }
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, "too large") { compile_with(files, "s.scss") }.line.should eq(4)
+    end
+
+    it "prints only so many messages" do
+      log = with_captured_log { compile("@for $i from 1 through 3000 { @warn \"#{"x" * 1_000}\"; } a { b: c; }").should contain("b: c") }
+      log.bytesize.should be < 1_500_000
+      log.scan("the rest are not shown").size.should eq(1)
+    end
+
     it "resolves a long chain of extends without trying every pair" do
       scss = String.build do |io|
         400.times { |i| io << ".a" << i << "{@extend .a" << i + 1 << ";x:y}" }
@@ -174,8 +237,8 @@ describe "resource limits on untrusted input" do
 
     it "refuses extends that multiply the size of the stylesheet" do
       rules = String.build { |io| 100.times { |i| io << ".b .c" << i << "{x:y}" } }
-      expect_raises(Hwaro::Assets::Sass::SyntaxError, "@extend went through more than 30 MB") do
-        compile("#{rules}.#{"l" * 400_000}{@extend .b;}")
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, "@extend went through more than 100 MB") do
+        compile("#{rules}.#{"l" * 1_200_000}{@extend .b;}")
       end
     end
 

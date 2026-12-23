@@ -678,6 +678,7 @@ module Hwaro
             args = args_with_kwargs("list.index", args, kwargs, %w[list value])
             arity!("index", args, 2)
             items = list_of(args[0])
+            count_work(items.size // 16)
             found = items.index(&.eq?(args[1]))
             found ? Number.new((found + 1).to_f, "") : NullV.new
           end,
@@ -812,7 +813,10 @@ module Hwaro
             arity!("map-remove", args, 1, Int32::MAX)
             base = map!("map-remove", args[0])
             keys = args[1..]
-            MapV.new(base.entries.reject { |e| keys.any?(&.eq?(e.key)) })
+            MapV.new(base.entries.reject do |e|
+              count_work(keys.size // 16)
+              keys.any?(&.eq?(e.key))
+            end)
           end,
           "set" => Fn.new do |args, kwargs|
             args = args_with_kwargs("map.set", args, kwargs, %w[map key value])
@@ -885,6 +889,7 @@ module Hwaro
         private def self.map_merge(base : MapV, overlay : MapV, deep : Bool = false) : MapV
           entries = base.entries.dup
           overlay.entries.each do |entry|
+            count_work(entries.size // 16)
             if idx = entries.index(&.key.eq?(entry.key))
               existing = entries[idx]
               value = entry.value
@@ -1342,6 +1347,18 @@ module Hwaro
         # pseudo-element rules) are out of scope.
         # ---------------------------------------------------------------
 
+        # Every selector of `a` with every one of `b`, counted before they are
+        # built (see `Evaluator#expr_grow`).
+        private def self.grow_product(a : Array(Array(String)), b : Array(Array(String))) : Nil
+          size = ->(list : Array(Array(String))) { list.sum(0_i64) { |complex| complex.sum(0_i64) { |part| part.bytesize + 16_i64 } } }
+          Fiber.current.hwaro_sass.try(&.expr_grow(size.call(a) * b.size + size.call(b) * a.size))
+        end
+
+        # `count` comparisons or copies of members.
+        private def self.count_work(count : Int) : Nil
+          Fiber.current.hwaro_sass.try(&.expr_step(count))
+        end
+
         # A selector argument as text: strings/raw verbatim, lists joined
         # by their separator (`&` arrives as a comma list of strings).
         private def self.selector_text(name : String, value : Value) : String
@@ -1476,6 +1493,9 @@ module Hwaro
             result = selector_complexes("selector.nest()", args[0])
             args[1..].each do |arg|
               parts = selector_complexes("selector.nest()", arg)
+              refs = parts.max_of? { |part| part.sum(&.count('&')) } || 0
+              Math.max(refs, 1).times { grow_product(result, parts) }
+              Fiber.current.hwaro_sass.try(&.expr_grow(refs.to_i64 * parts.size * result.sum(0_i64) { |parent| parent.sum(0_i64) { |part| part.bytesize + 16_i64 } }))
               grown = [] of Array(String)
               result.each do |parent|
                 parent_text = parent.join(' ')
@@ -1497,6 +1517,7 @@ module Hwaro
             result = selector_complexes("selector.append()", args[0])
             args[1..].each do |arg|
               parts = selector_complexes("selector.append()", arg)
+              grow_product(result, parts)
               grown = [] of Array(String)
               result.each do |parent|
                 parts.each do |part|
@@ -1516,6 +1537,7 @@ module Hwaro
             arity!("selector-unify", args, 2)
             a_list = selector_complexes("selector.unify()", args[0])
             b_list = selector_complexes("selector.unify()", args[1])
+            grow_product(a_list, b_list)
             unified = [] of Array(String)
             a_list.each do |a|
               b_list.each do |b|
@@ -1532,6 +1554,7 @@ module Hwaro
             arity!("is-superselector", args, 2)
             supers = selector_complexes("is-superselector()", args[0])
             subs = selector_complexes("is-superselector()", args[1])
+            count_work(supers.size.to_i64 * subs.size)
             BoolV.new(subs.all? do |sub|
               supers.any? { |sup| complex_superselector?(sup, sub) }
             end)
@@ -1584,6 +1607,7 @@ module Hwaro
               next unless orig
               stripped = compound_strip(word, orig[0])
               grown = [] of Array(String)
+              grow_product(variants, replacements)
               variants.each do |variant|
                 replacements.each do |repl|
                   merged = stripped.empty? ? repl.last : unify_compounds(stripped, repl.last)

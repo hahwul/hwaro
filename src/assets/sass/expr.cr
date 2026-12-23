@@ -1609,7 +1609,18 @@ module Hwaro
           end
 
           # `count` more parts of expressions evaluated.
-          def expr_step(count : Int32) : Nil
+          def expr_step(count : Int) : Nil
+          end
+
+          # `bytes` of text about to be built in one go.
+          def expr_grow(bytes : Int) : Nil
+          end
+
+          # One expression more, or fewer, being evaluated inside another.
+          def expr_enter : Nil
+          end
+
+          def expr_leave : Nil
           end
         end
 
@@ -1654,8 +1665,11 @@ module Hwaro
         # back to a value: re-lexing the same few strings was half of a
         # function-heavy compile. A tree depends on the text alone and is
         # never mutated, so it is shared; same size policy as UNPARSEABLE.
-        PARSED      = {} of String => Node
-        PARSED_LOCK = Mutex.new
+        # Its size is also limited by text: a tree is many times larger.
+        PARSED           = {} of String => Node
+        PARSED_LOCK      = Mutex.new
+        PARSED_MAX_BYTES = 4_000_000
+        @@parsed_bytes = 0
 
         private def self.parsed_storage(text : String) : Node?
           PARSED_LOCK.synchronize { PARSED[text]? }
@@ -1664,8 +1678,12 @@ module Hwaro
         private def self.remember_parsed(text : String, node : Node) : Nil
           return if text.bytesize > 1024
           PARSED_LOCK.synchronize do
-            PARSED.clear if PARSED.size >= UNPARSEABLE_LIMIT
+            if PARSED.size >= UNPARSEABLE_LIMIT || @@parsed_bytes > PARSED_MAX_BYTES
+              PARSED.clear
+              @@parsed_bytes = 0
+            end
             PARSED[text] = node
+            @@parsed_bytes += text.bytesize
           end
         end
 
@@ -1829,6 +1847,15 @@ module Hwaro
 
           def eval(node : Node) : Value
             @host.expr_step(1)
+            @host.expr_enter
+            begin
+              eval_kind(node)
+            ensure
+              @host.expr_leave
+            end
+          end
+
+          private def eval_kind(node : Node) : Value
             case node
             when Lit
               # A static `calc(...)` span folds to its number (dart-sass
@@ -1920,6 +1947,7 @@ module Hwaro
                   io << part
                 in Ast::TextTemplate
                   io << @host.expr_interp(part)
+                  @host.expr_grow(io.bytesize) if io.bytesize > 4096
                 end
               end
             end
@@ -2075,6 +2103,7 @@ module Hwaro
             if left.is_a?(Str) || right.is_a?(Str)
               lt = left.is_a?(Str) ? left.text : left.to_css
               rt = right.is_a?(Str) ? right.text : right.to_css
+              @host.expr_grow(lt.bytesize + rt.bytesize)
               lead = left.is_a?(Str) ? left : right.as(Str)
               return Str.new(Str.join_text(lt, rt), quoted: lead.quoted, quote_char: lead.quote_char)
             end

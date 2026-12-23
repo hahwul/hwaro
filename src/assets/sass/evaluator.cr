@@ -24,6 +24,13 @@ require "./extend"
 require "./functions"
 require "../../utils/logger"
 
+class Fiber
+  # The stylesheet this fiber is compiling, for built-in functions, which are
+  # not told: what they do counts towards its limits.
+  # :nodoc:
+  property hwaro_sass : Hwaro::Assets::Sass::Evaluator? = nil
+end
+
 module Hwaro
   module Assets
     module Sass
@@ -63,7 +70,19 @@ module Hwaro
         # Bytes of selectors `@extend` may read and write in ONE compile. The
         # limit per rule below does not help when each selector is itself long:
         # ten rules that extend each other inside `:not()` ran for minutes.
-        MAX_EXTEND_BYTES = 30_000_000_i64
+        MAX_EXTEND_BYTES = 100_000_000_i64
+        # Blocks and expressions being evaluated inside one another. The parser
+        # limits one expression and one file's blocks; a call adds its own.
+        MAX_EVAL_DEPTH = 2_500
+        # Time ONE compile may take, and memory it may add to the process.
+        # Nothing real comes near either; the limits above tell the author more,
+        # but cannot name every way to do a lot of work with few statements.
+        MAX_COMPILE_TIME = 5.minutes
+        MAX_HEAP_GROWTH  = 2_000_000_000_u64
+        # Steps between two looks at the clock and the heap.
+        CHECK_EVERY = 10_000
+        # Bytes of `@warn` and `@debug` messages printed.
+        MAX_MESSAGE_BYTES = 1_000_000
         # `&` slots per selector beyond which the parent cross-product is
         # not expanded (it grows as parents**slots).
         MAX_PARENT_REF_SLOTS = 4
@@ -154,6 +173,11 @@ module Hwaro
           @assigned_bytes = 0_i64
           @read_bytes = 0_i64
           @extend_bytes = 0_i64
+          @eval_depth = 0
+          @message_bytes = 0
+          @started = Time.instant
+          @heap_before = GC.stats.heap_size.to_u64
+          @next_check = 0_i64
           @path = path
           # Sink the current rule was emitted into; when it is no longer
           # the sink's last node (a nested rule was emitted after it),
@@ -208,17 +232,28 @@ module Hwaro
         end
 
         def evaluate(sheet : Ast::Stylesheet) : Array(Css::Node)
+          outer = Fiber.current.hwaro_sass
+          Fiber.current.hwaro_sass = self
           eval_nodes(sheet.children)
           apply_extends
           Extend.scrub_placeholders(@sink)
           @sink
+        ensure
+          Fiber.current.hwaro_sass = outer
         end
 
+        # Afterwards the enclosing statement is the current one again: an error
+        # after a call into another file named that file's line with this path.
         private def eval_nodes(nodes : Array(Ast::Node)) : Nil
+          enclosing = @statement
+          expr_enter
           nodes.each do |node|
             eval_node(node)
             break if @return_value
           end
+        ensure
+          expr_leave
+          @statement = enclosing
         end
 
         private def eval_node(node : Ast::Node) : Nil
@@ -455,6 +490,7 @@ module Hwaro
           # to `a c, a d, b c, b d` — the parent varies slowest. For a
           # multi-`&` part the FIRST `&` slot is the one aligned with the
           # parent loop; the remaining slots run the full parent list.
+          grow_selectors(parts, amps_by_part, parents)
           result = [] of String
           result_breaks = [] of Bool
           parents.each_with_index do |parent, parent_i|
@@ -494,6 +530,20 @@ module Hwaro
             end
           end
           {result, result_breaks}
+        end
+
+        # What `parts` come to with `parents` in place of each `&` (see
+        # `expr_grow`), counted before it is built.
+        private def grow_selectors(parts : Array(String), amps_by_part : Array(Int32), parents : Array(String)) : Nil
+          longest = parents.max_of?(&.bytesize) || 0
+          bytes = 0_i64
+          parts.each_with_index do |part, i|
+            amps = amps_by_part[i]
+            each = part.bytesize.to_i64 + longest.to_i64 * Math.max(amps, 1)
+            bytes += each * (amps > MAX_PARENT_REF_SLOTS ? 1_i64 : Math.min(parents.size.to_i64 ** Math.max(amps, 1), MAX_RULE_SELECTORS.to_i64))
+            expr_grow(bytes) if bytes > MAX_VALUE_SIZE
+          end
+          expr_grow(bytes)
         end
 
         private def template_has_parent_ref?(template : Ast::TextTemplate) : Bool
@@ -610,6 +660,7 @@ module Hwaro
             next [arg] unless arg.includes?('&')
             arg = pseudo_parent_refs(arg, parents) || arg
             refs = count_parent_refs(arg)
+            grow_selectors([arg], [refs], parents) if refs > 0
             if refs == 0
               [arg]
             elsif refs > MAX_PARENT_REF_SLOTS || parents.size.to_i64 ** refs > MAX_RULE_SELECTORS
@@ -1474,6 +1525,13 @@ module Hwaro
 
         private def eval_message(node : Ast::MessageNode) : Nil
           text = message_text(node.value)
+          unless node.kind == :error
+            return if @message_bytes > MAX_MESSAGE_BYTES
+            if (@message_bytes += text.bytesize + 100) > MAX_MESSAGE_BYTES
+              Logger.warn "Sass: #{@path}:#{node.line}:#{node.column}: too many @warn and @debug messages; the rest are not shown."
+              return
+            end
+          end
           location = "#{@path}:#{node.line}:#{node.column}"
           case node.kind
           when :debug
@@ -1604,6 +1662,7 @@ module Hwaro
                     "reduce the nesting or the comma-separated parent list")
                 end
               end
+              grow_selectors([part], [amps], parents)
               combos =
                 if amps <= MAX_PARENT_REF_SLOTS
                   parent_combinations(parents, amps)
@@ -1714,6 +1773,7 @@ module Hwaro
           # arrays, and a request must not iterate an extender list that is
           # growing under it (self-extension aliases the two). Chains still
           # resolve through the per-rule fixpoint.
+          expr_step(rule.selectors.size)
           extenders = rule.selectors.dup
           extender_breaks = rule.breaks.dup
           targets.each do |target|
@@ -1757,6 +1817,7 @@ module Hwaro
         @extender_bytes = [] of Int32
 
         private def count_extend_bytes(req : Extend::Request, size : Int32) : Nil
+          expr_step(size // 32)
           return if (@extend_bytes += size) <= MAX_EXTEND_BYTES
           raise SyntaxError.new(
             "@extend went through more than #{MAX_EXTEND_BYTES // 1_000_000} MB of selectors " \
@@ -2127,6 +2188,7 @@ module Hwaro
           prefix = node.prefix
           config = forward_config(node, prefix)
           mod, cached = load_module(node.url, node.line, node.column, config, implicit: !config.empty?)
+          count_members(mod)
           mod.variable_bindings.each do |name, binding|
             exported = prefix ? prefix + name : name
             next unless forward_visible?(node, "$" + exported)
@@ -2143,6 +2205,11 @@ module Hwaro
             next unless forward_visible?(node, exported)
             add_forwarded_member(@forward_functions, exported, fn, "function", node)
           end
+        end
+
+        # A step is 32 bytes; a member of a table takes a few hundred.
+        private def count_members(mod : SassModule) : Nil
+          expr_step((mod.variable_bindings.size + mod.mixins.size + mod.functions.size) * 10)
         end
 
         private def add_forwarded_member(members : Hash(String, T), name : String, member : T,
@@ -2197,6 +2264,7 @@ module Hwaro
         private def register_module(node : Ast::UseNode, mod : SassModule) : Nil
           case ns = node.namespace
           when "*"
+            count_members(mod)
             scope = @env.root
             # `as *` dumps members into the global scope, so a name already
             # bound to something else is a genuine ambiguity — silently
@@ -3085,12 +3153,14 @@ module Hwaro
                     @null_elisions += 1
                   else
                     io << var_display_text(var_text)
+                    expr_grow(io.bytesize) if var_text.bytesize > 4096
                   end
                 end
               in Ast::Interp
                 spliced = unquote_interp(resolve_interp(piece.inner, amp: allow_vars || !quote.nil?))
                 @quote_conflicts += 1 if quote && Str.contains_unescaped?(spliced, quote)
                 io << spliced
+                expr_grow(io.bytesize) if spliced.bytesize > 4096
               end
             end
           end
@@ -3245,20 +3315,44 @@ module Hwaro
         end
 
         private def check_value(value : String, name : String, line : Int32, column : Int32) : String
-          return value if value.bytesize <= MAX_VALUE_SIZE && @assigned_bytes <= MAX_ASSIGNED_BYTES && @read_bytes <= MAX_READ_BYTES
-          raise SyntaxError.new("the value of $#{name} is too large (runaway loop?)", @path, line, column)
+          if value.bytesize > MAX_VALUE_SIZE || @assigned_bytes > MAX_ASSIGNED_BYTES
+            error_at(line, column, "the value of $#{name} is too large (runaway loop?)")
+          elsif @read_bytes > MAX_READ_BYTES
+            error_at(line, column, "variables are read too often, last $#{name} (runaway loop?)")
+          end
+          value
         end
 
         # Work done evaluating an expression, or one statement (see MAX_STEPS).
-        def expr_step(count : Int32) : Nil
-          return if (@steps += count) <= MAX_STEPS
-          runaway("stylesheet takes too many steps to evaluate (runaway loop?)")
+        # What makes text counts one per 32 bytes.
+        def expr_step(count : Int) : Nil
+          runaway("stylesheet takes too many steps to evaluate (runaway loop?)") if (@steps += count) > MAX_STEPS
+          return if @steps < @next_check
+          @next_check = @steps + CHECK_EVERY
+          runaway("stylesheet takes more than #{MAX_COMPILE_TIME.total_minutes.to_i} minutes to compile (runaway loop?)") if @started.elapsed > MAX_COMPILE_TIME
+          runaway("stylesheet takes more than #{MAX_HEAP_GROWTH // 1_000_000_000} GB of memory to compile (runaway loop?)") if GC.stats.heap_size.to_u64 > @heap_before + MAX_HEAP_GROWTH
+        end
+
+        # Before `bytes` of text are built in one go (see MAX_VALUE_SIZE).
+        def expr_grow(bytes : Int) : Nil
+          runaway("a value or selector is too large, over #{MAX_VALUE_SIZE // 1_000_000} MB (runaway loop?)") if bytes > MAX_VALUE_SIZE
+          expr_step(bytes // 32)
+        end
+
+        def expr_enter : Nil
+          runaway("calls, blocks and expressions are nested too deeply (runaway recursion?)") if (@eval_depth += 1) > MAX_EVAL_DEPTH
+        end
+
+        def expr_leave : Nil
+          @eval_depth -= 1
         end
 
         # `node` on its way into the stylesheet (see MAX_OUTPUT_BYTES), counted
-        # as its text and the memory of the node itself.
+        # as its text, which exists three times by the time it is written, and
+        # the memory of the node itself. Each at-rule around it indents it.
         private def written(node : T) : T forall T
-          @output_bytes += node.text_size + 100
+          @output_bytes += node.text_size.to_i64 * 3 + @at_frames.size * 12 + 100
+          expr_step(node.text_size // 32)
           runaway("stylesheet writes more than #{MAX_OUTPUT_BYTES // 1_000_000} MB of CSS (runaway loop?)") if @output_bytes > MAX_OUTPUT_BYTES
           node
         end
