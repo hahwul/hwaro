@@ -57,6 +57,8 @@ private def fixture_handler(hits : Hits) : HTTP::Server::Context ->
         .d { background: \000055 rl( "/img/p\69 c.png?d" ); }
         .e { background: src("/img/pic.png?e"); }
         CSS
+    when "/css/icons.css"
+      css.call(%q(@namespace svg url(/ns);.i:before{content:"\f101"}.a{background:url("/img/pic.png?\22 x")}.b{background:url(/img/pic\.png)}.c{background:image-set(linear-gradient(rgba(calc(1)),red) 1x,"/img/copy.png" 2x)}@font-face{src:url(/fonts/a.woff2)}.d{background:url("/404.png?a\22 b")}))
     when "/css/quoted.css"
       css.call(%(.q::after { content: "/*"; }\n.r::after { content: 'it\\'s /*'; }\n.q { background: url("/img/pic.png"); }\n))
     when "/css2"
@@ -480,6 +482,8 @@ describe Hwaro::Core::Build::Privacy do
       "a { background: image-set(url(" + " " * 200_000 + " 1x); }",
       "image-set(\\\"" * 40_000,
       "image-set(\"image-set('" * 20_000,
+      "image-set(((\"\\\"" * 40_000,
+      "@namespace \"" * 40_000,
       "@import/**/" * 40_000,
       "@import/*" * 40_000,
       "\\0" * 100_000,
@@ -874,6 +878,21 @@ describe Hwaro::Core::Build::Privacy do
         css.should_not contain("../img")
         css.should match(/image-set\("[0-9a-f]{12}-pic\.png" type\("image\/png"\) 1x, url\("[0-9a-f]{12}-copy\.png"\) 2x\)/)
         hits["/css/image/png"].should eq(0)
+      end
+    end
+  end
+
+  it "reads on after an escape in a CSS string, and writes escapes back" do
+    with_cdn do |cdn, hits, _offline|
+      with_privacy(privacy_config) do |privacy, dir|
+        result = rewrite(privacy, %(<link rel=stylesheet integrity="sha256-x"media=all href="#{cdn.sub("//", "&#47;&#47;")}/css/icons.css">))
+        result.should match(/\A<link rel=stylesheet media=all href="[^"]+">\z/)
+        css = read_published(dir, result.match!(/href="([^"]+)"/)[1])
+        local = /[0-9a-f]{12}/
+        css.should match(/\A@namespace svg url\(\/ns\);\.i:before\{content:"\\f101"\}\.a\{background:url\("#{local}-pic\.png"\)\}\.b\{background:url\("#{local}-pic\.png"\)\}/)
+        css.should match(/,red\) 1x,"#{local}-copy\.png" 2x\)\}@font-face\{src:url\("#{local}-a\.woff2"\)\}/)
+        css.should match(/\.d\{background:url\("http:[^"]+\/404\.png\?a(?:\\22 |%22)b"\)\}\z/)
+        hits["/ns"].should eq(0)
       end
     end
   end

@@ -999,7 +999,7 @@ module Hwaro
       # RAW_TEXT_ELEMENT: an unterminated or same-tag-nested element just
       # falls through to the tag stripper, which is harmless here because the
       # result is text either way.
-      ARIA_HIDDEN_ELEMENT = /<([a-zA-Z][a-zA-Z0-9]*)\s(?:[^>]*aria-hidden=["']true["'][^>]*>|[^>]*+(*SKIP)(*F))/
+      ARIA_HIDDEN_ELEMENT = /<([a-zA-Z][a-zA-Z0-9]*)\s(?:(?=[^>]*+>)[^>]*aria-hidden=["']true["'][^>]*>|[^>]*+(*SKIP)(*F))/
 
       # Replace each `opener` match (capture 1 = tag name) and everything up to
       # the first matching `</tag>` with a space; an opener with no closer is

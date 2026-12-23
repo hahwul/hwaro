@@ -402,6 +402,7 @@ describe Hwaro::Utils::TextUtils do
       Hwaro::Utils::TextUtils.excerpt_text("<pre>" * 20_000 + "x").should eq("x")
       Hwaro::Utils::TextUtils.strip_html("#{"<script " * 100_000}>x").should eq("x")
       Hwaro::Utils::TextUtils.strip_html(%(<i aria-hidden="true">y</i>#{"<b " * 200_000}>x)).should eq("x")
+      Hwaro::Utils::TextUtils.strip_html("x<b>\n<a #{%(aria-hidden="true" ) * 50_000}").should start_with("x")
       Hwaro::Utils::TextUtils.excerpt_text("#{"<h2 " * 200_000}>x").should eq("x")
       (Time.instant - t).should be < 10.seconds # quadratic took 16s+; slack for a loaded suite
     end

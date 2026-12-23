@@ -199,22 +199,28 @@ module Hwaro
           end
         end
 
-        CSS_STRING  = %q("(?:[^"\\\n\r\f]++|\\\\[\s\S])*+"|'(?:[^'\\\n\r\f]++|\\\\[\s\S])*+')
+        CSS_STRING  = %q("(?:[^"\\\n\r\f]++|\\[\s\S])*+"|'(?:[^'\\\n\r\f]++|\\[\s\S])*+')
         CSS_COMMENT = %q(\/\*[\s\S]*?(?:\*\/|\z))
         CSS_URL     = "(?:#{css_name("url")}|#{css_name("src")}(?=\\(\\s*+[\"']))"
+        # The value of `url(`: quoted in the first two groups, else in the third.
+        CSS_URL_VALUE = %q(\(\s*+(?:"((?:[^"\\]++|\\[\s\S])*+)"|'((?:[^'\\]++|\\[\s\S])*+)'|((?:[^()"'\s\\]++|\\[^\n\r\f])*+))\s*+\))
+        # The arguments of `image-set(`, with parentheses up to four deep.
+        CSS_ARGUMENT  = "[^()\"'\\\\]++|\\\\[\\s\\S]|#{CSS_STRING}|[\"']"
+        CSS_ARGUMENTS = (1..4).reduce(CSS_ARGUMENT) { |inner, _| "#{CSS_ARGUMENT}|\\((?:#{inner})*+\\)" }
         # Fetched CSS is a third party's: every repetition is possessive, an
         # unquoted `url(` stops at `(` (invalid there anyway) and an unclosed
         # comment runs to the end, so no input makes the scan backtrack. Any
         # other string is matched whole, last (an unclosed one ends with its
         # line), so a `/*` in `content: "/*"` opens nothing. Nor does an
         # escaped quote (`.content-\[\'\'\]`) or one in an unquoted `url(`,
-        # which runs to its `)`.
+        # which runs to its `)`. `@namespace` names a vocabulary, not a file.
         CSS_RE = Regex.new(
           "#{CSS_COMMENT}" \
-          "|((?:-webkit-)?#{css_name("image-set")}\\((?:[^()\"']++|#{CSS_STRING}|[\"']|\\((?:[^()\"']++|#{CSS_STRING}|[\"'])*+\\))*+\\))" \
-          "|#{CSS_URL}\\(\\s*+(?:\"([^\"]*+)\"|'([^']*+)'|([^()\"'\\s]*+))\\s*+\\)" \
+          "|@#{css_name("namespace")}(?:[^;{}\"']++|#{CSS_STRING})*+" \
+          "|((?:-webkit-)?#{css_name("image-set")}\\((?:#{CSS_ARGUMENTS})*+\\))" \
+          "|#{CSS_URL}#{CSS_URL_VALUE}" \
           "|#{CSS_URL}\\(\\s*+(?![\"'])(?:[^)\\\\]++|\\\\[\\s\\S])*+(?:\\)|\\z)" \
-          "|@#{css_name("import")}(?:\\s++|#{CSS_COMMENT})*+(?:\"([^\"]*+)\"|'([^']*+)')" \
+          "|@#{css_name("import")}(?:\\s++|#{CSS_COMMENT})*+(?:\"((?:[^\"\\\\]++|\\\\[\\s\\S])*+)\"|'((?:[^'\\\\]++|\\\\[\\s\\S])*+)')" \
           "|\\\\[\\s\\S]|#{CSS_STRING}|\"(?:[^\"\\\\\\n\\r\\f]++|\\\\[\\s\\S])*+|'(?:[^'\\\\\\n\\r\\f]++|\\\\[\\s\\S])*+",
           Regex::Options::IGNORE_CASE)
         CSS_ESCAPE_RE = /\\(?:([0-9a-f]{1,6})(?:\r\n|\s)?|\r?\n|(\P{Cc}))/i
@@ -223,7 +229,7 @@ module Hwaro
         # it passes through untouched.
         IMAGE_SET_REF_RE = Regex.new(
           "type\\(\\s*+(?:\"[^\"]*+\"|'[^']*+')\\s*+\\)" \
-          "|#{CSS_URL}\\(\\s*+(?:\"([^\"]*+)\"|'([^']*+)'|([^()\"'\\s]*+))\\s*+\\)|\"([^\"]*+)\"|'([^']*+)'",
+          "|#{CSS_URL}#{CSS_URL_VALUE}|\"((?:[^\"\\\\]++|\\\\[\\s\\S])*+)\"|'((?:[^'\\\\]++|\\\\[\\s\\S])*+)'",
           Regex::Options::IGNORE_CASE)
 
         URL_ATTRS = {
@@ -361,7 +367,7 @@ module Hwaro
         # reference stayed external because a download failed.
         def rewrite_html(html : String) : {String, Array(String), Bool}
           pass = Pass.new
-          return {html, pass.files, false} unless html.includes?("//")
+          return {html, pass.files, false} unless html.includes?("//") || html.includes?('&') || html.includes?('\\')
           result = html.gsub(HTML_RE) do |match, m|
             if script_attrs = m[2]?
               next match unless m[1].downcase == "script"
@@ -464,7 +470,12 @@ module Hwaro
         end
 
         private def without_integrity(attrs : String) : String
-          attrs.gsub(ATTR_RE) { |full, m| m[2].downcase.in?("integrity", "crossorigin") ? "" : full }
+          attrs.gsub(ATTR_RE) do |full, m|
+            next full unless m[2].downcase.in?("integrity", "crossorigin")
+            # `integrity="…"async` may follow an unquoted value.
+            following = attrs.byte_at?(m.byte_end).try(&.unsafe_chr)
+            following.nil? || following.ascii_whitespace? || following == '/' ? "" : " "
+          end
         end
 
         private def attr_kind(tag : String, attr : String) : Kind
@@ -598,13 +609,17 @@ module Hwaro
                 next ref_match if ref_match.starts_with?("type")
                 raw = r[1]? || r[2]? || r[3]? || r[4]? || r[5]? || ""
                 next ref_match unless target = css_ref(raw, base_uri, depth, chain, pass)
-                ref_match.ends_with?(')') ? %(url("#{target}")) : %("#{target}")
+                ref_match.ends_with?(')') ? %(url(#{css_quote(target)})) : css_quote(target)
               end
             end
             raw = m[2]? || m[3]? || m[4]? || m[5]? || m[6]? || ""
             next match unless target = css_ref(raw, base_uri, depth, chain, pass)
-            match.starts_with?("@") ? %(@import "#{target}") : %(url("#{target}"))
+            match.starts_with?("@") ? "@import #{css_quote(target)}" : "url(#{css_quote(target)})"
           end
+        end
+
+        private def css_quote(text : String) : String
+          %("#{text.gsub(/["\\\n\r\f]/) { |char| "\\#{char[0].ord.to_s(16)} " }}")
         end
 
         private def css_unescape(text : String) : String

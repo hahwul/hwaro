@@ -188,13 +188,23 @@ module Hwaro
         # Neither runs past a `<`: every `</iframe` before an unclosed tail
         # rescanned to the end of the page (quadratic).
         AMP_END_TAG_TAIL = %q((?:[\s\/](?:[^<>=]++|=\s*+"[^"<]*+"|=\s*+'[^'<]*+'|=)*+)?>)
+
+        private def self.amp_skip(names : Array(String) = [] of String) : String
+          bodies = names.map { |name| "|<#{name}(?:\\s[^>]*+)?+(?<!\\/)>[\\s\\S]*?(?:<\\/#{name}(?=[\\s\\/>])|\\z)" }.join
+          "(?:<!--(?:-?>|[\\s\\S]*?(?:--!?>|\\z))#{bodies})(*SKIP)(*F)"
+        end
+
         # `(*SKIP)(*F)`: with no end tag after this start tag there is none
         # after a later one either, so the scan ends here instead of running
         # to the end of the page for each. A script that may stay is skipped
-        # with its body, where a `<script>` is text.
-        AMP_VIDEO_RE  = /<video(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/video#{AMP_END_TAG_TAIL}|<video[\s\S]*+(*SKIP)(*F)/mi
-        AMP_IFRAME_RE = /<iframe(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/iframe#{AMP_END_TAG_TAIL}|<iframe[\s\S]*+(*SKIP)(*F)/mi
-        AMP_SCRIPT_RE = /<script(?=[\s\/>])(?:(?=[^>]*(?:type=["']application\/ld\+json["']|src=["']https:\/\/cdn\.ampproject\.org))[^>]*+(?:>[\s\S]*?(?:<\/script#{AMP_END_TAG_TAIL}|\z))?+(*SKIP)(*F)|[^>]*+>[\s\S]*?<\/script#{AMP_END_TAG_TAIL}|[\s\S]*+(*SKIP)(*F))/mi
+        # with its body, where a `<script>` is text. So is a comment, and the
+        # text of the elements named to `amp_skip`.
+        AMP_COMMENT    = amp_skip
+        AMP_VIDEO_RE   = /#{AMP_COMMENT}|<video(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/video#{AMP_END_TAG_TAIL}|<video[\s\S]*+(*SKIP)(*F)/mi
+        AMP_IFRAME_RE  = /#{AMP_COMMENT}|<iframe(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/iframe#{AMP_END_TAG_TAIL}|<iframe[\s\S]*+(*SKIP)(*F)/mi
+        AMP_SCRIPT_RE  = /#{amp_skip(["style", "textarea", "title"])}|<script(?=[\s\/>])(?:(?=[^>]*(?:type=["']application\/ld\+json["']|src=["']https:\/\/cdn\.ampproject\.org))[^>]*+(?:>[\s\S]*?(?:<\/script#{AMP_END_TAG_TAIL}|\z))?+(*SKIP)(*F)|[^>]*+>[\s\S]*?<\/script#{AMP_END_TAG_TAIL}|[\s\S]*+(*SKIP)(*F))/mi
+        AMP_STYLE_RE   = /#{amp_skip(["script", "textarea", "title"])}|<style(?=[\s\/>])(?:(?=[^>]*amp-(?:boilerplate|custom))[^>]*+(*SKIP)(*F)|[^>]*+>([\s\S]*?)<\/style#{AMP_END_TAG_TAIL}|[\s\S]*+(*SKIP)(*F))/mi
+        AMP_PICTURE_RE = /#{AMP_COMMENT}|<picture\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>(?:([\s\S]*?)<\/picture\s*>|[\s\S]*+(*SKIP)(*F))/i
 
         AMP_COMMENT_OR_TAG_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|\z))|<[a-zA-Z][^\s\/<>]*+#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
         # One attribute with the space before it: name in $1, value in $2.
@@ -353,7 +363,7 @@ module Hwaro
             # fallback (the WebP sources `formats = ["webp"]` adds, or an
             # author's own picture), which the next step turns into amp-img.
             # Quote-aware like the <img> scan below (`media="(width > 600px)"`).
-            chunk = chunk.gsub(/<picture\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>(?:([\s\S]*?)<\/picture\s*>|[\s\S]*+(*SKIP)(*F))/i) do |_, m|
+            chunk = chunk.gsub(AMP_PICTURE_RE) do |_, m|
               m[1].gsub(/<source\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>/i, "")
             end
 
@@ -470,7 +480,7 @@ module Hwaro
             # its <style> blocks untouched). A block ends at its end tag in any
             # form (`</style >`), and `<style-x>` is not one.
             theme_css = [] of String
-            result = result.gsub(/<style(?=[\s\/>])(?:(?=[^>]*amp-(?:boilerplate|custom))[^>]*+(*SKIP)(*F)|[^>]*+>([\s\S]*?)<\/style#{AMP_END_TAG_TAIL}|[\s\S]*+(*SKIP)(*F))/mi) do
+            result = result.gsub(AMP_STYLE_RE) do
               theme_css << $1
               ""
             end
