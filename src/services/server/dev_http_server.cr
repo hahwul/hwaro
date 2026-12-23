@@ -29,6 +29,39 @@ module Hwaro
       # LiveReloadHandler lifts the read side for its sockets.
       IDLE_TIMEOUT = 30.seconds
 
+      # Connections served at once. macOS gives a process 256 descriptors by
+      # default, and a rebuild needs its share: without a bound, one client
+      # holding connections open made every save fail to read its files. A
+      # browser opens six per host, plus one live-reload socket per tab.
+      MAX_CONNECTIONS = 128
+      BUSY_BODY       = "503 Service Unavailable\n"
+
+      # How long to wait after a failed `accept`. Out of descriptors, it fails
+      # again at once, which kept a core busy printing the same error.
+      ACCEPT_RETRY = 100.milliseconds
+
+      @connections = Atomic(Int32).new(0)
+      @busy_warned = Atomic(Bool).new(false)
+      property max_connections : Int32 = MAX_CONNECTIONS
+
+      protected def dispatch(io)
+        if @connections.add(1) >= max_connections
+          @connections.sub(1)
+          Logger.warn "Refusing connections past #{max_connections} at once." unless @busy_warned.swap(true)
+          return respond_busy(io)
+        end
+        spawn do
+          handle_client(io)
+        ensure
+          @connections.sub(1)
+        end
+      end
+
+      private def handle_exception(e : Exception)
+        super
+        sleep ACCEPT_RETRY
+      end
+
       # Mirrors `HTTP::Server#handle_client` minus its TLS branch (the dev
       # server only ever binds plain TCP) plus the ArgumentError rescue.
       # Wrapping `super` instead would not work: the parent's `ensure` closes
@@ -68,15 +101,30 @@ module Hwaro
         end
       end
 
+      private def respond_bad_request(io : IO)
+        respond_plain(io, BAD_REQUEST_BODY)
+      end
+
+      # Runs on the accept fiber: a fresh connection takes this many bytes
+      # without waiting for the client.
+      private def respond_busy(io : IO)
+        respond_plain(io, BUSY_BODY)
+      ensure
+        begin
+          io.close
+        rescue IO::Error
+        end
+      end
+
       # Written by hand because the connection never produced an
       # `HTTP::Server::Response` to write through.
-      private def respond_bad_request(io : IO)
-        io << "HTTP/1.1 400 Bad Request\r\n"
+      private def respond_plain(io : IO, body : String)
+        io << "HTTP/1.1 " << body.chomp << "\r\n"
         io << "Content-Type: text/plain; charset=utf-8\r\n"
-        io << "Content-Length: #{BAD_REQUEST_BODY.bytesize}\r\n"
+        io << "Content-Length: #{body.bytesize}\r\n"
         io << "Connection: close\r\n"
         io << "\r\n"
-        io << BAD_REQUEST_BODY
+        io << body
         io.flush
       rescue IO::Error
         # Peer hung up first; nothing to report.
