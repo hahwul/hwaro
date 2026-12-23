@@ -45,6 +45,8 @@ private def fixture_handler(hits : Hits) : HTTP::Server::Context ->
       css.call(%(@import "../css/inner.css";\nbody { background: url('../img/pic.png'); }\n))
     when "/css/inner.css"
       css.call(%(.i { background: url("/img/copy.png?v=2#hash"); }\n))
+    when "/css/quoted.css"
+      css.call(%(.q::after { content: "/*"; }\n.r::after { content: 'it\\'s /*'; }\n.q { background: url("/img/pic.png"); }\n))
     when "/css2"
       # Google Fonts serves woff2 only to a browser User-Agent.
       font = ctx.request.headers["User-Agent"]?.try(&.includes?("Mozilla")) ? "a.woff2" : "a.ttf"
@@ -493,6 +495,34 @@ describe Hwaro::Core::Build::Privacy do
         rewrite(privacy, page).should eq(page)
       end
       (Time.instant - started).should be < 5.seconds
+    end
+  end
+
+  it "still localizes what follows markup or a comment that is only quoted text" do
+    ["<a title=\"<!-- x\">", "<p data-x='<style>'>", "<title><!-- </title>"].each do |before|
+      with_cdn do |cdn, _hits, _server|
+        with_privacy(privacy_config) do |privacy, _dir|
+          rewrite(privacy, %(#{before}<script src="#{cdn}/js/app.js"></script>)).should_not contain(cdn)
+        end
+      end
+    end
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, dir|
+        url = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/quoted.css">))[/href="([^"]+)"/, 1]
+        read_published(dir, url).should_not contain("/img/pic.png")
+      end
+    end
+  end
+
+  it "does not call a download tampered with when its integrity promises nothing it can check" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, _dir|
+        url_safe = Hwaro::Utils::DigestUtils.sri(JS).sub(/(?<=\d-).*/, &.tr("+/", "-_"))
+        {"", "md5-AAAA", url_safe}.each do |integrity|
+          log = with_captured_log { rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{integrity}"></script>)) }
+          log.should_not contain("does not match")
+        end
+      end
     end
   end
 

@@ -179,15 +179,18 @@ module Hwaro
         # Tag attributes are quote-aware: `alt="a > b"` does not end the tag.
         # An unclosed comment or raw-text element runs to the end of the page,
         # as in a browser; without that branch every further `<!--` or
-        # `<style>` rescanned the rest of it.
-        HTML_RE = /<!--(?:-?>|[\s\S]*?(?:-->|\z))|<(script|style|textarea)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>([\s\S]*?)(?:<\/\1\s*+>|\z)|<(link|img|source|video|audio)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>/i
+        # `<style>` rescanned the rest of it. Any other tag is matched whole,
+        # last, so a `<!--` or `<style>` inside its attributes opens nothing.
+        HTML_RE = /<!--(?:-?>|[\s\S]*?(?:-->|\z))|<(script|style|textarea|title)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>([\s\S]*?)(?:<\/\1\s*+>|\z)|<(link|img|source|video|audio)\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>|<\/?[a-z]#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
         LINK_RE = /<link\b#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
         ATTR_RE = /\s([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/
         SRI_RE  = /\s(?:integrity|crossorigin)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?/i
         # Fetched CSS is a third party's: every repetition is possessive, an
         # unquoted `url(` stops at `(` (invalid there anyway) and an unclosed
-        # comment runs to the end, so no input makes the scan backtrack.
-        CSS_RE = /\/\*[\s\S]*?(?:\*\/|\z)|((?:-webkit-)?image-set\((?:[^()]++|\([^()]*+\))*+\))|url\(\s*+(?:"([^"]*+)"|'([^']*+)'|([^()"'\s]*+))\s*+\)|@import\s*+(?:"([^"]*+)"|'([^']*+)')/i
+        # comment runs to the end, so no input makes the scan backtrack. Any
+        # other string is matched whole, last (an unclosed one ends with its
+        # line), so a `/*` in `content: "/*"` opens nothing.
+        CSS_RE = /\/\*[\s\S]*?(?:\*\/|\z)|((?:-webkit-)?image-set\((?:[^()]++|\([^()]*+\))*+\))|url\(\s*+(?:"([^"]*+)"|'([^']*+)'|([^()"'\s]*+))\s*+\)|@import\s*+(?:"([^"]*+)"|'([^']*+)')|"(?:[^"\\\n]++|\\[\s\S])*+"?|'(?:[^'\\\n]++|\\[\s\S])*+'?/i
         # A reference inside `image-set(...)`: `url(...)` or a bare string.
         # A `type("image/avif")` argument is a MIME type, matched first so
         # it passes through untouched.
@@ -339,7 +342,7 @@ module Hwaro
               rewritten = rewrite_tag(m[4].downcase, tag_attrs, pass)
               rewritten ? "<#{m[4]}#{rewritten}>" : match
             else
-              match # a comment
+              match # a comment, or a tag that loads nothing
             end
           end
           result = drop_connection_hints(result) if result.includes?("preconnect") || result.includes?("dns-prefetch")
@@ -710,6 +713,7 @@ module Hwaro
         # whose references were rewritten is compared as it arrived (the
         # download cache still holds that; without it nothing is claimed).
         private def tampered?(integrity : String, local : Localized) : Bool
+          return false if integrity_tokens(integrity).empty? # nothing was promised
           return !integrity_matches?(integrity, local.path) unless local.rewritten
           entry = @mutex.synchronize { @index[local.source]? }
           return false unless entry
@@ -721,15 +725,21 @@ module Hwaro
         # browser, only the tokens of the strongest algorithm count, and any
         # one of those matching keeps the attribute valid.
         private def integrity_matches?(integrity : String, path : String) : Bool
-          tokens = integrity.split.compact_map do |token|
-            alg, _, expected = token.partition('-')
-            {alg.downcase, expected.split('?').first} if alg.downcase.in?("sha256", "sha384", "sha512")
-          end
+          tokens = integrity_tokens(integrity)
           return false unless strongest = tokens.max_of?(&.first)
           actual = Base64.strict_encode(OpenSSL::Digest.new(strongest.upcase).file(path).final)
           tokens.any? { |alg, expected| alg == strongest && expected == actual }
         rescue File::Error | IO::Error
           false
+        end
+
+        # `{algorithm, base64 digest}` of each token a browser would check. It
+        # takes the URL-safe alphabet too.
+        private def integrity_tokens(integrity : String) : Array({String, String})
+          integrity.split.compact_map do |token|
+            alg, _, expected = token.partition('-')
+            {alg.downcase, expected.split('?').first.tr("-_", "+/")} if alg.downcase.in?("sha256", "sha384", "sha512")
+          end
         end
 
         private def absolute_url(url : String) : String?
