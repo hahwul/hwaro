@@ -377,7 +377,7 @@ module Hwaro
           # On a marker line the fence opens in the item's text (`- ```sh`),
           # if Markd starts the item (`2. ```` cannot interrupt a paragraph).
           fence_text = if marker_item
-                         @item_text.try { |start| content.byte_slice(start) } if @list_item_line
+                         @item_text.try { |offset| content.byte_slice(offset) } if @list_item_line
                        else
                          stripped
                        end

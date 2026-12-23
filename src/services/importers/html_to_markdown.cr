@@ -477,9 +477,9 @@ module Hwaro
                 tag = "<#{quoted[1...-1].gsub('<', "&lt;").gsub('>', "&gt;")}>"
                 pos = lt + quoted.bytesize
               end
-              name = {"pre", "code"}.find do |tag|
-                lower.byte_slice(lt + 1, tag.bytesize) == tag &&
-                  !lower.byte_at?(lt + 1 + tag.bytesize).try(&.unsafe_chr.ascii_alphanumeric?)
+              name = {"pre", "code"}.find do |word|
+                lower.byte_slice(lt + 1, word.bytesize) == word &&
+                  !lower.byte_at?(lt + 1 + word.bytesize).try(&.unsafe_chr.ascii_alphanumeric?)
               end
               if name && !missing.includes?(name)
                 close = ends[name]?
