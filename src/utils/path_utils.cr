@@ -404,6 +404,21 @@ module Hwaro
         nil
       end
 
+      # Whether bytes of a file the (trusted) config names may reach the
+      # output. A path outside the project is the operator's own choice. One
+      # inside it names a file a contributor can replace with a link, so it
+      # follows the policy above. A linked top-level directory (`static ->
+      # ../shared`) is judged from the directory it leads to, like the copy
+      # of its files.
+      def publishable_config_source?(path : String, root : String) : Bool
+        full = File.expand_path(path, root)
+        relative = relative_path(full, File.expand_path(root))
+        return true unless relative
+        return true if publishable_project_source?(full, root)
+        top = File.join(root, relative.split('/').first)
+        top != full && File.symlink?(top) && publishable_project_source?(full, top)
+      end
+
       # Both arguments are already resolved by the caller.
       def publishable_project_path?(path : String, root : String) : Bool
         relative = relative_path(path, root)

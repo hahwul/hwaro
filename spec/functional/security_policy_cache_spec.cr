@@ -26,7 +26,7 @@ describe "security policy cache migration" do
 
           cache_path = ".hwaro_cache.json"
           cache = Hwaro::Core::Build::CacheData.from_json(File.read(cache_path))
-          cache.metadata.config_hash = cache.metadata.config_hash.sub("-security-policy:2", "-security-policy:1")
+          cache.metadata.config_hash = cache.metadata.config_hash.sub("-security-policy:3", "-security-policy:2")
           File.write(cache_path, cache.to_json)
           File.write("public/index.html", "stale cached page")
         end

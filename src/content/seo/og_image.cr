@@ -362,17 +362,8 @@ module Hwaro
           end
 
           # Resolve absolute paths for logo and background image
-          logo_abs_path = nil
-          if logo_path = ai.logo
-            abs = File.expand_path(logo_path)
-            logo_abs_path = abs if File.file?(abs)
-          end
-
-          bg_abs_path = nil
-          if bg_image_path = ai.background_image
-            abs = File.expand_path(bg_image_path)
-            bg_abs_path = abs if File.file?(abs)
-          end
+          logo_abs_path = embeddable_asset(ai.logo, "logo")
+          bg_abs_path = embeddable_asset(ai.background_image, "background_image")
 
           # Pre-compute base64 data URIs once for SVG rendering.
           # Always compute them even in PNG mode because individual pages
@@ -1403,6 +1394,18 @@ module Hwaro
           end
         end
 
+        # The absolute path of a configured image, or nil when it is missing
+        # or a link the static copy refuses too: its bytes are embedded in
+        # every card, so `static/logo.png -> ../.env` would publish them.
+        private def self.embeddable_asset(path : String?, key : String) : String?
+          return unless path
+          abs = File.expand_path(path)
+          return unless File.file?(abs)
+          return abs if Utils::PathUtils.publishable_config_source?(abs, Dir.current)
+          Logger.warn "OG image #{key} #{path} is a symlink pointing outside the project or at a protected target — leaving it out."
+          nil
+        end
+
         # Convert a file to a data URI with base64 encoding
         def self.file_to_data_uri(file_path : String) : String?
           ext = File.extname(file_path).downcase
@@ -1572,7 +1575,7 @@ module Hwaro
         def self.asset_digest(path : String?) : String
           return "" unless path
           abs = File.expand_path(path)
-          return "" unless File.exists?(abs)
+          return "" unless File.exists?(abs) && Utils::PathUtils.publishable_config_source?(abs, Dir.current)
           Digest::SHA256.new.file(abs).hexfinal
         rescue IO::Error
           ""

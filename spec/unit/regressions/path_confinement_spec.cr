@@ -484,6 +484,146 @@ describe "Path confinement" do
     end
   end
 
+  # Each of these opened a source by path right after another step had
+  # refused the same link.
+  describe "readers beside the link policy" do
+    secret = "CONFINE-DOTENV-CANARY-5d1e"
+
+    # "<label>" => the config that makes the build read `link` itself.
+    {
+      "an OG logo"              => {"static/logo.png", %([og.auto_image]\nenabled = true\nformat = "svg"\nlogo = "static/logo.png"\n)},
+      "an OG background"        => {"static/bg.png", %([og.auto_image]\nenabled = true\nformat = "svg"\nbackground_image = "static/bg.png"\n)},
+      "the [csp] headers file"  => {"static/_headers", %([csp]\nenabled = true\nmode = "headers"\n)},
+      "an OG logo behind a dir" => {"static/dir", %([og.auto_image]\nenabled = true\nformat = "svg"\nlogo = "static/dir/victim.png"\n)},
+    }.each do |label, (link, config)|
+      it "does not publish #{label} that links to a protected or outside file" do
+        posix_only!("symlinks")
+        targets = link.ends_with?("dir") ? ["../../outside"] : ["../.env", "../../outside/victim.png"]
+        targets.each do |target|
+          confine_sandbox do |_sandbox, proj|
+            confine_write_tree(proj, {
+              "config.toml"         => "#{BASIC_CONFIG}\n#{config}",
+              ".env"                => secret,
+              "content/post.md"     => "+++\ntitle = \"Post\"\n+++\nbody\n",
+              "templates/page.html" => "<html><head></head><body>{{ content }}</body></html>",
+              "static/ok.txt"       => "fine",
+            })
+            File.symlink(target, File.join(proj, link))
+            with_captured_log { confine_run_build(proj) }
+            File.exists?(File.join(proj, "public", "post", "index.html")).should be_true
+            markers = [secret, CONFINE_SIBLING_CANARY].flat_map { |s| [s, Base64.strict_encode(s)] }
+            confine_leaks(File.join(proj, "public"), markers).should be_empty
+          end
+        end
+      end
+    end
+
+    it "still embeds an OG logo linked inside the project or named outside it" do
+      posix_only!("symlinks")
+      ["static/logo.png", "static/linked.png", "../outside/victim.png"].each do |logo|
+        confine_sandbox do |_sandbox, proj|
+          confine_write_tree(proj, {
+            "config.toml"         => "#{BASIC_CONFIG}\n[og.auto_image]\nenabled = true\nformat = \"svg\"\nlogo = \"#{logo}\"\n",
+            "content/post.md"     => "+++\ntitle = \"Post\"\n+++\nbody\n",
+            "templates/page.html" => "{{ content }}",
+            "static/logo.png"     => CONFINE_SIBLING_CANARY,
+          })
+          File.symlink("logo.png", File.join(proj, "static", "linked.png"))
+          with_captured_log { confine_run_build(proj) }
+          File.read(File.join(proj, "public/og-images/post.svg")).should contain(Base64.strict_encode(CONFINE_SIBLING_CANARY))
+        end
+      end
+    end
+
+    it "asset_integrity() does not hash a refused link" do
+      posix_only!("symlinks")
+      confine_sandbox do |_sandbox, proj|
+        confine_write_tree(proj, {
+          "config.toml"           => BASIC_CONFIG,
+          "content/post/index.md" => "+++\ntitle = \"Post\"\n+++\nbody\n",
+          "templates/page.html"   => "{{ asset_integrity(name='/post/a.json') }}",
+        })
+        File.symlink("../../../outside/victim.json", File.join(proj, "content/post/a.json"))
+        expect_raises(Exception, "asset_integrity: unknown asset") do
+          with_captured_log { confine_run_build(proj) }
+        end
+      end
+    end
+
+    it "deploys no link to a protected file" do
+      posix_only!("symlinks")
+      confine_sandbox do |sandbox, proj|
+        confine_write_tree(proj, {
+          ".env"              => secret,
+          ".git/config"       => secret,
+          ".hwaro/x"          => secret,
+          "shared/ok.txt"     => "fine",
+          "public/index.html" => "page",
+        })
+        {"env.txt" => "../.env", "git.txt" => "../.git/config", "gitdir" => "../.git", "hwaro.txt" => "../.hwaro/x", "ok.txt" => "../shared/ok.txt"}.each do |name, target|
+          File.symlink(target, File.join(proj, "public", name))
+        end
+        dest = File.join(sandbox, "dest")
+        config = Hwaro::Models::Config.new
+        target = Hwaro::Models::DeploymentTarget.new
+        target.name = "local"
+        target.url = "file://#{dest}"
+        config.deployment.targets << target
+        Dir.cd(proj) do
+          options = Hwaro::Config::Options::DeployOptions.new(source_dir: "public", targets: ["local"], force: true)
+          with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+        end
+        Dir.children(dest).sort!.should eq(["index.html", "ok.txt"])
+      end
+    end
+
+    it "exports and imports no link to a protected file" do
+      posix_only!("symlinks")
+      confine_sandbox do |sandbox, proj|
+        confine_write_tree(proj, {".env" => secret, "config.toml" => BASIC_CONFIG, "content/a.md" => "+++\ntitle = \"A\"\n+++\nok\n"})
+        File.symlink("../.env", File.join(proj, "content", "leak.md"))
+        exported = File.join(sandbox, "exported")
+        imported = File.join(sandbox, "imported")
+        with_captured_log do
+          Hwaro::Services::Exporters::HugoExporter.new.run(
+            Hwaro::Config::Options::ExportOptions.new(target_type: "hugo", content_dir: File.join(proj, "content"), output_dir: exported))
+          Hwaro::Services::Importers::HugoImporter.new.run(
+            Hwaro::Config::Options::ImportOptions.new(source_type: "hugo", path: proj, output_dir: imported))
+        end
+        {exported, imported}.each do |dir|
+          Dir.glob(File.join(dir, "**", "a.md")).size.should eq(1)
+          confine_leaks(dir, [secret]).should be_empty
+        end
+      end
+    end
+
+    it "imports nothing through a source directory linked out of the site" do
+      posix_only!("symlinks")
+      {
+        "jekyll" => {"_posts", "2024-01-01-evil.md"},
+        "hexo"   => {"source/_posts", "evil.md"},
+        "hugo"   => {"content", "evil.md"},
+        "astro"  => {"src/content", "evil.md"},
+      }.each do |type, (link, name)|
+        confine_sandbox do |sandbox, proj|
+          File.copy(File.join(sandbox, "outside/evil.md"), File.join(sandbox, "outside", name)) unless name == "evil.md"
+          FileUtils.mkdir_p(File.dirname(File.join(proj, link)))
+          File.symlink(File.join(sandbox, "outside"), File.join(proj, link))
+          imported = File.join(sandbox, "imported")
+          options = Hwaro::Config::Options::ImportOptions.new(source_type: type, path: proj, output_dir: imported)
+          importer = case type
+                     when "jekyll" then Hwaro::Services::Importers::JekyllImporter.new
+                     when "hexo"   then Hwaro::Services::Importers::HexoImporter.new
+                     when "hugo"   then Hwaro::Services::Importers::HugoImporter.new
+                     else               Hwaro::Services::Importers::AstroImporter.new
+                     end
+          with_captured_log { importer.run(options) }
+          confine_leaks(imported, [CONFINE_SIBLING_CANARY]).should be_empty, type
+        end
+      end
+    end
+  end
+
   describe "content-chosen reads" do
     it "include reads refuse everything outside the project, .git/, .hwaro/ and the output directory" do
       posix_only!("symlinks")
@@ -492,6 +632,7 @@ describe "Path confinement" do
           confine_write_tree(proj, {
             ".git/config"         => "secret",
             ".hwaro/serve/a.html" => "secret",
+            "sub/.hwaro/a.txt"    => "secret",
             "public/a.html"       => "secret",
             "ok.txt"              => "fine",
           })
@@ -504,7 +645,7 @@ describe "Path confinement" do
 
           refused = ["to_parent.txt", "to_sibling/victim.html", "to_sibling/sub/v.txt", "to_git.txt",
                      "to_hwaro.html", "to_public.html", "gitdir/config", ".git/config", ".GIT/config",
-                     ".hwaro/serve/a.html", "public/a.html"]
+                     ".hwaro/serve/a.html", "sub/.hwaro/a.txt", "public/a.html"]
           refused.each do |rel|
             expect_raises(Hwaro::Content::Processors::Includes::Error) do
               Hwaro::Content::Processors::Includes.read(rel, "public")

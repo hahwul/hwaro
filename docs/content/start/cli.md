@@ -728,7 +728,8 @@ report and do not accept `--json`; every other `tool` subcommand does.
 See [Tools & Completion](/start/tools/) for detailed usage.
 
 `import` follows file symlinks within the site directory you pass it and skips
-(and counts as skipped) those resolving outside it.
+(and counts as skipped) those resolving outside it, or to `.git/`, `.hwaro/`,
+or a dotenv file.
 `export` and `convert` follow links within the project and skip links outside
 it. `agents-md --write` writes through an `AGENTS.md`
 symlink that resolves inside the project (such as `AGENTS.md -> CLAUDE.md`) and

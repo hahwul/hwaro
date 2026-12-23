@@ -251,7 +251,7 @@ module Hwaro
           Dir.glob(File.join(Utils::PathUtils.glob_escape(content_dir), "**", "*")) do |file|
             next unless ContentWalk.markdown?(file)
             next if in_output_directory?(file)
-            next if File.symlink?(file) && !Utils::PathUtils.resolves_within?(file, project_root)
+            next if File.symlink?(file) && !Utils::PathUtils.publishable_project_source?(file, project_root)
             next if rules.ignored?(file)
             # Directories named `x.md` and FIFOs (whose `File.read` blocks
             # forever) are skipped, as the build and the other tools do.

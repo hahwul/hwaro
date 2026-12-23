@@ -36,7 +36,7 @@ module Hwaro
           git_dir, _, shallow = repository.chomp.rpartition('\n')
           return if embedded_repository?(git_dir, content_dir)
 
-          output = run_git(content_dir, ["-c", "core.quotePath=false", "log", "--no-merges", "--relative",
+          output = run_git(content_dir, ["-c", "core.quotePath=false", "-c", "log.showSignature=false", "log", "--no-merges", "--relative",
                                          "--format=#{LOG_FORMAT}", "--name-only", "--", "."])
           return unless output
 

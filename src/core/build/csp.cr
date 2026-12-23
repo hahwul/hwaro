@@ -586,7 +586,9 @@ module Hwaro
           csp = config.csp
           header = csp.report_only ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy"
           user_label = File.join("static", csp.headers_file)
-          user = File.file?(user_label) ? File.read(user_label) : nil
+          # The static copy skips a link that leads out of the project or to a
+          # protected file (and says so); merging it would publish it anyway.
+          user = File.read(user_label) if File.file?(user_label) && Utils::PathUtils.publishable_config_source?(user_label, Dir.current)
           rules = [] of {String, String}
           long = [] of String
           pages.each do |page|

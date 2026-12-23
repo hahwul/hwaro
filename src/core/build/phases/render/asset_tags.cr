@@ -106,6 +106,7 @@ module Hwaro::Core::Build::Phases::Render
       withheld = withheld_bundle_dirs
       ctx.raw_files.each do |raw|
         next if !withheld.empty? && withheld_content_file?(raw.relative_path, withheld)
+        next unless publishable_source_file?(raw.source_path)
         dest = File.expand_path(File.join(output_dir, Utils::PathUtils.nfc(raw.relative_path)))
         if ctx.options.minify && File.extname(raw.source_path).downcase.in?(".json", ".xml", ".html", ".htm")
           transformed << dest
@@ -117,7 +118,7 @@ module Hwaro::Core::Build::Phases::Render
         next if page.assets.empty?
         bundle_asset_destinations(page, output_dir).try &.each do |source, dest|
           dest = File.expand_path(dest)
-          sources[dest] ||= source unless transformed.includes?(dest)
+          sources[dest] ||= source unless transformed.includes?(dest) || !publishable_source_file?(source)
         end
       end
       published = generated_output_claims.map { |path| File.expand_path(path) }.to_set

@@ -125,7 +125,9 @@ module Hwaro
           # the lexical and the resolved path, case-folded for APFS/NTFS.
           if rel = Utils::PathUtils.relative_path(path, root)
             segments = rel.split(/[\/\\]/).map(&.downcase)
-            raise Error.new("#{relative} is inside .git/ and is refused") if segments.includes?(".git")
+            {".git", ".hwaro"}.each do |dir|
+              raise Error.new("#{relative} is inside #{dir}/ and is refused") if segments.includes?(dir)
+            end
             if segments.any? { |s| Utils::PathUtils.dotenv_name?(s) }
               raise Error.new("#{relative} is a dotenv file and is refused")
             end

@@ -93,7 +93,10 @@ module Hwaro
         # post linked in from a sibling directory of the same site
         # (`_posts/x.md -> ../_shared/x.md`) is part of the source. Only file
         # links resolving outside `source_root` are skipped; they are counted
-        # in the run's `skipped_count` (see `import_each`).
+        # in the run's `skipped_count` (see `import_each`). A link to a
+        # protected file (`.git/`, a dotenv) is skipped too: a build of the
+        # source site would not publish it, and neither may its import.
+        # `dir` itself can be such a link (`_posts -> /somewhere/else`).
         #
         # Entries are walked in sorted order. `Dir.each_child` yields in
         # filesystem order, which varies by platform and by directory history
@@ -102,7 +105,12 @@ module Hwaro
         # machines for the same source tree.
         protected def walk_files(dir : String, extensions : Array(String) = [".md", ".markdown"], skip_dir : Proc(String, Bool)? = nil, *, source_root : String) : Array(String)
           files = [] of String
-          walk_files_into(dir, Utils::PathUtils.resolved_real_path(source_root), files, extensions, skip_dir)
+          resolved_root = Utils::PathUtils.resolved_real_path(source_root)
+          if !Utils::PathUtils.publishable_project_source?(dir, resolved_root) && (Dir.exists?(dir) rescue false)
+            Logger.warn "Skipped directory outside source directory: #{dir}"
+            return files
+          end
+          walk_files_into(dir, resolved_root, files, extensions, skip_dir)
           files
         end
 
@@ -141,8 +149,8 @@ module Hwaro
               next if output_directory?(full_path)
               walk_files_into(full_path, source_root, files, extensions, skip_dir)
             elsif extensions.any? { |ext| entry.ends_with?(ext) }
-              if File.symlink?(full_path) && !Utils::PathUtils.resolves_within?(full_path, source_root)
-                Logger.warn "Skipped symlinked file outside source directory: #{full_path}"
+              if File.symlink?(full_path) && !Utils::PathUtils.publishable_project_source?(full_path, source_root)
+                Logger.warn "Skipped symlinked file outside source directory or at a protected target: #{full_path}"
                 @outside_source_skips += 1
                 next
               end

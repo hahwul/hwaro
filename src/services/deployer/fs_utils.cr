@@ -119,9 +119,10 @@ module Hwaro
           full = File.join(dir, entry)
           # `public/` itself may be a symlink to an external output directory.
           # Follow links that stay within that resolved source root as well as
-          # links within the project; reject links that escape both boundaries.
+          # links within the project; reject links that escape both boundaries
+          # or lead to a file no build publishes (`.git/`, `.hwaro/`, dotenv).
           if follow_symlinks && link_escapes_roots?(full, source_root_real, project_root_real)
-            Logger.warn "Skipped symlink outside project and deploy source roots: #{full}"
+            Logger.warn "Skipped symlink outside project and deploy source roots or at a protected target: #{full}"
             next
           end
           # info? follows symlinks; broken links and ELOOP entries are
@@ -177,11 +178,8 @@ module Hwaro
         rescue File::Error | IO::Error
           return false
         end
-        !within_real_root?(real, project_root_real) && !within_real_root?(real, source_root_real)
-      end
-
-      private def within_real_root?(real : String, root_real : String) : Bool
-        Hwaro::Utils::PathUtils.within?(real, root_real)
+        !Hwaro::Utils::PathUtils.publishable_project_path?(real, project_root_real) &&
+          !Hwaro::Utils::PathUtils.publishable_project_path?(real, source_root_real)
       end
 
       private def relative_to(path : String, root : String) : String
