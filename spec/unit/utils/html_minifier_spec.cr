@@ -3,6 +3,17 @@ require "../../../src/utils/html_minifier"
 
 describe Hwaro::Utils::HtmlMinifier do
   describe ".minify" do
+    it "trims text lines and folds blank lines without touching quoted or protected whitespace" do
+      html = "<div  title='one \n\n two'>첫째 \t\n \n\t\n둘째 \r\n끝</div>\n<PrE>  a \n\n b </PrE>\t"
+      expected = "<div title='one \n\n two'>첫째\n둘째 \r\n끝</div><PrE>  a \n\n b </PrE>"
+      Hwaro::Utils::HtmlMinifier.minify(html).should eq(expected)
+    end
+
+    it "trims runs joined by removed comments before collapsing text and tag whitespace" do
+      html = "<p>a \t<!-- drop --> \n\n b</p>\n<a title='<!-- keep -->'  href='/'>x</a>"
+      Hwaro::Utils::HtmlMinifier.minify(html).should eq("<p>a\n b</p><a title='<!-- keep -->' href='/'>x</a>")
+    end
+
     it "removes HTML comments" do
       html = "<p>Hello</p><!-- this is a comment --><p>World</p>"
       result = Hwaro::Utils::HtmlMinifier.minify(html)
