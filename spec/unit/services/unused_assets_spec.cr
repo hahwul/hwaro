@@ -88,12 +88,13 @@ describe Hwaro::Services::UnusedAssets do
           File.symlink("/nonexistent/x.md", File.join(dir, "content/old.md"))
         end,
       }.each do |label, damage|
-        next if label == "a directory" && LibC.getuid == 0
         Dir.mktmpdir do |dir|
           ["content/locked", "static"].each { |name| Dir.mkdir_p(File.join(dir, name)) }
           File.write(File.join(dir, "config.toml"), "title = \"t\"\nbase_url = \"http://localhost\"\n")
           File.write(File.join(dir, "static/a.png"), "x")
           damage.call(dir)
+          # Root reads the directory whatever its mode says.
+          next if label == "a directory" && File::Info.readable?(File.join(dir, "content/locked"))
           service = Hwaro::Services::UnusedAssets.new(content_dir: File.join(dir, "content"), static_dir: File.join(dir, "static"), templates_dir: File.join(dir, "templates"))
           with_captured_log { service.run }
           service.incomplete?.should eq(!label.in?("nothing unreadable", "an example config", "an ignored page")), label

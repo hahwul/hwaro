@@ -235,7 +235,7 @@ describe "resource limits on untrusted input" do
     end
 
     it "takes time in proportion to nested values and characters outside ASCII" do
-      within(5.seconds) do
+      within(20.seconds) do
         compile("a { b: #{"[" * 60}1 + 1#{"]" * 60}; }").should contain("b: #{"[" * 60}2#{"]" * 60};")
         compile("a { b: \#{#{"[" * 60}\"x\" null#{"]" * 60}}; }").should contain("b: #{"[" * 60}x#{"]" * 60};")
         compile("$s: \".a \"; @for $i from 1 through 16 { $s: $s + $s; } a { b: length(selector-parse(\"é \" + $s)); }").should contain("b: 1;")

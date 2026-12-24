@@ -468,7 +468,7 @@ module Hwaro::Core::Build::Phases::Initialize
   private def warn_credential_files(sources : Array(String)) : Nil
     named = sources.select { |source| Utils::PathUtils.credential_name?(File.basename(source)) }
     return if named.empty?
-    Logger.warn "Publishing #{named.sort.join(", ")}: files with such names usually hold credentials. List them in [static] exclude if they are not meant to be public."
+    Logger.warn "Publishing #{named.map { |source| Path[source].to_posix.to_s }.sort!.join(", ")}: files with such names usually hold credentials. List them in [static] exclude if they are not meant to be public."
   end
 
   # The effective `[static]` publishing config, falling back to defaults (which
