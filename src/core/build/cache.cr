@@ -164,6 +164,11 @@ module Hwaro
 
           # -1 is the legacy unknown-size sentinel.
           pull.raise("Invalid cache byte count") if size < -1 || output_sizes.any? { |bytes| bytes < -1 }
+          # The first slot is always reserved for the primary output.
+          # Older entries without sizes remain readable and miss once.
+          unless output_sizes.empty? || output_sizes.size == 1 + output_paths.size + derived_paths.size
+            pull.raise("Inconsistent cache output sizes")
+          end
           pull.raise("Missing cache source path") if path.empty?
           # A JSON string can contain NUL, but File and Path reject it.
           # Reject the snapshot before any record reaches the filesystem.

@@ -65,4 +65,14 @@ describe "Build cache recovery" do
       reject_snapshot({metadata: recovery_metadata, entries: [entry]}.to_json)
     end
   end
+
+  it "rejects incomplete size tables but allows legacy entries without sizes" do
+    entry = {path: "a", output_path: "public/a", output_paths: ["public/a.json"]}
+    reject_snapshot({metadata: recovery_metadata, entries: [entry.merge(output_sizes: [10])]}.to_json)
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "cache.json")
+      File.write(file, {metadata: recovery_metadata, entries: [entry]}.to_json)
+      RecoveryCache.new(cache_path: file).stats[:total].should eq(1)
+    end
+  end
 end
