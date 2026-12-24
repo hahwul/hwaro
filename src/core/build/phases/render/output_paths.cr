@@ -341,7 +341,10 @@ module Hwaro::Core::Build::Phases::Render
         end
 
         fold_key = Utils::PathUtils.output_fold_key(file_key)
-        if owner = index_directory_collision(file_key, by_file, index_dirs)
+        # Only a dot in the URL itself can introduce an index.html
+        # directory. Still check earlier directory claims in both maps.
+        dotted = output_path.includes?('.')
+        if owner = index_directory_collision(file_key, by_file, index_dirs, dotted)
           Logger.warn "Duplicate output path '#{url}' — '#{page.path}' collides with '#{owner}' (a file where the other needs a directory) and is not written" unless quiet
           winners[url] = owner
           suppressed << page.path
@@ -349,7 +352,7 @@ module Hwaro::Core::Build::Phases::Render
         end
 
         folded_file_owner = by_fold[fold_key]?
-        if prev_path = folded_file_owner || index_directory_collision(fold_key, by_fold, folded_index_dirs)
+        if prev_path = folded_file_owner || index_directory_collision(fold_key, by_fold, folded_index_dirs, dotted)
           unless quiet
             detail = folded_file_owner ? "the same file" : "a file and directory at the same path"
             Logger.warn "Duplicate output path '#{url}' — '#{page.path}' differs from '#{prev_path}' only in letter case or Unicode form, which name #{detail} on macOS and Windows"
@@ -367,8 +370,10 @@ module Hwaro::Core::Build::Phases::Render
 
         by_fold[fold_key] ||= page.path
         by_file[file_key] = page.path
-        each_index_directory(file_key) { |dir| index_dirs[dir] ||= page.path }
-        each_index_directory(fold_key) { |dir| folded_index_dirs[dir] ||= page.path }
+        if dotted
+          each_index_directory(file_key) { |dir| index_dirs[dir] ||= page.path }
+          each_index_directory(fold_key) { |dir| folded_index_dirs[dir] ||= page.path }
+        end
       end
 
       winners[url] = page.path
@@ -379,10 +384,11 @@ module Hwaro::Core::Build::Phases::Render
 
   # Only directories named index.html can conflict with a page's HTML file.
   # A claim can run into an earlier one in either direction.
-  private def index_directory_collision(file : String, files : Hash(String, String), directories : Hash(String, String)) : String?
+  private def index_directory_collision(file : String, files : Hash(String, String), directories : Hash(String, String), dotted : Bool) : String?
     if owner = directories[file]?
       return owner
     end
+    return unless dotted
     each_index_directory(file) do |dir|
       if owner = files[dir]?
         return owner
