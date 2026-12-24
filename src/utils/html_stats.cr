@@ -105,7 +105,13 @@ module Hwaro
       # missing, unreadable or not shaped like one.
       def self.read_elements(path : String) : Hash(String, JSON::Any)?
         return unless File.file?(path)
-        JSON.parse(File.read(path)).as_h?.try(&.["htmlElements"]?).try(&.as_h?)
+        elements = JSON.parse(File.read(path)).as_h?.try(&.["htmlElements"]?).try(&.as_h?)
+        return unless elements
+        {"tags", "classes", "ids"}.each do |key|
+          values = elements[key]?.try(&.as_a?)
+          return unless values && values.all? { |value| value.raw.is_a?(String) }
+        end
+        elements
       rescue JSON::ParseException | File::Error | IO::Error
         nil
       end

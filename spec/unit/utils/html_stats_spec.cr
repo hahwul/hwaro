@@ -103,3 +103,18 @@ describe Hwaro::Utils::HtmlStats do
     end
   end
 end
+
+describe "Partial build selector recovery" do
+  it "requires all three selector arrays before reusing a manifest" do
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "stats.json")
+      [%({"tags":["main"]}), %({"tags":[],"classes":false,"ids":[]}), %({"tags":[],"classes":["old",1],"ids":[]})].each do |elements|
+        File.write(file, %({"htmlElements":#{elements}}))
+        Hwaro::Utils::HtmlStats.valid_file?(file).should be_false
+        stats = stats_of("<aside>")
+        stats.merge_file(file)
+        stats.serialize.should eq(stats_of("<aside>").serialize)
+      end
+    end
+  end
+end
