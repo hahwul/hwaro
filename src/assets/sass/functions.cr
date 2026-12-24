@@ -1495,7 +1495,7 @@ module Hwaro
             result = selector_complexes("selector.nest()", args[0])
             args[1..].each do |arg|
               parts = selector_complexes("selector.nest()", arg)
-              refs = parts.max_of? { |part| part.sum(&.count('&')) } || 0
+              refs = parts.max_of?(&.sum(&.count('&'))) || 0
               Math.max(refs, 1).times { grow_product(result, parts) }
               Fiber.current.hwaro_sass.try(&.expr_grow(refs.to_i64 * parts.size * result.sum(0_i64) { |parent| parent.sum(0_i64) { |part| part.bytesize + 16_i64 } }))
               grown = [] of Array(String)

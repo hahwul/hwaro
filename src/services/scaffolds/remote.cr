@@ -451,7 +451,7 @@ module Hwaro
           deployment = doc["deployment"]?.try(&.as_h?)
           targets = (deployment.try(&.["targets"]?).try(&.as_a?) || [] of TOML::Any).compact_map(&.as_h?)
           dangerous << "deploy commands (command)" if targets.any?(&.has_key?("command"))
-          if targets.any?(&.each_value.any? { |value| value.as_s?.try(&.includes?(ENV_SENTINEL)) })
+          if targets.any?(&.each_value.any?(&.as_s?.try(&.includes?(ENV_SENTINEL))))
             dangerous << "deploy targets that contain environment variables (deployment.targets)"
           end
 
@@ -471,7 +471,7 @@ module Hwaro
         private def self.sends_env?(remote : Hash(String, TOML::Any)) : Bool
           values = [remote["url"]?.try(&.as_s?)]
           remote["headers"]?.try(&.as_h?).try(&.each { |name, value| values << name << value.as_s? })
-          values.any? { |value| value.try(&.includes?(ENV_SENTINEL)) }
+          values.any?(&.try(&.includes?(ENV_SENTINEL)))
         end
 
         # Warn the user if a remote scaffold's config.toml contains settings
