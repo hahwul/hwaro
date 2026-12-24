@@ -556,11 +556,12 @@ module Hwaro::Core::Build::Phases::Transform
   private def relink_navigation_for_sections(
     site : Models::Site,
     affected_sections : Set(String),
+    losers = site_output_losers(site),
   ) : Set(Models::Page)
     # Same per-language partitioning as the cold build's
     # link_page_navigation — both MUST produce identical orders, or
     # serve-mode incremental rebuilds flip prev/next links.
-    flat_lists = build_reading_orders(site.sections, site.pages, site.config.default_language)
+    flat_lists = build_reading_orders(site.sections, site.pages, site.config.default_language, losers)
 
     # Updating one page's pointers leaves its neighbours' pointers intact.
     changed = Set(Models::Page).new
@@ -585,6 +586,7 @@ module Hwaro::Core::Build::Phases::Transform
     site : Models::Site,
     changed_pages : Array(Models::Page),
     old_series_names : Hash(String, String?) = {} of String => String?,
+    losers = site_output_losers(site),
   ) : Set(String)
     affected_series = Set(String).new
 
@@ -605,7 +607,6 @@ module Hwaro::Core::Build::Phases::Transform
     # Rebuild groups only for affected series
     default_lang = site.config.default_language
     groups = {} of {String, String, String} => Array(Models::Page)
-    losers = site_output_losers(site)
     site.pages.each do |page|
       next unless series_member?(page, losers)
       if (key = series_group_key(page, default_lang)) && affected_series.includes?(key[0])
@@ -641,13 +642,13 @@ module Hwaro::Core::Build::Phases::Transform
     site : Models::Site,
     changed_pages : Array(Models::Page),
     removed_paths : Set(String) = Set(String).new,
+    losers = site_output_losers(site),
   ) : Set(String)
     config = site.config.related
     return Set(String).new unless config.enabled
 
     taxonomy_names = config.taxonomies
     limit = config.limit
-    losers = site_output_losers(site)
     all_pages = site.pages.select { |p| related_candidate?(p) && !losers.includes?(p.path) }
 
     # Build inverted index first (needed for both candidate discovery and scoring)

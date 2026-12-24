@@ -230,20 +230,24 @@ module Hwaro
           # Re-link the global reading order; `renav_pages` is every page whose
           # prev/next pointer actually changed (a section weight/sort/reverse edit
           # reorders a whole block, not just the edited page's neighbors).
-          renav_pages = relink_navigation_for_sections(site, affected_sections)
-          related_changed = changed_pages + publish_flips(site, previously_suppressed)
+          # The claims above already cover the final page set. Only aliases
+          # can change during counterpart linking, never page ownership.
+          losers = Set(String).new
+          all_pages.each { |page| losers << page.path if page.output_suppressed }
+          renav_pages = relink_navigation_for_sections(site, affected_sections, losers)
+          related_changed = changed_pages + publish_flips(site, previously_suppressed, losers)
 
           # Recompute series for affected series (if enabled), including old memberships
           affected_series = if site.config.series.enabled
-                              recompute_series_for_pages(site, related_changed, old_series_names)
+                              recompute_series_for_pages(site, related_changed, old_series_names, losers)
                             else
                               Set(String).new
                             end
 
           # Recompute related posts selectively (if enabled). Pass the excluded
           # pages' paths so pages that listed a now-removed page as related drop it.
-          related_pages_updated = recompute_related_posts_for_pages(site, related_changed, excluded_paths)
-          compute_backlinks(site) if site.config.backlinks
+          related_pages_updated = recompute_related_posts_for_pages(site, related_changed, excluded_paths, losers)
+          compute_backlinks(site, losers) if site.config.backlinks
 
           # Invalidate Crinja caches for affected pages/sections
           invalidate_caches_for_pages(changed_pages, affected_sections)
@@ -439,17 +443,18 @@ module Hwaro
           invalidate_caches_for_pages(relinked_counterparts, Set(String).new) unless relinked_counterparts.empty?
 
           site.build_lookup_index
-          renav_pages = relink_navigation_for_sections(site, affected_sections)
           # run_rerender claims the URLs; the flags are still the last pass's.
-          related_changed = changed_pages + publish_flips(site, site.pages.select(&.output_suppressed))
+          losers = site_output_losers(site)
+          renav_pages = relink_navigation_for_sections(site, affected_sections, losers)
+          related_changed = changed_pages + publish_flips(site, site.pages.select(&.output_suppressed), losers)
           affected_series = if site.config.series.enabled
-                              recompute_series_for_pages(site, related_changed, reparsed.old_series_names)
+                              recompute_series_for_pages(site, related_changed, reparsed.old_series_names, losers)
                             else
                               Set(String).new
                             end
-          related_pages_updated = recompute_related_posts_for_pages(site, related_changed, excluded_paths)
+          related_pages_updated = recompute_related_posts_for_pages(site, related_changed, excluded_paths, losers)
           refresh_wikilink_index((site.pages + site.sections).as(Array(Models::Page)), site)
-          compute_backlinks(site) if site.config.backlinks
+          compute_backlinks(site, losers) if site.config.backlinks
 
           # Re-render with reloaded templates. The selective path inside
           # run_rerender only covers template-affected pages, so the content
@@ -1190,8 +1195,9 @@ module Hwaro
         # `previously_suppressed` (the last pass's losers): they join or leave
         # the series and related posts a loser is kept out of, which only
         # recompute around the pages they are told changed.
-        private def publish_flips(site : Models::Site, previously_suppressed : Array(Models::Page)) : Array(Models::Page)
-          losers = site_output_losers(site)
+        private def publish_flips(site : Models::Site, previously_suppressed : Array(Models::Page), losers : Set(String)) : Array(Models::Page)
+          return [] of Models::Page unless site.config.series.enabled || site.config.related.enabled
+          return [] of Models::Page if previously_suppressed.empty? && losers.empty?
           was = previously_suppressed.map(&.path).to_set
           site.pages.select { |p| losers.includes?(p.path) != was.includes?(p.path) }
         end
