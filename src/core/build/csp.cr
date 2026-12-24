@@ -134,7 +134,9 @@ module Hwaro
                 loads.try &.puts(body)
               end
             elsif name == "style"
-              styles << hash(String.new(bytes[i, close - i]))
+              body = String.new(bytes[i, close - i])
+              styles << hash(body)
+              loads.try &.puts(body)
             end
             i = close
           end
@@ -142,19 +144,21 @@ module Hwaro
         end
 
         # The parts of a page that can load a feature: the attributes of its
-        # scripts, links and frames, its inline scripts, and the class of an
-        # embed's own markup.
+        # scripts, links, frames and custom elements, its inline scripts and
+        # styles, and the class and `data-*` attributes a script may read an
+        # embed from. Text, comments and ordinary links are none.
         private def self.feature_loads(html : String) : String
           String.build { |io| scan(html, io) }
         end
 
         private def self.note_loads(bytes : Bytes, name : Int32, name_end : Int32, attrs : Array(Attr), loads : IO) : Nil
-          loader = {"script", "iframe", "link"}.any? { |element| element.bytesize == name_end - name && name_at?(bytes, name, element) }
+          loader = bytes[name, name_end - name].includes?('-'.ord.to_u8) ||
+                   {"script", "iframe", "frame", "link"}.any? { |element| element.bytesize == name_end - name && name_at?(bytes, name, element) }
           attrs.each do |attr|
             next unless value = attr_value(bytes, attr)
             if attr_named?(bytes, attr, "class")
               loads.puts(%(class="#{value}"))
-            elsif loader
+            elsif loader || name_at?(bytes, attr[0], "data-")
               loads.puts(value)
             end
           end
