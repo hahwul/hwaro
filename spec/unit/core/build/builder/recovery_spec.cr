@@ -45,4 +45,44 @@ describe "Serve recovery" do
       File.file?(ServeCache::SERVE_CACHE_FILE).should be_true
     end
   end
+
+  {:incremental}.each do |strategy|
+    it "keeps the cache withdrawn after a late #{strategy} write failure" do
+      with_recovery_site(fast: strategy == :deferred) do |builder, options|
+        stats = Hwaro::Utils::HtmlStats::FILE
+        File.delete(stats)
+        Dir.mkdir(stats)
+        expect_raises(Hwaro::HwaroError) do
+          case strategy
+          when :incremental
+            File.write("content/a.md", "+++\ntitle = \"After\"\n+++\n")
+            builder.run_incremental(["content/a.md"], options)
+          when :templates
+            File.write("templates/page.html", "<main>{{ page.title }}</main>")
+            builder.run_rerender(options)
+          when :deferred
+            builder.render_deferred(options)
+          end
+        end
+        File.exists?(ServeCache::SERVE_CACHE_FILE).should be_false
+        Dir.delete(stats)
+        builder.run(options).should be_true
+        File.file?(ServeCache::SERVE_CACHE_FILE).should be_true
+        File.file?(stats).should be_true
+      end
+    end
+  end
+
+  it "does not certify a failed 404 rewrite" do
+    with_recovery_site do |builder, options|
+      File.write("templates/404.html", "Missing")
+      builder.run(options).should be_true
+      File.delete("public/404.html")
+      Dir.mkdir("public/404.html")
+      File.write("public/404.html/blocker", "keep")
+      File.write("content/a.md", "Changed")
+      expect_raises(Hwaro::HwaroError) { builder.run_incremental(["content/a.md"], options) }
+      File.exists?(ServeCache::SERVE_CACHE_FILE).should be_false
+    end
+  end
 end

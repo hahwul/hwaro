@@ -360,7 +360,6 @@ module Hwaro
 
           sweep_stale_derived_outputs(output_dir)
           record_serve_cache_keys(site, templates, cache, options)
-          cache.save if options.cache
 
           # The 404 page renders site-wide listings too (a docs sidebar, the
           # nav) and is never in the render set above — regenerate it so it
@@ -373,13 +372,12 @@ module Hwaro
           # rebuilds too (mirrors the lifecycle taxonomy hook). `all_pages` is
           # left intact for the rebuild summary below.
           taxonomy_sections = Content::Taxonomies.generate(site, output_dir, templates, verbose, builder: self)
-          # The term pages it wrote are on the generated-output record now.
-          cache.save if options.cache
           seo_pages = taxonomy_sections.empty? ? all_pages : all_pages + taxonomy_sections
 
           # --- 6. Regenerate lightweight SEO / search files in parallel ---
           regenerate_seo_surfaces(seo_pages, site, output_dir, verbose, options.parallel, include_robots: true, options: options)
           write_html_stats(complete: false)
+          cache.save if options.cache
 
           elapsed = Time.instant - start_time
           Logger.outcome("rebuilt", "#{render_list.size}/#{all_pages.size} pages", :result, elapsed.total_milliseconds)
