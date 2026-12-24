@@ -61,6 +61,12 @@ describe "shell commands of config.toml" do
     end
   end
 
+  it "refuses a value whose quote would join the ones beside it and end the string" do
+    with_vars({"HWARO_SPEC_REF" => "'\n[build]\noutput_dir = 'elsewhere'\n#"}) do
+      expect_config_error("title = '''it''$HWARO_SPEC_REF'''\n").message.to_s.should contain("literal TOML string")
+    end
+  end
+
   it "keeps the text of hooks and deploy commands, and fills in everything else" do
     posix_only!("sh")
     with_vars({"HWARO_SPEC_REF" => "value", "HWARO_SPEC_N" => "7"}) do

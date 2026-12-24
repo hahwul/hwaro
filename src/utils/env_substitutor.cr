@@ -308,8 +308,9 @@ module Hwaro
       # literal, a newline lets the value change the rest of the document.
       private def self.literal_value_breaks?(value : String, delimiter : String) : Bool
         case delimiter
-        when "'"   then value.includes?('\'') || value.includes?('\n')
-        when "'''" then value.includes?("'''")
+        when "'" then value.includes?('\'') || value.includes?('\n')
+          # A quote at either end can join quotes beside the placeholder.
+        when "'''" then value.includes?("'''") || value.starts_with?('\'') || value.ends_with?('\'')
         else            false
         end
       end
