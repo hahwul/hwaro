@@ -161,8 +161,8 @@ module Hwaro::Core::Build::Phases::Transform
     # site root index so prev/next starts at the homepage. Pages whose
     # section has no `_index` in this language land here too — better a
     # tail entry than absence from the chain.
-    section_names = sections_by_path.keys.to_set
-    append_orphan_pages(pages_by_section, section_names, flat_list)
+    orphan_sections = pages_by_section.keys.reject! { |name| sections_by_path.has_key?(name) }
+    append_orphan_pages(pages_by_section, orphan_sections, flat_list) unless orphan_sections.empty?
     flat_list
   end
 
@@ -194,7 +194,7 @@ module Hwaro::Core::Build::Phases::Transform
   # edit re-rendered pages it never touched.
   private def append_orphan_pages(
     pages_by_section : Hash(String, Array(Models::Page)),
-    section_names : Set(String),
+    orphan_sections : Array(String),
     flat_list : Array(Models::Page),
   )
     # Membership via a path set — `flat_list.includes?(page)` was a linear
@@ -202,8 +202,7 @@ module Hwaro::Core::Build::Phases::Transform
     # (every page an orphan), and this runs again on every incremental relink.
     seen_paths = flat_list.each_with_object(Set(String).new) { |p, set| set << p.path }
     root_indexes = [] of Models::Page
-    pages_by_section.keys.sort!.each do |section|
-      next if section_names.includes?(section)
+    orphan_sections.sort!.each do |section|
       pages_by_section[section].each do |page|
         next unless seen_paths.add?(page.path)
         if page.home?
