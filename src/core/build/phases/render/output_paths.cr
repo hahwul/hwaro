@@ -13,7 +13,7 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   private def alias_output_file(alias_path : String) : String?
-    clean = url_output_path(alias_path.lchop("/"))
+    clean = url_output_path(alias_path)
     return unless clean
     # Decide whether this is an explicit file after decoding the URL path.
     return clean if clean.ends_with?(".html") || clean.ends_with?(".htm")
@@ -48,7 +48,7 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   private def get_output_path(page : Models::Page, output_dir : String, filename : String = "index.html") : String?
-    url_path = url_output_path(page.url.lchop("/"))
+    url_path = url_output_path(page.url)
     return unless url_path
     output_path = File.join(output_dir, url_path, filename)
     Utils::OutputGuard.safe_output_path(output_path, output_dir, output_cwd)
@@ -471,7 +471,7 @@ module Hwaro::Core::Build::Phases::Render
     # written to whatever `sanitize_path` collapses it to. `/../` collapsed to
     # `""`, which put the redirect stub on `<output_dir>/index.html` — on a
     # site without its own `content/index.md` that stub BECAME the homepage.
-    url_path = url_output_path(page.url.lchop("/"))
+    url_path = url_output_path(page.url)
     unless url_path
       Logger.warn "Not publishing #{page.path}: its URL #{page.url.inspect} cannot be written inside the output directory (a path segment traverses, escapes it or names .git). Rename the file or set an explicit `slug`/`path` in its front matter."
       note_unpublished_page

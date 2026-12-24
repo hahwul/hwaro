@@ -205,14 +205,15 @@ module Hwaro
       # components goes through the same segment policy as other callers.
       def joined_safe_segments(path : String) : String?
         if simple_segments?(path)
-          return path.rchop('/')
+          return path.strip('/')
         end
         segments, refused = split_safe_segments(path)
         segments.join("/") unless refused
       end
 
       private def simple_segments?(path : String) : Bool
-        slash = true
+        # A single leading slash is stripped together with the trailing one.
+        slash = false
         path.each_byte do |byte|
           if byte == '/'.ord
             return false if slash
@@ -290,7 +291,7 @@ module Hwaro
       # "render: 2 pages", wrote one file, and never mentioned the page it
       # destroyed.
       def output_file_key(url : String) : String?
-        joined_safe_segments(url.lchop("/"))
+        joined_safe_segments(url)
       end
 
       # Match the deployment prefix on the URL path, before decoding the
