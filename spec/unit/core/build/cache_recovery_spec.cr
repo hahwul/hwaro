@@ -86,4 +86,12 @@ describe "Build cache recovery" do
     entry = {path: "a", output_path: "public/../other/post.html"}
     reject_snapshot({metadata: recovery_metadata, entries: [entry]}.to_json)
   end
+
+  it "does not accept concatenated cache documents" do
+    reject_snapshot({metadata: recovery_metadata, entries: [] of String}.to_json + "{}")
+  end
+
+  it "reports an interrupted zero-byte snapshot as corrupt" do
+    reject_snapshot("")
+  end
 end

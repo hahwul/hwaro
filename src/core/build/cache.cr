@@ -1327,7 +1327,6 @@ module Hwaro
           begin
             metadata, entries = File.open(@cache_path) do |file|
               size = file.size
-              return if size.zero?
               read_snapshot(snapshot_parser(file, size))
             end
           rescue ex : JSON::ParseException | JSON::SerializableError | InvalidByteSequenceError
