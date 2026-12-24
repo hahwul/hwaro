@@ -524,7 +524,7 @@ under its deployment path.
 **Request handling:**
 
 - The server answers `GET`, `HEAD`, and `OPTIONS`. Any other method returns `405 Method Not Allowed` with an `Allow: GET, HEAD, OPTIONS` header before any directory or mount-point redirects.
-- Up to 128 connections are served at once. A further one gets `503 Service Unavailable`, so a client that holds connections open cannot use up the file descriptors a rebuild needs.
+- Up to 128 connections are served at once. A further one is refused (`503 Service Unavailable`), so a client that holds connections open cannot use up the file descriptors a rebuild needs.
 - Malformed request paths (for example a percent-encoded NUL byte) return `400 Bad Request`.
 - `HEAD` returns exactly the same headers as the matching `GET`, including the `Content-Length` of the live-reload-injected HTML, with no body.
 - By default, responses use `Cache-Control: no-store`, and static files are sent without timestamp-based validators so quick saves can be seen immediately. Setting a custom `Cache-Control` header restores timestamp-based revalidation for static files.

@@ -688,6 +688,9 @@ describe "Remote scaffold fetching" do
     expect_raises(Hwaro::HwaroError, /more than 100B of files/) { SmallLimitRemote.new("github:o/r") }
     (FetchStubRemote.calls + SmallLimitRemote.calls).none?(&.starts_with?("file:")).should be_true
 
+    FetchStubRemote.stray_entries = JSON.parse(%([{"path": "static/a.bin", "type": "blob", "size": #{20 * 1024 * 1024 + 1}}])).as_a
+    expect_raises(Hwaro::HwaroError, /a file over 20.0MiB \(static\/a.bin\)/) { FetchStubRemote.new("github:o/r") }
+
     # The listing may understate what the files hold.
     SmallLimitRemote.stray_entries = [] of JSON::Any
     SmallLimitRemote.file_bodies = {"static/a.txt" => "x" * 101, "static/b.txt" => "y"}

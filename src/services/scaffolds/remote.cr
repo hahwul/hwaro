@@ -269,7 +269,9 @@ module Hwaro
             if classified = self.class.classify(path)
               category, key = classified
               targets << {category: category, key: key, full_path: full_path, display: path}
-              announced += (entry["size"]?.try(&.as_i64?) || 0_i64).clamp(0_i64, MAX_TOTAL_BYTES)
+              size = entry["size"]?.try(&.as_i64?) || 0_i64
+              too_large!(label, "a file over #{MAX_FILE_BYTES.humanize_bytes} (#{path})") if size > MAX_FILE_BYTES
+              announced += size.clamp(0_i64, MAX_TOTAL_BYTES)
               too_large!(label, "more than #{MAX_FILES} files") if targets.size > MAX_FILES
               too_large!(label, "more than #{total_limit.humanize_bytes} of files") if announced > total_limit
             end
@@ -565,6 +567,8 @@ module Hwaro
               when "blob"
                 attrs["path"] = JSON::Any.new(path)
                 entries << entry
+                # Files outside the scaffold count here, so this only bounds memory.
+                too_large!("#{owner}/#{repo}", "more than #{MAX_FILES} files") if entries.size > MAX_FILES * 10
               end
             end
           end

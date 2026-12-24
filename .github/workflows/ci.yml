@@ -160,7 +160,7 @@ jobs:
           # comes out root-owned. Harmless on ephemeral hosted runners, but it
           # would break the next run's checkout cleanup on a self-hosted one.
           # Trap rather than a trailing rm so a failed assertion still cleans up.
-          trap 'sudo rm -rf smoke' EXIT
+          trap 'sudo rm -rf smoke token' EXIT
 
           # 1. The binary links and starts.
           docker run --rm hwaro:ci --version
