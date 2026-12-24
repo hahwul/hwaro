@@ -75,4 +75,10 @@ describe "Build cache recovery" do
       RecoveryCache.new(cache_path: file).stats[:total].should eq(1)
     end
   end
+
+  it "rejects secondary outputs from another tree" do
+    { {path: "a", output_paths: ["other/post.json"]}, {path: "a", derived_paths: ["other/alias.html"]} }.each do |entry|
+      reject_snapshot({metadata: recovery_metadata, entries: [entry]}.to_json)
+    end
+  end
 end

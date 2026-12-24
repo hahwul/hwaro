@@ -463,7 +463,9 @@ module Hwaro
           return false if @metadata.output_dir.empty?
           output_root = File.expand_path(@metadata.output_dir, @root)
           @entries.each_value.any? do |entry|
-            !entry.output_path.empty? && !Utils::PathUtils.within?(entry.output_path, output_root)
+            (!entry.output_path.empty? && !Utils::PathUtils.within?(entry.output_path, output_root)) ||
+              entry.output_paths.any? { |file| !Utils::PathUtils.within?(file, output_root) } ||
+              entry.derived_paths.any? { |file| !Utils::PathUtils.within?(file, output_root) }
           end
         end
 
