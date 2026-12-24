@@ -1,11 +1,11 @@
 +++
 title = "check-links"
-description = "Check for dead links in content files"
+description = "Check links in source files or built HTML"
 weight = 3
 toc = true
 +++
 
-Check for broken external and internal links in your content files.
+Check external and internal links in Markdown by default. Use `--html` to check internal links in the finished site, including navigation added by templates.
 
 ```bash
 hwaro tool check-links
@@ -32,6 +32,8 @@ hwaro tool check-links --ignore-url twitter.com --allow-status 403,429
 | Flag | Description |
 |------|-------------|
 | -c, --content-dir DIR | Content directory (default: `content`) |
+| --html | Check internal links in built HTML without network requests |
+| -o, --output DIR | Choose the build output directory for `--html` |
 | --timeout SECONDS | HTTP request timeout in seconds (default: 10) |
 | --concurrency N | Max concurrent requests (default: 8) |
 | --external-only | Check external links only |
@@ -57,7 +59,38 @@ over-broad pattern checked nothing".
 while serving browsers fine: a listed status counts as healthy instead of
 failing CI.
 
+## Checking Built HTML
+
+```bash
+hwaro build
+hwaro tool check-links --html
+hwaro tool check-links --html --internal-only -o dist --json
+```
+
+Run after a build to catch broken links in menus, shortcodes and generated pages.
+The command reads regular `.html` and `.htm` files in `[build] output_dir`
+(default `public/`) or the directory passed to `--output`. It honors `HWARO_ENV`.
+Missing output, a directory without HTML or a tree stamped by `hwaro serve` is an error.
+
+The checker resolves `<a href>` links against the document and any `<base href>`.
+It only checks destinations within the configured origin and deployment path.
+For `base_url = "https://example.org/docs"`, it checks `/docs/start/` and skips
+`/start/`. Without a configured origin, it checks relative and root-relative
+links. The target must exist in the output as a file or a directory index
+(`index.html`). A fragment on an HTML link must resolve to an anchor unless
+you pass `--skip-anchors`. The check makes no network requests and runs no JavaScript.
+
+The terminal groups broken links by destination and shows the number of affected
+files. With `--json`, each finding in `dead_internal` or `dead_anchors` names
+the file relative to the output directory and the resolved URL path. A broken
+link exits with code 1. You can combine `--html` with `--ignore-url` or
+`--compare-headings`. The `--internal-only` flag is implicit. The command
+rejects `--external-only` and `--content-dir` in this mode.
+
 ## How It Works
+
+In the default Markdown mode, the command takes these steps.
+
 
 1. Scans each Markdown file in `content/`, skipping front matter, fenced code blocks (including inside blockquotes), inline code spans, and HTML comments
 2. Finds external URLs (http/https links) and internal links (relative/absolute paths)

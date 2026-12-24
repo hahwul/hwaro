@@ -3,16 +3,20 @@ module Hwaro
     module Commands
       module Tool
         class DeadlinkCommand
+          private ACTIVE_MARKUP         = "[not(ancestor::template or ancestor::textarea or ancestor::title or ancestor::iframe or ancestor::xmp or ancestor::noembed or ancestor::noframes)]"
           private HEADING_PARSE_OPTIONS = XML::HTMLParserOptions.default | XML::HTMLParserOptions::NOERROR | XML::HTMLParserOptions::NONET
 
           # Walk both trees independently so a symlink in either tree cannot
           # turn a relative path from the other into a read outside the build.
-          private def html_paths(output : Utils::BuildOutput::Oracle) : Set(String)
+          private def html_paths(output : Utils::BuildOutput::Oracle, all_files : Set(String)? = nil) : Set(String)
             paths = Set(String).new
             if output.usable?
               Utils::BuildOutput.each_regular_file(output.base) do |path, _|
-                next unless File.extname(path).downcase.in?(".html", ".htm")
-                paths << Path[path].relative_to(output.base).to_posix.to_s
+                html = File.extname(path).downcase.in?(".html", ".htm")
+                next unless html || all_files
+                relative = Path[path].relative_to(output.base).to_posix.to_s
+                all_files.try &.add(relative)
+                paths << relative if html
               end
             end
             if paths.empty?
@@ -45,13 +49,20 @@ module Hwaro
           end
 
           private def fragment_targets(path : String, *, headings_only : Bool) : Set(String)
-            ids = Set(String).new
-            return ids if File.empty?(path)
+            return Set(String).new if File.empty?(path)
             document = File.open(path) { |io| XML.parse_html(io, HEADING_PARSE_OPTIONS) }
+            document_ids(document, headings_only: headings_only)
+          rescue ex : XML::Error
+            raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_CONTENT,
+              message: "Could not compare headings in '#{path}': #{ex.message}")
+          end
+
+          private def document_ids(document : XML::Node, *, headings_only : Bool) : Set(String)
+            ids = Set(String).new
             # HTML parsing decodes entities and ignores markup in comments
             # and scripts. libxml can expose raw text as markup. Keep the
             # host element's own ID but skip inert and text-only descendants.
-            document.xpath_nodes("//*[@id or (self::a and @name)][not(ancestor::template or ancestor::textarea or ancestor::title or ancestor::iframe or ancestor::xmp or ancestor::noembed or ancestor::noframes)]").each do |node|
+            document.xpath_nodes("//*[@id or (self::a and @name)]#{ACTIVE_MARKUP}").each do |node|
               next if headings_only && !node.name.in?("h1", "h2", "h3", "h4", "h5", "h6")
               if id = node["id"]?
                 ids << id unless id.empty?
@@ -61,9 +72,6 @@ module Hwaro
               end
             end
             ids
-          rescue ex : XML::Error
-            raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_CONTENT,
-              message: "Could not compare headings in '#{path}': #{ex.message}")
           end
         end
       end

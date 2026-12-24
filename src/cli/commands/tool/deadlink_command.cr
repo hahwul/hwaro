@@ -28,6 +28,7 @@ require "../../../core/build/builder"
 
 require "./deadlink_command/scanner"
 require "./deadlink_command/headings"
+require "./deadlink_command/html"
 require "./deadlink_command/internal_resolver"
 require "./deadlink_command/external_checker"
 
@@ -38,13 +39,17 @@ module Hwaro
         class DeadlinkCommand
           # Single source of truth for command metadata
           NAME               = "check-links"
-          DESCRIPTION        = "Check for dead links in content files"
+          DESCRIPTION        = "Check for dead links in content or built HTML"
           POSITIONAL_ARGS    = [] of String
           POSITIONAL_CHOICES = [] of String
 
           # Flags defined here are used both for OptionParser and completion generation
-          FLAGS = [
+          HTML_FLAG   = FlagInfo.new(short: nil, long: "--html", description: "Check internal links in built HTML without network requests")
+          OUTPUT_FLAG = FlagInfo.new(short: "-o", long: "--output", description: "Build output directory (with --html)", takes_value: true, value_hint: "DIR")
+          FLAGS       = [
             CONTENT_DIR_FLAG,
+            HTML_FLAG,
+            OUTPUT_FLAG,
             FlagInfo.new(short: nil, long: "--compare-headings", description: "Compare heading IDs against a previous build", takes_value: true, value_hint: "DIR"),
             FlagInfo.new(short: nil, long: "--fail-on-removed-headings", description: "Fail when a previous heading anchor is missing"),
             FlagInfo.new(short: nil, long: "--timeout", description: "HTTP request timeout in seconds (default: 10)", takes_value: true, value_hint: "SECONDS"),
@@ -97,6 +102,9 @@ module Hwaro
 
           def run(args : Array(String))
             target_dir = "content"
+            content_dir_set = false
+            html_dir : String? = nil
+            html = false
             json_output = false
             timeout = DEFAULT_TIMEOUT
             concurrency = DEFAULT_CONCURRENCY
@@ -110,7 +118,17 @@ module Hwaro
 
             OptionParser.parse(args) do |parser|
               parser.banner = "Usage: hwaro tool check-links [options]"
-              CLI.register_flag(parser, CONTENT_DIR_FLAG) { |v| target_dir = v }
+              CLI.register_flag(parser, CONTENT_DIR_FLAG) do |v|
+                target_dir = v
+                content_dir_set = true
+              end
+              CLI.register_flag(parser, HTML_FLAG) { |_| html = true }
+              CLI.register_flag(parser, OUTPUT_FLAG) do |v|
+                if v.blank?
+                  raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE, message: "--output requires a non-empty directory")
+                end
+                html_dir = v
+              end
               parser.on("--compare-headings DIR", "Compare heading IDs against a previous build") { |v| previous_output = CLI.utf8_flag!("--compare-headings", v) }
               parser.on("--fail-on-removed-headings", "Fail when a previous heading anchor is missing") { fail_on_removed = true }
               parser.on("--timeout SECONDS", "HTTP request timeout in seconds (default: #{DEFAULT_TIMEOUT})") do |v|
@@ -200,6 +218,16 @@ module Hwaro
                 message: "--compare-headings requires a directory and cannot be combined with --external-only or --skip-anchors")
             end
 
+            if html && (external_only || content_dir_set)
+              raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE,
+                message: "--html cannot be combined with --external-only or --content-dir")
+            end
+            if html
+              return check_html(html_dir, skip_anchors, ignore_patterns, previous_output, fail_on_removed, json_output)
+            elsif html_dir
+              raise Hwaro::HwaroError.new(code: Hwaro::Errors::HWARO_E_USAGE, message: "--output requires --html")
+            end
+
             if external_only && internal_only
               Logger.warn "--external-only and --internal-only cancel each other out; checking all links"
               external_only = false
@@ -286,8 +314,6 @@ module Hwaro
               tool: "check-links",
             )
             comparison = previous_output.try { |dir| compare_headings(dir, oracle) }
-            removed_count = comparison.try(&.[:removed_headings].size) || 0
-            failed_comparison = fail_on_removed && removed_count > 0
 
             # Check external links
             external_results = check_links_concurrently(external_links, timeout, concurrency)
@@ -306,7 +332,17 @@ module Hwaro
             # links it just accepted.
             output_hint = oracle.hint if !dead_internal.empty? || oracle.usable?
 
-            total = external_links.size + internal_links.size
+            counts = {external: external_links.size, internal: internal_links.size, anchors: anchor_links.size, ignored: ignored_count}
+            report_links(counts, dead_internal, dead_anchors, comparison, fail_on_removed, output_hint, json_output,
+              dead_external: dead_external, skipped_external: skipped_external)
+          end
+
+          private def report_links(counts, dead_internal, dead_anchors, comparison, fail_on_removed, output_hint, json_output,
+                                   *, dead_external = [] of Result, skipped_external = [] of Result, group_destinations = false)
+            removed_count = comparison.try(&.[:removed_headings].size) || 0
+            failed_comparison = fail_on_removed && removed_count > 0
+            ignored_count = counts[:ignored]
+            total = counts[:external] + counts[:internal]
             dead_total = dead_external.size + dead_internal.size + dead_anchors.size
 
             if json_output
@@ -334,11 +370,17 @@ module Hwaro
               return
             end
 
-            scan_detail = "#{external_links.size} external · #{internal_links.size} internal"
-            scan_detail += " · #{anchor_links.size} #{anchor_links.size == 1 ? "anchor" : "anchors"}" unless anchor_links.empty?
+            scan_detail = "#{counts[:external]} external · #{counts[:internal]} internal"
+            scan_detail += " · #{counts[:anchors]} #{counts[:anchors] == 1 ? "anchor" : "anchors"}" if counts[:anchors] > 0
             scan_detail += " · #{ignored_count} ignored" if ignored_count > 0
             Logger.section("scan", scan_detail)
             links_noun = total == 1 ? "link" : "links"
+
+            individual = dead_internal + dead_anchors
+            if group_destinations
+              report_html_destinations(individual)
+              individual.clear
+            end
 
             if Logger.quiet?
               # `Logger.item` is silenced by --quiet, which left a failing CI
@@ -349,7 +391,7 @@ module Hwaro
                 detail += " — #{sanitize_for_terminal(result.error.to_s)}" if result.error
                 Logger.error "#{sanitize_for_terminal(result.link.file)}: #{detail}"
               end
-              (dead_internal + dead_anchors).each do |result|
+              individual.each do |result|
                 Logger.error "#{sanitize_for_terminal(result.link.file)}: #{sanitize_for_terminal(result.link.url)}  #{sanitize_for_terminal(result.error.to_s)}"
               end
             else
@@ -365,7 +407,7 @@ module Hwaro
                 detail += " — #{sanitize_for_terminal(result.error.to_s)}" if result.error
                 Logger.item(detail, glyph: :arrow, indent: 4)
               end
-              (dead_internal + dead_anchors).each do |result|
+              individual.each do |result|
                 Logger.item(sanitize_for_terminal(result.link.file), glyph: :err)
                 Logger.item("#{sanitize_for_terminal(result.link.url)}  #{sanitize_for_terminal(result.error.to_s)}", glyph: :arrow, indent: 4)
               end
