@@ -117,7 +117,7 @@ module Hwaro::Core::Build::Phases::Transform
     # A `redirect_to` stub only bounces elsewhere, so it is skipped over too.
     pages_by_section = {} of String => Array(Models::Page)
     pages.each do |page|
-      next if !page.render || page.has_redirect?
+      next if !page.render || page.unlisted || page.has_redirect?
       section = page.section
       (pages_by_section[section] ||= [] of Models::Page) << page
     end
@@ -854,7 +854,7 @@ module Hwaro::Core::Build::Phases::Transform
   end
 
   private def series_member?(page : Models::Page, losers : Set(String)) : Bool
-    !page.draft && !page.unpublished && page.render && !page.has_redirect? && !losers.includes?(page.path)
+    !page.draft && !page.unpublished && !page.unlisted && page.render && !page.has_redirect? && !losers.includes?(page.path)
   end
 
   # A series is scoped to one language and one version, like related posts
@@ -1139,7 +1139,7 @@ module Hwaro::Core::Build::Phases::Transform
     incoming = {} of String => Array(Models::Page)
     pages.each do |source|
       # A `redirect_to` stub publishes no body, so it links nowhere.
-      next if !source.render || source.has_redirect? || losers.includes?(source.path)
+      next if !source.render || source.unlisted || source.has_redirect? || losers.includes?(source.path)
       targets = outbound_link_targets(source) do |link|
         page_for_link_url(link, source, pages_by_path, by_url, site.config.base_path)
       end

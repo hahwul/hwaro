@@ -1,11 +1,11 @@
 +++
 title = "check-links"
-description = "콘텐츠 파일의 깨진 링크 검사"
+description = "소스 파일 또는 빌드한 HTML의 링크 검사"
 weight = 3
 toc = true
 +++
 
-콘텐츠 파일에서 깨진 외부·내부 링크를 검사합니다.
+기본적으로 마크다운의 외부·내부 링크를 검사합니다. `--html`을 쓰면 템플릿이 추가한 메뉴를 포함해 완성된 사이트의 내부 링크를 검사합니다.
 
 ```bash
 hwaro tool check-links
@@ -32,6 +32,8 @@ hwaro tool check-links --ignore-url twitter.com --allow-status 403,429
 | 플래그 | 설명 |
 |------|-------------|
 | -c, --content-dir DIR | 콘텐츠 디렉터리 (기본값: `content`) |
+| --html | 네트워크 요청 없이 빌드한 HTML의 내부 링크 검사 |
+| -o, --output DIR | `--html`로 검사할 빌드 출력 디렉터리 지정 |
 | --timeout SECONDS | HTTP 요청 타임아웃(초, 기본값: 10) |
 | --concurrency N | 최대 동시 요청 수 (기본값: 8) |
 | --external-only | 외부 링크만 검사 |
@@ -55,7 +57,38 @@ hwaro tool check-links --ignore-url twitter.com --allow-status 403,429
 `--allow-status`는 브라우저에는 정상 응답하면서 링크 검사기에는 `403`/`429`를
 돌려주는 호스트를 위한 것으로, 나열된 상태 코드는 CI를 실패시키지 않습니다.
 
+## 빌드한 HTML 검사
+
+```bash
+hwaro build
+hwaro tool check-links --html
+hwaro tool check-links --html --internal-only -o dist --json
+```
+
+빌드 후 실행하면 메뉴, 숏코드, 자동 생성 페이지의 깨진 링크를 찾을 수 있습니다.
+`[build] output_dir`(기본값 `public/`) 또는 `--output`으로 지정한 경로의
+`.html`과 `.htm` 일반 파일을 읽습니다. 설정을 읽을 때 `HWARO_ENV`를 반영합니다.
+출력 경로가 없거나 HTML 파일이 없는 경우, `hwaro serve`가 표시를 남긴 경우에는
+오류가 발생합니다.
+
+검사기는 문서 위치와 `<base href>`를 바탕으로 `<a href>`의 목적지를 계산합니다.
+설정한 사이트의 출처와 배포 경로 안에서만 검사합니다. 예를 들어
+`base_url = "https://example.org/docs"`라면 `/docs/start/`는 검사하고
+`/start/`는 건너뜁니다. 출처 설정이 없으면 상대 경로와 루트 기준 경로를
+검사합니다. 출력에 대상 파일이나 디렉터리의 `index.html`이 있어야 합니다.
+`--skip-anchors`를 지정하지 않으면 HTML 링크의 앵커도 확인합니다.
+네트워크 요청과 JavaScript 실행은 하지 않습니다.
+
+터미널에서는 깨진 링크를 목적지별로 묶고 영향을 받은 파일 수를 표시합니다.
+`--json`의 `dead_internal`과 `dead_anchors`에는 출력 디렉터리 기준 파일 경로와
+해석된 URL 경로가 개별 기록됩니다. 깨진 링크가 있으면 종료 코드 1을 반환합니다.
+`--ignore-url`, `--compare-headings`와 함께 쓸 수 있고 `--internal-only`는
+자동으로 적용됩니다. `--external-only`, `--content-dir`와는 함께 쓸 수 없습니다.
+
 ## 동작 방식
+
+기본 마크다운 모드에서는 다음 순서로 검사합니다.
+
 
 1. `content/` 디렉터리의 마크다운 파일을 스캔하면서 프런트 매터, 코드 블록(인용문 안의 펜스 포함), 인라인 코드 구간, HTML 주석을 건너뜀
 2. 외부 URL(http/https 링크)과 내부 링크(상대/절대 경로)를 수집

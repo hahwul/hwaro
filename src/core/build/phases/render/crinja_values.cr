@@ -90,6 +90,7 @@ module Hwaro::Core::Build::Phases::Render
     } of Crinja::Value => Crinja::Value
     # Only on pages that set it, so other page objects keep their exact key
     # set (`page | tojson`).
+    hash[Crinja::Value.new("unlisted")] = Crinja::Value.new(true) if p.unlisted
     p.translation_key.try { |key| hash[Crinja::Value.new("translation_key")] = Crinja::Value.new(key) }
     # `page.version` / `page.version_links` exist only on versioned sites
     # (`[[versions.list]]`), so unversioned page objects keep their exact

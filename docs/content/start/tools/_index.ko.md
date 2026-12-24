@@ -16,7 +16,7 @@ Hwaro는 콘텐츠 관리를 돕는 유틸리티 도구와, CLI를 더 편하게
 |------------|-------------|
 | [convert](/ko/start/tools/convert/) | 프론트 매터를 TOML·YAML·JSON 형식 간에 변환 |
 | [list](/ko/start/tools/list/) | 상태별 콘텐츠 파일 목록 출력 |
-| [check-links](/ko/start/tools/check-links/) | 콘텐츠 파일의 깨진 링크 검사 |
+| [check-links](/ko/start/tools/check-links/) | 콘텐츠 파일이나 빌드된 HTML의 링크 검사 |
 | [stats](/ko/start/tools/stats/) | 콘텐츠 통계 표시 |
 | [validate](/ko/start/tools/validate/) | 콘텐츠 프론트 매터와 마크업 검증 |
 | [unused-assets](/ko/start/tools/unused-assets/) | 참조되지 않는 정적 파일 찾기 |

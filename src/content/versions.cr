@@ -60,7 +60,7 @@ module Hwaro
           next unless version
           rel = counterpart_path(version, page, config)
           next unless rel
-          next if !page.render || unwritten.includes?(page.path)
+          next if !page.render || page.unlisted || unwritten.includes?(page.path)
           by_key[{version.name, page.language, rel}] ||= page
           stem_key = {version.name, page.language, Multilingual.normalize_markdown_extension(rel)}
           # A stem is ambiguous when both filenames publish. Use exact

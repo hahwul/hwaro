@@ -136,3 +136,16 @@ describe "[[content.schema]] config" do
     end
   end
 end
+
+describe "author references config" do
+  it "only allows references to local data.authors on the authors field" do
+    schema = SCHEMA_HEAD + %([content.schema.fields.authors]\ntype = "array"\nreferences = "data.authors"\n)
+    load_config(schema).content_schema.first.fields.first.references.should eq("data.authors")
+    expect_config_error(schema + %(min = 1\ndefault = [" "]\n)).message.to_s.should contain("length 0 is less than the minimum 1")
+    expect_config_error(schema.sub("data.authors", "data.people"))
+    expect_config_error(schema.sub("fields.authors", "fields.tags"))
+    expect_config_error(schema.sub(%("data.authors"), "true"))
+    expect_config_error(schema + %([[data.remote]]\nkey = "authors"\nurl = "https://example.org/authors.json"\n))
+      .message.to_s.should contain("author references require local data.authors")
+  end
+end

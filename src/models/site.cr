@@ -172,7 +172,7 @@ module Hwaro
           # 1. Add direct pages
           if pages = @pages_by_section[normalized_name]?
             pages.each do |p|
-              result << p if p.language == language && (p.render || keep_headless) && !p.has_redirect?
+              result << p if p.language == language && (p.render || keep_headless) && !p.has_redirect? && !p.unlisted
             end
           end
 
@@ -242,7 +242,7 @@ module Hwaro
           else
             # Regular Page (not a Section)
             # p.section is already normalized by the builder (e.g., "blog" or "blog/archive")
-            if p.section == normalized_name && (p.render || keep_headless) && !p.has_redirect?
+            if p.section == normalized_name && (p.render || keep_headless) && !p.has_redirect? && !p.unlisted
               result << p
             end
           end

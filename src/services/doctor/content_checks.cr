@@ -123,6 +123,7 @@ module Hwaro
               page = Models::Page.new(path)
               page.language = language
               page.render = data[:render]
+              page.unlisted = unlisted_page?(page, data, config, menus)
               page.tags = data[:tags]
               page.taxonomies = data[:taxonomies]
               page.authors = data[:authors]
@@ -412,7 +413,7 @@ module Hwaro
 
       # `[[content.schema]]` violations, one error per violation.
       private def check_content_schema(issues : Array(Issue), config : Models::Config)
-        Doctor.content_schema_results(@content_dir, config, @content_ignore).each do |_, result|
+        Doctor.content_schema_results(@content_dir, config, @content_ignore, File.dirname(File.expand_path(@config_path))).each do |_, result|
           issues.concat(result.violations.map { |v| Doctor.schema_issue(v) })
         end
       end
@@ -428,7 +429,7 @@ module Hwaro
       # pages), with section cascades resolved by the build's own
       # `build_cascade_map` / `merged_cascade_for`. {file, result} per
       # checked page, in path order. Shared by doctor and `tool validate`.
-      def self.content_schema_results(content_dir : String, config : Models::Config, ignore : ContentWalk::Ignore = ContentWalk.ignore_rules(content_dir)) : Array({String, Content::FrontMatterSchema::Result})
+      def self.content_schema_results(content_dir : String, config : Models::Config, ignore : ContentWalk::Ignore = ContentWalk.ignore_rules(content_dir), project_root : String = File.dirname(File.expand_path(content_dir))) : Array({String, Content::FrontMatterSchema::Result})
         results = [] of {String, Content::FrontMatterSchema::Result}
         return results if config.content_schema.empty? || !Dir.exists?(content_dir)
 
@@ -475,13 +476,16 @@ module Hwaro
           builder = Core::Build::Builder.new
           cascade_map = builder.build_cascade_map(sections)
           taxonomies = Content::FrontMatterSchema.taxonomy_names(config)
+          author_ids = Content::FrontMatterSchema.author_ids(config.content_schema) do
+            Dir.cd(project_root) { Core::Build::DataDisk.load_hash["authors"]? }
+          end
           # Never raises inside the map (which would drop the page); see
           # Phases::ParseContent#apply_content_schemas.
           checked = Hwaro::Core::Build::ParallelHelper.map(pages.sort_by!(&.[1])) do |page, file, source, extra, generated|
             result = begin
               Content::FrontMatterSchema.rule_for(config, page.section).try do |rule|
                 cascade = builder.merged_cascade_for(page, cascade_map)
-                Content::FrontMatterSchema.check(rule, file, source, extra, cascade, locate: !generated, taxonomies: taxonomies)
+                Content::FrontMatterSchema.check(rule, file, source, extra, cascade, locate: !generated, taxonomies: taxonomies, author_ids: author_ids)
               end
             rescue ex
               ex
@@ -526,7 +530,7 @@ module Hwaro
           page.version = config.versions.for_path(relative) # scopes `translation_key`
           {page, file}
         end
-        apply_render_state(entries, generated, config, review)
+        apply_render_state(entries, generated, config, review, menus)
         # A file that describes a term page is headless in the build, which
         # is what link_translations! pairs on: a matched `_index.md` is then
         # nobody's original, and each language's term page exists anyway.
@@ -550,7 +554,7 @@ module Hwaro
           entries.each do |page, file|
             # A page the build never writes (or that only redirects) needs no
             # translation, and is no one's missing counterpart.
-            next if !page.render || page.has_redirect? || unwritten.includes?(page.path)
+            next if !page.render || page.unlisted || page.has_redirect? || unwritten.includes?(page.path)
             # A collision loser is reported once, as the collision.
             next if losers.includes?(page.path)
             code = Content::Multilingual.language_code(page, config)
@@ -569,13 +573,26 @@ module Hwaro
         end
       end
 
+      # Apply schema defaults first here. The cascade below may override a
+      # default, while an explicit value blocks both.
+      private def unlisted_page?(page : Models::Page, data, config : Models::Config, menus : MenuScope) : Bool
+        return false if page.is_a?(Models::Section)
+        return data[:unlisted] if data[:front_matter_keys].includes?("unlisted") || config.content_schema.empty?
+        directory, _, basename = Path[page.path].to_posix.to_s.rpartition('/')
+        stem = markdown_stem(basename)
+        code = menus.filename_language(page.path)
+        section = stem == "index" || (code && stem == "index.#{code}") ? directory.rpartition('/')[0] : directory
+        rule = Content::FrontMatterSchema.rule_for(config, section)
+        rule.try(&.fields.find { |field| field.name == "unlisted" }).try(&.default) == true
+      end
+
       # Fill in what `link_translations!` reads besides the path: `render`
       # (front matter, or a section `[cascade]`, as the build resolves it) and
       # `redirect_to`. Without them every page looks renderable and linkable.
       # Also the URL the build gives the page (ParseContent#calculate_page_url)
       # and whether it is generated (generated pages claim URLs after authored
       # ones), which decide the pages that lose their output path.
-      private def apply_render_state(entries : Array({Models::Page, String}), sources : Hash(String, String), config : Models::Config, review : TranslationReview?) : Nil
+      private def apply_render_state(entries : Array({Models::Page, String}), sources : Hash(String, String), config : Models::Config, review : TranslationReview?, menus : MenuScope) : Nil
         previous = Logger.level
         Logger.level = Logger::Level::Error # the build reports front-matter warnings
         begin
@@ -586,6 +603,7 @@ module Hwaro
               next # doctor's parse check and the build report it
             end
             page.render = data[:render]
+            page.unlisted = unlisted_page?(page, data, config, menus)
             page.redirect_to = data[:redirect_to]
             page.url = Utils::PermalinkResolver.resolve_url_lenient(page.path, config,
               slug: data[:slug], custom_path: data[:custom_path], language: page.language,
@@ -605,12 +623,7 @@ module Hwaro
           builder = Core::Build::Builder.new
           cascade_map = builder.build_cascade_map(sections)
           return if cascade_map.empty?
-          parsed.each do |page, _|
-            next if page.front_matter_keys.includes?("render")
-            # `if inherited = …` would drop a cascaded `false`.
-            inherited = builder.merged_cascade_for(page, cascade_map)["render"]?.try(&.as?(Bool))
-            page.render = inherited unless inherited.nil?
-          end
+          parsed.each { |page, _| builder.apply_cascade_to(page, cascade_map) }
         ensure
           Logger.level = previous
         end

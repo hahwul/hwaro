@@ -49,6 +49,21 @@ max = 5
 | enum | Allowed values (string, int and float fields) |
 | min / max | Bounds: the value for `int`/`float`, the length for `string`/`array` |
 | default | Applied when the field is missing, before templates run |
+| references | `"data.authors"` on the `authors` field checks each author ID against local data |
+
+## Author references
+
+To catch misspelled author IDs, add this field to a schema:
+
+```toml
+[content.schema.fields.authors]
+type = "array"
+references = "data.authors"
+```
+
+With `alice` in `data/authors.yml`, `authors = [" Alice "]` passes and `authors = ["alcie"]` reports the unknown ID. The check trims whitespace and ignores case, like [site.authors](/templates/data-model/#site-authors). It also checks inherited IDs and any schema default used on a page.
+
+A nonempty list needs a local mapping, such as `data/authors.json`, `data/authors.toml`, `data/authors.yml` or a directory of files like `data/authors/alice.json`. A remote source keyed `authors` is a config error with this rule. Omit `references` to keep author data optional. With `references`, `min` and `max` count the author IDs in `page.authors` after normalization. Add `required = true` and `min = 1` to require at least one nonblank ID.
 
 ## Matching
 
@@ -75,7 +90,7 @@ Validation runs after front matter and [cascade](/writing/sections/#cascade) are
 
 ## Defaults
 
-When a field is missing, its `default` is set on the page before rendering, so templates see it: `{{ page.extra.status }}` for an extra key, or the typed property (`{{ page.description }}`) for a known field. Defaults can fill extra keys and these known fields: `description`, `image`, `template`, `render`, `toc`, `insert_anchor_links`, `in_sitemap`, `in_search_index`, `weight`, `series`, `series_weight`, `tags`, `authors`, `updated`. Fields such as `slug`, `path` and `date` are resolved while the page is parsed, so a default on them is a config error. `draft` can't take a default either: what publishes is decided by front matter and [`[cascade]`](/writing/sections/#cascade), which `doctor` and `tool list` read too.
+When a field is missing, its `default` is set on the page before rendering, so templates see it: `{{ page.extra.status }}` for an extra key, or the typed property (`{{ page.description }}`) for a known field. Defaults can fill extra keys and these known fields: `description`, `image`, `template`, `render`, `toc`, `insert_anchor_links`, `in_sitemap`, `in_search_index`, `unlisted`, `weight`, `series`, `series_weight`, `tags`, `authors`, `updated`. Fields such as `slug`, `path` and `date` are resolved while the page is parsed, so a default on them is a config error. `draft` can't take a default either: what publishes is decided by front matter and [`[cascade]`](/writing/sections/#cascade), which `doctor` and `tool list` read too.
 
 A default must satisfy its own field (type, enum, bounds). A field with a default is never reported missing. A taxonomy field is found wherever the page gives its terms: a top-level key or the Zola-style `[taxonomies]` table (the page's own or a cascaded one). An authored `[taxonomies]` array takes precedence for configured custom taxonomies and categories when both forms appear. An `extra.` field still checks metadata. A bare custom taxonomy's default array supplies publishable terms when the field is missing.
 

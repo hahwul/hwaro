@@ -16,7 +16,7 @@ The `hwaro tool` command provides utility subcommands for working with content f
 |------------|-------------|
 | [convert](/start/tools/convert/) | Convert frontmatter between TOML, YAML, and JSON formats |
 | [list](/start/tools/list/) | List content files by status |
-| [check-links](/start/tools/check-links/) | Check for dead links in content files |
+| [check-links](/start/tools/check-links/) | Check links in content files or built HTML |
 | [stats](/start/tools/stats/) | Show content statistics |
 | [validate](/start/tools/validate/) | Validate content frontmatter and markup |
 | [unused-assets](/start/tools/unused-assets/) | Find unreferenced static files |

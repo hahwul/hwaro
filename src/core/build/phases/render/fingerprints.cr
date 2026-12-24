@@ -637,6 +637,7 @@ module Hwaro::Core::Build::Phases::Render
     # A `redirect_to` stub leaves every listing; folded only when set, so
     # sites without redirects keep their digest.
     fp_value(digest, "redirect") if p.has_redirect?
+    fp_value(digest, "unlisted") if p.unlisted
     fp_value(digest, p.toc ? "1" : "0")
     # Exposed to listings (`p.in_sitemap`, `p.in_search_index`) and
     # hand-edited in front matter, so flipping one must refresh them.

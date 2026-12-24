@@ -31,7 +31,7 @@ describe "registration order" do
   end
 
   it "keeps the doctor check registry" do
-    Hwaro::Services::CHECK_GROUPS.map(&.key).should eq([:config, :templates, :content])
+    Hwaro::Services::CHECK_GROUPS.map(&.key).should eq([:config, :templates, :content, :i18n_keys])
     Hwaro::Services::CHECK_GROUPS.flat_map(&.checks.map(&.label)).should eq([
       "file present & parseable",
       "base_url, title",
@@ -57,8 +57,9 @@ describe "registration order" do
       "front matter schema ([[content.schema]])",
       "section index files (_index.md)",
       "translations (pages in every language)",
+      "UI translation keys",
     ])
-    Hwaro::Services::Doctor::KNOWN_ISSUE_IDS.size.should eq(46)
+    Hwaro::Services::Doctor::KNOWN_ISSUE_IDS.size.should eq(49)
     Hwaro::Services::ALL_BLOCKING_IDS.to_a.sort.should eq(
       ["config-not-found", "config-parse-error", "content-dir-missing", "template-dir-missing"]
     )

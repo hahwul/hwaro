@@ -270,6 +270,107 @@ describe "hwaro tool unused-assets" do
 end
 
 describe "hwaro tool check-links" do
+  it "groups broken menu destinations and reports each affected HTML file in JSON" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "config.toml"), %(base_url = "https://example.org/docs"\n[build]\noutput_dir = "dist"\n))
+      Dir.mkdir_p(File.join(dir, "dist/guide"))
+      File.write(File.join(dir, "dist/index.html"), <<-HTML)
+        <a href="/docs/missing/">Lost</a>
+        <a href="guide?query=1#ok">Guide</a>
+        <a href="guide/#gone">Removed section</a>
+        <a href="https://EXAMPLE.org:443/docs/guide/#a&amp;b">Named anchor</a>
+        <a href="//example.org/docs/guide/#%ED%95%9C%EA%B8%80">Translated</a>
+        <a href="https://example.org:8443/docs/other">Other port</a>
+        <a href="https://example.org/docs-other/">Other deployment</a>
+        <a href="https://example.invalid/unreachable">External</a>
+        <a href="mailto:author@example.org">Email</a>
+        <template><a href="ignored">Template</a></template>
+        <script>let s = '<a href="ignored">Script</a>'</script>
+        HTML
+      File.write(File.join(dir, "dist/guide/index.html"), <<-HTML)
+        <a href="../missing/?utm=guide">Lost</a>
+        <a href="../file%20name.pdf#page=12">Attachment</a>
+        <a href="#ok">Same page</a>
+        <a href="#top">Top</a>
+        <h1 id="ok">Guide</h1><a name="a&amp;b"></a><h2 id="한글">Section</h2>
+        <template><p id="gone">Inactive</p></template>
+        HTML
+      File.write(File.join(dir, "dist/file name.pdf"), "")
+      args = %w[tool check-links --html --internal-only]
+      status, output, _ = run_hwaro(args + ["--json"], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      report = JSON.parse(output)
+      report["dead_external"].as_a.should be_empty
+      report["dead_internal"].as_a.map { |r| {r["link"]["file"].as_s, r["link"]["url"].as_s} }.should eq([
+        {"guide/index.html", "/docs/missing/"}, {"index.html", "/docs/missing/"},
+      ])
+      report["dead_anchors"].as_a.map(&.["link"]["url"].as_s).should eq(["/docs/guide/#gone"])
+      _, output, _ = run_hwaro(args, chdir: dir)
+      output.lines.count(&.includes?("/docs/missing/")).should eq(1)
+      output.should contain("2 files")
+      status, output, error = run_hwaro(args + ["--quiet"], chdir: dir)
+      status.success?.should be_false
+      output.should be_empty
+      error.should contain("/docs/missing/")
+      status, output, _ = run_hwaro(args + %w[--json --skip-anchors --ignore-url missing/], chdir: dir)
+      status.success?.should be_true
+      JSON.parse(output)["ignored_count"].as_i.should eq(2)
+    end
+  end
+
+  it "matches encoded deployment segments without decoding the file name twice" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "config.toml"), %(base_url = "https://example.org/문서/v1"\n))
+      Dir.mkdir(File.join(dir, "public"))
+      File.write(File.join(dir, "public/a%20b.pdf"), "")
+      File.write(File.join(dir, "public/index.html"), <<-HTML)
+        <a href="/%EB%AC%B8%EC%84%9C/v1/missing/">Lost</a>
+        <a href="/%EB%AC%B8%EC%84%9C/v1/a%2520b.pdf">Exists</a>
+        <a href="/%EB%AC%B8%EC%84%9C%2Fv1/outside">Outside</a>
+        HTML
+      status, output, _ = run_hwaro(%w[tool check-links --html --json], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      JSON.parse(output)["dead_internal"].as_a.map(&.["link"]["url"].as_s).should eq(["/%EB%AC%B8%EC%84%9C/v1/missing/"])
+    end
+  end
+
+  it "uses the final files and document base even outside a project" do
+    Dir.mktmpdir do |dir|
+      Dir.mkdir_p(File.join(dir, "output/pages"))
+      File.write(File.join(dir, "output/start.htm"), %(<base href="/pages/"><a href="target.html#here">Go</a>))
+      File.write(File.join(dir, "output/pages/target.html"), %(<h1 id="here">Here</h1>))
+      args = %w[tool check-links --html -o output --json]
+      status, _, _ = run_hwaro(args, chdir: dir)
+      status.success?.should be_true
+      File.delete(File.join(dir, "output/pages/target.html"))
+      status, output, _ = run_hwaro(args, chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      JSON.parse(output)["dead_internal"].as_a.first["link"]["url"].as_s.should eq("/pages/target.html")
+    end
+  end
+
+  it "requires usable HTML output and rejects incompatible flags" do
+    Dir.mktmpdir do |dir|
+      args = %w[tool check-links --html --json]
+      [%w[--content-dir content], %w[--external-only], ["--output", ""], ["-o", "  "]].each do |flags|
+        status, _, _ = run_hwaro(args + flags, chdir: dir)
+        status.exit_code.should eq(Hwaro::Errors::EXIT_USAGE)
+      end
+      status, _, _ = run_hwaro(%w[tool check-links --output dist --json], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_USAGE)
+      [nil, "image.png", "index.html"].each do |name|
+        if name
+          Dir.mkdir_p(File.join(dir, "public"))
+          File.write(File.join(dir, "public", name), "Test")
+          File.write(File.join(dir, "public/.hwaro-dev"), Hwaro::Utils::DevMarker::CONTENT) if name == "index.html"
+        end
+        status, output, _ = run_hwaro(args, chdir: dir)
+        status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
+        JSON.parse(output)["error"]["code"].as_s.should eq("HWARO_E_CONTENT")
+      end
+    end
+  end
+
   it "compares common HTML files even without source links and fails only on request" do
     Dir.mktmpdir do |dir|
       Dir.mkdir(File.join(dir, "content"))

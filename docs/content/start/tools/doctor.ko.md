@@ -43,6 +43,7 @@ hwaro doctor --json
 | --dry-run | `config.toml`을 수정하지 않고 변경 사항 미리 보기 |
 | --strict | 종료 코드 계산 시 경고를 오류로 취급 |
 | --translation-review | 마지막 검토 이후 원문이 바뀐 번역 확인 |
+| --i18n-keys | 언어별 UI 번역 키와 기본 언어의 키 비교 |
 | --max-warnings N | 경고 수가 N을 초과하면 0이 아닌 코드로 종료 |
 | -j, --json | 결과를 JSON으로 출력 |
 | -q, --quiet | 정보 출력과 배너 숨김. 경고와 오류는 stderr에 `[level] file: message` 형식으로 한 줄씩 출력 |
@@ -155,6 +156,19 @@ Translations:
 줄입니다. `--json`에는 모든 항목이 `language` 필드와 함께 들어갑니다. 두 종류 모두
 `[doctor] ignore`로 숨길 수 있습니다.
 
+## UI 번역 키 검사
+
+```bash
+hwaro doctor --i18n-keys
+hwaro doctor --i18n-keys --strict --json
+```
+
+`i18n/` 디렉터리가 있는 다국어 사이트에서 각 언어의 번역 키를 `i18n/<default_language>.toml`과 비교합니다. 중첩 테이블과 배열은 `t` 필터와 같은 방식으로 읽습니다. 예를 들어 기본 언어가 영어이고 한국어 사전에서 `nav.start`가 빠졌다면 해당 키와 대체 언어인 영어를 한 번만 표시합니다. 빈 문자열은 키가 있는 것으로 봅니다.
+
+키가 누락되면 경고합니다. 특정 언어의 파일이 없거나 읽을 수 없으면 기본 언어의 모든 키를 대체 사용합니다. 기본 언어 파일을 불러오지 못하면 한 번만 경고하고 비교를 건너뜁니다. 다른 언어에만 있는 키는 참고 정보로 표시합니다. 이 검사는 번역을 수정하거나 템플릿에서 키를 실제로 쓰는지 확인하지 않습니다.
+
+`--i18n-keys --json`을 쓰면 스키마 버전 4의 `issues`에 UI 검사 결과와 함께 `language`, `file`이 포함됩니다. 키 차이가 있으면 `key`도 표시하고, 누락된 키에는 `fallback_language`를 추가합니다. `--translation-review`를 함께 쓰면 같은 보고서에서 페이지 번역 검토 결과도 볼 수 있습니다.
+
 ## 번역 갱신 검토
 
 `hwaro doctor --translation-review`는 기존 번역 검사와 같은 규칙으로 공개되는 원문과 번역을 연결합니다. 언어별로 원문과 번역 파일 경로, 현재 원문의 지문을 확인할 수 있습니다.
@@ -168,7 +182,7 @@ Translations:
 reviewed_source = "v1:여기에_보고서의_64자리_16진수_값을_입력"
 ```
 
-Git 이력과 파일 수정 시각은 사용하지 않습니다. 이 옵션은 번역을 수정하거나 종료 코드를 바꾸지 않습니다. 사람용 출력은 언어별 집계와 `changed`, `unknown` 쌍을 보여 줍니다. `--json`을 함께 쓰면 스키마 버전 3의 `translation_review`에 버전 2와 동일한 `source`, `translation`, `status`, `fingerprint`가 언어별로 포함됩니다. `unknown`인 쌍에만 `reason`을 추가합니다. 옵션을 생략하면 기존 버전 1 형식을 유지합니다.
+Git 이력과 파일 수정 시각은 사용하지 않습니다. 이 옵션은 번역을 수정하거나 종료 코드를 바꾸지 않습니다. 사람용 출력은 언어별 집계와 `changed`, `unknown` 쌍을 보여 줍니다. `--json`을 함께 쓰면 스키마 버전 3의 `translation_review`에 버전 2와 동일한 `source`, `translation`, `status`, `fingerprint`가 언어별로 포함됩니다. `unknown`인 쌍에만 `reason`을 추가합니다. 두 번역 옵션을 모두 생략하면 기존 버전 1 형식을 유지합니다.
 
 ## 출력 예시
 
@@ -318,6 +332,9 @@ ignore = [
 | `translation-missing` | i18n | 설정된 언어에 대응 페이지가 없는 페이지나 섹션 |
 | `translation-orphan` | i18n | 기본 언어 원본이 없는 번역 |
 | `translation-key-collision` | i18n | 같은 언어의 두 페이지가 같은 `translation_key`를 씀. 한 페이지만 연결됨(출력되는 페이지 우선, 그다음 경로 순) |
+| `i18n-default-unavailable` | i18n_keys | 기본 언어 UI 사전을 불러오지 못함 |
+| `i18n-key-missing` | i18n_keys | UI 번역 키가 누락되어 기본 언어를 사용함 |
+| `i18n-key-extra` | i18n_keys | 기본 언어에 없는 UI 번역 키 (정보) |
 
 어떤 규칙 ID와도 맞지 않는 항목은 "효과 없음" 경고로 알려주므로, 오타가 조용히
 넘어가지 않습니다.

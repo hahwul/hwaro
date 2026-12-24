@@ -89,6 +89,32 @@ describe "publication preview clock" do
     end
   end
 
+  it "compares URL plans across a scheduled publication and expiration without building" do
+    binary = hwaro_binary
+    pending! "bin/hwaro not built" unless File.exists?(binary)
+    with_publication_site do |dir|
+      args = %w[tool urls --json --at]
+      before = IO::Memory.new
+      status = Process.run(binary, args + ["2035-06-01T08:59:59.999999999+09:00"], chdir: dir, output: before, error: IO::Memory.new)
+      status.success?.should be_true
+      File.write(File.join(dir, "before.json"), before.to_s)
+
+      changes = IO::Memory.new
+      status = Process.run(binary, args + %w[2035-06-01T09:00:00+09:00 --diff before.json --fail-on-removal],
+        chdir: dir, output: changes, error: IO::Memory.new)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      report = JSON.parse(changes.to_s)
+      report["added"].as_a.map(&.["url"].as_s).should eq(["/opening/"])
+      report["removed"].as_a.map(&.["url"].as_s).should eq(["/closing/"])
+
+      invalid = IO::Memory.new
+      status = Process.run(binary, args + ["2035-06-01T09:00:00"], chdir: dir, output: invalid, error: IO::Memory.new)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_USAGE)
+      JSON.parse(invalid.to_s)["error"]["code"].as_s.should eq("HWARO_E_USAGE")
+      Dir.exists?(File.join(dir, "public")).should be_false
+    end
+  end
+
   it "reports invalid or zoneless input before making changes" do
     binary = hwaro_binary
     pending! "bin/hwaro not built" unless File.exists?(binary)

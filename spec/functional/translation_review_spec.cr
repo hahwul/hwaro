@@ -120,3 +120,63 @@ describe "hwaro doctor --translation-review" do
     end
   end
 end
+
+describe "hwaro doctor --i18n-keys" do
+  it "checks flattened UI keys only when requested and keeps the page review independent" do
+    review_site do |dir, content|
+      File.open(File.join(dir, "config.toml"), "a") { |io| io << "\n[languages.en]\n" }
+      File.write(File.join(content, "a.md"), "Source")
+      File.write(File.join(content, "a.ko.md"), "번역")
+      Dir.mkdir(File.join(dir, "i18n"))
+      File.write(File.join(dir, "i18n/en.toml"), %([nav]\nhome = "Home"\nitems = ["Start", "Guide"]\n))
+      File.write(File.join(dir, "i18n/ko.toml"), %([nav]\nhome = ""\nitems = ["시작"]\nother = "기타"\n))
+      normal = translation_report(dir)
+      normal["issues"].as_a.any? { |issue| issue["category"] == "i18n_keys" }.should be_false
+
+      report = translation_report(dir, %w[--translation-review --i18n-keys --strict])
+      report["schema_version"].as_i.should eq(4)
+      report["translation_review"].should eq(normal["translation_review"])
+      report["exit_code"].as_i.should eq(Hwaro::Errors::EXIT_GENERIC)
+      keys = report["issues"].as_a.select { |issue| issue["category"] == "i18n_keys" }
+      keys.map(&.["id"].as_s).should eq(%w[i18n-key-missing i18n-key-extra])
+      keys.first["file"].as_s.should eq(File.join("i18n", "ko.toml"))
+      keys.first["level"].as_s.should eq("warning")
+      keys.first["language"].as_s.should eq("ko")
+      keys.first["key"].as_s.should eq("nav.items.1")
+      keys.first["fallback_language"].as_s.should eq("en")
+      keys.last["level"].as_s.should eq("info")
+      keys.last["key"].as_s.should eq("nav.other")
+      keys.last["fallback_language"]?.should be_nil
+
+      output = IO::Memory.new
+      Process.run(hwaro_binary, %w[doctor --i18n-keys], chdir: dir, output: output, error: IO::Memory.new)
+      output.to_s.should contain("UI translation keys")
+      output.to_s.scan("nav.items.1").size.should eq(1)
+      output.to_s.should contain("falls back to 'en'")
+      output.to_s.should contain("nav.other")
+
+      File.open(File.join(dir, "config.toml"), "a") { |io| io << %([doctor]\nignore = ["i18n-key-missing"]\n) }
+      ignored = translation_report(dir, %w[--i18n-keys --strict --fix --dry-run])
+      ignored["exit_code"].as_i.should eq(0)
+      ignored["issues"].as_a.any? { |issue| issue["id"] == "i18n-key-missing" }.should be_false
+      ignored["issues"].as_a.any? { |issue| issue["id"] == "i18n-key-extra" }.should be_true
+    end
+  end
+
+  it "uses the selected default language and reports an unavailable baseline once" do
+    review_site do |dir, _|
+      File.write(File.join(dir, "config.preview.toml"), %(default_language = "ko"\n[languages.en]\n))
+      Dir.mkdir(File.join(dir, "i18n"))
+      File.write(File.join(dir, "i18n/ko.toml"), %(z = "끝"\na = "처음"\n))
+
+      report = translation_report(dir, %w[--i18n-keys --env preview])
+      keys = report["issues"].as_a.select { |issue| issue["category"] == "i18n_keys" }
+      keys.map(&.["key"].as_s).should eq(%w[a z])
+      keys.all? { |issue| issue["language"] == "en" && issue["fallback_language"] == "ko" }.should be_true
+
+      normal = translation_report(dir, %w[--i18n-keys])
+      normal["issues"].as_a.select { |issue| issue["category"] == "i18n_keys" }
+        .map(&.["id"].as_s).should eq(["i18n-default-unavailable"])
+    end
+  end
+end

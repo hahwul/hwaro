@@ -931,9 +931,9 @@ module Hwaro
           old_home_languages : Set(String)
 
         # Source path, language, section and version are fixed by discovery.
-        # Compare every editable SortUtils key and the two membership flags.
+        # Compare every editable SortUtils key and the membership flags.
         private def navigation_keys(page : Models::Page)
-          {page.title, page.weight, page.date, page.updated, page.render, page.has_redirect?}
+          {page.title, page.weight, page.date, page.updated, page.render, page.has_redirect?, page.unlisted}
         end
 
         # Re-parse the changed content files in place (front matter, URL,
@@ -1045,6 +1045,11 @@ module Hwaro
               return
             end
 
+            # A page leaving the reading order is absent from the relink pass.
+            if page.unlisted
+              page.lower = nil
+              page.higher = nil
+            end
             order_changed ||= page.is_a?(Models::Section) || old_order != navigation_keys(page)
             changed_pages << page
             affected_sections << page.section

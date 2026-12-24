@@ -77,7 +77,7 @@ itself. `extra` and `taxonomies` merge per key: the page's own keys win,
 cascaded keys fill the gaps.
 
 Cascadable keys: `template`, `draft`, `render`, `toc`, `insert_anchor_links`,
-`in_sitemap`, `in_search_index`, `tags`, `taxonomies`, `authors`, `extra`.
+`in_sitemap`, `in_search_index`, `unlisted` (regular pages only), `tags`, `taxonomies`, `authors`, `extra`.
 URL-affecting keys (`slug`, `path`, `aliases`) cannot cascade and are ignored
 with a warning.
 

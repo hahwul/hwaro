@@ -161,6 +161,42 @@ module Hwaro
         end
       end
 
+      # Read the same flattened dictionaries as the t filter. A missing
+      # locale uses the default for every key, even with no content pages.
+      private def check_i18n_keys(issues : Array(Issue), config : Models::Config) : Nil
+        return unless config.multilingual?
+        dir = Path[File.dirname(@config_path), "i18n"].normalize.to_s
+        return unless Dir.exists?(dir)
+
+        default = config.default_language
+        dictionaries = Content::I18n.load_translations(dir, config)
+        unless original = dictionaries[default]?
+          issues << Issue.new(id: "i18n-default-unavailable", level: :warning, category: "i18n_keys",
+            file: File.join(dir, "#{default}.toml"), language: default,
+            message: "Could not load the default UI dictionary for '#{default}'. Cannot compare keys.")
+          return
+        end
+
+        keys = original.keys.sort!
+        Content::Multilingual.ordered_language_codes(config).each do |code|
+          next if code == default
+          file = File.join(dir, "#{code}.toml")
+          translated = dictionaries[code]? || {} of String => String
+          keys.each do |key|
+            next if translated.has_key?(key)
+            issues << Issue.new(id: "i18n-key-missing", level: :warning, category: "i18n_keys",
+              file: file, language: code, key: key, fallback_language: default,
+              message: "Missing UI key #{key.inspect} in '#{code}', falls back to '#{default}'")
+          end
+          translated.keys.sort!.each do |key|
+            next if original.has_key?(key)
+            issues << Issue.new(id: "i18n-key-extra", level: :info, category: "i18n_keys",
+              file: file, language: code, key: key,
+              message: "UI key #{key.inspect} in '#{code}' has no '#{default}' entry")
+          end
+        end
+      end
+
       private def check_version_paths(issues : Array(Issue), config : Models::Config) : Nil
         # Every `[[versions.list]]` path must be a real content directory:
         # a typo'd path silently publishes an empty version (its switcher

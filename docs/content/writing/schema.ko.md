@@ -48,6 +48,21 @@ max = 5
 | enum | 허용 값 목록(string, int, float 필드) |
 | min / max | 범위: `int`/`float`는 값, `string`/`array`는 길이 |
 | default | 필드가 없을 때 템플릿이 실행되기 전에 적용됩니다 |
+| references | `authors` 필드에 `"data.authors"`를 지정하면 각 저자 ID를 로컬 데이터와 대조합니다 |
+
+## 저자 ID 검사
+
+저자 ID의 오타를 찾으려면 스키마에 다음 필드를 추가합니다.
+
+```toml
+[content.schema.fields.authors]
+type = "array"
+references = "data.authors"
+```
+
+`data/authors.yml`에 `alice`가 있으면 `authors = [" Alice "]`는 검사를 통과하고, `authors = ["alcie"]`는 등록되지 않은 ID로 보고됩니다. `site.authors`와 마찬가지로 앞뒤 공백을 제거하고 대소문자를 구분하지 않습니다. 상위 섹션에서 상속받은 ID와 페이지에 적용된 스키마 기본값도 검사합니다.
+
+목록에 ID가 있으면 로컬 매핑이 필요합니다. `data/authors.json`, `data/authors.toml`, `data/authors.yml` 등의 파일을 쓰거나 `data/authors/alice.json`처럼 저자별로 파일을 둘 수 있습니다. 이 규칙과 함께 키가 `authors`인 원격 데이터 소스를 쓰면 설정 오류가 발생합니다. 저자 데이터를 선택 사항으로 두려면 `references`를 생략합니다. `references`를 설정하면 `min`과 `max`는 정규화 후 `page.authors`에 남은 ID 수를 기준으로 검사합니다. 공백이 아닌 ID를 하나 이상 요구하려면 `required = true`와 `min = 1`을 추가합니다.
 
 ## 매칭
 
@@ -74,7 +89,7 @@ max = 5
 
 ## 기본값
 
-필드가 없으면 렌더링 전에 `default`가 페이지에 설정되어 템플릿에서 보입니다. extra 키는 `{{ page.extra.status }}`, 알려진 필드는 타입이 있는 속성(`{{ page.description }}`)으로 읽습니다. 기본값은 extra 키와 다음 알려진 필드를 채울 수 있습니다: `description`, `image`, `template`, `render`, `toc`, `insert_anchor_links`, `in_sitemap`, `in_search_index`, `weight`, `series`, `series_weight`, `tags`, `authors`, `updated`. `slug`, `path`, `date` 같은 필드는 페이지를 파싱하는 동안 결정되므로, 여기에 기본값을 두면 설정 오류입니다. `draft`도 기본값을 가질 수 없습니다. 게시 여부는 프론트 매터와 [`[cascade]`](/ko/writing/sections/#캐스케이드)가 정하며, `doctor`와 `tool list`도 이 둘만 읽기 때문입니다.
+필드가 없으면 렌더링 전에 `default`가 페이지에 설정되어 템플릿에서 보입니다. extra 키는 `{{ page.extra.status }}`, 알려진 필드는 타입이 있는 속성(`{{ page.description }}`)으로 읽습니다. 기본값은 extra 키와 다음 알려진 필드를 채울 수 있습니다: `description`, `image`, `template`, `render`, `toc`, `insert_anchor_links`, `in_sitemap`, `in_search_index`, `unlisted`, `weight`, `series`, `series_weight`, `tags`, `authors`, `updated`. `slug`, `path`, `date` 같은 필드는 페이지를 파싱하는 동안 결정되므로, 여기에 기본값을 두면 설정 오류입니다. `draft`도 기본값을 가질 수 없습니다. 게시 여부는 프론트 매터와 [`[cascade]`](/ko/writing/sections/#캐스케이드)가 정하며, `doctor`와 `tool list`도 이 둘만 읽기 때문입니다.
 
 기본값은 자기 필드(타입, enum, 범위)를 만족해야 합니다. 기본값이 있는 필드는 누락으로 보고되지 않습니다. 택소노미 필드는 페이지가 용어를 적은 어느 곳에서든(최상위 키 또는 Zola 방식의 `[taxonomies]` 테이블, 페이지 자체 또는 cascade된 것) 찾습니다. 설정된 사용자 정의 분류나 `categories`를 두 곳에 적으면 페이지의 `[taxonomies]` 배열을 검증합니다. `extra.` 필드는 메타데이터 값을 검증합니다. `extra.` 접두사가 없는 사용자 정의 분류 필드가 누락되면 기본 배열의 용어를 게시에 사용합니다.
 

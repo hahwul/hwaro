@@ -6,10 +6,9 @@
 module Hwaro
   module Services
     # Represents a single diagnostic issue found by the doctor
-    # `language` is set only by the translation check and `line` only by the
-    # front-matter schema check (being nil everywhere else, both are omitted
-    # from every other issue's JSON).
-    record Issue, id : String, level : Symbol, category : String, file : String?, message : String, language : String? = nil, line : Int32? = nil do
+    # Optional translation and schema details are omitted from other issues' JSON.
+    record Issue, id : String, level : Symbol, category : String, file : String?, message : String,
+      language : String? = nil, line : Int32? = nil, key : String? = nil, fallback_language : String? = nil do
       include JSON::Serializable
 
       @[JSON::Field(converter: Hwaro::Services::Issue::SymbolConverter)]
@@ -134,6 +133,14 @@ module Hwaro
             ["translation-missing", "translation-orphan", "translation-key-collision"], blocked_by: CONFIG_BLOCKING_IDS),
         ],
         blocked_by: ["content-dir-missing"],
+      ),
+      CheckGroup.new(
+        key: :i18n_keys,
+        default_heading: "i18n/",
+        checks: [
+          CheckSpec.new("UI translation keys",
+            ["i18n-default-unavailable", "i18n-key-missing", "i18n-key-extra"], blocked_by: CONFIG_BLOCKING_IDS),
+        ],
       ),
     ]
 

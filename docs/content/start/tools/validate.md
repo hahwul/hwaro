@@ -69,11 +69,10 @@ Findings include the file, rule ID, and line when the parser supplies one. The u
 - Invalid date formats
 - Mixed-case tags (e.g., `Crystal` instead of `crystal`)
 - Draft files (reported as info)
-- Violations of the [front-matter schema](/writing/schema/) when `config.toml`
+- Violations of the [front-matter schema](/writing/schema/) when `config.toml` or the override selected by `HWARO_ENV`
   declares `[[content.schema]]`: the build's own check over the pages a default
   build publishes, so validate and `hwaro build` report the same violations.
-  validate reads the `config.toml` next to the content directory, and only when
-  it declares a schema. A malformed schema exits with the config error code (3).
+  validate loads the configuration next to the content directory only when a schema is declared. A malformed schema exits with the config error code (3).
   UTF-8 files with a byte order mark (BOM) are supported. As in the build,
   `_index.MD` and `index.MD` are ordinary pages. Use lowercase extensions
   for section and bundle indexes.

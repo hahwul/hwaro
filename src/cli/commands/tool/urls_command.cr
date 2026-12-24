@@ -38,6 +38,7 @@ module Hwaro
             DRAFTS_FLAG,
             INCLUDE_EXPIRED_FLAG,
             INCLUDE_FUTURE_FLAG,
+            PUBLICATION_AT_FLAG,
             DIFF_FLAG,
             FAIL_ON_REMOVAL_FLAG,
             CHECK_REDIRECTS_FLAG,
@@ -75,6 +76,7 @@ module Hwaro
               CLI.register_flag(parser, DRAFTS_FLAG) { |_| options.drafts = true }
               CLI.register_flag(parser, INCLUDE_EXPIRED_FLAG) { |_| options.include_expired = true }
               CLI.register_flag(parser, INCLUDE_FUTURE_FLAG) { |_| options.include_future = true }
+              CLI.register_flag(parser, PUBLICATION_AT_FLAG) { |v| options.publication_at = CLI.publication_at_flag!(v) }
               CLI.register_flag(parser, DIFF_FLAG) { |v| diff_path = v }
               CLI.register_flag(parser, FAIL_ON_REMOVAL_FLAG) { |_| fail_on_removal = true }
               CLI.register_flag(parser, CHECK_REDIRECTS_FLAG) { |_| check_redirects = true }

@@ -43,6 +43,7 @@ hwaro doctor --json
 | --dry-run | Preview changes without writing `config.toml` |
 | --strict | Treat warnings as errors when computing the exit code |
 | --translation-review | Compare translations with the source last reviewed |
+| --i18n-keys | Compare UI translation keys with the default language |
 | --max-warnings N | Exit non-zero when warning count exceeds N |
 | -j, --json | Output result as JSON |
 | -q, --quiet | Suppress info output and banner; warnings and errors print one `[level] file: message` line each on stderr |
@@ -161,6 +162,19 @@ Each language lists its first 10 issues, then `… and N more (use --json for
 all)`. In `--json` every issue is included and carries a `language` field. Silence
 either kind with `[doctor] ignore`.
 
+## Check UI translation keys
+
+```bash
+hwaro doctor --i18n-keys
+hwaro doctor --i18n-keys --strict --json
+```
+
+For multilingual sites with an `i18n/` directory, compare each configured language with `i18n/<default_language>.toml`. Doctor reads the same nested tables and arrays as the `t` filter. For example, when `nav.start` exists in English but is missing from Korean, doctor reports the key once and names the English fallback. An empty string counts as a defined key.
+
+A missing key is a warning. If an entire language file is missing or unreadable, every default key falls back. If the default file itself cannot be loaded, doctor reports one warning and skips the comparison. Extra keys in other languages are informational. The check leaves translations unchanged and does not inspect template usage.
+
+With `--i18n-keys --json`, schema version 4 includes UI findings in `issues` with `language` and `file`. Key differences include `key`, and missing keys also include `fallback_language`. Add `--translation-review` to include the page review in the same report.
+
 ## Review translations after source edits
 
 Run `hwaro doctor --translation-review` to compare published translation pairs using the same pairing rules as the standard checks. The report groups both file paths and the current source fingerprint by language.
@@ -174,7 +188,7 @@ Run `hwaro doctor --translation-review` to compare published translation pairs u
 reviewed_source = "v1:replace_with_the_64_hex_digits_from_the_report"
 ```
 
-This check works without Git history or filesystem timestamps. It leaves translations and exit codes unchanged. The human report shows counts and lists `changed` and `unknown` pairs. With `--json`, schema version 3 keeps the version 2 fields (`source`, `translation`, `status` and `fingerprint`) under `translation_review` grouped by language. Only `unknown` pairs include `reason`. Omitting the review flag preserves schema version 1.
+This check works without Git history or filesystem timestamps. It leaves translations and exit codes unchanged. The human report shows counts and lists `changed` and `unknown` pairs. With `--json`, schema version 3 keeps the version 2 fields (`source`, `translation`, `status` and `fingerprint`) under `translation_review` grouped by language. Only `unknown` pairs include `reason`. Omitting both translation flags preserves schema version 1.
 
 ## Example Output
 
@@ -327,6 +341,9 @@ Rows marked ✗ are error level and **cannot** be ignored.
 | `translation-missing` | i18n | Page or section has no counterpart in a configured language |
 | `translation-orphan` | i18n | Translation has no default-language original |
 | `translation-key-collision` | i18n | Two pages of one language share a `translation_key`; only one is linked (a written page first, then path order) |
+| `i18n-default-unavailable` | i18n_keys | Cannot load the default UI dictionary |
+| `i18n-key-missing` | i18n_keys | A UI key falls back to the default language |
+| `i18n-key-extra` | i18n_keys | A UI key has no entry in the default language (info) |
 
 An entry that matches no rule id is reported as having no effect, so a typo
 in this list never passes silently.

@@ -338,3 +338,140 @@ describe "[[content.schema]] CLI" do
     end
   end
 end
+
+private AUTHOR_SCHEMA = <<-TOML
+  title = "Authors"
+  base_url = "https://example.org"
+
+  [[content.schema]]
+  sections = ["posts"]
+  [content.schema.fields.authors]
+  type = "array"
+  references = "data.authors"
+  TOML
+
+describe "local author references" do
+  it "checks author references declared in the selected environment" do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "content/posts"))
+      FileUtils.mkdir_p(File.join(dir, "data"))
+      File.write(File.join(dir, "config.toml"), BASIC_CONFIG)
+      File.write(File.join(dir, "config.production.toml"), AUTHOR_SCHEMA)
+      File.write(File.join(dir, "content/posts/a.md"), %(+++\ntitle = "A"\nauthors = ["alcie"]\n+++))
+      File.write(File.join(dir, "data/authors.yml"), "alice: {}")
+      output = IO::Memory.new
+      status = Process.run(hwaro_binary, %w[tool validate --json], chdir: dir,
+        env: {"HWARO_ENV" => "production"}, output: output)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      output.to_s.should contain("alcie")
+    end
+  end
+
+  it "checks the published author IDs, including inherited values, defaults and warm builds" do
+    config = AUTHOR_SCHEMA + "\ndefault = [\"alice\"]\n"
+    files = {
+      "posts/_index.md" => %(+++\ntitle = "Posts"\n[cascade]\nauthors = ["Bob"]\n+++\n),
+      "posts/a.md"      => %(+++\ntitle = "A"\n+++\n),
+      "posts/b.md"      => %(+++\ntitle = "B"\n[taxonomies]\nauthors = ["  ALICE  "]\n+++\n),
+      "posts/c.md"      => %(+++\ntitle = "C"\ndraft = true\nauthors = ["missing"]\n+++\n),
+      "other.md"        => %(+++\ntitle = "Other"\nauthors = ["unknown"]\n+++\n),
+    }
+    build_site(config, content_files: files, data_files: {"authors.yml" => %(" Alice ": {}\nbob: {}\n)},
+      template_files: SCHEMA_TEMPLATES, cache: true, parallel: true) do |_, builder|
+      tool_violation_lines.should be_empty
+      File.write("data/authors.yml", "alice: {}\n")
+      err = expect_raises(Hwaro::HwaroError) do
+        builder.run(Hwaro::Config::Options::BuildOptions.new(cache: true, highlight: false))
+      end
+      violation_lines(err).should eq([%(content/posts/a.md: field "authors": author IDs missing from data.authors: "Bob")])
+      tool_violation_lines.should eq(violation_lines(err))
+    end
+
+    err = expect_raises(Hwaro::HwaroError) do
+      build_site(config, content_files: {"posts/p.md" => "body"}, data_files: {"authors.json" => "{}"}) { }
+    end
+    err.message.to_s.should contain(%(field "authors": default: author IDs missing from data.authors: "alice"))
+  end
+
+  it "checks inherited authors in cascade order when a nested list is empty or absent" do
+    files = {
+      "posts/_index.md" => %(+++\ntitle = "Posts"\n[cascade]\nauthors = ["alice"]\n+++\n),
+      "posts/a.md"      => %(+++\ntitle = "A"\n[taxonomies]\nauthors = []\n+++\n),
+      "posts/b.md"      => %(+++\ntitle = "B"\nauthors = []\n+++\n),
+      "posts/c.md"      => %(+++\ntitle = "C"\n+++\n),
+      "posts/d.md"      => "---\ntitle: D\nauthors: null\n---\n",
+    }
+    build_site(AUTHOR_SCHEMA, content_files: files, data_files: {"authors.json" => %({"alice":{}})},
+      template_files: {"page.html" => "authors={{ page.authors | join(',') }}", "section.html" => "posts"}) do |_, builder|
+      File.read("public/posts/a/index.html").should eq("authors=alice")
+      File.read("public/posts/b/index.html").should eq("authors=")
+      options = Hwaro::Config::Options::BuildOptions.new(highlight: false)
+      File.write("content/posts/_index.md", %(+++\ntitle = "Posts"\n[cascade]\nauthors = ["Missing"]\n+++\n))
+      err = expect_raises(Hwaro::HwaroError) { builder.run(options) }
+      violation_lines(err).should eq(%w[a c].map { |name| %(content/posts/#{name}.md: field "authors": author IDs missing from data.authors: "Missing") })
+      tool_violation_lines.should eq(violation_lines(err))
+
+      File.write("content/posts/_index.md", %(+++\ntitle = "Posts"\n[cascade.taxonomies]\nauthors = ["Missing"]\n[cascade]\nauthors = ["alice"]\n+++\n))
+      err = expect_raises(Hwaro::HwaroError) { builder.run(options) }
+      violation_lines(err).should eq([%(content/posts/c.md: field "authors": author IDs missing from data.authors: "Missing")])
+      tool_violation_lines.should eq(violation_lines(err))
+    end
+  end
+
+  it "applies bounds to the author IDs remaining after normalization" do
+    config = AUTHOR_SCHEMA + "\nrequired = true\nmin = 1\nmax = 1\n"
+    files = {"posts/a.md" => %(+++\ntitle = "A"\nauthors = ["alice", " ", " alice "]\n+++\n)}
+    build_site(config, content_files: files, data_files: {"authors.json" => %({"alice":{}})}) do |_, builder|
+      tool_violation_lines.should be_empty
+      File.write("content/posts/a.md", %(+++\ntitle = "A"\nauthors = [" "]\n+++\n))
+      err = expect_raises(Hwaro::HwaroError) { builder.run(Hwaro::Config::Options::BuildOptions.new(highlight: false)) }
+      violation_lines(err).should eq([%(content/posts/a.md:3: field "authors": length 0 is less than the minimum 1)])
+      tool_violation_lines.should eq(violation_lines(err))
+    end
+  end
+
+  it "requires a local mapping only when checking nonempty references" do
+    files = {"posts/p.md" => %(+++\ntitle = "P"\nauthors = ["alice"]\n+++\n)}
+    build_site(AUTHOR_SCHEMA.sub(%(references = "data.authors"), ""), content_files: files) { }
+    build_site(AUTHOR_SCHEMA, content_files: {"posts/p.md" => "body"}) { }
+    [({} of String => String), {"authors.yml" => "- alice"}].each do |data|
+      err = expect_raises(Hwaro::HwaroError) do
+        build_site(AUTHOR_SCHEMA, content_files: files, data_files: data) { }
+      end
+      err.message.to_s.should contain("expected a local data.authors mapping")
+    end
+  end
+
+  it "reports typos through build, doctor, validate and new using the right project's data" do
+    pending!("bin/hwaro missing (run shards build)") unless File.exists?(hwaro_binary)
+    Dir.mktmpdir do |dir|
+      site = File.join(dir, "site")
+      FileUtils.mkdir_p(File.join(site, "content/posts"))
+      FileUtils.mkdir_p(File.join(site, "data/authors"))
+      Dir.mkdir(File.join(site, "templates"))
+      File.write(File.join(site, "templates/page.html"), "{{ content }}")
+      File.write(File.join(site, "data/authors/alice.json"), "{}")
+      File.write(File.join(site, "config.toml"), AUTHOR_SCHEMA)
+      article = File.join(site, "content/posts/a.md")
+      File.write(article, %(+++\ntitle = "A"\n[taxonomies]\nauthors = ["alice", "alcie"]\n+++\n))
+      [%w[build], %w[doctor], %w[tool validate]].each do |args|
+        code, text = run_schema_cli(args, site)
+        code.should eq(Hwaro::Errors::EXIT_CONTENT)
+        text.should contain("alcie")
+      end
+      code, report = run_schema_cli(%w[tool validate -c site/content --json], dir)
+      code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      findings = JSON.parse(report)["findings"].as_a.select { |f| f["rule"] == "content-schema-violation" }
+      findings.size.should eq(1)
+      findings.first["line"].should eq(4)
+      findings.first["message"].as_s.should contain(%(author IDs missing from data.authors: "alcie"))
+      code, text = run_schema_cli(["new", "posts/b", "--field", %(authors=["alcie"]), "--json"], site)
+      code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      text.should contain("alcie")
+      File.exists?(File.join(site, "content/posts/b.md")).should be_false
+      File.write(article, %(+++\ntitle = "A"\nauthors = ["alice"]\n+++\n))
+      run_schema_cli(%w[tool validate -c site/content --json], dir)[0].should eq(0)
+      run_schema_cli(%w[build], site)[0].should eq(0)
+    end
+  end
+end
