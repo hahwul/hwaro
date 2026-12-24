@@ -163,6 +163,13 @@ module Hwaro
           end
 
           pull.raise("Missing cache source path") if path.empty?
+          # A JSON string can contain NUL, but File and Path reject it.
+          # Reject the snapshot before any record reaches the filesystem.
+          if path.includes?('\0') || output_path.includes?('\0') ||
+             output_paths.any? { |p| p.empty? || p.includes?('\0') } ||
+             derived_paths.any? { |p| p.empty? || p.includes?('\0') }
+            pull.raise("Invalid cache file name")
+          end
           new(path: path, mtime: mtime, hash: hash, output_path: output_path, size: size,
             template_hash: template_hash, config_hash: config_hash, cascade_hash: cascade_hash,
             output_paths: output_paths, assets_hash: assets_hash, git_hash: git_hash,

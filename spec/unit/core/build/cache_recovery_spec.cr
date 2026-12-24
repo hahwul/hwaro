@@ -42,4 +42,13 @@ describe "Build cache recovery" do
   it "rejects records missing their source" do
     reject_snapshot({metadata: recovery_metadata, entries: [{output_path: "public/lost.html"}]}.to_json)
   end
+
+  it "rejects invalid filesystem strings in sources and outputs" do
+    ["path", "output_path", "output_paths", "derived_paths"].each do |key|
+      bad = "public/x\0y"
+      value = key.ends_with?("s") ? [bad].to_json : bad.to_json
+      prefix = key == "path" ? "" : %("path":"post",)
+      reject_snapshot(%({"metadata":#{recovery_metadata.to_json},"entries":[{#{prefix}"#{key}":#{value}}]}))
+    end
+  end
 end
