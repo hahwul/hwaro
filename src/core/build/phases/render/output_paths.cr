@@ -118,6 +118,7 @@ module Hwaro::Core::Build::Phases::Render
     # Build the directory map on the first stub file.
     stub_files = {} of String => {String, String}
     claimed_dirs : Hash(String, {String, String, Bool})? = nil
+    pager_writers : Array(Models::Section)? = nil
     alias_owners.each do |page|
       next if page.aliases.empty?
       own_file = Utils::PathUtils.output_file_key(page.url).try { |dir| Path.posix(dir, "index.html").to_s }
@@ -137,7 +138,7 @@ module Hwaro::Core::Build::Phases::Render
         # winner was write order: the pager page on a cold build, the stub on
         # a `--cache` build that re-rendered only the aliasing page.
         alias_file = alias_output_file(a)
-        if alias_file && (owner = pager_page_owner(alias_file, writers))
+        if alias_file && (owner = pager_page_owner(alias_file, pager_writers ||= writers.compact_map(&.as?(Models::Section))))
           Logger.warn "Duplicate alias output path '#{norm}' — alias on '#{page.path}' collides with a pagination page of '#{owner}' and is not written"
           winners[norm] = owner
           next
@@ -423,10 +424,9 @@ module Hwaro::Core::Build::Phases::Render
   # output path `paginated_output_path` writes), or nil. Compared as files,
   # not URLs: a pager URL escapes `paginate_path` (`/blog/p%23x/2/`) while
   # its directory keeps the raw name (`blog/p#x/2/`).
-  private def pager_page_owner(file_key : String, writers : Array(Models::Page)) : String?
+  private def pager_page_owner(file_key : String, writers : Array(Models::Section)) : String?
     return unless (site = @site) && (templates = @templates)
     writers.each do |section|
-      next unless section.is_a?(Models::Section)
       next unless dir = url_output_path(section.url.lchop("/").rstrip("/"))
       base = dir.empty? ? "#{section.paginate_path}/" : "#{dir}/#{section.paginate_path}/"
       next unless file_key.starts_with?(base) && (match = file_key[base.size..].match(/\A([1-9]\d*)\/index\.html\z/))
