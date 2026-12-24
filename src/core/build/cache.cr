@@ -1298,6 +1298,11 @@ module Hwaro
               end
             end
           end
+          if metadata.output_dir.includes?('\0') || metadata.output_target.try(&.includes?('\0')) ||
+             metadata.generated_outputs.any?(&.includes?('\0')) ||
+             metadata.static_content_overlaps.try(&.any?(&.includes?('\0')))
+            pull.raise("Invalid cache output metadata")
+          end
           {metadata, entries}
         end
 

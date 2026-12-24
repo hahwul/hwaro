@@ -51,4 +51,12 @@ describe "Build cache recovery" do
       reject_snapshot(%({"metadata":#{recovery_metadata.to_json},"entries":[{#{prefix}"#{key}":#{value}}]}))
     end
   end
+
+  it "rejects invalid output directories and generated file names" do
+    bad = "public/x\0y"
+    {recovery_metadata.merge(output_dir: bad), recovery_metadata.merge(output_target: bad),
+     recovery_metadata.merge(generated_outputs: [bad]), recovery_metadata.merge(static_content_overlaps: [bad])}.each do |meta|
+      reject_snapshot({metadata: meta, entries: [] of String}.to_json)
+    end
+  end
 end
