@@ -332,7 +332,9 @@ module Hwaro
           # otherwise render against the site snapshot of the last FULL
           # build: old titles, old term sets, old menus.
           @render_global_vars = global_vars
-          @pages_by_path = build_pages_by_path(site)
+          # Reparse preserves source paths and language suffixes. Only an
+          # exclusion can remove a path or uncover a default-language alias.
+          @pages_by_path = excluded_pages.empty? ? pages_map : build_pages_by_path(site)
           cache = @cache || Cache.new(enabled: false)
 
           # Render in parallel like run_rerender/the cold build — a section
