@@ -81,4 +81,9 @@ describe "Build cache recovery" do
       reject_snapshot({metadata: recovery_metadata, entries: [entry]}.to_json)
     end
   end
+
+  it "checks normalized paths for output ownership" do
+    entry = {path: "a", output_path: "public/../other/post.html"}
+    reject_snapshot({metadata: recovery_metadata, entries: [entry]}.to_json)
+  end
 end

@@ -446,6 +446,9 @@ module Hwaro
         # relative — pass through.
         private def reanchored(entry : CacheEntry) : CacheEntry
           map_output_paths(entry) do |path|
+            # A persisted parent component must be resolved before
+            # foreign_outputs? compares the path to its recorded root.
+            next File.expand_path(path, @root) if path.includes?("..")
             next path if path.empty? || Utils::PathUtils.absolute?(path)
             {% if flag?(:windows) %}
               File.expand_path(path, @root)
