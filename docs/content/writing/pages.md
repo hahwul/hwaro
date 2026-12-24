@@ -74,6 +74,7 @@ Every `.md` and `.markdown` file under `content/` becomes a page, front matter o
 | authors | array | Author IDs, matched against `data/authors.*` (see [Site Authors](/templates/data-model/#site-authors)) |
 | toc | bool | Show table of contents |
 | in_search_index | bool | Include in search |
+| unlisted | bool | Keep the URL and omit the page from automatic listings (default `false`) |
 | in_sitemap | bool | Include in sitemap |
 | insert_anchor_links | bool | Add heading anchors |
 | redirect_to | string | Redirect page to this URL, or to a content file given as an `@/` path (`@/blog/post.md`) (the redirect stub is left out of the sitemap, feeds, search index and llms.txt, and of every listing: `section.pages` and pagination, previous/next, taxonomy terms, series, related posts, backlinks and `site.authors`; `get_page()` and `site.pages` still return it) |
@@ -87,6 +88,21 @@ Every `.md` and `.markdown` file under `content/` becomes a page, front matter o
 | extra | table | Custom metadata |
 
 A field holding the wrong type (`draft = "true"`, `weight = "5"`, `date = 20240315`, `categories = "News"`) is ignored, never coerced, and the build warns with the file and key. In particular `draft = "true"` is not a draft and gets published; write `draft = true`.
+
+### Unlisted pages
+
+To share a workshop handout by URL, add `unlisted = true` to its front matter.
+
+```toml
++++
+title = "Workshop handout"
+unlisted = true
++++
+```
+
+Hwaro publishes the page and its aliases. Explicit links and menus, `get_page()` and `hwaro tool urls` still work. Anyone with the URL can open the page and external search engines may index it. Keep sensitive content off the site.
+
+The page stays out of `site.pages`, section listings and pagination, previous/next navigation, taxonomies, related posts, series, backlink lists, author aggregation, language and version switcher targets, print collections, feeds, search, the sitemap, `llms.txt` and the content graph. This setting applies to regular pages. In a section's `_index.md`, put it under `[cascade]` to unlist child pages. An explicit `unlisted = false` overrides inheritance. When a tag only belongs to unlisted pages it has no term page. Guard tag links with `{% if not page.unlisted %}` in existing templates. If you already use a custom field named `unlisted`, move it under `[extra]`.
 
 ## Examples
 

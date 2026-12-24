@@ -71,7 +71,7 @@ banner = "default-banner.png"
 
 이제 이 섹션 아래 모든 페이지는 `post` 템플릿으로 렌더링되고, `blog` 태그를 가지며, `page.extra.banner`를 노출합니다. 페이지가 해당 필드를 직접 지정하지 않았을 때에 한합니다. `extra`와 `taxonomies`는 키 단위로 병합됩니다: 페이지 자신의 키가 우선하고, 캐스케이드된 키가 빈자리를 채웁니다.
 
-캐스케이드 가능한 키: `template`, `draft`, `render`, `toc`, `insert_anchor_links`, `in_sitemap`, `in_search_index`, `tags`, `taxonomies`, `authors`, `extra`. URL에 영향을 주는 키(`slug`, `path`, `aliases`)는 캐스케이드할 수 없으며 경고와 함께 무시됩니다.
+캐스케이드 가능한 키: `template`, `draft`, `render`, `toc`, `insert_anchor_links`, `in_sitemap`, `in_search_index`, `unlisted` (일반 페이지에만 적용), `tags`, `taxonomies`, `authors`, `extra`. URL에 영향을 주는 키(`slug`, `path`, `aliases`)는 캐스케이드할 수 없으며 경고와 함께 무시됩니다.
 
 다국어 사이트에서 캐스케이드는 자기 언어 트리 안에서만 적용됩니다. `_index.ko.md`는 `.ko` 페이지에, `_index.md`는 기본 언어 페이지에 캐스케이드됩니다.
 

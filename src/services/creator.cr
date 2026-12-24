@@ -922,7 +922,7 @@ module Hwaro
       # section) — so it is left out of the scaffold.
       TYPED_FIELD_PLACEHOLDERS = {
         "weight" => "0", "series_weight" => "0",
-        "toc" => "false", "transparent" => "false", "generate_feeds" => "false",
+        "unlisted" => "false", "toc" => "false", "transparent" => "false", "generate_feeds" => "false",
         "in_sitemap" => "true", "in_search_index" => "true", "render" => "true",
         "aliases" => "[]", "authors" => "[]", "categories" => "[]",
         "extra" => "{}", "taxonomies" => "{}", "cascade" => "{}",

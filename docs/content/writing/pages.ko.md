@@ -74,6 +74,7 @@ JSON은 파일 맨 앞에서 처음으로 짝이 맞는 `{...}`가 프론트 매
 | authors | array | 작성자 ID, `data/authors.*`와 대조([사이트 작성자](/ko/templates/data-model/#사이트-작성자) 참고) |
 | toc | bool | 목차 표시 |
 | in_search_index | bool | 검색 포함 여부 |
+| unlisted | bool | 직접 URL을 유지하고 자동 목록에서 제외 (기본값 `false`) |
 | in_sitemap | bool | 사이트맵 포함 여부 |
 | insert_anchor_links | bool | 헤딩 앵커 추가 |
 | redirect_to | string | 페이지를 이 URL 또는 `@/` 경로로 지정한 콘텐츠 파일(`@/blog/post.md`)로 리다이렉트(리다이렉트 페이지는 사이트맵, 피드, 검색 인덱스, llms.txt와 모든 목록에서 빠짐: `section.pages`와 페이지네이션, 이전/다음, 택소노미 용어, 시리즈, 관련 글, 백링크, `site.authors`. `get_page()`와 `site.pages`에는 그대로 나옴) |
@@ -87,6 +88,21 @@ JSON은 파일 맨 앞에서 처음으로 짝이 맞는 `{...}`가 프론트 매
 | extra | table | 커스텀 메타데이터 |
 
 타입이 틀린 필드(`draft = "true"`, `weight = "5"`, `date = 20240315`, `categories = "News"`)는 변환 없이 무시되며, 빌드가 파일과 키를 담아 경고합니다. 특히 `draft = "true"`는 초안이 아니므로 발행됩니다. `draft = true`로 쓰세요.
+
+### 자동 목록에서 제외한 페이지
+
+워크숍 자료처럼 URL로 직접 공유할 페이지에 `unlisted = true`를 설정하세요.
+
+```toml
++++
+title = "워크숍 자료"
+unlisted = true
++++
+```
+
+Hwaro는 페이지와 별칭을 발행합니다. 직접 작성한 링크와 메뉴, `get_page()`, `hwaro tool urls`에는 계속 나타납니다. URL을 아는 누구나 열 수 있고 외부 검색엔진이 색인할 수도 있습니다. 민감한 정보를 게시하지 마세요.
+
+이 페이지는 `site.pages`, 섹션 목록과 페이지네이션, 이전·다음 글, 분류, 관련 글, 시리즈, 역링크 목록, 작성자 집계, 언어·버전 전환 대상, 인쇄용 모음, 피드, 검색, 사이트맵, `llms.txt` 및 콘텐츠 그래프에서 빠집니다. 일반 페이지에 적용되며 섹션의 `_index.md`에서는 `[cascade]` 아래에 설정해 하위 글에 적용할 수 있습니다. 개별 글의 `unlisted = false`가 상속값보다 우선합니다. 목록에서 제외한 글만 사용하는 태그에는 분류 페이지가 생성되지 않습니다. 기존 템플릿에서는 `{% if not page.unlisted %}`로 태그 링크를 감싸세요. 이전에 같은 이름의 사용자 정의 필드를 사용했다면 `[extra]` 아래로 옮기세요.
 
 ## 예시
 

@@ -248,6 +248,7 @@ module Hwaro::Core::Build::Phases::Render
       page_obj[Crinja::Value.new("version")] = cached_raw["version"].as(Crinja::Value)
       page_obj[Crinja::Value.new("version_links")] = cached_raw["version_links"].as(Crinja::Value)
     end
+    page_obj[Crinja::Value.new("unlisted")] = Crinja::Value.new(true) if page.unlisted
     cached_raw["translation_key"]?.try { |key| page_obj[Crinja::Value.new("translation_key")] = key.as(Crinja::Value) }
     vars["page"] = Crinja::Value.new(page_obj)
     # Flat variables for new properties

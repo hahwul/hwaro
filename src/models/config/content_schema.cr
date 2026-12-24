@@ -25,7 +25,7 @@ module Hwaro
       # tools' publish state (ContentLister) reads front matter and
       # [cascade] only, and a default it cannot see would split the page set.
       DEFAULTABLE_KNOWN = %w[description image template render toc insert_anchor_links
-        in_sitemap in_search_index weight series series_weight tags authors updated]
+        in_sitemap in_search_index unlisted weight series series_weight tags authors updated]
 
       # The type each known front-matter field has to the parser. A schema
       # may only declare that type for it (`menus`/`menu` take several shapes
@@ -35,7 +35,7 @@ module Hwaro
         "slug" => "string", "path" => "string", "sort_by" => "string", "page_template" => "string",
         "paginate_path" => "string", "redirect_to" => "string", "series" => "string",
         "translation_key" => "string",
-        "draft" => "bool", "in_sitemap" => "bool", "toc" => "bool", "render" => "bool",
+        "draft" => "bool", "unlisted" => "bool", "in_sitemap" => "bool", "toc" => "bool", "render" => "bool",
         "transparent" => "bool", "generate_feeds" => "bool", "pagination_enabled" => "bool",
         "reverse" => "bool", "in_search_index" => "bool", "insert_anchor_links" => "bool",
         "paginate" => "int", "paginate_by" => "int", "weight" => "int", "series_weight" => "int",

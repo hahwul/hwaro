@@ -71,7 +71,7 @@ module Hwaro
       def link_translations!(pages : Array(Models::Page), config : Models::Config, unwritten : Set(String) = Set(String).new) : Array(KeyCollision)
         collisions = [] of KeyCollision
         return collisions unless multilingual?(config)
-        linkable = ->(p : Models::Page) { p.render && !p.has_redirect? && !unwritten.includes?(p.path) }
+        linkable = ->(p : Models::Page) { p.render && !p.unlisted && !p.has_redirect? && !unwritten.includes?(p.path) }
 
         groups = Hash({String?, String, Bool}, Array(Models::Page)).new { |h, k| h[k] = [] of Models::Page }
         pages.each do |page|

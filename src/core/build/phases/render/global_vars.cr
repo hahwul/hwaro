@@ -58,7 +58,7 @@ module Hwaro::Core::Build::Phases::Render
       # Reuse cached per-page Crinja::Value to avoid redundant allocations
       # (same cache is used by section page lists and paginator)
       page_val = cached_page_crinja_value(p, default_lang)
-      all_pages_array << page_val
+      all_pages_array << page_val unless p.unlisted
 
       # Build O(1) lookup map
       # First match wins, including collisions with trailing-slash aliases.

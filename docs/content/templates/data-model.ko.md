@@ -42,7 +42,7 @@ Site
 | site.title | String | 사이트 제목 |
 | site.description | String | 사이트 설명 |
 | site.base_url | String | 기본 URL(끝 슬래시 없음) |
-| site.pages | Array\<Page> | 섹션에 속하지 않은 모든 페이지 |
+| site.pages | Array\<Page> | 섹션 인덱스와 `unlisted` 글을 제외한 모든 페이지 |
 | site.sections | Array\<Section> | 모든 섹션 인덱스 페이지 |
 | site.taxonomies | Object | 모든 택소노미 그룹과 항목 |
 | site.data | Object | `data/` 디렉터리에서 불러온 데이터 |
@@ -390,6 +390,7 @@ john-doe:
 | page.is_section | Bool | — | 섹션의 `_index.md` 여부. `section.pages`에서 페이지 번들은 남기고 하위 섹션 항목만 빼려면 `rejectattr("is_section")`을 사용하세요 |
 | page.generated | Bool | false | 자동 생성된 페이지 여부 |
 | page.synthesized | Bool | false | [`[[content.generate]]`](/ko/features/content-generation/)로 만들어진 페이지 여부 |
+| page.unlisted | Bool | 미설정 | 자동 목록에서 제외한 페이지에서만 `true` |
 | page.in_sitemap | Bool | true | 사이트맵 포함 여부 |
 | page.in_search_index | Bool | true | 검색 인덱스 포함 여부 |
 

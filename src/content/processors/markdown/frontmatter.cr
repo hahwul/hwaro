@@ -27,7 +27,7 @@ module Hwaro
           "sort_by", "reverse", "authors", "in_search_index", "insert_anchor_links",
           "page_template", "paginate_path", "redirect_to", "weight", "categories",
           "series", "series_weight", "expires", "paginate_by", "taxonomies",
-          "cascade", "menus", "menu", "translation_key",
+          "cascade", "menus", "menu", "translation_key", "unlisted",
         }
 
         # Warn about unknown front-matter keys that look like typos of known keys.
@@ -135,6 +135,7 @@ module Hwaro
               draft:               result[:draft],
               template:            result[:template],
               in_sitemap:          result[:in_sitemap],
+              unlisted:            result[:unlisted],
               toc:                 result[:toc],
               date:                result[:date],
               updated:             result[:updated],
@@ -176,6 +177,7 @@ module Hwaro
               draft:               false,
               template:            nil.as(String?),
               in_sitemap:          true,
+              unlisted:            false,
               toc:                 false,
               date:                nil.as(Time?),
               updated:             nil.as(Time?),
@@ -684,6 +686,7 @@ module Hwaro
             description:    fm_value?(fm, "description", file_path),
             image:          fm_value?(fm, "image", file_path),
             draft:          fm_bool(fm, "draft", false, file_path),
+            unlisted:       fm_bool(fm, "unlisted", false, file_path),
             template:       fm_value?(fm, "template", file_path),
             in_sitemap:     fm_bool(fm, "in_sitemap", true, file_path),
             toc:            fm_bool(fm, "toc", false, file_path),

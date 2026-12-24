@@ -46,7 +46,7 @@ module Hwaro::Services
     # language's winning files after the publication and collision checks.
     def index_originals(entries, unwritten : Set(String), losers : Set(String)) : Nil
       entries.each do |page, file|
-        next if page.language || !page.render || page.has_redirect?
+        next if page.language || !page.render || page.unlisted || page.has_redirect?
         next if unwritten.includes?(page.path) || losers.includes?(page.path)
         @originals[page.url] = file
       end

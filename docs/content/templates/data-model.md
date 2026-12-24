@@ -42,7 +42,7 @@ The root container. Configured in `config.toml`.
 | site.title | String | Site title |
 | site.description | String | Site description |
 | site.base_url | String | Base URL (no trailing slash) |
-| site.pages | Array\<Page> | All non-section pages |
+| site.pages | Array\<Page> | All non-section pages except unlisted pages |
 | site.sections | Array\<Section> | All section index pages |
 | site.taxonomies | Object | All taxonomy groups and terms |
 | site.data | Object | Data loaded from `data/` directory |
@@ -390,6 +390,7 @@ Browsers encode a raw `href="{{ page.url }}"` themselves, so ordinary links need
 | page.is_section | Bool | — | Is a section's `_index.md`. Use `rejectattr("is_section")` to drop subsection entries from `section.pages` while keeping page bundles |
 | page.generated | Bool | false | Auto-generated page |
 | page.synthesized | Bool | false | Page created by [`[[content.generate]]`](/features/content-generation/) |
+| page.unlisted | Bool | unset | Present and `true` on unlisted pages only |
 | page.in_sitemap | Bool | true | Include in sitemap |
 | page.in_search_index | Bool | true | Include in search |
 

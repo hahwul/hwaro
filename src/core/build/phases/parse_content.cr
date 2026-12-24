@@ -1108,6 +1108,10 @@ module Hwaro::Core::Build::Phases::ParseContent
     end
     page.raw_content = data[:content]
     page.draft = data[:draft]
+    page.unlisted = data[:unlisted] && !page.is_a?(Models::Section)
+    if data[:unlisted] && page.is_a?(Models::Section)
+      Logger.warn "#{source_path}: 'unlisted' applies to regular pages only. Use [cascade] to unlist child pages."
+    end
     page.template = normalize_template_name(data[:template])
     page.in_sitemap = data[:in_sitemap]
     page.toc = data[:toc]
@@ -1285,7 +1289,7 @@ module Hwaro::Core::Build::Phases::ParseContent
   # before cascades apply, so cascading them would silently not affect URLs.
   CASCADABLE_KEYS = Set{
     "template", "draft", "render", "toc", "insert_anchor_links",
-    "in_sitemap", "in_search_index", "tags", "taxonomies", "authors", "extra",
+    "in_sitemap", "in_search_index", "unlisted", "tags", "taxonomies", "authors", "extra",
   }
 
   # Apply section [cascade] tables to descendant pages and sections.
@@ -1377,6 +1381,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     when "render"              then extra_value.as?(Bool).try { |b| page.render = b }
     when "toc"                 then extra_value.as?(Bool).try { |b| page.toc = b }
     when "insert_anchor_links" then extra_value.as?(Bool).try { |b| page.insert_anchor_links = b }
+    when "unlisted"            then extra_value.as?(Bool).try { |b| page.unlisted = b }
     when "in_sitemap"          then extra_value.as?(Bool).try { |b| page.in_sitemap = b }
     when "in_search_index"     then extra_value.as?(Bool).try { |b| page.in_search_index = b }
     when "weight"              then extra_value.as?(Int64).try { |i| page.weight = i.clamp(Int32::MIN.to_i64, Int32::MAX.to_i64).to_i32 }
@@ -1450,6 +1455,8 @@ module Hwaro::Core::Build::Phases::ParseContent
         value.as?(Bool).try { |b| page.toc = b }
       when "insert_anchor_links"
         value.as?(Bool).try { |b| page.insert_anchor_links = b }
+      when "unlisted"
+        value.as?(Bool).try { |b| page.unlisted = b } unless page.is_a?(Models::Section)
       when "in_sitemap"
         value.as?(Bool).try { |b| page.in_sitemap = b }
       when "in_search_index"

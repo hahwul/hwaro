@@ -884,7 +884,7 @@ module Hwaro
         private def post_template(skip_taxonomies : Bool = false) : String
           tags_block = skip_taxonomies ? "" : <<-TAGS
 
-            {% if page.tags %}
+            {% if page.tags and not page.unlisted %}
             <div class="post-tags">
               {% for t in page.tags %}<a class="tag p-category" href="{{ get_taxonomy_url(kind='tags', term=t) }}">{{ t | e }}</a>{% endfor %}
             </div>

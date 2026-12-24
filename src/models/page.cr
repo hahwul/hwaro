@@ -76,6 +76,8 @@ module Hwaro
       property expires : Time?
       property template : String?
       property draft : Bool
+      # Written at its normal URL, omitted from automatic discovery.
+      property unlisted : Bool = false
       property render : Bool
       property slug : String?
       property custom_path : String?
@@ -401,7 +403,7 @@ module Hwaro
       # A section with `redirect_to` stays listed: it is the index that
       # bounces to its own content, not an entry of its own.
       def excluded_from_listings? : Bool
-        draft || unpublished || !render || generated || (has_redirect? && !is_a?(Section))
+        draft || unpublished || unlisted || !render || generated || (has_redirect? && !is_a?(Section))
       end
 
       # True when a page is eligible for the search index / llms.txt: it emits
@@ -409,15 +411,15 @@ module Hwaro
       # search index, isn't a synthetic generated listing page, and isn't a
       # `redirect_to` stub (a meta-refresh bounce whose canonical is elsewhere).
       def search_index_eligible? : Bool
-        render && !draft && !unpublished && in_search_index && !generated && !output_suppressed && !has_redirect?
+        published_content? && in_search_index && !generated
       end
 
-      # True when the page's own HTML is published as content: rendered, not
+      # True when an automatic listing can advertise the page: rendered, not
       # a draft / preview-only unpublished page, not suppressed by an output
       # collision, and not a `redirect_to` stub. The sitemap and feeds
       # advertise only such URLs.
       def published_content? : Bool
-        render && !draft && !unpublished && !output_suppressed && !has_redirect?
+        render && !draft && !unpublished && !unlisted && !output_suppressed && !has_redirect?
       end
 
       # Recompute `unpublished` from the publication window (`date` in the
