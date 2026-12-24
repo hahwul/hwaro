@@ -79,7 +79,7 @@ module Hwaro::Core::Build::Phases::Transform
         sections_by_lang[key]? || [] of Models::Section,
         pages_by_lang[key]? || [] of Models::Page,
         key[0], default_lang, all_sections)
-      losers.empty? ? order : order.reject { |p| losers.includes?(p.path) }
+      losers.empty? ? order : order.reject! { |p| losers.includes?(p.path) }
     end
   end
 
@@ -116,8 +116,7 @@ module Hwaro::Core::Build::Phases::Transform
     pages.each do |page|
       next if !page.render || page.has_redirect?
       section = page.section
-      pages_by_section[section] ||= [] of Models::Page
-      pages_by_section[section] << page
+      (pages_by_section[section] ||= [] of Models::Page) << page
     end
 
     # Sort pages within each section using the section's sort_by setting.
@@ -154,7 +153,7 @@ module Hwaro::Core::Build::Phases::Transform
     top_sections = root_sections + top_sections.sort! { |a, b| compare_sections_by_weight(a, b) }
 
     # Recursively flatten sections into reading order
-    flat_list = [] of Models::Page
+    flat_list = Array(Models::Page).new(pages.size + sections.size)
     flatten_section_tree(top_sections, sections_by_path, pages_by_section, flat_list, lang, default_lang)
 
     # Add any orphan pages not belonging to any section, leading with the
@@ -231,7 +230,7 @@ module Hwaro::Core::Build::Phases::Transform
 
       # Add sorted pages in this section
       if pages = pages_by_section[section.section]?
-        pages.each { |p| result << p }
+        result.concat(pages)
       end
 
       # Recurse into subsections (sorted by weight). build_subsections links
@@ -244,7 +243,7 @@ module Hwaro::Core::Build::Phases::Transform
         # Path tiebreak mirrors top-level sections (compare_sections_by_weight):
         # equal-weight subsections otherwise follow insertion/glob order and
         # can flip prev/next blocks across rebuilds.
-        sorted_subsections = same_lang.sort { |a, b| compare_sections_by_weight(a, b) }
+        sorted_subsections = same_lang.sort! { |a, b| compare_sections_by_weight(a, b) }
         flatten_section_tree(sorted_subsections, sections_by_path, pages_by_section, result, lang, default_lang)
       end
     end
