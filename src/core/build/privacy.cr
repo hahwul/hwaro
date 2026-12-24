@@ -164,6 +164,9 @@ module Hwaro
         class Pass
           getter files = [] of String
           property incomplete = false
+          # The page's `integrity` for each URL. Its preload tag, or a second
+          # reference, rarely repeats the hash but names the same file.
+          getter promises = {} of String => String
 
           def add(localized : Localized) : Nil
             @files.concat(localized.files)
@@ -369,6 +372,7 @@ module Hwaro
         def rewrite_html(html : String) : {String, Array(String), Bool}
           pass = Pass.new
           return {html, pass.files, false} unless html.includes?("//") || html.includes?('&') || html.includes?('\\')
+          collect_promises(html, pass.promises) if html.includes?("ntegrity") || html.includes?("NTEGRITY")
           result = html.gsub(HTML_RE) do |match, m|
             if script_attrs = m[2]?
               next match unless m[1].downcase == "script"
@@ -386,6 +390,16 @@ module Hwaro
           {result, pass.files.uniq, pass.incomplete}
         end
 
+        private def collect_promises(html : String, promises : Hash(String, String)) : Nil
+          html.scan(HTML_RE) do |m|
+            next unless attrs = m[1]?.try(&.downcase) == "script" ? m[2]? : m[5]?
+            parsed = parse_attrs(attrs)
+            next unless integrity = parsed["integrity"]?.presence
+            next unless url = absolute_url((parsed["src"]? || parsed["href"]? || "").strip)
+            promises[url] ||= integrity
+          end
+        end
+
         # Localize one absolute (or protocol-relative) URL if the filters
         # allow it. Nil = keep the external URL (filtered out, refused, or a
         # failed fetch under `warn-and-keep`).
@@ -395,6 +409,7 @@ module Hwaro
           absolute = absolute_url(url)
           return unless absolute && included?(absolute)
           return if SELF_LOCATING.any? { |prefix| absolute.starts_with?(prefix) }
+          integrity ||= pass.try(&.promises[absolute]?)
           localized = localize_absolute(absolute, kind, 0, [] of String, integrity)
           pass.incomplete = true if pass && localized.nil? && network_failed?(absolute)
           localized

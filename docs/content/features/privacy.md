@@ -181,8 +181,9 @@ is not cached; the next `--cache` build renders it again and retries.
 - **Subresource Integrity.** The `integrity` attribute of a `<link>` or
   `<script>` is checked against the downloaded file. A file that does not
   match counts as a failed download and follows `on_error`: the external tag
-  stays as it is, with a warning, or the build stops. Check that the file is
-  the one you expect. A file that matches keeps its `integrity`, except for a
+  stays as it is, with a warning, or the build stops. The hash also covers the
+  other tags of that page that name the same URL, such as its preload. Check
+  that the file is the one you expect. A file that matches keeps its `integrity`, except for a
   stylesheet whose references Hwaro rewrote: there `integrity` and
   `crossorigin` are dropped, because the hash describes the original. With [`[assets] sri = true`](/features/asset-pipeline/#subresource-integrity), Hwaro
   writes its own `integrity` for every localized stylesheet and script.

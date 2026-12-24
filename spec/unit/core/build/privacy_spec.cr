@@ -447,8 +447,13 @@ describe Hwaro::Core::Build::Privacy do
           html.should eq(tag)
           files.should be_empty
           incomplete.should be_true
+
+          # Its preload tag names the same file, before or after the hash.
+          script = %(<script src="#{cdn}/js/app.js" INTEGRITY="sha384-AAAA"></script>)
+          preload = %(<link rel="preload" as="script" href="#{cdn}/js/app.js">)
+          privacy.rewrite_html(preload + script + preload)[0].should eq(preload + script + preload)
         end
-        Dir.glob(File.join(dir, "public", "**", "*.css")).should be_empty
+        Dir.glob(File.join(dir, "public", "**", "*.{css,js}")).should be_empty
       end
     end
   end
