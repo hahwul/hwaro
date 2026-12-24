@@ -145,10 +145,10 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       # Building the image proves it compiles; it does not prove it runs. The
-      # builder and the runner stage are different distros, so a glibc or
-      # SONAME mismatch (or a missing stage-package) surfaces only on `docker
-      # run` — which, without this, first happened in a user's workflow because
-      # this image is exactly what the composite action executes.
+      # runner stage installs its own packages, so a glibc or SONAME mismatch
+      # (or a missing stage-package) surfaces only on `docker run` — which,
+      # without this, first happened in a user's workflow because this image is
+      # exactly what the composite action executes.
       - name: Smoke test the image
         env:
           REPO: ${{ github.repository }}
