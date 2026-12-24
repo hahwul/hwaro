@@ -210,7 +210,7 @@ module Hwaro
           # the `cache.save` below vouches for the tree again.
           @cache.try(&.invalidate_on_disk)
           drop_excluded_and_orphaned_outputs(site, changed_pages, excluded_pages, old_output_paths, output_dir)
-          relinked_counterparts = relink_counterparts(site)
+          relinked_counterparts = relink_counterparts(site, claims_current: excluded_pages.empty?)
 
           all_pages = (site.pages + site.sections).as(Array(Models::Page)) unless excluded_pages.empty?
 
@@ -631,7 +631,7 @@ module Hwaro
         # `render = false` changes pages the edit never touched, which kept
         # linking to (and canonicalizing on) a URL that no longer existed
         # until the next full rebuild.
-        private def relink_counterparts(site : Models::Site) : Array(Models::Page)
+        private def relink_counterparts(site : Models::Site, *, claims_current : Bool = false) : Array(Models::Page)
           config = site.config
           return [] of Models::Page unless config.multilingual? || config.versions.enabled?
           pages = (site.pages + site.sections).as(Array(Models::Page))
@@ -648,7 +648,11 @@ module Hwaro
             page.version.try { |v| Content::Versions.root_url(config, v, Content::Versions.lang_prefix(page, config)) }
           end
           before = pages.map { |page| {page.translations.dup, page.version_links.dup, page.aliases.dup, version_url.call(page)} }
-          unwritten = output_losers(pages)
+          unwritten = if claims_current
+                        pages.each_with_object(Set(String).new) { |p, paths| paths << p.path if p.output_suppressed }
+                      else
+                        output_losers(pages)
+                      end
           warn_translation_key_collisions(Content::Multilingual.link_translations!(pages, config, unwritten))
           Content::Versions.link!(pages, config, unwritten)
           moved = [] of Models::Page
