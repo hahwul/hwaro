@@ -16,7 +16,7 @@ module Hwaro
     # parser stores in `extra`) or `extra.<key>`.
     class ContentSchemaField
       TYPES = %w[string int float bool date array table]
-      KEYS  = %w[type required enum default min max]
+      KEYS  = %w[type required enum default min max references]
 
       # Known front-matter fields a `default` may fill: the ones read after
       # parsing (cascade's set plus a few listing fields). URL-, date- and
@@ -51,8 +51,9 @@ module Hwaro
       getter default : SchemaValue?
       getter min : Float64?
       getter max : Float64?
+      getter references : String?
 
-      def initialize(@name, @type, @required = false, @enum_values = nil, @default = nil, @min = nil, @max = nil)
+      def initialize(@name, @type, @required = false, @enum_values = nil, @default = nil, @min = nil, @max = nil, @references = nil)
       end
 
       # `extra.rating` → "rating"; a top-level name → nil.
@@ -176,7 +177,11 @@ module Hwaro
           if fields_any = entry["fields"]?
             fields_table = fields_any.as_h? || raise schema_config_error("#{where}: 'fields' must be a table of [content.schema.fields.<name>] tables.")
             fields_table.each do |name, field_any|
-              fields << load_schema_field(name, field_any, "#{where} field \"#{name}\"")
+              field = load_schema_field(name, field_any, "#{where} field #{name.inspect}")
+              if field.references && config.data_remote.any? { |remote| remote.key == "authors" }
+                raise schema_config_error("#{where}: author references require local data.authors, but [[data.remote]] supplies authors.")
+              end
+              fields << field
             end
           end
 
@@ -204,6 +209,13 @@ module Hwaro
         end
 
         required = schema_bool(field["required"]?, "required", where)
+        references = nil
+        if ref = field["references"]?
+          references = ref.as_s?
+          unless name == "authors" && references == "data.authors"
+            raise schema_config_error(%(#{where}: 'references' only supports references = "data.authors" on the authors field.))
+          end
+        end
 
         enum_values = nil
         if enum_any = field["enum"]?
@@ -230,7 +242,7 @@ module Hwaro
           raise schema_config_error("#{where}: '#{name}' is #{known_type == "int" || known_type == "array" ? "an" : "a"} #{known_type} front-matter field; declare type = \"#{known_type}\".")
         end
 
-        built = ContentSchemaField.new(name, type, required, enum_values, nil, min, max)
+        built = ContentSchemaField.new(name, type, required, enum_values, nil, min, max, references)
         if default_any = field["default"]?
           if name == "draft"
             raise schema_config_error("#{where}: 'draft' cannot take a default — doctor and `tool list` decide what publishes from front matter and [cascade] alone. Set draft in the page or in a section's [cascade].")
@@ -240,10 +252,13 @@ module Hwaro
             raise schema_config_error("#{where}: '#{name}' is resolved while the page is parsed, so a default cannot apply. Defaults can fill extra keys and #{ContentSchemaField::DEFAULTABLE_KNOWN.join(", ")}.")
           end
           default = schema_value(default_any)
+          if references && default.is_a?(Array)
+            default = Processor::Markdown.cascade_string_array(default) || default
+          end
           if problem = built.problem(default)
             raise schema_config_error("#{where}: default #{default.inspect} does not satisfy the field: #{problem}.")
           end
-          built = ContentSchemaField.new(name, type, required, enum_values, default, min, max)
+          built = ContentSchemaField.new(name, type, required, enum_values, default, min, max, references)
         end
         built
       end
@@ -282,7 +297,7 @@ module Hwaro
         Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
           message: message,
-          hint: "Each [[content.schema]] needs sections = [...] and [content.schema.fields.<name>] tables with type = string|int|float|bool|date|array|table; optional: required, enum, default, min, max.",
+          hint: "Each [[content.schema]] needs sections = [...] and [content.schema.fields.<name>] tables with type = string|int|float|bool|date|array|table; optional: required, enum, default, min, max, references (authors).",
         )
       end
     end

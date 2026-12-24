@@ -226,20 +226,25 @@ module Hwaro
           # warnings belong to `hwaro build` / `doctor`.
           private def load_schema_config(content_dir : String) : Models::Config?
             path = File.join(File.dirname(File.expand_path(content_dir)), "config.toml")
-            declared = begin
-              # Substituted like Config.load: an unquoted `${VAR}` is not TOML.
-              text = Utils::TextUtils.strip_bom(File.read(path))
-              TOML.parse(Utils::EnvSubstitutor.substitute_toml(text)[0])["content"]?.try(&.as_h?).try(&.has_key?("schema"))
-            rescue
-              nil
-            end
-            return unless declared
+            env = ENV["HWARO_ENV"]?.presence
+            return unless declares_schema?(path) || (env && declares_schema?(File.join(File.dirname(path), "config.#{env}.toml")))
             previous = Logger.level
             Logger.level = Logger::Level::Error
             begin
-              Models::Config.load(path)
+              Models::Config.load(path, env: env)
             ensure
               Logger.level = previous
+            end
+          end
+
+          private def declares_schema?(path : String) : Bool
+            return false unless File.file?(path)
+            begin
+              # Substituted like Config.load: an unquoted `${VAR}` is not TOML.
+              text = Utils::TextUtils.strip_bom(File.read(path))
+              TOML.parse(Utils::EnvSubstitutor.substitute_toml(text)[0])["content"]?.try(&.as_h?).try(&.has_key?("schema")) || false
+            rescue
+              false
             end
           end
 

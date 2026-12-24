@@ -49,6 +49,21 @@ max = 5
 | enum | Allowed values (string, int and float fields) |
 | min / max | Bounds: the value for `int`/`float`, the length for `string`/`array` |
 | default | Applied when the field is missing, before templates run |
+| references | `"data.authors"` on the `authors` field checks each author ID against local data |
+
+## Author references
+
+To catch misspelled author IDs, add this field to a schema:
+
+```toml
+[content.schema.fields.authors]
+type = "array"
+references = "data.authors"
+```
+
+With `alice` in `data/authors.yml`, `authors = [" Alice "]` passes and `authors = ["alcie"]` reports the unknown ID. The check trims whitespace and ignores case, like [site.authors](/templates/data-model/#site-authors). It also checks inherited IDs and any schema default used on a page.
+
+A nonempty list needs a local mapping, such as `data/authors.json`, `data/authors.toml`, `data/authors.yml` or a directory of files like `data/authors/alice.json`. A remote source keyed `authors` is a config error with this rule. Omit `references` to keep author data optional. With `references`, `min` and `max` count the author IDs in `page.authors` after normalization. Add `required = true` and `min = 1` to require at least one nonblank ID.
 
 ## Matching
 

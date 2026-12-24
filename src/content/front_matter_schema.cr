@@ -42,6 +42,62 @@ module Hwaro
         config.content_schema.find(&.matches?(section))
       end
 
+      # Build once before the parallel check. Tools only read local data when
+      # needed, while the builder can reuse the already loaded site.data.
+      def author_ids(schemas : Array(Models::ContentSchemaConfig), &) : Set(String)?
+        return unless schemas.any? { |schema| schema.fields.any?(&.references) }
+        data = yield
+        return unless (mapping = data.try(&.raw)).is_a?(Hash)
+        ids = Set(String).new
+        mapping.each_key { |key| ids << key.to_s.strip.downcase }
+        ids
+      end
+
+      # Follow build_front_matter_result and apply_cascade_to. A top-level
+      # authors key blocks both cascades, even when empty. An empty nested
+      # list only blocks the nested cascade. The first nonempty inherited
+      # list wins in merged cascade order. Preserve non-array values so the
+      # field's ordinary type check can report them.
+      private def referenced_authors(top, own_taxonomies, cascade, authors_key : Bool) : {Models::SchemaValue?, Bool}
+        direct = top["authors"]?
+        unless direct.nil?
+          return {direct, false} unless direct.is_a?(Array)
+          direct = Processor::Markdown.taxonomy_terms(direct, "authors")
+          return {direct, false} unless direct.empty?
+        end
+
+        nested = own_taxonomies.try(&.["authors"]?)
+        if nested.is_a?(Array)
+          nested = Processor::Markdown.taxonomy_terms(nested, "authors")
+          return {nested, true} if !nested.empty? || (authors_key && direct.nil?)
+        end
+        return {direct, false} if authors_key
+
+        inherited = nil
+        cascade.each do |key, value|
+          candidate = case key
+                      when "authors" then value
+                      when "taxonomies"
+                        next if nested.is_a?(Array)
+                        value.as?(Hash(String, Models::ExtraValue)).try(&.["authors"]?)
+                      end
+          next if candidate.nil?
+          terms = Processor::Markdown.cascade_string_array(candidate)
+          return {terms, false} if terms && !terms.empty?
+          inherited = terms || candidate
+        end
+        return {inherited, false} unless inherited.nil?
+        {nested, !nested.nil?}
+      end
+
+      private def author_problem(authors : Models::SchemaValue, ids : Set(String)?) : String?
+        return unless authors.is_a?(Array(String))
+        return if authors.empty?
+        return "expected a local data.authors mapping to check author IDs" unless ids
+        missing = authors.reject { |author| ids.includes?(author.downcase) }
+        "author IDs missing from data.authors: #{missing.map(&.inspect).join(", ")}" unless missing.empty?
+      end
+
       # Check one regular page. `source` is the page's whole source text
       # (front matter + body); `extra` the page's `extra` (with or without
       # cascaded keys — `cascade`, the merged ancestor cascade, fills in
@@ -54,9 +110,9 @@ module Hwaro
       # `false` is a value, so it meets `required` and keeps its default out.
       def check(rule : Models::ContentSchemaConfig, file : String, source : String,
                 extra : Hash(String, Models::ExtraValue), cascade : Hash(String, Models::ExtraValue),
-                locate : Bool = true, taxonomies : Array(String) = [] of String) : Result
+                locate : Bool = true, taxonomies : Array(String) = [] of String, author_ids : Set(String)? = nil) : Result
         source = Utils::TextUtils.strip_bom(source)
-        top, own_extra = own_front_matter(source)
+        top, own_extra, authors_key = own_front_matter(source)
         cascade_extra = cascade["extra"]?.as?(Hash(String, Models::ExtraValue)) || {} of String => Models::ExtraValue
         line_for = ->(key : String, extra_first : Bool?) { locate ? line_of(source, key, extra_first) : nil }
 
@@ -71,7 +127,11 @@ module Hwaro
           nested_terms = if field.extra_key.nil? && field.type == "array" && (field.name == "categories" || (!known && taxonomies.includes?(field.name)))
                            own_taxonomies.try(&.[field.name]?).as?(Array(String) | Array(Models::ExtraValue))
                          end
-          value = if nested_terms
+          nested_line = !nested_terms.nil?
+          value = if field.references
+                    authors, nested_line = referenced_authors(top, own_taxonomies, cascade, authors_key)
+                    authors
+                  elsif nested_terms
                     nested_terms
                   elsif known
                     # `build_cascade_map` already dropped non-cascadable keys.
@@ -86,12 +146,15 @@ module Hwaro
               violations << Violation.new(file, nil, field.name, MISSING_REQUIRED) if field.required
             else
               defaults[field.name] = default
+              if field.references && (problem = author_problem(default, author_ids))
+                violations << Violation.new(file, nil, field.name, "default: #{problem}")
+              end
             end
-          elsif problem = field.problem(value)
+          elsif problem = field.problem(value) || (field.references && author_problem(value, author_ids))
             # extra.<key> looks in [extra] first; a bare unknown name at the
             # top level first; a known field only at the top level.
             extra_first = known ? nil : !field.extra_key.nil?
-            line = if nested_terms
+            line = if nested_line
                      line_of(source, field.name, nil, table: "taxonomies") if locate
                    else
                      line_for.call(field.extra_key || field.name, extra_first)
@@ -149,10 +212,13 @@ module Hwaro
       # document order (later wins), the way the parser fills `page.extra`.
       # Native datetimes stay `Time` (page.extra stringifies them). Empty on
       # no or unparseable front matter: the parser reports that itself.
-      private def own_front_matter(source : String) : {Hash(String, Models::SchemaValue), Hash(String, Models::SchemaValue)}
+      # Also retain the presence of a top-level authors key. YAML/JSON
+      # null is missing for schema purposes but still blocks the cascade.
+      private def own_front_matter(source : String) : {Hash(String, Models::SchemaValue), Hash(String, Models::SchemaValue), Bool}
         top = {} of String => Models::SchemaValue
         own_extra = {} of String => Models::SchemaValue
-        return {top, own_extra} unless fm = Utils::FrontmatterScanner.detect(source)
+        authors_key = false
+        return {top, own_extra, authors_key} unless fm = Utils::FrontmatterScanner.detect(source)
 
         dialect, block = fm
         root = case dialect
@@ -165,6 +231,7 @@ module Hwaro
             # The parser's key spelling (`Utils::FrontmatterWriter.key_string`
             # for YAML), so a schema field sees exactly the keys page.extra has.
             key = k.is_a?(String) ? k : Utils::FrontmatterWriter.key_string(k)
+            authors_key = true if key == "authors"
             next if v.raw.nil?
             if key == "extra" && (inner = v.as_h?)
               inner.each do |ik, iv|
@@ -177,9 +244,9 @@ module Hwaro
             own_extra[key] = top[key] unless KNOWN_KEYS.includes?(key)
           end
         end
-        {top, own_extra}
+        {top, own_extra, authors_key}
       rescue
-        {({} of String => Models::SchemaValue), ({} of String => Models::SchemaValue)}
+        {({} of String => Models::SchemaValue), ({} of String => Models::SchemaValue), false}
       end
 
       # A taxonomy's terms may also be given as a `[taxonomies]` entry (the

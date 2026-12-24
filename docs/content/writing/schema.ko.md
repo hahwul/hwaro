@@ -48,6 +48,21 @@ max = 5
 | enum | 허용 값 목록(string, int, float 필드) |
 | min / max | 범위: `int`/`float`는 값, `string`/`array`는 길이 |
 | default | 필드가 없을 때 템플릿이 실행되기 전에 적용됩니다 |
+| references | `authors` 필드에 `"data.authors"`를 지정하면 각 저자 ID를 로컬 데이터와 대조합니다 |
+
+## 저자 ID 검사
+
+저자 ID의 오타를 찾으려면 스키마에 다음 필드를 추가합니다.
+
+```toml
+[content.schema.fields.authors]
+type = "array"
+references = "data.authors"
+```
+
+`data/authors.yml`에 `alice`가 있으면 `authors = [" Alice "]`는 검사를 통과하고, `authors = ["alcie"]`는 등록되지 않은 ID로 보고됩니다. `site.authors`와 마찬가지로 앞뒤 공백을 제거하고 대소문자를 구분하지 않습니다. 상위 섹션에서 상속받은 ID와 페이지에 적용된 스키마 기본값도 검사합니다.
+
+목록에 ID가 있으면 로컬 매핑이 필요합니다. `data/authors.json`, `data/authors.toml`, `data/authors.yml` 등의 파일을 쓰거나 `data/authors/alice.json`처럼 저자별로 파일을 둘 수 있습니다. 이 규칙과 함께 키가 `authors`인 원격 데이터 소스를 쓰면 설정 오류가 발생합니다. 저자 데이터를 선택 사항으로 두려면 `references`를 생략합니다. `references`를 설정하면 `min`과 `max`는 정규화 후 `page.authors`에 남은 ID 수를 기준으로 검사합니다. 공백이 아닌 ID를 하나 이상 요구하려면 `required = true`와 `min = 1`을 추가합니다.
 
 ## 매칭
 

@@ -115,6 +115,20 @@ module Hwaro
       @@instance = Content::Processors::Markdown.new
       delegate render, render_with_anchors, parse, typo_suggestion, extra_value, heading_text, taxonomy_terms, to: @@instance
 
+      # Cascade values arrive as ExtraValue; tags/taxonomies/authors need plain
+      # string arrays. Non-string elements are skipped.
+      # Values are stripped and blank-dropped to match `fm_string_array` —
+      # cascaded taxonomy terms must not become distinct whitespace-padded terms
+      # either, and a term that strips to "" gets no written page, so leaving it
+      # on the page renders a term link to a 404.
+      def cascade_string_array(value : Models::ExtraValue) : Array(String)?
+        if value.is_a?(Array(String))
+          value.map { |term| Utils::TextUtils.normalize_term(term) }.reject(&.empty?)
+        elsif value.is_a?(Array(Models::ExtraValue))
+          value.compact_map(&.as?(String)).map { |term| Utils::TextUtils.normalize_term(term) }.reject(&.empty?)
+        end
+      end
+
       # The site's [markdown] config, published for template filters
       # (currently `markdownify`) that have no per-call config access.
       # Set once per build in Phases::Initialize — mirroring

@@ -81,7 +81,8 @@ module Hwaro
           candidate = write_fields(source, edits, config, path, taxonomy_set)
           extra = Processor::Markdown.parse(candidate, path, declared, taxonomy_set)[:extra]
         end
-        result = Content::FrontMatterSchema.check(rule, path, candidate, extra, cascade, taxonomies: taxonomies)
+        author_ids = Content::FrontMatterSchema.author_ids([rule]) { Core::Build::DataDisk.load_hash["authors"]? }
+        result = Content::FrontMatterSchema.check(rule, path, candidate, extra, cascade, taxonomies: taxonomies, author_ids: author_ids)
         Content::FrontMatterSchema.raise_if_any!(result.violations, FIELD_HINT) unless prompt
         missing, invalid = result.violations.partition { |issue| issue.message == Content::FrontMatterSchema::MISSING_REQUIRED }
         Content::FrontMatterSchema.raise_if_any!(invalid, FIELD_HINT)
@@ -107,7 +108,7 @@ module Hwaro
         edits.merge!(additions)
         output = write_fields(source, edits, config, path, taxonomy_set)
         extra = Processor::Markdown.parse(output, path, declared, taxonomy_set)[:extra]
-        result = Content::FrontMatterSchema.check(rule, path, output, extra, cascade, taxonomies: taxonomies)
+        result = Content::FrontMatterSchema.check(rule, path, output, extra, cascade, taxonomies: taxonomies, author_ids: author_ids)
         Content::FrontMatterSchema.raise_if_any!(result.violations, FIELD_HINT)
         output
       end
@@ -122,6 +123,9 @@ module Hwaro
                 when "array", "table" then parse_collection(raw)
                 end
         return {nil, "expected #{field.type}, got #{raw.inspect}"} if value.nil?
+        if field.references && value.is_a?(Array)
+          value = Processor::Markdown.taxonomy_terms(value, "authors")
+        end
         if problem = field.problem(value)
           return {nil, problem}
         end

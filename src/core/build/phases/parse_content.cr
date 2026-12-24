@@ -1318,12 +1318,13 @@ module Hwaro::Core::Build::Phases::ParseContent
     return violations if config.nil? || config.content_schema.empty?
     cascade_map = @cascade_map || build_cascade_map([] of Models::Section)
     taxonomies = Content::FrontMatterSchema.taxonomy_names(config)
+    author_ids = Content::FrontMatterSchema.author_ids(config.content_schema) { @site.try(&.data["authors"]?) }
     # ParallelHelper.map drops an item whose block raises, so the block
     # never raises: a failure is carried out and re-raised here instead of
     # leaving that page silently unchecked.
     checked = ParallelHelper.map(pages.reject(&.parse_failed), parallel) do |page|
       result = begin
-        content_schema_result(page, config, cascade_map, taxonomies)
+        content_schema_result(page, config, cascade_map, taxonomies, author_ids)
       rescue ex
         ex
       end
@@ -1338,19 +1339,21 @@ module Hwaro::Core::Build::Phases::ParseContent
 
   # Check one page and apply its defaults (the serve incremental path).
   protected def apply_content_schema(page : Models::Page, config : Models::Config, cascade_map : Hash(Tuple(String, String), Hash(String, Models::ExtraValue))) : Array(Content::FrontMatterSchema::Violation)
+    return [] of Content::FrontMatterSchema::Violation if config.content_schema.empty?
     taxonomies = Content::FrontMatterSchema.taxonomy_names(config)
-    result = content_schema_result(page, config, cascade_map, taxonomies)
+    author_ids = Content::FrontMatterSchema.author_ids(config.content_schema) { @site.try(&.data["authors"]?) }
+    result = content_schema_result(page, config, cascade_map, taxonomies, author_ids)
     result ? apply_schema_result(page, result, taxonomies) : [] of Content::FrontMatterSchema::Violation
   end
 
   # nil when the page is a section or matches no schema.
-  private def content_schema_result(page : Models::Page, config : Models::Config, cascade_map : Hash(Tuple(String, String), Hash(String, Models::ExtraValue)), taxonomies : Array(String)) : Content::FrontMatterSchema::Result?
+  private def content_schema_result(page : Models::Page, config : Models::Config, cascade_map : Hash(Tuple(String, String), Hash(String, Models::ExtraValue)), taxonomies : Array(String), author_ids : Set(String)?) : Content::FrontMatterSchema::Result?
     return if page.is_a?(Models::Section)
     return unless rule = Content::FrontMatterSchema.rule_for(config, page.section)
     source_path = File.join("content", page.path)
     source = page.synthesis.try(&.markdown) || File.read(source_path)
     Content::FrontMatterSchema.check(rule, source_path, source, page.extra, merged_cascade_for(page, cascade_map),
-      locate: !page.synthesized?, taxonomies: taxonomies)
+      locate: !page.synthesized?, taxonomies: taxonomies, author_ids: author_ids)
   end
 
   private def apply_schema_result(page : Models::Page, result : Content::FrontMatterSchema::Result, taxonomies : Array(String)) : Array(Content::FrontMatterSchema::Violation)
@@ -1388,9 +1391,9 @@ module Hwaro::Core::Build::Phases::ParseContent
     when "series_weight"       then extra_value.as?(Int64).try { |i| page.series_weight = i.clamp(Int32::MIN.to_i64, Int32::MAX.to_i64).to_i32 }
     when "authors"
       # Like a cascade: authors/tags given through [taxonomies] are present.
-      cascade_string_array(extra_value).try { |a| page.authors = a } if page.authors.empty?
+      Processor::Markdown.cascade_string_array(extra_value).try { |a| page.authors = a } if page.authors.empty?
     when "tags"
-      if page.tags.empty? && (tags = cascade_string_array(extra_value))
+      if page.tags.empty? && (tags = Processor::Markdown.cascade_string_array(extra_value))
         page.tags = tags
         page.taxonomies["tags"] = tags unless tags.empty?
       end
@@ -1464,7 +1467,7 @@ module Hwaro::Core::Build::Phases::ParseContent
       when "tags"
         # Skip when the page already has tags from a [taxonomies] table —
         # front_matter_keys only guards the top-level `tags` key.
-        if (tags = cascade_string_array(value)) && page.tags.empty?
+        if (tags = Processor::Markdown.cascade_string_array(value)) && page.tags.empty?
           page.tags = tags
           page.taxonomies["tags"] = tags unless tags.empty?
         end
@@ -1483,14 +1486,14 @@ module Hwaro::Core::Build::Phases::ParseContent
             elsif taxonomy_name == "authors"
               next if !page.authors.empty? || page.front_matter_keys.includes?("authors")
             end
-            next unless term_list = cascade_string_array(terms)
+            next unless term_list = Processor::Markdown.cascade_string_array(terms)
             page.taxonomies[taxonomy_name] = term_list
             page.tags = term_list if taxonomy_name == "tags"
             page.authors = term_list if taxonomy_name == "authors"
           end
         end
       when "authors"
-        if (authors = cascade_string_array(value)) && page.authors.empty?
+        if (authors = Processor::Markdown.cascade_string_array(value)) && page.authors.empty?
           page.authors = authors
         end
       when "extra"
@@ -1563,20 +1566,6 @@ module Hwaro::Core::Build::Phases::ParseContent
       next false unless reason = Utils::PathUtils.unpublishable_alias(a)
       Logger.warn "Skipping alias #{a.inspect} on #{page_path}: #{reason}."
       true
-    end
-  end
-
-  # Cascade values arrive as ExtraValue; tags/taxonomies/authors need plain
-  # string arrays. Non-string elements are skipped.
-  # Values are stripped and blank-dropped to match `fm_string_array` —
-  # cascaded taxonomy terms must not become distinct whitespace-padded terms
-  # either, and a term that strips to "" gets no written page, so leaving it
-  # on the page renders a term link to a 404.
-  private def cascade_string_array(value : Models::ExtraValue) : Array(String)?
-    if value.is_a?(Array(String))
-      value.map { |term| Utils::TextUtils.normalize_term(term) }.reject(&.empty?)
-    elsif value.is_a?(Array(Models::ExtraValue))
-      value.compact_map(&.as?(String)).map { |term| Utils::TextUtils.normalize_term(term) }.reject(&.empty?)
     end
   end
 

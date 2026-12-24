@@ -413,7 +413,7 @@ module Hwaro
 
       # `[[content.schema]]` violations, one error per violation.
       private def check_content_schema(issues : Array(Issue), config : Models::Config)
-        Doctor.content_schema_results(@content_dir, config, @content_ignore).each do |_, result|
+        Doctor.content_schema_results(@content_dir, config, @content_ignore, File.dirname(File.expand_path(@config_path))).each do |_, result|
           issues.concat(result.violations.map { |v| Doctor.schema_issue(v) })
         end
       end
@@ -429,7 +429,7 @@ module Hwaro
       # pages), with section cascades resolved by the build's own
       # `build_cascade_map` / `merged_cascade_for`. {file, result} per
       # checked page, in path order. Shared by doctor and `tool validate`.
-      def self.content_schema_results(content_dir : String, config : Models::Config, ignore : ContentWalk::Ignore = ContentWalk.ignore_rules(content_dir)) : Array({String, Content::FrontMatterSchema::Result})
+      def self.content_schema_results(content_dir : String, config : Models::Config, ignore : ContentWalk::Ignore = ContentWalk.ignore_rules(content_dir), project_root : String = File.dirname(File.expand_path(content_dir))) : Array({String, Content::FrontMatterSchema::Result})
         results = [] of {String, Content::FrontMatterSchema::Result}
         return results if config.content_schema.empty? || !Dir.exists?(content_dir)
 
@@ -476,13 +476,16 @@ module Hwaro
           builder = Core::Build::Builder.new
           cascade_map = builder.build_cascade_map(sections)
           taxonomies = Content::FrontMatterSchema.taxonomy_names(config)
+          author_ids = Content::FrontMatterSchema.author_ids(config.content_schema) do
+            Dir.cd(project_root) { Core::Build::DataDisk.load_hash["authors"]? }
+          end
           # Never raises inside the map (which would drop the page); see
           # Phases::ParseContent#apply_content_schemas.
           checked = Hwaro::Core::Build::ParallelHelper.map(pages.sort_by!(&.[1])) do |page, file, source, extra, generated|
             result = begin
               Content::FrontMatterSchema.rule_for(config, page.section).try do |rule|
                 cascade = builder.merged_cascade_for(page, cascade_map)
-                Content::FrontMatterSchema.check(rule, file, source, extra, cascade, locate: !generated, taxonomies: taxonomies)
+                Content::FrontMatterSchema.check(rule, file, source, extra, cascade, locate: !generated, taxonomies: taxonomies, author_ids: author_ids)
               end
             rescue ex
               ex
