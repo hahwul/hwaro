@@ -118,6 +118,8 @@ module Hwaro::Core::Build::Phases::Render
     # Build the directory map on the first stub file.
     stub_files = {} of String => {String, String}
     claimed_dirs : Hash(String, {String, String, Bool})? = nil
+    # Only a numeric directory ending in index.html can be a pager.
+    # Gather section writers on demand, preserving claim order.
     pager_writers : Array(Models::Section)? = nil
     alias_owners.each do |page|
       next if page.aliases.empty?
@@ -138,10 +140,13 @@ module Hwaro::Core::Build::Phases::Render
         # winner was write order: the pager page on a cold build, the stub on
         # a `--cache` build that re-rendered only the aliasing page.
         alias_file = alias_output_file(a)
-        if alias_file && (owner = pager_page_owner(alias_file, pager_writers ||= writers.compact_map(&.as?(Models::Section))))
-          Logger.warn "Duplicate alias output path '#{norm}' — alias on '#{page.path}' collides with a pagination page of '#{owner}' and is not written"
-          winners[norm] = owner
-          next
+        if alias_file && alias_file.matches?(/\/[1-9]\d*\/index\.html\z/)
+          pager_writers ||= writers.compact_map(&.as?(Models::Section))
+          if owner = pager_page_owner(alias_file, pager_writers)
+            Logger.warn "Duplicate alias output path '#{norm}' — alias on '#{page.path}' collides with a pagination page of '#{owner}' and is not written"
+            winners[norm] = owner
+            next
+          end
         end
 
         # A redirect stub is a published file too, so it goes through the same
