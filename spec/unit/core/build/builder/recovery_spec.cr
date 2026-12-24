@@ -46,7 +46,7 @@ describe "Serve recovery" do
     end
   end
 
-  {:incremental}.each do |strategy|
+  {:incremental, :templates}.each do |strategy|
     it "keeps the cache withdrawn after a late #{strategy} write failure" do
       with_recovery_site(fast: strategy == :deferred) do |builder, options|
         stats = Hwaro::Utils::HtmlStats::FILE

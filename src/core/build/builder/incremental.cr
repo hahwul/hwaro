@@ -1536,8 +1536,8 @@ module Hwaro
 
           sweep_stale_derived_outputs(output_dir)
           record_serve_cache_keys(site, templates, cache, options)
-          cache.save if options.cache
           write_html_stats(complete: false)
+          cache.save if options.cache
 
           elapsed = Time.instant - start_time
           Logger.outcome("rebuilt", "#{count} #{count == 1 ? "page" : "pages"} · re-render", :result, elapsed.total_milliseconds)
