@@ -61,6 +61,16 @@ module Hwaro
         @name.starts_with?("extra.") ? @name.lchop("extra.") : nil
       end
 
+      # Defaults and --field values become authored IDs. Reject inputs
+      # the Markdown parser would silently discard before writing a page.
+      def self.author_input_problem(terms : Array(TOML::Any) | Array(JSON::Any)) : String?
+        terms.each_with_index do |term, index|
+          next if term.raw.is_a?(String | Int64)
+          return "expected a string or integer author ID at index #{index}"
+        end
+        nil
+      end
+
       # The first problem with `value` (type, enum, bounds), or nil.
       def problem(value : SchemaValue) : String?
         actual = ContentSchemaField.type_name(value)
@@ -251,10 +261,16 @@ module Hwaro
              !ContentSchemaField::DEFAULTABLE_KNOWN.includes?(name)
             raise schema_config_error("#{where}: '#{name}' is resolved while the page is parsed, so a default cannot apply. Defaults can fill extra keys and #{ContentSchemaField::DEFAULTABLE_KNOWN.join(", ")}.")
           end
-          default = schema_value(default_any)
-          if references && default.is_a?(Array)
-            default = Processor::Markdown.cascade_string_array(default) || default
-          end
+          # `new` writes defaults into front matter. Use the same normalized
+          # IDs for bounds and build-time defaults as for a written list.
+          default = if references && (terms = default_any.as_a?)
+                      if problem = ContentSchemaField.author_input_problem(terms)
+                        raise schema_config_error("#{where}: default #{problem}.")
+                      end
+                      Processor::Markdown.taxonomy_terms(terms, "authors")
+                    else
+                      schema_value(default_any)
+                    end
           if problem = built.problem(default)
             raise schema_config_error("#{where}: default #{default.inspect} does not satisfy the field: #{problem}.")
           end

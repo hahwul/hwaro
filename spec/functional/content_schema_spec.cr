@@ -364,6 +364,19 @@ describe "local author references" do
         env: {"HWARO_ENV" => "production"}, output: output)
       status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
       output.to_s.should contain("alcie")
+
+      created = IO::Memory.new
+      status = Process.run(hwaro_binary, ["new", "posts/b", "--field", %(authors=["alice"]), "--json"],
+        chdir: dir, env: {"HWARO_ENV" => "production"}, output: created)
+      status.success?.should be_true, created.to_s
+      File.read(File.join(dir, "content/posts/b.md")).should contain("alice")
+
+      invalid = IO::Memory.new
+      status = Process.run(hwaro_binary, ["new", "posts/c", "--field", %(authors=["alcie"]), "--json"],
+        chdir: dir, env: {"HWARO_ENV" => "production"}, output: invalid)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      invalid.to_s.should contain("alcie")
+      File.exists?(File.join(dir, "content/posts/c.md")).should be_false
     end
   end
 
@@ -430,6 +443,36 @@ describe "local author references" do
     end
   end
 
+  it "checks native author terms before date values stringify in schema storage" do
+    files = {
+      "posts/a.md" => %(+++\ntitle = "A"\nauthors = [2000-01-02, "alice"]\n+++\n),
+      "posts/b.md" => "---\ntitle: B\ntaxonomies:\n  authors: [2000-01-02, alice]\n---\n",
+    }
+    build_site(AUTHOR_SCHEMA + "\nmin = 1\nmax = 1\n", content_files: files, data_files: {"authors.json" => %({"alice":{}})},
+      template_files: {"page.html" => "{{ page.authors | join(',') }}"}) do
+      tool_violation_lines.should be_empty
+      %w[a b].each { |name| File.read("public/posts/#{name}/index.html").should eq("alice") }
+    end
+  end
+
+  it "normalizes default IDs the same way when building and creating a page" do
+    pending!("bin/hwaro missing (run shards build)") unless File.exists?(hwaro_binary)
+    config = AUTHOR_SCHEMA + <<-TOML
+
+      min = 2
+      max = 2
+      default = ["alice", " alice ", 42]
+      TOML
+    build_site(config, content_files: {"posts/a.md" => "Body"}, data_files: {"authors.json" => %({"alice":{},"42":{}})},
+      template_files: {"page.html" => "{{ page.authors | join(',') }}"}) do
+      File.read("public/posts/a/index.html").should eq("alice,42")
+      run_schema_cli(%w[new posts/b --json], Dir.current)[0].should eq(0)
+      run_schema_cli(%w[build], Dir.current)[0].should eq(0)
+      File.read("public/posts/b/index.html").should eq("alice,42")
+      tool_violation_lines.should be_empty
+    end
+  end
+
   it "requires a local mapping only when checking nonempty references" do
     files = {"posts/p.md" => %(+++\ntitle = "P"\nauthors = ["alice"]\n+++\n)}
     build_site(AUTHOR_SCHEMA.sub(%(references = "data.authors"), ""), content_files: files) { }
@@ -468,6 +511,10 @@ describe "local author references" do
       code, text = run_schema_cli(["new", "posts/b", "--field", %(authors=["alcie"]), "--json"], site)
       code.should eq(Hwaro::Errors::EXIT_CONTENT)
       text.should contain("alcie")
+      File.exists?(File.join(site, "content/posts/b.md")).should be_false
+      code, text = run_schema_cli(["new", "posts/b", "--field", %(authors=["alice",null]), "--json"], site)
+      code.should eq(Hwaro::Errors::EXIT_CONTENT)
+      text.should contain("expected a string or integer author ID at index 1")
       File.exists?(File.join(site, "content/posts/b.md")).should be_false
       File.write(article, %(+++\ntitle = "A"\nauthors = ["alice"]\n+++\n))
       run_schema_cli(%w[tool validate -c site/content --json], dir)[0].should eq(0)

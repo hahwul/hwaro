@@ -120,23 +120,24 @@ module Hwaro
                 when "bool"           then {"true" => true, "false" => false}[raw]?
                 when "int"            then raw.to_i64?
                 when "float"          then raw.to_f64?.try { |number| number if number.finite? }
-                when "array", "table" then parse_collection(raw)
+                when "array", "table"
+                  input = JSON.parse(raw)
+                  if field.references && (terms = input.as_a?)
+                    if problem = Models::ContentSchemaField.author_input_problem(terms)
+                      return {nil, problem}
+                    end
+                    Processor::Markdown.taxonomy_terms(terms, "authors")
+                  elsif input.as_a? || input.as_h?
+                    Processor::Markdown.extra_value(input)
+                  end
                 end
         return {nil, "expected #{field.type}, got #{raw.inspect}"} if value.nil?
-        if field.references && value.is_a?(Array)
-          value = Processor::Markdown.taxonomy_terms(value, "authors")
-        end
         if problem = field.problem(value)
           return {nil, problem}
         end
         {value, nil}
-      end
-
-      private def parse_collection(raw : String) : Models::ExtraValue?
-        value = JSON.parse(raw)
-        Processor::Markdown.extra_value(value) if value.as_a? || value.as_h?
       rescue JSON::ParseException
-        nil
+        {nil, "expected #{field.type}, got #{raw.inspect}"}
       end
 
       private def write_fields(source, edits, config, path, taxonomy_names) : String

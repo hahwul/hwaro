@@ -142,6 +142,8 @@ describe "author references config" do
     schema = SCHEMA_HEAD + %([content.schema.fields.authors]\ntype = "array"\nreferences = "data.authors"\n)
     load_config(schema).content_schema.first.fields.first.references.should eq("data.authors")
     expect_config_error(schema + %(min = 1\ndefault = [" "]\n)).message.to_s.should contain("length 0 is less than the minimum 1")
+    expect_config_error(schema + %(min = 2\ndefault = ["alice", " alice "]\n)).message.to_s.should contain("length 1 is less than the minimum 2")
+    expect_config_error(schema + %(default = ["alice", false]\n)).message.to_s.should contain("expected a string or integer author ID at index 1")
     expect_config_error(schema.sub("data.authors", "data.people"))
     expect_config_error(schema.sub("fields.authors", "fields.tags"))
     expect_config_error(schema.sub(%("data.authors"), "true"))

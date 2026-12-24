@@ -225,7 +225,7 @@ module Hwaro
         # other command raises — silent fallback would mask user typos.
         private def load_config_if_present : Models::Config?
           return unless File.exists?("config.toml")
-          Models::Config.load
+          Models::Config.load(env: ENV["HWARO_ENV"]?.presence)
         end
 
         # Print archetypes found under the current project's archetypes/ dir.

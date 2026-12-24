@@ -63,7 +63,9 @@ references = "data.authors"
 
 With `alice` in `data/authors.yml`, `authors = [" Alice "]` passes and `authors = ["alcie"]` reports the unknown ID. The check trims whitespace and ignores case, like [site.authors](/templates/data-model/#site-authors). It also checks inherited IDs and any schema default used on a page.
 
-A nonempty list needs a local mapping, such as `data/authors.json`, `data/authors.toml`, `data/authors.yml` or a directory of files like `data/authors/alice.json`. A remote source keyed `authors` is a config error with this rule. Omit `references` to keep author data optional. With `references`, `min` and `max` count the author IDs in `page.authors` after normalization. Add `required = true` and `min = 1` to require at least one nonblank ID.
+A nonempty list needs a local mapping, such as `data/authors.json`, `data/authors.toml`, `data/authors.yml` or a directory of files like `data/authors/alice.json`. A remote source keyed `authors` is a config error with this rule. Omit `references` to keep author data optional.
+
+With `references`, `min` and `max` count the author IDs in `page.authors` after normalization. In the page's own author list and schema defaults, integers become string IDs and repeated IDs count once. For schema defaults and `hwaro new --field`, use only strings or integers. Quote date-like IDs such as `"2026-01-01"` to keep them as strings. Add `required = true` and `min = 1` to require at least one nonblank ID.
 
 ## Matching
 
@@ -113,6 +115,8 @@ A malformed schema (unknown `type`, an `enum` the type can't carry, `min` greate
 In `hwaro serve`, a violation shows in the browser error overlay like other content errors; saving the fixed file rebuilds and clears it.
 
 ## Create a page with `hwaro new`
+
+When `HWARO_ENV` is set, `hwaro new` loads the same configuration override as `hwaro build`.
 
 `hwaro new` checks the new page against the first matching schema, including when it creates a leaf bundle or a draft. It uses the front matter produced by the archetype and flags, honours section cascades, and writes schema defaults for fields that still have no value. Optional `description` and `tags` placeholders are treated as missing when their inputs are omitted, across TOML, YAML, and JSON archetypes.
 
