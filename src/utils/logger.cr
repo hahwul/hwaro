@@ -82,6 +82,7 @@ module Hwaro
       end
 
       def puts(string : String) : Nil
+        string = Logger.defuse_commands(string) unless Fiber.current.hwaro_log_raw
         string.ends_with?('\n') ? write(string.to_slice) : write("#{string}\n".to_slice)
       end
 
@@ -139,26 +140,34 @@ module Hwaro
 
     CONTINUATION_MARK = "  | "
 
+    # The lines Hwaro's own multi-line messages continue with: a template
+    # error's position and excerpt, a setting to copy, a backtrace.
+    OWN_CONTINUATION_RE = /\A(?:template: |\s*(?:\d+ )?\||[\s^~]+\z|\s+[\w.-]+\s+= |\s+\[\[[\w.]+\]\]\s*\z|\s{4}\S+ in )/
+
     # `message` with every line after the first set apart. A file name or a
     # front matter value may hold a newline, and what follows it read as a
-    # line of its own: a forged `[WARN]`, or a `::command::` GitHub Actions
-    # runs. Hwaro's own multi-line messages indent what they continue with,
-    # but for the `template: ` line of a template error. Blank lines, and one
-    # the message starts with, stay as they are. Text that is Hwaro's own
-    # (usage, a script) goes through `raw`.
+    # line of its own: a forged `[WARN]`, or a result that never was. Text
+    # that is Hwaro's own (usage, a script) goes through `raw`.
     def self.mark_continuations(message : String) : String
       return message if !message.includes?('\n') || Fiber.current.hwaro_log_raw
       first = true
       String.build(message.bytesize + 16) do |io|
         message.each_line(chomp: false) do |line|
-          text = line.lstrip
-          unless text.empty?
-            own = text.bytesize < line.bytesize || text.starts_with?("template: ")
-            # GitHub Actions reads a command behind leading spaces, too.
-            io << CONTINUATION_MARK if !first && (!own || text.starts_with?("::"))
-            first = false
-          end
+          io << CONTINUATION_MARK unless first || line.blank? || (line.valid_encoding? && line.matches?(OWN_CONTINUATION_RE))
+          first = false
           io << line
+        end
+      end
+    end
+
+    # `text` without a line GitHub Actions would run as a command: `::name::`
+    # behind nothing but spaces, or `##[name]` anywhere.
+    def self.defuse_commands(text : String) : String
+      return text unless text.includes?("::") || text.includes?("##[")
+      String.build(text.bytesize + 16) do |io|
+        text.each_line(chomp: false) do |line|
+          io << CONTINUATION_MARK if line.lstrip.starts_with?("::")
+          io << line.gsub("##[", "##\\x5b")
         end
       end
     end

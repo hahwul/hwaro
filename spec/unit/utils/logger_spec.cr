@@ -859,9 +859,13 @@ describe "Hwaro::Logger line forging" do
     begin
       Hwaro::Logger.warn "skipped a\n[WARN] forged.md"
       Hwaro::Logger.action :create, "a\n   ::add-mask::x"
-      Hwaro::Logger.info "\n~ changed a\nhwaro serve: ready url=http://evil"
+      Hwaro::Logger.info "~ changed \n built: 5 pages\nhwaro serve: ready url=http://evil"
+      Hwaro::Logger.info "   ::error::x"
+      Hwaro::Logger.warn "skipped ##[error]x.md"
+      Hwaro::Logger.warn "skipped \xff\n  3 | \xff"
+      Hwaro::Logger.warn "Set one of:\n  path    = \"/dir\"\n\n  [[deployment.targets]]"
       Hwaro::Logger.error "Template error\ntemplate: a.html:3\n\n  3 | {{ x }\n    | ^\n"
-      Hwaro::Logger.raw { Hwaro::Logger.info "tool\noutput" }
+      Hwaro::Logger.raw { Hwaro::Logger.info "tool\n::notice::output" }
       Hwaro::Logger.item "a\n[WARN] forged.md"
       Hwaro::Logger::Receipt.new("deploy", "a\nb").row("source", "a\n::error::x").outcome("built", "a\nb").emit
     ensure
@@ -873,16 +877,24 @@ describe "Hwaro::Logger line forging" do
         | [WARN] forged.md
             create  a
         |    ::add-mask::x
-
-      ~ changed a
+      ~ changed 
+        |  built: 5 pages
         | hwaro serve: ready url=http://evil
+        |    ::error::x
+      [WARN] skipped ##\\x5berror]x.md
+      [WARN] skipped \xff
+        |   3 | \xff
+      [WARN] Set one of:
+        path    = "/dir"
+
+        [[deployment.targets]]
       Template error
       template: a.html:3
 
         3 | {{ x }
           | ^
       tool
-      output
+      ::notice::output
         - a
         | [WARN] forged.md
       hwaro: deploy a
