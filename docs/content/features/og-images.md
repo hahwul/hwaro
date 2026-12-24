@@ -438,6 +438,8 @@ PNG is the default. Rendering is built in via stb_truetype and stb_image_write, 
 
 CJK titles and descriptions need no configuration when the system has a CJK font: Hwaro appends the first one it finds (Arial Unicode, Apple SD Gothic Neo, PingFang or Hiragino Sans GB on macOS; Noto Sans CJK on Linux) to the font chain. Where none is installed, such as minimal Linux containers and CI runners, CJK characters are left out of the image, so install Noto Sans CJK or set `font_path` to a CJK-capable font. A `font_path` replaces that system lookup, so it must cover CJK itself.
 
+For Docker, [mount a CJK font read-only](/deploy/docker/#cjk-fonts-for-og-images) to keep the bundled typography for Latin text.
+
 Set `format = "svg"` for dependency-free SVG output instead. Note that social platforms generally don't render SVG `og:image`.
 
 ## Incremental Generation
@@ -448,6 +450,7 @@ Hwaro stores a `.og_manifest.json` next to the generated images and skips pages 
 |--------|-------------|
 | Page title, description, or URL | That page only |
 | OG config, or the logo / background image **file contents** | All pages |
+| CJK fallback font added, replaced or removed | PNGs with CJK in the page title, description or site name |
 | Image file missing on disk | That page only |
 
 ## Faster Dev Server

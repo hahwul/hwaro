@@ -41,6 +41,7 @@ GitHub Pages에 Hwaro 사이트를 배포해 무료로 호스팅합니다.
 | `pages_branch` | 빌드된 사이트를 푸시할 브랜치 | `gh-pages` |
 | `output_dir` | 액션이 빌드하고 배포할 출력 디렉터리 | `public` |
 | `build_flags` | `hwaro build`에 추가로 넘길 플래그 | — |
+| `mount_cjk_font` | [PNG 미리보기](/ko/deploy/docker/#og-이미지에-한글-폰트-사용하기)용 Noto Sans CJK Regular 폰트를 읽기 전용으로 마운트합니다. Linux 러너에 `fonts-noto-cjk`를 먼저 설치하세요. | `false` |
 | `repository` | 배포할 저장소 | 현재 저장소 |
 | `github_hostname` | GitHub 호스트 이름 (GitHub Enterprise용) | `github.com` |
 | `token` | 배포에 사용할 GitHub 토큰 | 배포 시 워크플로 토큰, `build_only` 실행에서는 없음 |
