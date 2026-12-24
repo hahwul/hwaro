@@ -78,6 +78,7 @@ end
 describe "a live reload tab that stops reading" do
   # It used to stay connected with no updates, so it never reconnected.
   it "is disconnected once a write to it times out" do
+    pending!("a socket timeout can crash this Crystal on Windows") if Hwaro::Services::DevHTTPServer::IDLE_TIMEOUT.nil?
     handler = Hwaro::Services::LiveReloadHandler.new
     server = HTTP::Server.new([ShortWrites.new, handler])
     port = server.bind_tcp("127.0.0.1", 0).port

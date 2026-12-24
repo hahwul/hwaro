@@ -27,7 +27,10 @@ module Hwaro
       # session; a few hundred of those are the default limit on macOS. It
       # also ends an idle keep-alive connection, which browsers reopen.
       # LiveReloadHandler lifts the read side for its sockets.
-      IDLE_TIMEOUT = 30.seconds
+      #
+      # None on Windows before Crystal 1.23, where a socket timeout can crash
+      # the whole process (crystal-lang/crystal#17058).
+      IDLE_TIMEOUT = {% if flag?(:windows) && compare_versions(Crystal::VERSION, "1.23.0") < 0 %} nil {% else %} 30.seconds {% end %}
 
       # Connections served at once. macOS gives a process 256 descriptors by
       # default, and a rebuild needs its share: without a bound, one client
