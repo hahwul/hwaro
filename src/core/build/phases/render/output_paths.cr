@@ -136,7 +136,8 @@ module Hwaro::Core::Build::Phases::Render
         # its render, so they beat a redirect stub too. Without the claim the
         # winner was write order: the pager page on a cold build, the stub on
         # a `--cache` build that re-rendered only the aliasing page.
-        if (alias_file = alias_output_file(a)) && (owner = pager_page_owner(alias_file, writers))
+        alias_file = alias_output_file(a)
+        if alias_file && (owner = pager_page_owner(alias_file, writers))
           Logger.warn "Duplicate alias output path '#{norm}' — alias on '#{page.path}' collides with a pagination page of '#{owner}' and is not written"
           winners[norm] = owner
           next
@@ -144,7 +145,7 @@ module Hwaro::Core::Build::Phases::Render
 
         # A redirect stub is a published file too, so it goes through the same
         # file/fold identity check a page URL does.
-        if file_key = alias_output_file(a)
+        if file_key = alias_file
           # The folded directory map can hold another spelling of this path.
           # Check against the exact owner file before claiming the stub.
           next if alias_covers_page_file?(file_key, own_file)
