@@ -4,7 +4,16 @@ require "../../../../../src/content/hooks"
 
 private alias ServeCache = Hwaro::Core::Build::Cache
 
-private def with_recovery_site(*, fast = false, &)
+private class FailingTemplateBuilder < Hwaro::Core::Build::Builder
+  property fail_reload = false
+
+  private def load_templates : Hash(String, String)
+    raise IO::Error.new("template reload failed") if fail_reload
+    super
+  end
+end
+
+private def with_recovery_site(*, fast = false, builder = Hwaro::Core::Build::Builder.new, &)
   Dir.mktmpdir do |dir|
     Dir.cd(dir) do
       File.write("config.toml", %(title = "Recovery"\nbase_url = "https://example.org"\n[build]\nwrite_stats = true\n))
@@ -13,7 +22,6 @@ private def with_recovery_site(*, fast = false, &)
       File.write("templates/page.html", "<article>{{ page.title }}</article>")
       File.write("content/a.md", "+++\ntitle = \"First\"\ndate = 2022-01-01\n+++\n")
       File.write("content/b.md", "+++\ntitle = \"Second\"\ndate = 2021-01-01\n+++\n")
-      builder = Hwaro::Core::Build::Builder.new
       options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false, cache: true, fast_start: fast, fast_start_count: 1)
       options.serve_mode = true
       builder.run(options).should be_true
@@ -92,6 +100,19 @@ describe "Serve recovery" do
       builder.run_incremental(["content/a.md"], options).should be_true
       File.exists?("public/a/index.html").should be_false
       builder.site.not_nil!.pages.map(&.path).should eq(["b.md"])
+    end
+  end
+
+  it "withdraws the snapshot before a mixed edit removes an output" do
+    failing = FailingTemplateBuilder.new
+    with_recovery_site(builder: failing) do |builder, options|
+      File.write("content/a.md", "+++\ndraft = true\n+++\n")
+      failing.fail_reload = true
+      expect_raises(IO::Error, "template reload failed") do
+        builder.run_incremental_then_rerender(["content/a.md"], options)
+      end
+      File.exists?("public/a/index.html").should be_false
+      File.exists?(ServeCache::SERVE_CACHE_FILE).should be_false
     end
   end
 end

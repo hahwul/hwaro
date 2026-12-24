@@ -443,6 +443,9 @@ module Hwaro
           # re-added — see update_taxonomies_incremental).
           update_taxonomies_incremental(site, changed_pages + excluded_pages, reparsed.old_taxonomies_snapshot, excluded_paths)
 
+          # Template reload can fail after pruning and before run_rerender
+          # reaches its own write-ahead invalidation.
+          @cache.try(&.invalidate_on_disk)
           drop_excluded_and_orphaned_outputs(site, changed_pages, excluded_pages, old_output_paths, output_dir)
           relinked_counterparts = relink_counterparts(site)
           invalidate_caches_for_pages(relinked_counterparts, Set(String).new) unless relinked_counterparts.empty?
