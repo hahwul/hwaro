@@ -393,6 +393,13 @@ module Hwaro::Core::Build::Phases::Render
     {suppressed, folds_case}
   end
 
+  # Page files end in index.html. A format or pagination conflict
+  # requires a dot in a directory component before that final name.
+  private def dotted_output_directory?(file : String) : Bool
+    size = file.bytesize - "index.html".bytesize
+    size > 0 && !file.to_slice[0, size].index('.'.ord.to_u8).nil?
+  end
+
   # Only directories named index.html can conflict with a page's HTML file.
   # A claim can run into an earlier one in either direction.
   private def index_directory_collision(file : String, files : Hash(String, String), directories : Hash(String, String), dotted : Bool) : String?

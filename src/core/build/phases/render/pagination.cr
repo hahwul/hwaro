@@ -84,7 +84,7 @@ module Hwaro::Core::Build::Phases::Render
   private def validate_pagination_output_directories(site : Models::Site, templates : Hash(String, String), output_dir : String) : Nil
     return if site.sections.empty?
     directory_pattern = /(?:\A|\/)index\.html\//i
-    return unless @page_output_files.any? { |file, _| file.matches?(directory_pattern) } ||
+    return unless @page_output_files.any? { |file, _| dotted_output_directory?(file) && file.matches?(directory_pattern) } ||
                   site.sections.any? { |section| "#{section.paginate_path}/".matches?(directory_pattern) }
 
     folds_case = Utils::PathUtils.case_folding_fs?(Dir.exists?(output_dir) ? output_dir : Dir.current)
