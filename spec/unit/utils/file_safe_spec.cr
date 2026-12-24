@@ -2,6 +2,24 @@ require "../../spec_helper"
 require "../../../src/utils/file_safe"
 
 describe Hwaro::Utils::FileSafe do
+  describe ".read_source" do
+    it "reads to EOF despite stale sizes, including empty and multi-buffer sources" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "page.md")
+        File.write(path, "")
+        small = File.info(path)
+        text = "updated 한글\n" * 100_000
+        File.write(path, text)
+        Hwaro::Utils::FileSafe.read_source(path, small).should eq(text)
+        large = File.info(path)
+        File.write(path, "")
+        Hwaro::Utils::FileSafe.read_source(path, large).should eq("")
+        File.delete(path)
+        expect_raises(File::NotFoundError) { Hwaro::Utils::FileSafe.read_source(path, large) }
+      end
+    end
+  end
+
   describe ".mkdir_p" do
     it "handles missing parents and existing leaves in fresh trees" do
       Dir.mktmpdir do |root|

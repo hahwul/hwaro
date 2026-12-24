@@ -21,6 +21,16 @@ module Hwaro
       # Longer than any system takes a path (see `mkdir_p`).
       MAX_PATH_BYTES = {{ flag?(:win32) ? 32_767 : 4096 }}
 
+      # Stat before opening to stamp the source for cache validation. A
+      # concurrent save can change the size, so bound the initial allocation
+      # and let the buffer grow through EOF on the same open file.
+      def self.read_source(path : String, info : File::Info) : String
+        capacity = info.size.clamp(256, 1024 * 1024).to_i
+        File.open(path) do |file|
+          String.build(capacity) { |io| IO.copy(file, io) }
+        end
+      end
+
       # Equivalent to `FileUtils.mkdir_p` but tolerates concurrent creation
       # of any path component. Safe to call from MT workers without an
       # external mutex.
