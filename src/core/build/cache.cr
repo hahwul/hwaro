@@ -162,6 +162,20 @@ module Hwaro
             end
           end
 
+          # -1 is the legacy unknown-size sentinel.
+          pull.raise("Invalid cache byte count") if size < -1 || output_sizes.any? { |bytes| bytes < -1 }
+          # The first slot is always reserved for the primary output.
+          # Older entries without sizes remain readable and miss once.
+          unless output_sizes.empty? || output_sizes.size == 1 + output_paths.size + derived_paths.size
+            pull.raise("Inconsistent cache output sizes")
+          end
+          # A JSON string can contain NUL, but File and Path reject it.
+          # Reject the snapshot before any record reaches the filesystem.
+          if path.includes?('\0') || output_path.includes?('\0') ||
+             output_paths.any? { |p| p.empty? || p.includes?('\0') } ||
+             derived_paths.any? { |p| p.empty? || p.includes?('\0') }
+            pull.raise("Invalid cache file name")
+          end
           new(path: path, mtime: mtime, hash: hash, output_path: output_path, size: size,
             template_hash: template_hash, config_hash: config_hash, cascade_hash: cascade_hash,
             output_paths: output_paths, assets_hash: assets_hash, git_hash: git_hash,
@@ -431,6 +445,9 @@ module Hwaro
         # relative — pass through.
         private def reanchored(entry : CacheEntry) : CacheEntry
           map_output_paths(entry) do |path|
+            # A persisted parent component must be resolved before
+            # foreign_outputs? compares the path to its recorded root.
+            next File.expand_path(path, @root) if path.includes?("..")
             next path if path.empty? || Utils::PathUtils.absolute?(path)
             {% if flag?(:windows) %}
               File.expand_path(path, @root)
@@ -448,7 +465,9 @@ module Hwaro
           return false if @metadata.output_dir.empty?
           output_root = File.expand_path(@metadata.output_dir, @root)
           @entries.each_value.any? do |entry|
-            !entry.output_path.empty? && !Utils::PathUtils.within?(entry.output_path, output_root)
+            (!entry.output_path.empty? && !Utils::PathUtils.within?(entry.output_path, output_root)) ||
+              entry.output_paths.any? { |file| !Utils::PathUtils.within?(file, output_root) } ||
+              entry.derived_paths.any? { |file| !Utils::PathUtils.within?(file, output_root) }
           end
         end
 
@@ -714,8 +733,10 @@ module Hwaro
           pull.read_object do |field|
             case field
             when "metadata"
+              pull.raise("Duplicate cache metadata") if metadata
               metadata = metadata_type.new(pull)
             when "entries"
+              pull.raise("Duplicate cache entries array") if has_entries
               pull.raise("Expected an entries array") unless pull.kind.begin_array?
               has_entries = true
               yield pull
@@ -841,6 +862,16 @@ module Hwaro
           end
           entry.derived_paths.each_with_index do |path, i|
             output_change(path, sizes[1 + entry.output_paths.size + i]?).try { |reason| return reason }
+          end
+
+          # Size alone cannot distinguish a relocated page or a different
+          # sibling format from an unrelated file already at that path.
+          unless output_path.empty? && extra_outputs.empty?
+            return "output_path_changed" unless output_path.empty? || anchored(output_path) == entry.output_path
+            return "output_path_changed" unless extra_outputs.size == entry.output_paths.size
+            extra_outputs.each_with_index do |path, i|
+              return "output_path_changed" unless anchored(path) == entry.output_paths[i]
+            end
           end
 
           # Fast path: check modification time first
@@ -1264,26 +1295,36 @@ module Hwaro
             # Legacy arrays stored absolute paths and carry no metadata.
             pull.read_array do
               entry = CacheEntry.new(pull)
+              pull.raise("Missing cache source path") if entry.path.empty?
               entries[entry.path] = entry
             end
             return {nil, entries}
           end
 
           metadata = Cache.read_cache_object(pull, CacheMetadata) do |array|
-            entries.clear
             # A build repeats its configuration on every page, and adjacent
             # pages often share a template. Share equal immutable strings
             # without retaining a separate table of all distinct hashes.
             previous = nil
             array.read_array do
               entry = CacheEntry.new(array)
+              array.raise("Missing cache source path") if entry.path.empty?
               if last = previous
                 entry.config_hash = last.config_hash if entry.config_hash == last.config_hash
                 entry.template_hash = last.template_hash if entry.template_hash == last.template_hash
               end
               previous = entry
-              entries[entry.path] = reanchored(entry)
+              # The writer emits one record per source. Replacing it would
+              # silently discard the first record's output claims.
+              if entries.put(entry.path, reanchored(entry)) { nil }
+                array.raise("Duplicate cache source")
+              end
             end
+          end
+          if metadata.output_dir.includes?('\0') || metadata.output_target.try(&.includes?('\0')) ||
+             metadata.generated_outputs.any?(&.includes?('\0')) ||
+             metadata.static_content_overlaps.try(&.any?(&.includes?('\0')))
+            pull.raise("Invalid cache output metadata")
           end
           {metadata, entries}
         end
@@ -1297,7 +1338,6 @@ module Hwaro
           begin
             metadata, entries = File.open(@cache_path) do |file|
               size = file.size
-              return if size.zero?
               read_snapshot(snapshot_parser(file, size))
             end
           rescue ex : JSON::ParseException | JSON::SerializableError | InvalidByteSequenceError
@@ -1352,15 +1392,17 @@ module Hwaro
               end
               # Invalidate the render fingerprints, but keep the previous
               # output claims so Finalize can remove files that this build no
-              # longer produces. `output_dir` must remain too: the next
+              # longer produces. Keep the full output identity too: the next
               # `set_global_checksums` compares it with the requested target
               # and drops relative claims when the build switches directories.
               previous_generated_outputs = @metadata.generated_outputs
               previous_output_dir = @metadata.output_dir
+              previous_output_target = @metadata.output_target
               discard_entries_recording_outputs
               @metadata = CacheMetadata.new
               @metadata.generated_outputs = previous_generated_outputs
               @metadata.output_dir = previous_output_dir
+              @metadata.output_target = previous_output_target
               @dirty = true
             end
           end

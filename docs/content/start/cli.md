@@ -380,7 +380,7 @@ Add `--json` for a `cache_explanation` object with `global_reason` (null unless 
 
 For `template_changed`, each affected page lists the changed files in its current template dependencies under `changed_templates`, including nested includes. For site-wide `templates_changed`, the list appears once under `cache_explanation`. Paths are project-relative and sorted. Cached builds save one set of template fingerprints per site, even without `--explain-cache`. The list is omitted when the previous cache lacks these fingerprints or the change cannot be attributed to a loaded template.
 
-Common reasons include `no_entry` for a new file, `source_changed` for an edit, `template_changed` for a template dependency and `relations_changed` for a related page. Missing and resized outputs report `output_missing` and `output_size_changed`. The global `config_changed` reason covers the combined configuration, data and rendering options checksum.
+Common reasons include `no_entry` for a new file, `source_changed` for an edit, `template_changed` for a template dependency and `relations_changed` for a related page. Missing and resized outputs report `output_missing` and `output_size_changed`. A different output path or set of sibling formats can trigger `output_path_changed` even when the byte counts match. If the cache is empty, malformed or contains conflicting source records, Hwaro rebuilds from scratch. The global `config_changed` reason covers the combined configuration, data and rendering options checksum.
 
 See [Incremental Build](/features/incremental-build/) for details.
 
@@ -487,6 +487,8 @@ The watcher groups rapid saves into a single batch and rebuilds from the final f
 The watcher skips `.git`, `.obsidian`, `.idea` and `.vscode` directories during scans. It still watches files under `static/.well-known/`. If `static/` is a symlink, switching it to a different directory of the project refreshes files even when their sizes and modification times match. A `content/` or `static/` that leads outside the project stops the build.
 
 Changes to `[build] drafts`, `cache`, and `parallel` take effect on the next rebuild, with explicit CLI flags still taking precedence. Changes to `[serve]` settings such as `allowed_hosts`, `headers`, and `fast` require a server restart.
+
+With `hwaro serve --cache`, Hwaro saves the cache after the rebuild finishes writing its outputs, including HTML stats when enabled. With `--fast-start`, this includes the background render. If the process stops partway through these writes, the next cached startup rebuilds the site.
 
 If the startup build fails, the server can keep showing output from a previous session while you fix the error. The first successful rebuild uses the normal startup cleanup rules, so deleted pages from that session are removed.
 

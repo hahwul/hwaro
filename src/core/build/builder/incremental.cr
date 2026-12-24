@@ -360,7 +360,6 @@ module Hwaro
 
           sweep_stale_derived_outputs(output_dir)
           record_serve_cache_keys(site, templates, cache, options)
-          cache.save if options.cache
 
           # The 404 page renders site-wide listings too (a docs sidebar, the
           # nav) and is never in the render set above — regenerate it so it
@@ -373,13 +372,12 @@ module Hwaro
           # rebuilds too (mirrors the lifecycle taxonomy hook). `all_pages` is
           # left intact for the rebuild summary below.
           taxonomy_sections = Content::Taxonomies.generate(site, output_dir, templates, verbose, builder: self)
-          # The term pages it wrote are on the generated-output record now.
-          cache.save if options.cache
           seo_pages = taxonomy_sections.empty? ? all_pages : all_pages + taxonomy_sections
 
           # --- 6. Regenerate lightweight SEO / search files in parallel ---
           regenerate_seo_surfaces(seo_pages, site, output_dir, verbose, options.parallel, include_robots: true, options: options)
           write_html_stats(complete: false)
+          cache.save if options.cache
 
           elapsed = Time.instant - start_time
           Logger.outcome("rebuilt", "#{render_list.size}/#{all_pages.size} pages", :result, elapsed.total_milliseconds)
@@ -445,6 +443,9 @@ module Hwaro
           # re-added — see update_taxonomies_incremental).
           update_taxonomies_incremental(site, changed_pages + excluded_pages, reparsed.old_taxonomies_snapshot, excluded_paths)
 
+          # Template reload can fail after pruning and before run_rerender
+          # reaches its own write-ahead invalidation.
+          @cache.try(&.invalidate_on_disk)
           drop_excluded_and_orphaned_outputs(site, changed_pages, excluded_pages, old_output_paths, output_dir)
           relinked_counterparts = relink_counterparts(site)
           invalidate_caches_for_pages(relinked_counterparts, Set(String).new) unless relinked_counterparts.empty?
@@ -1016,6 +1017,9 @@ module Hwaro
 
             # Re-read, re-parse front-matter and recalculate URL
             parse_single_page(page)
+            # A file may vanish after the watcher reports a modification.
+            # Re-discover membership instead of publishing the old page.
+            return if page.parse_failed
             page.generate_permalink(config.base_url)
             # A page that lost its last include or shortcode skips the
             # corresponding scan, so a cache miss won't replace its old body.
@@ -1538,8 +1542,8 @@ module Hwaro
 
           sweep_stale_derived_outputs(output_dir)
           record_serve_cache_keys(site, templates, cache, options)
-          cache.save if options.cache
           write_html_stats(complete: false)
+          cache.save if options.cache
 
           elapsed = Time.instant - start_time
           Logger.outcome("rebuilt", "#{count} #{count == 1 ? "page" : "pages"} · re-render", :result, elapsed.total_milliseconds)
@@ -1765,10 +1769,6 @@ module Hwaro
           all_pages = (site.pages + site.sections + taxonomy_sections).as(Array(Models::Page))
           regenerate_seo_surfaces(all_pages, site, output_dir, verbose, options.parallel, options: options)
 
-          # Persist cache updates from the deferred pass. The initial build
-          # already saved once; without this second save, killing the server
-          # before any watch rebuild loses the deferred pages' cache entries
-          # and the next `--cache` cold start has to re-render them.
           sweep_stale_derived_outputs(output_dir)
           # Only now does the output match the keys the cold pass computed;
           # left unrecorded, a later `--cache` start compared against an
@@ -1778,9 +1778,9 @@ module Hwaro
             cache.record_set_fingerprints(page_set_fp, section_set_fp)
             record_render_reads(cache, render_globals, render_input_values, rendered_every_page)
           end
-          @deferred_cache_keys = nil
-          cache.save if options.cache
           write_html_stats(complete: false)
+          cache.save if options.cache
+          @deferred_cache_keys = nil
 
           # Clear the stash so a second call is a no-op and subsequent
           # watch-triggered full rebuilds start clean.

@@ -82,7 +82,7 @@ module Hwaro::Core::Build::Phases::Initialize
       end
       # Before the wipe below: this build is about to replace what the cache
       # file describes, and it will not update it.
-      Cache.discard_if_tracking(output_dir) unless cache_enabled || ctx.options.serve_mode
+      Cache.discard_if_tracking(output_dir, Cache.path_for(ctx.options.serve_mode)) unless cache_enabled
 
       # Read before setup_output_dir — the cold-build wipe would erase the
       # evidence that a serve session (an older hwaro shared the output dir)

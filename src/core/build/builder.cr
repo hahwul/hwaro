@@ -1050,7 +1050,15 @@ module Hwaro
           end
 
           @previous_site = nil
-          true
+          completed = true
+        ensure
+          # Serve starts its watcher even after a failed cold build. A
+          # background pass must never publish that build's partial cache.
+          unless completed
+            @deferred_pages = nil
+            @deferred_cache_keys = nil
+            @priority_pages = [] of Models::Page
+          end
         end
 
         private def run_post_build_hooks(config : Models::Config) : Nil
