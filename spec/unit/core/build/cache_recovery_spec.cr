@@ -59,4 +59,10 @@ describe "Build cache recovery" do
       reject_snapshot({metadata: meta, entries: [] of String}.to_json)
     end
   end
+
+  it "rejects invalid source and output byte counts" do
+    { {path: "a", size: -2}, {path: "a", output_sizes: [-2]} }.each do |entry|
+      reject_snapshot({metadata: recovery_metadata, entries: [entry]}.to_json)
+    end
+  end
 end

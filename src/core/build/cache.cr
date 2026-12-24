@@ -162,6 +162,8 @@ module Hwaro
             end
           end
 
+          # -1 is the legacy unknown-size sentinel.
+          pull.raise("Invalid cache byte count") if size < -1 || output_sizes.any? { |bytes| bytes < -1 }
           pull.raise("Missing cache source path") if path.empty?
           # A JSON string can contain NUL, but File and Path reject it.
           # Reject the snapshot before any record reaches the filesystem.
