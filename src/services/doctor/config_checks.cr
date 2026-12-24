@@ -169,11 +169,14 @@ module Hwaro
         return unless Dir.exists?(dir)
 
         default = config.default_language
-        dictionaries = Content::I18n.load_translations(dir, config)
+        failures = {} of String => String
+        dictionaries = Content::I18n.load_translations(dir, config) do |code, message|
+          failures[code] = message.scrub
+        end
         unless original = dictionaries[default]?
           issues << Issue.new(id: "i18n-default-unavailable", level: :warning, category: "i18n_keys",
             file: File.join(dir, "#{default}.toml"), language: default,
-            message: "Could not load the default UI dictionary for '#{default}'. Cannot compare keys.")
+            message: failures[default]? || "Could not load the default UI dictionary for '#{default}'. Cannot compare keys.")
           return
         end
 
@@ -181,6 +184,11 @@ module Hwaro
         Content::Multilingual.ordered_language_codes(config).each do |code|
           next if code == default
           file = File.join(dir, "#{code}.toml")
+          if failure = failures[code]?
+            issues << Issue.new(id: "i18n-file-unavailable", level: :warning, category: "i18n_keys",
+              file: file, language: code, message: failure)
+            next
+          end
           translated = dictionaries[code]? || {} of String => String
           keys.each do |key|
             next if translated.has_key?(key)

@@ -59,7 +59,7 @@ describe "registration order" do
       "translations (pages in every language)",
       "UI translation keys",
     ])
-    Hwaro::Services::Doctor::KNOWN_ISSUE_IDS.size.should eq(49)
+    Hwaro::Services::Doctor::KNOWN_ISSUE_IDS.size.should eq(50)
     Hwaro::Services::ALL_BLOCKING_IDS.to_a.sort.should eq(
       ["config-not-found", "config-parse-error", "content-dir-missing", "template-dir-missing"]
     )

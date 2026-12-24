@@ -139,7 +139,7 @@ module Hwaro
         default_heading: "i18n/",
         checks: [
           CheckSpec.new("UI translation keys",
-            ["i18n-default-unavailable", "i18n-key-missing", "i18n-key-extra"], blocked_by: CONFIG_BLOCKING_IDS),
+            ["i18n-default-unavailable", "i18n-file-unavailable", "i18n-key-missing", "i18n-key-extra"], blocked_by: CONFIG_BLOCKING_IDS),
         ],
       ),
     ]

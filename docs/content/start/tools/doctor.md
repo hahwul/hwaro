@@ -171,7 +171,7 @@ hwaro doctor --i18n-keys --strict --json
 
 For multilingual sites with an `i18n/` directory, compare each configured language with `i18n/<default_language>.toml`. Doctor reads the same nested tables and arrays as the `t` filter. For example, when `nav.start` exists in English but is missing from Korean, doctor reports the key once and names the English fallback. An empty string counts as a defined key.
 
-A missing key is a warning. If an entire language file is missing or unreadable, every default key falls back. If the default file itself cannot be loaded, doctor reports one warning and skips the comparison. Extra keys in other languages are informational. The check leaves translations unchanged and does not inspect template usage.
+A missing key is a warning. If an entire language file is missing, doctor reports every default key as missing. If a file exists but cannot be read or parsed, doctor reports a single file warning and skips that language. If the default file itself cannot be loaded, doctor reports one warning and skips the comparison. Extra keys in other languages are informational. The check leaves translations unchanged and does not inspect template usage.
 
 With `--i18n-keys --json`, schema version 4 includes UI findings in `issues` with `language` and `file`. Key differences include `key`, and missing keys also include `fallback_language`. Add `--translation-review` to include the page review in the same report.
 
@@ -342,6 +342,7 @@ Rows marked ✗ are error level and **cannot** be ignored.
 | `translation-orphan` | i18n | Translation has no default-language original |
 | `translation-key-collision` | i18n | Two pages of one language share a `translation_key`; only one is linked (a written page first, then path order) |
 | `i18n-default-unavailable` | i18n_keys | Cannot load the default UI dictionary |
+| `i18n-file-unavailable` | i18n_keys | Cannot read or parse a translated UI dictionary |
 | `i18n-key-missing` | i18n_keys | A UI key falls back to the default language |
 | `i18n-key-extra` | i18n_keys | A UI key has no entry in the default language (info) |
 
