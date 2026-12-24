@@ -126,7 +126,8 @@ module Hwaro
           size = -1_i64
           hash = ""
           output_path = ""
-          output_sizes = [] of Int64
+          # Most entries have only their primary HTML file.
+          output_sizes = Array(Int64).new(1)
           template_hash = ""
           config_hash = ""
           cascade_hash = ""
@@ -1164,7 +1165,8 @@ module Hwaro
         private def record_output_sizes : Nil
           @rendered_paths.each do |path|
             next unless entry = @entries[path]?
-            sizes = [entry.output_path.empty? ? -1_i64 : (File.info?(entry.output_path).try(&.size) || -1_i64)]
+            sizes = Array(Int64).new(1 + entry.output_paths.size + entry.derived_paths.size)
+            sizes << (entry.output_path.empty? ? -1_i64 : (File.info?(entry.output_path).try(&.size) || -1_i64))
             entry.output_paths.each { |file| sizes << (File.info?(file).try(&.size) || -1_i64) }
             entry.derived_paths.each { |file| sizes << (File.info?(file).try(&.size) || -1_i64) }
             next if entry.output_sizes == sizes
