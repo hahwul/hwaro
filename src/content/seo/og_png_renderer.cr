@@ -62,12 +62,13 @@ module Hwaro
           "/usr/share/fonts/google-noto/NotoSans-Bold.ttf",
         ]
 
-        # CJK-capable system fonts. A title/description containing Hangul, kana,
-        # or Han ideographs renders as blank "tofu" boxes in the Latin-only
-        # fonts above; these cover CJK *and* Latin, so swapping the whole font
-        # to one of these renders mixed "Noir v1.0 — 한국어" lines correctly.
-        # Ordered by coverage breadth, then likelihood of being installed.
+        # A single read-only Docker bind mount, independent of the host's
+        # font layout. stb detects the format from the file contents.
+        CJK_FONT_MOUNT = "/usr/local/share/fonts/hwaro/cjk"
+
+        # Prefer an explicitly mounted fallback over system fonts.
         CJK_FONT_SEARCH_PATHS = [
+          CJK_FONT_MOUNT,
           # macOS
           "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
           "/Library/Fonts/Arial Unicode.ttf",
@@ -85,7 +86,7 @@ module Hwaro
 
         # First installed CJK-capable font, or nil if none is available.
         def self.find_cjk_font : String?
-          CJK_FONT_SEARCH_PATHS.find { |path| File.exists?(path) }
+          CJK_FONT_SEARCH_PATHS.find { |path| File.file?(path) }
         end
 
         # True if the font defines a glyph for `codepoint` (delegates to stb's
@@ -242,7 +243,9 @@ module Hwaro
           getter text : Array(FontEntry)    # descriptions
           getter mono : Array(FontEntry)    # `terminal` style
 
-          def initialize(@display, @text, @mono)
+          getter cjk_digest : String?
+
+          def initialize(@display, @text, @mono, @cjk_digest)
           end
 
           # True when any font in any chain covers `codepoint`.
@@ -293,6 +296,8 @@ module Hwaro
           return unless File.file?(path)
           data = File.open(path, "rb", &.getb_to_end)
           init_font(data)
+        rescue File::Error
+          nil
         end
 
         # Load fonts once, return a reusable context of per-role fallback
@@ -303,12 +308,18 @@ module Hwaro
         # A user font no longer *replaces* everything — it merely leads the
         # chain, so glyphs it lacks still fall back to the bundled fonts.
         # Results are memoized so repeated calls (fast-start priority +
-        # deferred passes, or watch rebuilds) do not re-scan the filesystem
-        # or re-parse TTF data.
+        # deferred passes, or watch rebuilds) do not re-parse TTF data.
         def self.load_fonts(custom_font_path : String? = nil, prefer_cjk : Bool = false) : FontContext?
           # The file's content digest is part of the key: a font replaced in
           # place must not be served from the memo for the rest of a `serve`.
           key = "#{custom_font_path}|#{prefer_cjk}|#{OgImage.asset_digest(custom_font_path)}"
+
+          # Check the mount on each pass, but hash the large CJK font only
+          # when loading it. The manifest uses the bytes, not host timestamps.
+          cjk_path = find_cjk_font if prefer_cjk
+          if cjk_path && (info = File.info?(cjk_path))
+            key += "|#{cjk_path}|#{info.size}|#{info.modification_time.to_unix_ms}"
+          end
 
           if @@cached_font_key == key && (cached = @@cached_font_ctx)
             return cached
@@ -327,10 +338,9 @@ module Hwaro
 
           # Shared chain tail: CJK coverage (when needed), then DejaVu.
           tail = [] of FontEntry
-          if prefer_cjk && (cjk_path = find_cjk_font)
-            if cjk = load_font_file(cjk_path)
-              tail << cjk
-            end
+          if cjk_path && (cjk = load_font_file(cjk_path))
+            tail << cjk
+            cjk_digest = Digest::SHA256.hexdigest(cjk[1])
           end
           if dejavu = init_font(BUNDLED_FONT_BOLD.to_slice.dup)
             tail << dejavu
@@ -368,7 +378,7 @@ module Hwaro
           text = display if text.empty?
           mono = display if mono.empty?
 
-          ctx = FontContext.new(display, text, mono)
+          ctx = FontContext.new(display, text, mono, cjk_digest)
           @@cached_font_ctx = ctx
           @@cached_font_key = key
           ctx
