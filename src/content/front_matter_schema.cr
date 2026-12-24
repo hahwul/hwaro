@@ -45,7 +45,7 @@ module Hwaro
       # Build once before the parallel check. Tools only read local data when
       # needed, while the builder can reuse the already loaded site.data.
       def author_ids(schemas : Array(Models::ContentSchemaConfig), &) : Set(String)?
-        return unless schemas.any? { |schema| schema.fields.any?(&.references) }
+        return unless schemas.any?(&.fields.any?(&.references))
         data = yield
         return unless (mapping = data.try(&.raw)).is_a?(Hash)
         ids = Set(String).new
