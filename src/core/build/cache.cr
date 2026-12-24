@@ -865,6 +865,16 @@ module Hwaro
             output_change(path, sizes[1 + entry.output_paths.size + i]?).try { |reason| return reason }
           end
 
+          # Size alone cannot distinguish a relocated page or a different
+          # sibling format from an unrelated file already at that path.
+          unless output_path.empty? && extra_outputs.empty?
+            return "output_path_changed" unless output_path.empty? || anchored(output_path) == entry.output_path
+            return "output_path_changed" unless extra_outputs.size == entry.output_paths.size
+            extra_outputs.each_with_index do |path, i|
+              return "output_path_changed" unless anchored(path) == entry.output_paths[i]
+            end
+          end
+
           # Fast path: check modification time first
           begin
             now = Time.utc.to_unix_ms

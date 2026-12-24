@@ -94,4 +94,21 @@ describe "Build cache recovery" do
   it "reports an interrupted zero-byte snapshot as corrupt" do
     reject_snapshot("")
   end
+
+  it "rechecks a relocated primary and a changed set of sibling formats even at matching sizes" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        {"post.md", "a.html", "b.html", "a.json", "a.txt"}.each { |path| File.write(path, "data") }
+        cache = RecoveryCache.new
+        cache.set_global_checksums("tpl", "cfg")
+        cache.update("post.md", "a.html", output_paths: ["a.json"])
+        cache.save
+        reused = RecoveryCache.new
+        reused.changed?("post.md", "a.html", extra_outputs: ["a.json"]).should be_false
+        reused.changed?("post.md", "b.html", extra_outputs: ["a.json"]).should be_true
+        reused.changed?("post.md", "a.html", extra_outputs: ["a.txt"]).should be_true
+        reused.changed?("post.md", "a.html").should be_true
+      end
+    end
+  end
 end
