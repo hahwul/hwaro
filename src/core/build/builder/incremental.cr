@@ -972,11 +972,15 @@ module Hwaro
               next
             end
 
+            # Editors can deliver the same source more than once in a batch.
+            # Preserve the original state for taxonomy and output cleanup.
+            next if old_urls.has_key?(page.path)
+
             # Snapshot before re-parse (includes property-backed taxonomies
             # like authors — see snapshot_page_taxonomies)
             old_taxonomies_snapshot[page.path] = snapshot_page_taxonomies(page, site)
             old_series_names[page.path] = page.series
-            old_urls[page.path] ||= page.url
+            old_urls[page.path] = page.url
             old_neighbors[page.path] = {page.lower, page.higher}
             old_cascade = page.is_a?(Models::Section) ? page.cascade : nil
             # Bundle assets publish under the page URL too, so a slug edit or
