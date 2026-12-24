@@ -29,4 +29,8 @@ describe "Build cache recovery" do
     end
     reject_snapshot(text)
   end
+
+  it "rejects a second entries array that drops previous claims" do
+    reject_snapshot(%({"metadata":#{recovery_metadata.to_json},"entries":[{"path":"post.md"}],"entries":[]}))
+  end
 end

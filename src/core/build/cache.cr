@@ -717,6 +717,7 @@ module Hwaro
               pull.raise("Duplicate cache metadata") if metadata
               metadata = metadata_type.new(pull)
             when "entries"
+              pull.raise("Duplicate cache entries array") if has_entries
               pull.raise("Expected an entries array") unless pull.kind.begin_array?
               has_entries = true
               yield pull
@@ -1271,7 +1272,6 @@ module Hwaro
           end
 
           metadata = Cache.read_cache_object(pull, CacheMetadata) do |array|
-            entries.clear
             # A build repeats its configuration on every page, and adjacent
             # pages often share a template. Share equal immutable strings
             # without retaining a separate table of all distinct hashes.
