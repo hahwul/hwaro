@@ -77,6 +77,26 @@ end
 
 describe Hwaro::Core::Build::Phases::Transform do
   describe "#build_subsections" do
+    it "keeps sibling breadcrumbs independent and scoped to the page language" do
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public")
+      ctx = Hwaro::Core::Lifecycle::BuildContext.new(options)
+      docs = make_section("docs/_index.md", "docs")
+      translated = make_section("docs/_index.ko.md", "docs")
+      translated.language = "ko"
+      ctx.sections = [docs, translated]
+      first = make_page("docs/a.md", "docs")
+      second = make_page("docs/b.md", "docs")
+      korean = make_page("docs/a.ko.md", "docs")
+      korean.language = "ko"
+      ctx.pages = [first, korean, second]
+
+      Hwaro::Core::Build::Builder.new.test_build_subsections(ctx)
+      first.ancestors.should eq([docs])
+      korean.ancestors.should eq([translated])
+      first.ancestors.clear
+      second.ancestors.should eq([docs])
+    end
+
     it "links subsections to their parent" do
       options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public")
       ctx = Hwaro::Core::Lifecycle::BuildContext.new(options)
@@ -924,6 +944,26 @@ describe Hwaro::Core::Build::Phases::Transform do
   end
 
   describe "#recompute_series_for_pages" do
+    it "drops and restores a series member as its URL collides and recovers" do
+      site = Hwaro::Models::Site.new(Hwaro::Models::Config.new)
+      a, b, c = {"a", "b", "c"}.map { |name| make_page("#{name}.md") }
+      site.pages = [a, b, c]
+      site.pages.each(&.series=("book"))
+      builder = Hwaro::Core::Build::Builder.new
+      builder.test_compute_series(site)
+
+      c.url = b.url
+      builder.test_recompute_series_for_pages(site, [c])
+      c.series_index.should eq(0)
+      c.series_pages.should be_empty
+      a.series_pages.should eq([a, b])
+
+      c.url = "/new/"
+      builder.test_recompute_series_for_pages(site, [c])
+      c.series_index.should eq(3)
+      b.series_pages.should eq([a, b, c])
+    end
+
     it "recomputes only the affected series" do
       config = Hwaro::Models::Config.new
       config.series.enabled = true

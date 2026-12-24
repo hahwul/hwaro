@@ -558,6 +558,32 @@ describe Hwaro::Content::Taxonomies do
       end
     end
 
+    it "retains term discovery order while filtering translated and suppressed entries" do
+      config = Hwaro::Models::Config.new
+      config.default_language = "en"
+      ko = Hwaro::Models::LanguageConfig.new("ko")
+      ko.taxonomies = ["tags"]
+      config.languages["ko"] = ko
+      config.taxonomies = [Hwaro::Models::TaxonomyConfig.new("tags")]
+      site = Hwaro::Models::Site.new(config)
+      english = Hwaro::Models::Page.new("a.md")
+      english.tags = ["zeta", "only-en"]
+      suppressed = Hwaro::Models::Page.new("b.ko.md")
+      suppressed.language = "ko"
+      suppressed.tags = ["hidden"]
+      suppressed.output_suppressed = true
+      translated = Hwaro::Models::Page.new("c.ko.md")
+      translated.language = "ko"
+      translated.tags = ["alpha", "zeta", "alpha"]
+      site.pages = [english, suppressed, translated]
+
+      Dir.mktmpdir do |dir|
+        planned = Hwaro::Content::Taxonomies.planned_urls(site, dir)
+        planned.map(&.url).select(&.starts_with?("/ko/")).should eq(["/ko/tags/", "/ko/tags/zeta/", "/ko/tags/alpha/"])
+        translated.tags.should eq(["alpha", "zeta", "alpha"])
+      end
+    end
+
     it "disambiguates slugs within one language, not across languages" do
       # `Zeta` (ko only) used to take the base slug site-wide and push the
       # English `zeta` to `/tags/zeta-2/`, although no root `Zeta` page exists.

@@ -66,7 +66,14 @@ module Hwaro
       def self.build(config : Models::Config, pages : Array(Models::Page), sections : Array(Models::Section), version : Models::VersionConfig? = nil) : Hash(String, Hash(String, Array(Entry)))
         default_lang = config.default_language
         languages = ([default_lang] + config.languages.keys.sort!).uniq
-        content = (pages + sections).sort_by(&.path)
+        # Keep automatic sections even without front-matter registrations.
+        # All other pages without menus are invisible to every language.
+        content = [] of Models::Page
+        {pages, sections}.each do |items|
+          items.each do |page|
+            content << page if (page.render && !page.menus.empty?) || (config.menus_auto_sections && page.is_a?(Models::Section))
+          end
+        end
         if config.versions.enabled?
           content.select! do |p|
             if page_version = p.version
@@ -77,6 +84,7 @@ module Hwaro
           end
         end
 
+        content.sort_by!(&.path)
         result = {} of String => Hash(String, Array(Entry))
         languages.each do |lang|
           result[lang] = build_for_language(config, content, lang, default_lang, version)

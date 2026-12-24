@@ -209,7 +209,15 @@ module Hwaro::Core::Build::Phases::Render
   # explicit `[taxonomies] tags = […]` entry still wins.
   private def taxonomies_crinja_for(p : Models::Page, tags : Crinja::Value, authors : Crinja::Value) : Crinja::Value
     h = p.taxonomies.each_with_object(Crinja::Dictionary.new) do |(k, v), acc|
-      acc[Crinja::Value.new(k)] = Crinja::Value.new(v.map { |t| Crinja::Value.new(t) })
+      # Front matter usually stores the very same tag array in both
+      # fields. A distinct explicit taxonomy must still win.
+      acc[Crinja::Value.new(k)] = if k == "tags" && v.same?(p.tags)
+                                    tags
+                                  elsif k == "authors" && v.same?(p.authors)
+                                    authors
+                                  else
+                                    Crinja::Value.new(v.map { |t| Crinja::Value.new(t) })
+                                  end
     end
     h.put_if_absent(Crinja::Value.new("tags")) { tags }
     h.put_if_absent(Crinja::Value.new("authors")) { authors }

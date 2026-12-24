@@ -126,7 +126,8 @@ module Hwaro
           size = -1_i64
           hash = ""
           output_path = ""
-          output_sizes = [] of Int64
+          # Most entries have only their primary HTML file.
+          output_sizes = Array(Int64).new(1)
           template_hash = ""
           config_hash = ""
           cascade_hash = ""
@@ -1164,7 +1165,8 @@ module Hwaro
         private def record_output_sizes : Nil
           @rendered_paths.each do |path|
             next unless entry = @entries[path]?
-            sizes = [entry.output_path.empty? ? -1_i64 : (File.info?(entry.output_path).try(&.size) || -1_i64)]
+            sizes = Array(Int64).new(1 + entry.output_paths.size + entry.derived_paths.size)
+            sizes << (entry.output_path.empty? ? -1_i64 : (File.info?(entry.output_path).try(&.size) || -1_i64))
             entry.output_paths.each { |file| sizes << (File.info?(file).try(&.size) || -1_i64) }
             entry.derived_paths.each { |file| sizes << (File.info?(file).try(&.size) || -1_i64) }
             next if entry.output_sizes == sizes
@@ -1240,8 +1242,21 @@ module Hwaro
 
         # Build the index directly from the stream. Keep it local until the
         # document has parsed so a truncated file cannot publish partial paths.
-        private def read_snapshot(io : IO)
-          pull = JSON::PullParser.new(io)
+        # StringBased can slice unescaped values directly. Bound the
+        # extra live buffer independently of site size, even if a writer
+        # grows the file during the read. Keep streaming larger caches.
+        private SNAPSHOT_BUFFER_LIMIT = 4 * 1024 * 1024
+
+        private def snapshot_parser(file : File, size : Int64) : JSON::PullParser
+          if size <= SNAPSHOT_BUFFER_LIMIT
+            text = file.read_string(size.to_i)
+            return JSON::PullParser.new(text) if text.valid_encoding? && file.read_byte.nil?
+            file.rewind
+          end
+          JSON::PullParser.new(CacheInput.new(file))
+        end
+
+        private def read_snapshot(pull : JSON::PullParser)
           entries = {} of String => CacheEntry
           if pull.kind.begin_array?
             # Legacy arrays stored absolute paths and carry no metadata.
@@ -1279,8 +1294,9 @@ module Hwaro
 
           begin
             metadata, entries = File.open(@cache_path) do |file|
-              return if file.size.zero?
-              read_snapshot(CacheInput.new(file))
+              size = file.size
+              return if size.zero?
+              read_snapshot(snapshot_parser(file, size))
             end
           rescue ex : JSON::ParseException | JSON::SerializableError | InvalidByteSequenceError
             Logger.warn "Cache: corrupt cache file, rebuilding from scratch: #{ex.message}"

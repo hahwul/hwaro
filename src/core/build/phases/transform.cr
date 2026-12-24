@@ -21,11 +21,14 @@ module Hwaro::Core::Build::Phases::Transform
 
     aggregate_site_authors(site)
 
-    # Compute series groupings
-    compute_series(site) if site.config.series.enabled
-
-    # Compute related posts based on taxonomy similarity
-    compute_related_posts(site) if site.config.related.enabled
+    # Both computations see the same writers after the Transform hooks.
+    series = site.config.series.enabled && site.pages.any?(&.series)
+    related = site.config.related.enabled && site.config.related.limit > 0
+    if series || related
+      losers = site_output_losers(site)
+      compute_series(site, losers) if series
+      compute_related_posts(site, losers) if related
+    end
 
     # `page.backlinks` were filled in ParseContent, before the summaries.
 
@@ -79,7 +82,7 @@ module Hwaro::Core::Build::Phases::Transform
         sections_by_lang[key]? || [] of Models::Section,
         pages_by_lang[key]? || [] of Models::Page,
         key[0], default_lang, all_sections)
-      losers.empty? ? order : order.reject { |p| losers.includes?(p.path) }
+      losers.empty? ? order : order.reject! { |p| losers.includes?(p.path) }
     end
   end
 
@@ -116,8 +119,7 @@ module Hwaro::Core::Build::Phases::Transform
     pages.each do |page|
       next if !page.render || page.has_redirect?
       section = page.section
-      pages_by_section[section] ||= [] of Models::Page
-      pages_by_section[section] << page
+      (pages_by_section[section] ||= [] of Models::Page) << page
     end
 
     # Sort pages within each section using the section's sort_by setting.
@@ -154,15 +156,15 @@ module Hwaro::Core::Build::Phases::Transform
     top_sections = root_sections + top_sections.sort! { |a, b| compare_sections_by_weight(a, b) }
 
     # Recursively flatten sections into reading order
-    flat_list = [] of Models::Page
+    flat_list = Array(Models::Page).new(pages.size + sections.size)
     flatten_section_tree(top_sections, sections_by_path, pages_by_section, flat_list, lang, default_lang)
 
     # Add any orphan pages not belonging to any section, leading with the
     # site root index so prev/next starts at the homepage. Pages whose
     # section has no `_index` in this language land here too — better a
     # tail entry than absence from the chain.
-    section_names = sections_by_path.keys.to_set
-    append_orphan_pages(pages_by_section, section_names, flat_list)
+    orphan_sections = pages_by_section.keys.reject! { |name| sections_by_path.has_key?(name) }
+    append_orphan_pages(pages_by_section, orphan_sections, flat_list) unless orphan_sections.empty?
     flat_list
   end
 
@@ -194,7 +196,7 @@ module Hwaro::Core::Build::Phases::Transform
   # edit re-rendered pages it never touched.
   private def append_orphan_pages(
     pages_by_section : Hash(String, Array(Models::Page)),
-    section_names : Set(String),
+    orphan_sections : Array(String),
     flat_list : Array(Models::Page),
   )
     # Membership via a path set — `flat_list.includes?(page)` was a linear
@@ -202,8 +204,7 @@ module Hwaro::Core::Build::Phases::Transform
     # (every page an orphan), and this runs again on every incremental relink.
     seen_paths = flat_list.each_with_object(Set(String).new) { |p, set| set << p.path }
     root_indexes = [] of Models::Page
-    pages_by_section.keys.sort!.each do |section|
-      next if section_names.includes?(section)
+    orphan_sections.sort!.each do |section|
       pages_by_section[section].each do |page|
         next unless seen_paths.add?(page.path)
         if page.home?
@@ -232,7 +233,7 @@ module Hwaro::Core::Build::Phases::Transform
 
       # Add sorted pages in this section
       if pages = pages_by_section[section.section]?
-        pages.each { |p| result << p }
+        result.concat(pages)
       end
 
       # Recurse into subsections (sorted by weight). build_subsections links
@@ -245,7 +246,7 @@ module Hwaro::Core::Build::Phases::Transform
         # Path tiebreak mirrors top-level sections (compare_sections_by_weight):
         # equal-weight subsections otherwise follow insertion/glob order and
         # can flip prev/next blocks across rebuilds.
-        sorted_subsections = same_lang.sort { |a, b| compare_sections_by_weight(a, b) }
+        sorted_subsections = same_lang.sort! { |a, b| compare_sections_by_weight(a, b) }
         flatten_section_tree(sorted_subsections, sections_by_path, pages_by_section, result, lang, default_lang)
       end
     end
@@ -327,18 +328,25 @@ module Hwaro::Core::Build::Phases::Transform
     end
 
     # Also build ancestors for regular pages, resolved in the page's own language.
+    return if sections_by_path.empty?
+    # Siblings resolve the same chain. Keep each page's own mutable array.
+    chains = {} of {String, String?, Models::VersionConfig?} => Array(Models::Section)
     ctx.pages.each do |page|
       next if page.section.empty?
-
-      path_parts = page.section.split("/")
-      current_path = ""
-      path_parts.each do |part|
-        current_path = current_path.empty? ? part : "#{current_path}/#{part}"
-        if (ancestor = lookup_ancestor_section(sections_by_path, current_path, page.language, default_lang)) &&
-           ancestor.version.same?(page.version)
-          page.ancestors << ancestor
+      key = {page.section, page.language, page.version}
+      chain = chains[key] ||= begin
+        ancestors = [] of Models::Section
+        current_path = ""
+        page.section.split('/').each do |part|
+          current_path = current_path.empty? ? part : "#{current_path}/#{part}"
+          if (ancestor = lookup_ancestor_section(sections_by_path, current_path, page.language, default_lang)) &&
+             ancestor.version.same?(page.version)
+            ancestors << ancestor
+          end
         end
+        ancestors
       end
+      page.ancestors.concat(chain)
     end
   end
 
@@ -352,15 +360,10 @@ module Hwaro::Core::Build::Phases::Transform
     # index.md/_index.md, so a translated-only bundle's assets were also
     # collected (and published) by every ancestor bundle.
     bundle_dirs = Set(String).new
-    ctx.all_pages.each do |p|
-      bundle_dirs << Path[p.path].dirname.to_s if p.is_index
-    end
+    bundles = ctx.all_pages.select(&.is_index)
+    bundles.each { |p| bundle_dirs << File.dirname(p.path) }
 
-    ctx.sections.each do |section|
-      section.collect_assets("content", content_files, bundle_dirs)
-    end
-
-    ctx.pages.each do |page|
+    bundles.each do |page|
       page.collect_assets("content", content_files, bundle_dirs)
     end
   end
@@ -534,7 +537,7 @@ module Hwaro::Core::Build::Phases::Transform
     affected_tax_keys.each do |(name, term)|
       if pages_list = site.taxonomies[name]?.try(&.[term]?)
         cfg = tax_configs[name]?
-        site.taxonomies[name][term] = Utils::SortUtils.sort_pages(pages_list, cfg.try(&.sort_by) || "date", cfg.try(&.reverse) || false)
+        Utils::SortUtils.sort_pages!(pages_list, cfg.try(&.sort_by) || "date", cfg.try(&.reverse) || false)
       end
     end
 
@@ -553,33 +556,24 @@ module Hwaro::Core::Build::Phases::Transform
   private def relink_navigation_for_sections(
     site : Models::Site,
     affected_sections : Set(String),
+    losers = site_output_losers(site),
   ) : Set(Models::Page)
     # Same per-language partitioning as the cold build's
     # link_page_navigation — both MUST produce identical orders, or
     # serve-mode incremental rebuilds flip prev/next links.
-    flat_lists = build_reading_orders(site.sections, site.pages, site.config.default_language)
+    flat_lists = build_reading_orders(site.sections, site.pages, site.config.default_language, losers)
 
-    # Snapshot the old prev/next before re-linking so we can report exactly which
-    # pages had a neighbor change (compared by file path — unique per page).
-    old = {} of String => {String?, String?}
-    flat_lists.each do |flat_list|
-      flat_list.each { |p| old[p.path] = {p.lower.try(&.path), p.higher.try(&.path)} }
-    end
-
-    flat_lists.each do |flat_list|
-      flat_list.each_with_index do |page, idx|
-        page.lower = idx > 0 ? flat_list[idx - 1] : nil
-        page.higher = idx < flat_list.size - 1 ? flat_list[idx + 1] : nil
-      end
-    end
-
+    # Updating one page's pointers leaves its neighbours' pointers intact.
     changed = Set(Models::Page).new
     flat_lists.each do |flat_list|
-      flat_list.each do |page|
-        prev = old[page.path]
-        if page.lower.try(&.path) != prev[0] || page.higher.try(&.path) != prev[1]
+      flat_list.each_with_index do |page, idx|
+        lower = idx > 0 ? flat_list[idx - 1] : nil
+        higher = flat_list[idx + 1]?
+        if page.lower.try(&.path) != lower.try(&.path) || page.higher.try(&.path) != higher.try(&.path)
           changed << page
         end
+        page.lower = lower
+        page.higher = higher
       end
     end
     changed
@@ -592,6 +586,7 @@ module Hwaro::Core::Build::Phases::Transform
     site : Models::Site,
     changed_pages : Array(Models::Page),
     old_series_names : Hash(String, String?) = {} of String => String?,
+    losers = site_output_losers(site),
   ) : Set(String)
     affected_series = Set(String).new
 
@@ -612,9 +607,8 @@ module Hwaro::Core::Build::Phases::Transform
     # Rebuild groups only for affected series
     default_lang = site.config.default_language
     groups = {} of {String, String, String} => Array(Models::Page)
-    losers = site_output_losers(site)
     site.pages.each do |page|
-      next if page.draft || page.unpublished || !page.render || page.has_redirect? || losers.includes?(page.path)
+      next unless series_member?(page, losers)
       if (key = series_group_key(page, default_lang)) && affected_series.includes?(key[0])
         (groups[key] ||= [] of Models::Page) << page
       end
@@ -629,7 +623,9 @@ module Hwaro::Core::Build::Phases::Transform
     site.pages.each do |page|
       if key = series_group_key(page, default_lang)
         next unless affected_series.includes?(key[0])
-        next if groups[key]?.try(&.any?(&.same?(page)))
+        # Same predicate as group construction. Searching the whole group
+        # for each member made a one-page edit quadratic in series length.
+        next if series_member?(page, losers)
       else
         next if page.series_index == 0 && page.series_pages.empty?
       end
@@ -646,13 +642,13 @@ module Hwaro::Core::Build::Phases::Transform
     site : Models::Site,
     changed_pages : Array(Models::Page),
     removed_paths : Set(String) = Set(String).new,
+    losers = site_output_losers(site),
   ) : Set(String)
     config = site.config.related
     return Set(String).new unless config.enabled
 
     taxonomy_names = config.taxonomies
     limit = config.limit
-    losers = site_output_losers(site)
     all_pages = site.pages.select { |p| related_candidate?(p) && !losers.includes?(p.path) }
 
     # Build inverted index first (needed for both candidate discovery and scoring)
@@ -845,7 +841,7 @@ module Hwaro::Core::Build::Phases::Transform
       # than as 1970-01-01, which put it ahead of every part dated after
       # that. Path last so equal weight/date/title still order the same
       # way on every build.
-      sorted = pages.sort_by do |p|
+      sorted = pages.sort_by! do |p|
         date = p.date
         {p.series_weight, date ? 0 : 1, date || Time::UNIX_EPOCH, p.title, p.path}
       end
@@ -855,6 +851,10 @@ module Hwaro::Core::Build::Phases::Transform
         page.series_pages = sorted.size > 1 ? sorted : ([] of Models::Page)
       end
     end
+  end
+
+  private def series_member?(page : Models::Page, losers : Set(String)) : Bool
+    !page.draft && !page.unpublished && page.render && !page.has_redirect? && !losers.includes?(page.path)
   end
 
   # A series is scoped to one language and one version, like related posts
@@ -868,13 +868,12 @@ module Hwaro::Core::Build::Phases::Transform
 
   # Group pages by series and assign series_index, series_pages.
   # Pages within a series are sorted by series_weight, then date, then title.
-  private def compute_series(site : Models::Site)
+  private def compute_series(site : Models::Site, losers = site_output_losers(site))
     default_lang = site.config.default_language
     groups = {} of {String, String, String} => Array(Models::Page)
-    losers = site_output_losers(site)
 
     site.pages.each do |page|
-      next if page.draft || page.unpublished || !page.render || page.has_redirect? || losers.includes?(page.path)
+      next unless series_member?(page, losers)
       if key = series_group_key(page, default_lang)
         (groups[key] ||= [] of Models::Page) << page
       end
@@ -1068,11 +1067,10 @@ module Hwaro::Core::Build::Phases::Transform
 
   # Compute related posts for each page based on shared taxonomy terms.
   # Pages with more shared terms are ranked higher.
-  private def compute_related_posts(site : Models::Site)
+  private def compute_related_posts(site : Models::Site, losers = site_output_losers(site))
     config = site.config.related
     limit = config.limit
     return if limit <= 0
-    losers = site_output_losers(site)
     pages = site.pages.select { |p| related_candidate?(p) && !losers.includes?(p.path) }
 
     index = build_related_index(pages, config.taxonomies)

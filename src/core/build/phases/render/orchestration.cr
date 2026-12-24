@@ -322,11 +322,9 @@ module Hwaro::Core::Build::Phases::Render
       end
     end
 
-    regulars.first(count).each { |p| priority << p }
+    Math.min(count, regulars.size).times { |i| priority << regulars[i] }
 
-    priority_list = pages.select { |p| priority.includes?(p) }
-    deferred_list = pages.reject { |p| priority.includes?(p) }
-    {priority_list, deferred_list}
+    pages.partition { |p| priority.includes?(p) }
   end
 
   # Treat only the root section index and depth-1 section indexes as
