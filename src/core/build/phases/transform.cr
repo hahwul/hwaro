@@ -325,18 +325,25 @@ module Hwaro::Core::Build::Phases::Transform
     end
 
     # Also build ancestors for regular pages, resolved in the page's own language.
+    return if sections_by_path.empty?
+    # Siblings resolve the same chain. Keep each page's own mutable array.
+    chains = {} of {String, String?, Models::VersionConfig?} => Array(Models::Section)
     ctx.pages.each do |page|
       next if page.section.empty?
-
-      path_parts = page.section.split("/")
-      current_path = ""
-      path_parts.each do |part|
-        current_path = current_path.empty? ? part : "#{current_path}/#{part}"
-        if (ancestor = lookup_ancestor_section(sections_by_path, current_path, page.language, default_lang)) &&
-           ancestor.version.same?(page.version)
-          page.ancestors << ancestor
+      key = {page.section, page.language, page.version}
+      chain = chains[key] ||= begin
+        ancestors = [] of Models::Section
+        current_path = ""
+        page.section.split('/').each do |part|
+          current_path = current_path.empty? ? part : "#{current_path}/#{part}"
+          if (ancestor = lookup_ancestor_section(sections_by_path, current_path, page.language, default_lang)) &&
+             ancestor.version.same?(page.version)
+            ancestors << ancestor
+          end
         end
+        ancestors
       end
+      page.ancestors.concat(chain)
     end
   end
 
