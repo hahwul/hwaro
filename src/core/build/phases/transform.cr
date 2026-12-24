@@ -604,7 +604,7 @@ module Hwaro::Core::Build::Phases::Transform
     groups = {} of {String, String, String} => Array(Models::Page)
     losers = site_output_losers(site)
     site.pages.each do |page|
-      next if page.draft || page.unpublished || !page.render || page.has_redirect? || losers.includes?(page.path)
+      next unless series_member?(page, losers)
       if (key = series_group_key(page, default_lang)) && affected_series.includes?(key[0])
         (groups[key] ||= [] of Models::Page) << page
       end
@@ -619,7 +619,9 @@ module Hwaro::Core::Build::Phases::Transform
     site.pages.each do |page|
       if key = series_group_key(page, default_lang)
         next unless affected_series.includes?(key[0])
-        next if groups[key]?.try(&.any?(&.same?(page)))
+        # Same predicate as group construction. Searching the whole group
+        # for each member made a one-page edit quadratic in series length.
+        next if series_member?(page, losers)
       else
         next if page.series_index == 0 && page.series_pages.empty?
       end
@@ -835,7 +837,7 @@ module Hwaro::Core::Build::Phases::Transform
       # than as 1970-01-01, which put it ahead of every part dated after
       # that. Path last so equal weight/date/title still order the same
       # way on every build.
-      sorted = pages.sort_by do |p|
+      sorted = pages.sort_by! do |p|
         date = p.date
         {p.series_weight, date ? 0 : 1, date || Time::UNIX_EPOCH, p.title, p.path}
       end
@@ -845,6 +847,10 @@ module Hwaro::Core::Build::Phases::Transform
         page.series_pages = sorted.size > 1 ? sorted : ([] of Models::Page)
       end
     end
+  end
+
+  private def series_member?(page : Models::Page, losers : Set(String)) : Bool
+    !page.draft && !page.unpublished && page.render && !page.has_redirect? && !losers.includes?(page.path)
   end
 
   # A series is scoped to one language and one version, like related posts
@@ -864,7 +870,7 @@ module Hwaro::Core::Build::Phases::Transform
     losers = site_output_losers(site)
 
     site.pages.each do |page|
-      next if page.draft || page.unpublished || !page.render || page.has_redirect? || losers.includes?(page.path)
+      next unless series_member?(page, losers)
       if key = series_group_key(page, default_lang)
         (groups[key] ||= [] of Models::Page) << page
       end
