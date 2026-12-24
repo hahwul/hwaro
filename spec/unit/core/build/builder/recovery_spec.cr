@@ -103,6 +103,21 @@ describe "Serve recovery" do
     end
   end
 
+  it "drops queued work when the priority pass fails to write its stats" do
+    with_recovery_site(fast: true) do |builder, options|
+      stats = Hwaro::Utils::HtmlStats::FILE
+      File.delete(stats)
+      Dir.mkdir(stats)
+      options.fast_start = true
+      options.preserve_output = false
+      expect_raises(Hwaro::HwaroError) { builder.run(options) }
+      builder.has_deferred_pages?.should be_false
+      Dir.delete(stats)
+      builder.render_deferred(options).should eq(0)
+      File.exists?(ServeCache::SERVE_CACHE_FILE).should be_false
+    end
+  end
+
   it "withdraws the snapshot before a mixed edit removes an output" do
     failing = FailingTemplateBuilder.new
     with_recovery_site(builder: failing) do |builder, options|
