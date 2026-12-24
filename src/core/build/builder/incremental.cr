@@ -142,12 +142,11 @@ module Hwaro
           # Digest every page-set projection the templates read, BEFORE the
           # re-parse, so the fan-out below can tell which of them this edit
           # actually moved. See listing_fanout_pages.
-          listing_sets = snapshot_listing_sets(site, templates)
+          pages_map = @pages_by_path || build_pages_by_path(site)
+          touched = changed_content_files.compact_map { |file| pages_map[path_relative_to(file, "content")]? }.uniq!(&.path)
+          listing_sets = snapshot_listing_sets(site, templates, touched)
           backlink_digests = snapshot_backlinks(site, templates)
           term_state = term_metadata_state(site)
-
-          # Build O(1) lookup map for changed file matching
-          pages_map = @pages_by_path || build_pages_by_path(site)
 
           reparsed = reparse_changed_pages(changed_content_files, site, config, output_dir, pages_map)
           return run(base_options) unless reparsed
@@ -309,7 +308,7 @@ module Hwaro
           # reach them, and their on-disk HTML kept showing the pre-edit title
           # (or kept listing a page just flipped to draft) until something
           # unrelated happened to re-render them.
-          fanout = listing_fanout_pages(site, templates, all_pages, listing_sets)
+          fanout = listing_fanout_pages(site, templates, all_pages, listing_sets, changed_pages)
           fanout.each { |p| pages_to_render << p }
           regained.each { |p| pages_to_render << p }
 
@@ -782,7 +781,8 @@ module Hwaro
           lookup_targets : Array(String) = [] of String,
           lookup_fields : ListingPageFields = ListingPageFields.new(false, false),
           lookup : String = "",
-          asset_urls : Hash(String, String)? = nil do
+          asset_urls : Hash(String, String)? = nil,
+          scoped : Bool = false do
           def self.inert : ListingSetSnapshot
             new(false, false, false, false, "", "", "", "")
           end
@@ -792,7 +792,7 @@ module Hwaro
         # before the first build, where there is nothing to fan out to —
         # returning `inert` also keeps a throwaway Hash out of
         # `listing_source_union`, which memoizes on the hash's object_id.
-        private def snapshot_listing_sets(site : Models::Site, templates : Hash(String, String)?) : ListingSetSnapshot
+        private def snapshot_listing_sets(site : Models::Site, templates : Hash(String, String)?, touched : Array(Models::Page)? = nil) : ListingSetSnapshot
           return ListingSetSnapshot.inert unless templates
 
           blob = templates.values.join("\n")
@@ -813,14 +813,20 @@ module Hwaro
           lookup_fields = relation_page_fields(blob)
           needs_asset_urls = Phases::Render::ASSET_URL_MARKERS.any? { |marker| blob.includes?(marker) }
 
+          # On content-only edits, only touched pages can change their
+          # own metadata. Counterpart links and summaries can also change
+          # on untouched pages, so retain the full comparison for those.
+          fields = listing_page_fields(templates) if needs_page
+          scoped = !touched.nil? && !site.config.multilingual? && !site.config.versions.enabled? && !fields.try(&.content_derived)
           ListingSetSnapshot.new(
+            scoped: scoped,
             needs_page: needs_page,
             needs_section: needs_section,
             needs_menu: needs_menu,
             needs_taxonomy: needs_taxonomy,
             # Sections too, as the `--cache` page-set fingerprint does: a
             # section's page list carries its child sections as entries.
-            page: needs_page ? compute_page_set_fingerprint(site.pages + site.sections, listing_page_fields(templates)) : "",
+            page: fields ? compute_page_set_fingerprint((scoped && touched) || (site.pages + site.sections), fields) : "",
             section: needs_section ? compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?) : "",
             menu: needs_menu ? compute_menu_set_fingerprint(site) : "",
             taxonomy: needs_taxonomy ? compute_taxonomy_slug_fingerprint(site) : "",
@@ -854,9 +860,12 @@ module Hwaro
           templates : Hash(String, String),
           all_pages : Array(Models::Page),
           before : ListingSetSnapshot,
+          surviving_edits : Array(Models::Page)? = nil,
         ) : Array(Models::Page)
+          # An excluded page drops out of surviving_edits and changes the
+          # projection even if all remaining entries are identical.
           page_changed = before.needs_page &&
-                         compute_page_set_fingerprint(site.pages + site.sections, listing_page_fields(templates)) != before.page
+                         compute_page_set_fingerprint((before.scoped && surviving_edits) || all_pages, listing_page_fields(templates)) != before.page
           section_changed = before.needs_section &&
                             compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?) != before.section
           menu_changed = before.needs_menu &&
