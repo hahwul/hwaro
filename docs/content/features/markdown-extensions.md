@@ -328,6 +328,10 @@ invalidates the whole block, leaving the source `{...}` untouched.
 - **Safe mode drops the block**: with `markdown.safe = true`, `{...}`
   attribute blocks are stripped from the output (like `heading_ids`), so
   no attributes are applied.
+- **Event handlers are dropped**: `onclick=…`, `onerror=…` and any other
+  `on*` key is left out of the output, and the rest of the block still
+  applies. Raw HTML in Markdown can still carry one; set
+  `markdown.safe = true` for content you do not trust.
 
 ## Smart Punctuation
 

@@ -81,6 +81,9 @@ module Hwaro
               when "class"
                 add_class(classes, value)
               else
+                # An event handler is script, not an attribute of the text:
+                # dropped without invalidating the rest of the block.
+                next if key.size > 2 && key[0, 2].compare("on", case_insensitive: true) == 0
                 attrs.reject! { |(k, _)| k == key }
                 attrs << {key, value}
               end
