@@ -196,7 +196,7 @@ module Hwaro
               hint = configured_targets_hint(env_name)
               unless hint.empty?
                 Logger.result ""
-                Logger.result hint
+                hint.each_line { |line| Logger.result line }
               end
               exit
             end

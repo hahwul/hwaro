@@ -141,8 +141,9 @@ module Hwaro
     CONTINUATION_MARK = "  | "
 
     # The lines Hwaro's own multi-line messages continue with: a template
-    # error's position and excerpt, a setting to copy, a backtrace.
-    OWN_CONTINUATION_RE = /\A(?:template: |\s*(?:\d+ )?\||[\s^~]+\z|\s+[\w.-]+\s+= |\s+\[\[[\w.]+\]\]\s*\z|\s{4}\S+ in )/
+    # error's position and excerpt, a setting to copy, an option of `--help`,
+    # a backtrace. A forged one of these claims nothing.
+    OWN_CONTINUATION_RE = /\A(?:template: |\s*(?:(?:\d+|X) )?\||\s+--?\w|[\s^~]+\z|\s+[\w.-]+\s+= |\s+\[\[[\w.]+\]\]\s*\z|\s{4}\S+ in )/
 
     # `message` with every line after the first set apart. A file name or a
     # front matter value may hold a newline, and what follows it read as a
