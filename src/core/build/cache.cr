@@ -1391,15 +1391,17 @@ module Hwaro
               end
               # Invalidate the render fingerprints, but keep the previous
               # output claims so Finalize can remove files that this build no
-              # longer produces. `output_dir` must remain too: the next
+              # longer produces. Keep the full output identity too: the next
               # `set_global_checksums` compares it with the requested target
               # and drops relative claims when the build switches directories.
               previous_generated_outputs = @metadata.generated_outputs
               previous_output_dir = @metadata.output_dir
+              previous_output_target = @metadata.output_target
               discard_entries_recording_outputs
               @metadata = CacheMetadata.new
               @metadata.generated_outputs = previous_generated_outputs
               @metadata.output_dir = previous_output_dir
+              @metadata.output_target = previous_output_target
               @dirty = true
             end
           end

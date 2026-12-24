@@ -111,4 +111,18 @@ describe "Build cache recovery" do
       end
     end
   end
+
+  it "keeps the output target when dropping old renderer fingerprints" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        path = "cache.json"
+        metadata = recovery_metadata.merge(generator_version: "old", output_target: "old-target", generated_outputs: ["feed.xml"])
+        File.write(path, {metadata: metadata, entries: [] of String}.to_json)
+        cache = RecoveryCache.new(cache_path: path)
+        cache.tracks_output_dir?("public").should be_false
+        cache.set_global_checksums("tpl", "cfg", output_dir: "public")
+        cache.previous_generated_outputs.should be_empty
+      end
+    end
+  end
 end
