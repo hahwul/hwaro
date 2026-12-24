@@ -1185,3 +1185,27 @@ describe "Builder#run_incremental translation links and output collisions" do
     end
   end
 end
+describe "Builder#run_incremental edit batches" do
+  it "keeps the pre-edit URL for linkers when a source is notified twice" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", %(title = "T"\nbase_url = "http://localhost"))
+        FileUtils.mkdir_p("content")
+        FileUtils.mkdir_p("templates")
+        File.write("templates/page.html", "{{ content | safe }}")
+        File.write("content/a.md", "+++\ntitle = \"A\"\n+++\n")
+        File.write("content/m.md", "Middle")
+        File.write("content/z.md", "[link](@/a.md)")
+        builder = Hwaro::Core::Build::Builder.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false)
+        options.serve_mode = true
+        options.preserve_output = true
+        builder.run(options)
+        File.read("public/z/index.html").should contain("/a/")
+        File.write("content/a.md", "+++\ntitle = \"A\"\nslug = \"new\"\n+++\n")
+        builder.run_incremental(["content/a.md", "content/a.md"], options)
+        File.read("public/z/index.html").should contain("/new/")
+      end
+    end
+  end
+end
