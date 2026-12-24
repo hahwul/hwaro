@@ -339,6 +339,8 @@ exclude = ["*.bak", "drafts/**"]         # extra patterns to skip
 
 The built-in denylist only removes cruft. Legitimate dot-paths such as `.well-known/` and `.domains` are **never** filtered and are always published, identically for cold and `--cache`/incremental builds. Set `use_default_excludes = false` to disable the built-in filtering entirely.
 
+A file whose name usually means credentials (`.env` and its variants, `.npmrc`, `.netrc`, `.pypirc`, `.pgpass`, `.git-credentials`, `id_rsa` and other SSH key names) is published too, with a warning. List it in `exclude` if it is not meant to be public.
+
 ## Templates
 
 ```toml

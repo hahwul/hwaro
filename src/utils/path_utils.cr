@@ -443,6 +443,17 @@ module Hwaro
         DOTENV_NAME_RE.matches?(name)
       end
 
+      CREDENTIAL_NAMES = Set{
+        ".npmrc", ".netrc", ".pypirc", ".pgpass", ".git-credentials",
+        "id_rsa", "id_ecdsa", "id_ed25519",
+      }
+
+      # A file name (any case) that usually means the file holds credentials.
+      def credential_name?(name : String) : Bool
+        name = name.downcase
+        dotenv_name?(name) || CREDENTIAL_NAMES.includes?(name)
+      end
+
       # True when `path` is `root` or lies under it. Both must already be in
       # comparable (expanded or resolved) form. A root that already ends in a
       # separator — the filesystem root "/" — is not given a second one, and

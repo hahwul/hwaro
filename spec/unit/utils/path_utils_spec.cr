@@ -531,6 +531,15 @@ describe Hwaro::Utils::PathUtils do
     end
   end
 
+  describe ".credential_name?" do
+    it "knows dotenv files and other credential stores in any case" do
+      names = %w[.env .ENV.local .npmrc .NPMRC .netrc .pypirc id_rsa]
+      names.reject { |name| Hwaro::Utils::PathUtils.credential_name?(name) }.should be_empty
+      others = %w[.env.example .htaccess .well-known .domains id_rsa.pub npmrc]
+      others.select { |name| Hwaro::Utils::PathUtils.credential_name?(name) }.should be_empty
+    end
+  end
+
   describe ".dotenv_name?" do
     it "covers variants and backups, not the committed samples" do
       names = %w[.env .envrc .env.local .env.production .env-prod .env_local .envrc~ .env~ .envrc.bak .env.example.local]

@@ -86,6 +86,7 @@ module Hwaro
               next
             end
 
+            warn_credential_files([src_path])
             Hwaro::Utils::FileSafe.mkdir_p(File.dirname(dest_path))
             Hwaro::Utils::FileSafe.atomic_copy(src_path, dest_path)
             # Recorded for the same reason the full build records its copies

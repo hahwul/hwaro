@@ -136,6 +136,18 @@ describe Hwaro::Core::Build::Builder do
       end
     end
 
+    it "warns about a file named like a credential store" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("static")
+          File.write("static/.env", "x")
+          log = with_captured_log { Hwaro::Core::Build::Builder.new.copy_changed_static(["static/.env"], "public") }
+          log.should contain("Publishing static/.env:")
+          File.exists?("public/.env").should be_true
+        end
+      end
+    end
+
     it "skips directories" do
       Dir.mktmpdir do |dir|
         Dir.cd(dir) do

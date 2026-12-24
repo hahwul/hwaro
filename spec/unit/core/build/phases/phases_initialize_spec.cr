@@ -472,6 +472,23 @@ describe Hwaro::Core::Build::Phases::Initialize do
       end
     end
 
+    it "publishes a file named like a credential store, with a warning" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p(["static/sub", "static/.well-known", "public"])
+          [".env.example", ".well-known/a.txt", ".htaccess"].each { |name| File.write("static/#{name}", "x") }
+          with_captured_log { Hwaro::Core::Build::Builder.new.test_copy_static_files("public") }.should_not contain("credentials")
+
+          File.write("static/.npmrc", "x")
+          File.write("static/sub/.env.local", "x")
+          log = with_captured_log { Hwaro::Core::Build::Builder.new.test_copy_static_files("public") }
+          log.should contain("Publishing static/.npmrc, static/sub/.env.local: files with such names usually hold credentials.")
+          File.exists?("public/.npmrc").should be_true
+          File.exists?("public/sub/.env.local").should be_true
+        end
+      end
+    end
+
     # The static walk does not follow a linked directory; the files under it
     # used to vanish from the output without a word.
     it "warns about a symlinked directory it does not copy" do

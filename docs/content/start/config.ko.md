@@ -337,6 +337,8 @@ exclude = ["*.bak", "drafts/**"]         # 추가로 건너뛸 패턴
 
 내장 차단 목록은 잔여 파일만 제거합니다. `.well-known/`, `.domains` 같은 정상적인 점(dot) 경로는 **절대** 걸러지지 않고 항상 게시되며, 콜드 빌드와 `--cache`/증분 빌드에서 동일하게 동작합니다. 내장 필터링을 완전히 끄려면 `use_default_excludes = false`로 설정합니다.
 
+이름으로 보아 자격 증명이 담긴 파일(`.env`와 그 변형, `.npmrc`, `.netrc`, `.pypirc`, `.pgpass`, `.git-credentials`, `id_rsa` 같은 SSH 키 이름)도 게시하지만 경고를 냅니다. 공개할 파일이 아니면 `exclude`에 넣으세요.
+
 ## 템플릿
 
 ```toml

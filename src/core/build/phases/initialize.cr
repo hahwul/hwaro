@@ -456,10 +456,19 @@ module Hwaro::Core::Build::Phases::Initialize
     if kept = @kept_output_dir
       prepare_static_replacements(files_to_copy, kept, remove: true)
     end
+    warn_credential_files(files_to_copy.map(&.first))
     copy_static_pairs(files_to_copy)
 
     label = incremental ? "static files (#{files_to_copy.size} updated)" : "static files"
     Logger.action :copy, label, Logger::Role::Dim if verbose
+  end
+
+  # `static/` publishes what it holds, so a file named like a credential store
+  # is copied too. Say so: it may be there by mistake.
+  private def warn_credential_files(sources : Array(String)) : Nil
+    named = sources.select { |source| Utils::PathUtils.credential_name?(File.basename(source)) }
+    return if named.empty?
+    Logger.warn "Publishing #{named.sort.join(", ")}: files with such names usually hold credentials. List them in [static] exclude if they are not meant to be public."
   end
 
   # The effective `[static]` publishing config, falling back to defaults (which
