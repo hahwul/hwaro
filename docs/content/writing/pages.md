@@ -102,7 +102,7 @@ unlisted = true
 
 Hwaro publishes the page and its aliases. Explicit links and menus, `get_page()` and `hwaro tool urls` still work. Anyone with the URL can open the page and external search engines may index it. Keep sensitive content off the site.
 
-The page stays out of `site.pages`, section listings and pagination, previous/next navigation, taxonomies, related posts, series, backlink lists, author aggregation, language and version switcher targets, print collections, feeds, search, the sitemap, `llms.txt` and the content graph. This setting applies to regular pages. In a section's `_index.md`, put it under `[cascade]` to unlist child pages. An explicit `unlisted = false` overrides inheritance. When a tag only belongs to unlisted pages it has no term page. Guard tag links with `{% if not page.unlisted %}` in existing templates. If you already use a custom field named `unlisted`, move it under `[extra]`.
+The page stays out of `site.pages`, section listings and pagination, previous/next navigation, taxonomies, related posts, series, backlink lists, author aggregation, language and version switcher targets, print collections, feeds, search, the sitemap, `llms.txt` and the content graph. This setting applies to regular pages. In a section's `_index.md`, put it under `[cascade]` to unlist child pages. The cascade still applies when the section itself is a draft or outside its publication window. An explicit `unlisted = false` overrides inheritance. When a tag only belongs to unlisted pages it has no term page. Guard tag links with `{% if not page.unlisted %}` in existing templates. If you already use a custom field named `unlisted`, move it under `[extra]`.
 
 ## Examples
 
