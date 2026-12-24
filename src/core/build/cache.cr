@@ -162,6 +162,7 @@ module Hwaro
             end
           end
 
+          pull.raise("Missing cache source path") if path.empty?
           new(path: path, mtime: mtime, hash: hash, output_path: output_path, size: size,
             template_hash: template_hash, config_hash: config_hash, cascade_hash: cascade_hash,
             output_paths: output_paths, assets_hash: assets_hash, git_hash: git_hash,

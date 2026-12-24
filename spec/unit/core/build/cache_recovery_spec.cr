@@ -38,4 +38,8 @@ describe "Build cache recovery" do
     entries = [{path: "a", output_path: "public/old"}, {path: "a", output_path: "public/new"}]
     reject_snapshot({metadata: recovery_metadata, entries: entries}.to_json)
   end
+
+  it "rejects records missing their source" do
+    reject_snapshot({metadata: recovery_metadata, entries: [{output_path: "public/lost.html"}]}.to_json)
+  end
 end
