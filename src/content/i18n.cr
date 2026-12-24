@@ -14,6 +14,12 @@ module Hwaro
       # Load translation files from i18n directory
       # Looks for TOML files named by language code: i18n/en.toml, i18n/ko.toml, etc.
       def load_translations(i18n_dir : String, config : Models::Config) : TranslationData
+        load_translations(i18n_dir, config) { |_, message| Logger.warn message }
+      end
+
+      # Doctor needs failures as structured findings, distinct from absent
+      # dictionaries. The regular build logs the same warnings as before.
+      def load_translations(i18n_dir : String, config : Models::Config, & : String, String ->) : TranslationData
         translations = TranslationData.new
 
         return translations unless Dir.exists?(i18n_dir)
@@ -30,13 +36,13 @@ module Hwaro
           is_file = begin
             File.file?(path)
           rescue ex : File::Error
-            Logger.warn "Failed to read i18n file #{path}: #{ex.message}"
+            yield code, "Failed to read i18n file #{path}: #{ex.message}"
             next
           end
           next unless is_file
           resolved = Utils::PathUtils.publishable_project_source(path, project_root)
           unless resolved
-            Logger.warn "Skipping i18n file with a protected or out-of-project target: #{path}"
+            yield code, "Skipping i18n file with a protected or out-of-project target: #{path}"
             next
           end
 
@@ -46,7 +52,7 @@ module Hwaro
             flatten_toml(data, "", flat)
             translations[code] = flat
           rescue ex
-            Logger.warn "Failed to parse i18n file #{path}: #{ex.message}"
+            yield code, "Failed to parse i18n file #{path}: #{ex.message}"
           end
         end
 

@@ -71,13 +71,16 @@ hwaro tool check-links --html --internal-only -o dist --json
 출력 경로가 없거나 HTML 파일이 없는 경우, `hwaro serve`가 표시를 남긴 경우에는
 오류가 발생합니다.
 
-검사기는 문서 위치와 `<base href>`를 바탕으로 `<a href>`의 목적지를 계산합니다.
+검사기는 문서 위치와 첫 번째 `<base href>`를 바탕으로 `<a href>`의 목적지를
+계산합니다. 기준 URL이 `data:`나 `javascript:`로 시작하면 무시합니다.
+사이트 호스트의 유니코드 표기와 퓨니코드 표기를 모두 인식합니다.
 설정한 사이트의 출처와 배포 경로 안에서만 검사합니다. 예를 들어
 `base_url = "https://example.org/docs"`라면 `/docs/start/`는 검사하고
 `/start/`는 건너뜁니다. 출처 설정이 없으면 상대 경로와 루트 기준 경로를
 검사합니다. 출력에 대상 파일이나 디렉터리의 `index.html`이 있어야 합니다.
 `--skip-anchors`를 지정하지 않으면 HTML 링크의 앵커도 확인합니다.
-네트워크 요청과 JavaScript 실행은 하지 않습니다.
+`#한글` 링크는 `id="%ED%95%9C%EA%B8%80"`과 `id="한글"` 중 하나만 있어도
+통과합니다. 네트워크 요청과 JavaScript 실행은 하지 않습니다.
 
 터미널에서는 깨진 링크를 목적지별로 묶고 영향을 받은 파일 수를 표시합니다.
 `--json`의 `dead_internal`과 `dead_anchors`에는 출력 디렉터리 기준 파일 경로와

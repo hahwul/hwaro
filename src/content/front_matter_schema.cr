@@ -60,15 +60,10 @@ module Hwaro
       # field's ordinary type check can report them.
       private def referenced_authors(top, own_taxonomies, cascade, authors_key : Bool) : {Models::SchemaValue?, Bool}
         direct = top["authors"]?
-        unless direct.nil?
-          return {direct, false} unless direct.is_a?(Array)
-          direct = Processor::Markdown.taxonomy_terms(direct, "authors")
-          return {direct, false} unless direct.empty?
-        end
+        return {direct, false} unless direct.nil? || (direct.is_a?(Array) && direct.empty?)
 
         nested = own_taxonomies.try(&.["authors"]?)
         if nested.is_a?(Array)
-          nested = Processor::Markdown.taxonomy_terms(nested, "authors")
           return {nested, true} if !nested.empty? || (authors_key && direct.nil?)
         end
         return {direct, false} if authors_key
@@ -112,7 +107,7 @@ module Hwaro
                 extra : Hash(String, Models::ExtraValue), cascade : Hash(String, Models::ExtraValue),
                 locate : Bool = true, taxonomies : Array(String) = [] of String, author_ids : Set(String)? = nil) : Result
         source = Utils::TextUtils.strip_bom(source)
-        top, own_extra, authors_key = own_front_matter(source)
+        top, own_extra, authors_key = own_front_matter(source, rule.fields.any?(&.references))
         cascade_extra = cascade["extra"]?.as?(Hash(String, Models::ExtraValue)) || {} of String => Models::ExtraValue
         line_for = ->(key : String, extra_first : Bool?) { locate ? line_of(source, key, extra_first) : nil }
 
@@ -214,7 +209,7 @@ module Hwaro
       # no or unparseable front matter: the parser reports that itself.
       # Also retain the presence of a top-level authors key. YAML/JSON
       # null is missing for schema purposes but still blocks the cascade.
-      private def own_front_matter(source : String) : {Hash(String, Models::SchemaValue), Hash(String, Models::SchemaValue), Bool}
+      private def own_front_matter(source : String, check_authors : Bool) : {Hash(String, Models::SchemaValue), Hash(String, Models::SchemaValue), Bool}
         top = {} of String => Models::SchemaValue
         own_extra = {} of String => Models::SchemaValue
         authors_key = false
@@ -240,7 +235,17 @@ module Hwaro
               end
               next
             end
-            top[key] = value_of(v)
+            # Normalize referenced lists from the native array, before
+            # extra_value turns unsupported values such as dates into IDs.
+            if check_authors && key == "authors" && (terms = v.as_a?)
+              top[key] = Processor::Markdown.taxonomy_terms(terms, "authors")
+            else
+              value = value_of(v)
+              if check_authors && key == "taxonomies" && value.is_a?(Hash) && (terms = v["authors"]?.try(&.as_a?))
+                value["authors"] = Processor::Markdown.taxonomy_terms(terms, "authors")
+              end
+              top[key] = value
+            end
             own_extra[key] = top[key] unless KNOWN_KEYS.includes?(key)
           end
         end

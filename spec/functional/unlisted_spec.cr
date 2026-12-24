@@ -109,6 +109,36 @@ describe "unlisted pages" do
     end
   end
 
+  it "uses cascades from unpublished sections for translation and term checks" do
+    config = <<-TOML
+      title = "Workshop"
+      base_url = "https://example.org"
+      default_language = "en"
+      [languages.en]
+      [languages.ko]
+      [[taxonomies]]
+      name = "tags"
+      TOML
+    pages = {
+      "notes/_index.md"      => %(+++\ntitle = "Notes"\ndraft = true\n[cascade]\nunlisted = true\n+++),
+      "notes/a.md"           => %(+++\ntitle = "Handout"\ntags = ["bonus"]\n+++),
+      "notes/b.md"           => %(+++\ntitle = "Listed"\nunlisted = false\n+++),
+      "tags/bonus/_index.md" => %(+++\ntitle = "Bonus"\n+++),
+    }
+    templates = {"page.html" => "{{ page.unlisted }}", "section.html" => "{{ section.title }}"}
+    build_site(config, pages, templates) do
+      File.read("public/notes/a/index.html").should eq("true")
+      File.read("public/tags/bonus/index.html").should eq("Bonus")
+      issues = Hwaro::Services::Doctor.new.run
+      missing = issues.select(&.id.==("translation-missing")).map(&.file)
+      missing.should_not contain(File.join("content", "notes", "a.md"))
+      missing.should_not contain(File.join("content", "notes", "_index.md"))
+      missing.should contain(File.join("content", "notes", "b.md"))
+      missing.should contain(File.join("content", "tags", "bonus", "_index.md"))
+      issues.map(&.id).should contain("taxonomy-term-file-unmatched")
+    end
+  end
+
   it "refreshes cached and live listings when a page changes visibility" do
     config = BASIC_CONFIG + "\n[search]\nenabled = true\n[feeds]\nenabled = true\n"
     visible = %(+++\ntitle = "Handout"\ndate = 2020-01-01\n+++\nDetails)

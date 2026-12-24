@@ -82,6 +82,27 @@ module Hwaro
         ContentLister.new(content_dir, generated, ignore, config: config).list_all
       end
 
+      # The build collects cascades before filtering by publication date
+      # and draft status. These sections supply defaults only. They cannot
+      # claim a term URL or become a translation target.
+      private def unpublished_cascades(listed : Array(ContentInfo), menus : MenuScope) : Array(Models::Section)
+        listed.compact_map do |info|
+          next if info.published? || !section_index_file?(info.path, menus)
+          path = info.generated_from ? info.path : Path[info.path].relative_to(@content_dir).to_s
+          data = begin
+            Processor::Markdown.parse(info.generated_source || File.read(info.path), info.path)
+          rescue Hwaro::HwaroError | File::Error
+            next
+          end
+          next if data[:cascade].empty?
+          section = Models::Section.new(path)
+          code = menus.filename_language(path)
+          section.language = code unless code == menus.default_language
+          section.cascade = data[:cascade]
+          section
+        end
+      end
+
       private def compute_term_metadata(config : Models::Config) : TermMetadata
         none = TermMetadata.new(Set(String).new, [] of StrayTermFile)
         return none if config.taxonomies.empty? || !Dir.exists?(@content_dir)
@@ -133,7 +154,7 @@ module Hwaro
             end
           end
           builder = Core::Build::Builder.new
-          cascade_map = builder.build_cascade_map(sections)
+          cascade_map = builder.build_cascade_map(sections + unpublished_cascades(listed, menus))
           (pages + drafts).each { |page| builder.apply_cascade_to(page, cascade_map) } unless cascade_map.empty?
         ensure
           Logger.level = previous
@@ -519,7 +540,8 @@ module Hwaro
         # build (`products/blue.ko.md` ↔ generated `products/blue.md`), so they
         # count as originals; they have no file to report as untranslated.
         generated = {} of String => String
-        entries = Doctor.listed_content(@content_dir, config, @content_ignore).select(&.published?).sort_by!(&.path).map do |info|
+        listed = Doctor.listed_content(@content_dir, config, @content_ignore)
+        entries = listed.select(&.published?).sort_by!(&.path).map do |info|
           relative = info.generated_from ? info.path : Path[info.path].relative_to(@content_dir).to_s
           file = info.generated_from ? File.join(@content_dir, info.path) : info.path
           info.generated_source.try { |source| generated[file] = source }
@@ -530,7 +552,7 @@ module Hwaro
           page.version = config.versions.for_path(relative) # scopes `translation_key`
           {page, file}
         end
-        apply_render_state(entries, generated, config, review, menus)
+        apply_render_state(entries, generated, config, review, menus, listed)
         # A file that describes a term page is headless in the build, which
         # is what link_translations! pairs on: a matched `_index.md` is then
         # nobody's original, and each language's term page exists anyway.
@@ -592,7 +614,7 @@ module Hwaro
       # Also the URL the build gives the page (ParseContent#calculate_page_url)
       # and whether it is generated (generated pages claim URLs after authored
       # ones), which decide the pages that lose their output path.
-      private def apply_render_state(entries : Array({Models::Page, String}), sources : Hash(String, String), config : Models::Config, review : TranslationReview?, menus : MenuScope) : Nil
+      private def apply_render_state(entries : Array({Models::Page, String}), sources : Hash(String, String), config : Models::Config, review : TranslationReview?, menus : MenuScope, listed : Array(ContentInfo)) : Nil
         previous = Logger.level
         Logger.level = Logger::Level::Error # the build reports front-matter warnings
         begin
@@ -621,7 +643,7 @@ module Hwaro
             page
           end
           builder = Core::Build::Builder.new
-          cascade_map = builder.build_cascade_map(sections)
+          cascade_map = builder.build_cascade_map(sections.concat(unpublished_cascades(listed, menus)))
           return if cascade_map.empty?
           parsed.each { |page, _| builder.apply_cascade_to(page, cascade_map) }
         ensure

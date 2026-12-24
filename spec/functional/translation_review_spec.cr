@@ -163,6 +163,23 @@ describe "hwaro doctor --i18n-keys" do
     end
   end
 
+  it "reports an invalid dictionary once and fails strict mode even with no required keys" do
+    review_site do |dir, _|
+      File.open(File.join(dir, "config.toml"), "a") { |io| io << "\n[languages.en]\n" }
+      Dir.mkdir(File.join(dir, "i18n"))
+      File.write(File.join(dir, "i18n/ko.toml"), "broken = [,,")
+      ["", %(home = "Home"\nstart = "Start"\n)].each do |source|
+        File.write(File.join(dir, "i18n/en.toml"), source)
+        report = translation_report(dir, %w[--i18n-keys --strict])
+        report["exit_code"].as_i.should eq(Hwaro::Errors::EXIT_GENERIC)
+        findings = report["issues"].as_a.select { |issue| issue["category"] == "i18n_keys" }
+        findings.map(&.["id"].as_s).should eq(["i18n-file-unavailable"])
+        findings.first["language"].as_s.should eq("ko")
+        findings.first["message"].as_s.should contain("Failed to parse")
+      end
+    end
+  end
+
   it "uses the selected default language and reports an unavailable baseline once" do
     review_site do |dir, _|
       File.write(File.join(dir, "config.preview.toml"), %(default_language = "ko"\n[languages.en]\n))

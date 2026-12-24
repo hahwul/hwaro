@@ -12,6 +12,7 @@ module Hwaro
             files = Set(String).new
             pages = html_paths(output, files)
             site = URI.parse(config.try(&.base_url) || "").normalize!
+            site.host = site.host.try { |host| ascii_host(host) }
             prefix = site.path.rstrip('/')
             dead_internal = [] of Result
             dead_anchors = [] of Result
@@ -27,7 +28,8 @@ module Hwaro
               ids[file] = document_ids(document, headings_only: false) unless skip_anchors
               base = site.resolve("#{prefix}/#{URI.encode_path(file)}")
               if base_tag = document.xpath_node("//base[@href]#{ACTIVE_MARKUP}")
-                base = base.resolve(base_tag["href"]?.to_s.strip)
+                candidate = resolve_html_url(base, base_tag["href"]?.to_s.strip)
+                base = candidate unless candidate.scheme.in?("data", "javascript")
               end
               document.xpath_nodes("//a[@href]#{ACTIVE_MARKUP}").each do |node|
                 href = node["href"]?.to_s.strip
@@ -56,8 +58,15 @@ module Hwaro
             # after indexing IDs so even a shared menu needs one parse per page.
             empty = Set(String).new
             anchors.each do |link, destination, fragment|
-              # libxml has already decoded entity references in the href.
-              next if Content::Processors::InternalLinkResolver.anchor_exists?(HTML.escape(fragment), ids.fetch(destination, empty))
+              # A browser tries the serialized fragment (including percent
+              # escapes) first, then its decoded spelling. libxml has already
+              # decoded entities, so escape once for the shared resolver.
+              serialized = String.build do |io|
+                URI.encode(fragment, io) do |byte|
+                  byte > 32 && byte < 127 && !byte.unsafe_chr.in?('"', '<', '>', '`')
+                end
+              end
+              next if Content::Processors::InternalLinkResolver.anchor_exists?(HTML.escape(serialized), ids.fetch(destination, empty))
               dead_anchors << Result.new(link, -1, "Anchor not found: ##{fragment}")
             end
             comparison = previous_output.try { |dir| compare_headings(dir, output) }
@@ -65,9 +74,26 @@ module Hwaro
             report_links(counts, dead_internal, dead_anchors, comparison, fail_on_removed, output.hint, json_output, group_destinations: true)
           end
 
+          # Browser parsing differs from RFC 3986 for HTTP(S) URLs. Normalize
+          # only the relevant components before letting URI resolve the path.
+          private def resolve_html_url(base : URI, href : String) : URI
+            if href.includes?('\t') || href.includes?('\r') || href.includes?('\n')
+              href = href.delete("\t\r\n")
+            end
+            href = href.sub(/\A[^?#]+/, &.tr("\\", "/")) if href.includes?('\\')
+            ref = URI.parse(href)
+            # An explicit matching scheme without an authority is relative.
+            ref.scheme = nil if ref.scheme == base.scheme && !ref.host && base.scheme.in?("http", "https")
+            if ref.path.includes?("%2")
+              ref.path = ref.path.gsub(%r{(?:\A|/)(?:\.|%2[eE]){1,2}(?=/|\z)}) { |dots| URI.decode(dots) }
+            end
+            base.resolve(ref).normalize!
+          end
+
           private def local_html_target(site : URI, base : URI, href : String) : URI?
-            target = base.resolve(href).normalize!
-            return unless target.scheme == site.scheme && target.host == site.host && target.port == site.port
+            target = resolve_html_url(base, href)
+            return unless target.scheme == site.scheme && target.port == site.port
+            return unless target.host.try { |host| ascii_host(host) } == site.host
             target
           rescue URI::Error | OverflowError
             nil

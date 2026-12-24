@@ -72,13 +72,17 @@ The command reads regular `.html` and `.htm` files in `[build] output_dir`
 (default `public/`) or the directory passed to `--output`. It honors `HWARO_ENV`.
 Missing output, a directory without HTML or a tree stamped by `hwaro serve` is an error.
 
-The checker resolves `<a href>` links against the document and any `<base href>`.
+The checker resolves `<a href>` links against the document and its first
+`<base href>`, ignoring `data:` and `javascript:` bases. It recognizes both
+Unicode and Punycode spellings of the site host.
 It only checks destinations within the configured origin and deployment path.
 For `base_url = "https://example.org/docs"`, it checks `/docs/start/` and skips
 `/start/`. Without a configured origin, it checks relative and root-relative
 links. The target must exist in the output as a file or a directory index
 (`index.html`). A fragment on an HTML link must resolve to an anchor unless
-you pass `--skip-anchors`. The check makes no network requests and runs no JavaScript.
+you pass `--skip-anchors`. A link to `#한글` can match either
+`id="%ED%95%9C%EA%B8%80"` or `id="한글"`. The check makes no network requests
+and runs no JavaScript.
 
 The terminal groups broken links by destination and shows the number of affected
 files. With `--json`, each finding in `dead_internal` or `dead_anchors` names
