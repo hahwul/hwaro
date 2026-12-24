@@ -318,6 +318,32 @@ describe "hwaro tool check-links" do
     end
   end
 
+  it "resolves browser URL spellings and encoded fragment IDs in built HTML" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "config.toml"), %(base_url = "https://bücher.example/docs"\n))
+      Dir.mkdir_p(File.join(dir, "public/guide"))
+      Dir.mkdir_p(File.join(dir, "public/start"))
+      File.write(File.join(dir, "public/start/index.html"), "<p>Start</p>")
+      File.write(File.join(dir, "public/guide/index.html"), <<-'HTML')
+        <h1 id="%ED%95%9C%EA%B8%80">한글</h1><p id="a%20b">Space</p>
+        <p id="intro">Intro</p><p id="a\b">Literal backslash</p>
+        <a href="#한글">Korean</a><a href="#a b">Space</a>
+        <a href="#in&#10;tro">Line break</a><a href="#a\b">Backslash</a>
+        <a href="../st&#9;art/">Tab</a><a href="..\start\">Windows path</a>
+        <a href="%2e%2E/start/">Encoded relative path</a>
+        <a href="https:child/">Missing relative page</a>
+        <a href="https://xn--bcher-kva.example/docs/missing/">Missing page</a>
+        <a href="#gone">Missing anchor</a>
+        HTML
+      File.write(File.join(dir, "public/index.html"), %(<base href="data:text/plain,ignored"><a href="absent/">Lost</a>))
+      status, output, _ = run_hwaro(%w[tool check-links --html --json], chdir: dir)
+      status.exit_code.should eq(Hwaro::Errors::EXIT_GENERIC)
+      report = JSON.parse(output)
+      report["dead_internal"].as_a.map(&.["link"]["url"].as_s).should eq(%w[/docs/guide/child/ /docs/missing/ /docs/absent/])
+      report["dead_anchors"].as_a.map(&.["link"]["url"].as_s).should eq(["/docs/guide/index.html#gone"])
+    end
+  end
+
   it "matches encoded deployment segments without decoding the file name twice" do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "config.toml"), %(base_url = "https://example.org/문서/v1"\n))
