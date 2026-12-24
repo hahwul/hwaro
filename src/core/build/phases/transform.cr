@@ -21,11 +21,14 @@ module Hwaro::Core::Build::Phases::Transform
 
     aggregate_site_authors(site)
 
-    # Compute series groupings
-    compute_series(site) if site.config.series.enabled
-
-    # Compute related posts based on taxonomy similarity
-    compute_related_posts(site) if site.config.related.enabled
+    # Both computations see the same writers after the Transform hooks.
+    series = site.config.series.enabled && site.pages.any?(&.series)
+    related = site.config.related.enabled && site.config.related.limit > 0
+    if series || related
+      losers = site_output_losers(site)
+      compute_series(site, losers) if series
+      compute_related_posts(site, losers) if related
+    end
 
     # `page.backlinks` were filled in ParseContent, before the summaries.
 
@@ -864,10 +867,9 @@ module Hwaro::Core::Build::Phases::Transform
 
   # Group pages by series and assign series_index, series_pages.
   # Pages within a series are sorted by series_weight, then date, then title.
-  private def compute_series(site : Models::Site)
+  private def compute_series(site : Models::Site, losers = site_output_losers(site))
     default_lang = site.config.default_language
     groups = {} of {String, String, String} => Array(Models::Page)
-    losers = site_output_losers(site)
 
     site.pages.each do |page|
       next unless series_member?(page, losers)
@@ -1064,11 +1066,10 @@ module Hwaro::Core::Build::Phases::Transform
 
   # Compute related posts for each page based on shared taxonomy terms.
   # Pages with more shared terms are ranked higher.
-  private def compute_related_posts(site : Models::Site)
+  private def compute_related_posts(site : Models::Site, losers = site_output_losers(site))
     config = site.config.related
     limit = config.limit
     return if limit <= 0
-    losers = site_output_losers(site)
     pages = site.pages.select { |p| related_candidate?(p) && !losers.includes?(p.path) }
 
     index = build_related_index(pages, config.taxonomies)
