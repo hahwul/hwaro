@@ -75,10 +75,14 @@ module Hwaro
         end
 
         begin
-          # The one-IO form, like the stdlib: `process(io, io)` staples the
-          # socket to itself, which hides it (and the client address) from the
-          # handlers.
-          @processor.process(io)
+          # Like the stdlib of each version. Since 1.22, `process(io, io)`
+          # staples the socket to itself, which hides it (and the client
+          # address) from the handlers.
+          {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+            @processor.process(io)
+          {% else %}
+            @processor.process(io, io)
+          {% end %}
         rescue ex : ArgumentError
           # Only the request parser can raise out here — an exception from a
           # handler is already turned into a 500 inside the processor — so this
