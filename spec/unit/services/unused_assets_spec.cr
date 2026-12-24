@@ -55,7 +55,7 @@ describe Hwaro::Services::UnusedAssets do
           File.write(File.join(dir, path), text)
         end
         service = Hwaro::Services::UnusedAssets.new(content_dir: File.join(dir, "content"), static_dir: File.join(dir, "static"), templates_dir: File.join(dir, "templates"))
-        service.run.unused_files.should eq([File.join(dir, "static/no.png")])
+        service.run.unused_files.should eq([File.join(dir, "static", "no.png")])
         service.incomplete?.should be_false
       end
     end
@@ -69,7 +69,7 @@ describe Hwaro::Services::UnusedAssets do
         File.symlink("../shared", File.join(dir, "templates/partials"))
         File.symlink("..", File.join(dir, "shared/deep/loop"))
         service = Hwaro::Services::UnusedAssets.new(content_dir: File.join(dir, "content"), static_dir: File.join(dir, "static"), templates_dir: File.join(dir, "templates"))
-        service.run.unused_files.should eq([File.join(dir, "static/no.png")])
+        service.run.unused_files.should eq([File.join(dir, "static", "no.png")])
         service.incomplete?.should be_false
       end
     end

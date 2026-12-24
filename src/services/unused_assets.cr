@@ -394,7 +394,8 @@ module Hwaro
       # `Dir.glob` passes over a directory it may not list.
       private def check_directory(path : String) : Nil
         return unless File.info?(path, follow_symlinks: false).try(&.directory?)
-        return if File::Info.readable?(path) && File::Info.executable?(path)
+        # A directory is never "executable" on Windows.
+        return if File::Info.readable?(path) && ({{ flag?(:windows) }} || File::Info.executable?(path))
         unread(path, "directory is not readable")
       rescue ex : File::Error
         unread(path, ex.message)
