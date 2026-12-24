@@ -1209,3 +1209,27 @@ describe "Builder#run_incremental edit batches" do
     end
   end
 end
+
+describe "Builder#run_incremental link routes" do
+  it "rechecks the deployment prefix after a slug moves under the base path" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", %(title = "T"\nbase_url = "https://example.org/posts"))
+        FileUtils.mkdir_p("content/posts")
+        FileUtils.mkdir_p("templates")
+        File.write("templates/page.html", "{{ content | safe }}")
+        source = "content/posts/a.md"
+        File.write(source, "[self](/posts/a/)")
+        builder = Hwaro::Core::Build::Builder.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false)
+        options.serve_mode = true
+        options.preserve_output = true
+        builder.run(options)
+        File.read("public/posts/a/index.html").should contain("/posts/posts/a/")
+        File.write(source, "+++\nslug = \"new\"\n+++\n[self](/posts/new/)")
+        builder.run_incremental([source], options)
+        File.read("public/posts/new/index.html").should contain("/posts/posts/new/")
+      end
+    end
+  end
+end

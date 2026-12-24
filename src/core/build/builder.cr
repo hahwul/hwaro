@@ -343,8 +343,8 @@ module Hwaro
         # @page_template_hash_mutex.
         @filter_relations_hashes : Hash(String, String) = {} of String => String
         # `get_page` lookup index of one render pass, keyed by that pass's
-        # `link_targets` map (fresh per pass; holding it keeps its address
-        # from being reused). Guarded by @page_template_hash_mutex.
+        # `link_targets` map. begin_serve_pass expires both URL indices
+        # before that map can be reused. Guarded by @page_template_hash_mutex.
         @get_page_index : {Hash(String, Models::Page), {Hash(String, Models::Page), Hash(String, Models::Page)}}? = nil
         # pass_link_routes of one pass, keyed the same way. Guarded by
         # @page_template_hash_mutex.
