@@ -653,8 +653,10 @@ module Hwaro
         # Every page's URL before a re-parse, so linkers_of_moved_pages can
         # tell which pages the edit moved (re-slugged, drafted, removed).
         private def snapshot_page_urls(site : Models::Site) : Hash(String, {String, Models::Page})
-          urls = {} of String => {String, Models::Page}
-          (site.pages + site.sections).each { |page| urls[page.path] = {page.url, page} }
+          urls = Hash(String, {String, Models::Page}).new(initial_capacity: site.pages.size + site.sections.size)
+          {site.pages, site.sections}.each do |pages|
+            pages.each { |page| urls[page.path] = {page.url, page} }
+          end
           urls
         end
 
@@ -668,17 +670,15 @@ module Hwaro
           all = (site.pages + site.sections).as(Array(Models::Page))
           moved = [] of Models::Page
           urls = Set(String).new
-          now = {} of String => String
+          # Last use of this pass's snapshot. Entries left over are removals.
           all.each do |page|
-            now[page.path] = page.url
-            old = before[page.path]?
+            old = before.delete(page.path)
             next if old && old[0] == page.url
             moved << page
             urls << page.url
             urls << old[0] if old
           end
-          before.each do |path, (url, page)|
-            next if now.has_key?(path)
+          before.each_value do |url, page|
             moved << page
             urls << url
           end
