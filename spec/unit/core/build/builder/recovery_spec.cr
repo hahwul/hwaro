@@ -85,4 +85,13 @@ describe "Serve recovery" do
       File.exists?(ServeCache::SERVE_CACHE_FILE).should be_false
     end
   end
+
+  it "recovers if a watched source vanishes between the scan and reparse" do
+    with_recovery_site do |builder, options|
+      File.delete("content/a.md")
+      builder.run_incremental(["content/a.md"], options).should be_true
+      File.exists?("public/a/index.html").should be_false
+      builder.site.not_nil!.pages.map(&.path).should eq(["b.md"])
+    end
+  end
 end

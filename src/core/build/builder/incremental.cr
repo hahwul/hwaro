@@ -1014,6 +1014,9 @@ module Hwaro
 
             # Re-read, re-parse front-matter and recalculate URL
             parse_single_page(page)
+            # A file may vanish after the watcher reports a modification.
+            # Re-discover membership instead of publishing the old page.
+            return if page.parse_failed
             page.generate_permalink(config.base_url)
             # A page that lost its last include or shortcode skips the
             # corresponding scan, so a cache miss won't replace its old body.
