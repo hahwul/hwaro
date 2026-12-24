@@ -44,7 +44,8 @@ module Hwaro::Core::Build::Phases::Finalize
     end
     # AfterFinalize also writes output (for example, the service worker).
     # Publish the cache only after those hooks succeed.
-    @cache.try(&.save) if ctx.options.cache && result == Lifecycle::HookResult::Continue
+    # Fast start still has pages to write. The deferred pass saves the cache.
+    @cache.try(&.save) if ctx.options.cache && result == Lifecycle::HookResult::Continue && !has_deferred_pages?
     profiler.end_phase
     result
   end

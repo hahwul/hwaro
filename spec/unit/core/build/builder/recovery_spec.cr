@@ -34,4 +34,15 @@ describe "Serve recovery" do
       File.exists?(ServeCache::SERVE_CACHE_FILE).should be_false
     end
   end
+
+  it "withholds the fast-start snapshot until deferred work finishes" do
+    with_recovery_site(fast: true) do |builder, options|
+      builder.has_deferred_pages?.should be_true
+      File.exists?(ServeCache::SERVE_CACHE_FILE).should be_false
+      builder.render_deferred(options).should be > 0
+      builder.has_deferred_pages?.should be_false
+      File.read("public/b/index.html").should contain("Second")
+      File.file?(ServeCache::SERVE_CACHE_FILE).should be_true
+    end
+  end
 end
