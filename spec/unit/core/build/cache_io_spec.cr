@@ -85,6 +85,22 @@ describe "build cache IO" do
     end
   end
 
+  it "preserves escaped paths and output sizes on both sides of the buffer limit" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "cache.json")
+      metadata = {template_hash: "a", config_hash: "b", generator_version: Hwaro::VERSION}
+      source = "article-\"🌍\".md"
+      entries = [{path: source, output_sizes: [42, 0, 13], output_paths: ["글.json"], derived_paths: ["older.html"]}]
+      {0, CACHE_PAYLOAD_SIZE}.each do |padding|
+        File.write(path, {metadata: metadata, entries: entries, padding: " " * padding}.to_json)
+        entry = DiskCache.new(cache_path: path).test_cached_entry(source)
+        entry.output_sizes.should eq([42_i64, 0_i64, 13_i64])
+        entry.output_paths.should eq([File.expand_path("글.json")])
+        entry.derived_paths.should eq([File.expand_path("older.html")])
+      end
+    end
+  end
+
   it "discards partial entries when the last record is truncated" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "cache.json")
