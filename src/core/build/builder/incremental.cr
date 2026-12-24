@@ -1763,10 +1763,6 @@ module Hwaro
           all_pages = (site.pages + site.sections + taxonomy_sections).as(Array(Models::Page))
           regenerate_seo_surfaces(all_pages, site, output_dir, verbose, options.parallel, options: options)
 
-          # Persist cache updates from the deferred pass. The initial build
-          # already saved once; without this second save, killing the server
-          # before any watch rebuild loses the deferred pages' cache entries
-          # and the next `--cache` cold start has to re-render them.
           sweep_stale_derived_outputs(output_dir)
           # Only now does the output match the keys the cold pass computed;
           # left unrecorded, a later `--cache` start compared against an
@@ -1776,9 +1772,9 @@ module Hwaro
             cache.record_set_fingerprints(page_set_fp, section_set_fp)
             record_render_reads(cache, render_globals, render_input_values, rendered_every_page)
           end
-          @deferred_cache_keys = nil
-          cache.save if options.cache
           write_html_stats(complete: false)
+          cache.save if options.cache
+          @deferred_cache_keys = nil
 
           # Clear the stash so a second call is a no-op and subsequent
           # watch-triggered full rebuilds start clean.
