@@ -169,7 +169,6 @@ module Hwaro
           unless output_sizes.empty? || output_sizes.size == 1 + output_paths.size + derived_paths.size
             pull.raise("Inconsistent cache output sizes")
           end
-          pull.raise("Missing cache source path") if path.empty?
           # A JSON string can contain NUL, but File and Path reject it.
           # Reject the snapshot before any record reaches the filesystem.
           if path.includes?('\0') || output_path.includes?('\0') ||
@@ -1296,6 +1295,7 @@ module Hwaro
             # Legacy arrays stored absolute paths and carry no metadata.
             pull.read_array do
               entry = CacheEntry.new(pull)
+              pull.raise("Missing cache source path") if entry.path.empty?
               entries[entry.path] = entry
             end
             return {nil, entries}
@@ -1308,6 +1308,7 @@ module Hwaro
             previous = nil
             array.read_array do
               entry = CacheEntry.new(array)
+              array.raise("Missing cache source path") if entry.path.empty?
               if last = previous
                 entry.config_hash = last.config_hash if entry.config_hash == last.config_hash
                 entry.template_hash = last.template_hash if entry.template_hash == last.template_hash
