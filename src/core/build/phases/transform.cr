@@ -559,27 +559,17 @@ module Hwaro::Core::Build::Phases::Transform
     # serve-mode incremental rebuilds flip prev/next links.
     flat_lists = build_reading_orders(site.sections, site.pages, site.config.default_language)
 
-    # Snapshot the old prev/next before re-linking so we can report exactly which
-    # pages had a neighbor change (compared by file path — unique per page).
-    old = {} of String => {String?, String?}
-    flat_lists.each do |flat_list|
-      flat_list.each { |p| old[p.path] = {p.lower.try(&.path), p.higher.try(&.path)} }
-    end
-
-    flat_lists.each do |flat_list|
-      flat_list.each_with_index do |page, idx|
-        page.lower = idx > 0 ? flat_list[idx - 1] : nil
-        page.higher = idx < flat_list.size - 1 ? flat_list[idx + 1] : nil
-      end
-    end
-
+    # Updating one page's pointers leaves its neighbours' pointers intact.
     changed = Set(Models::Page).new
     flat_lists.each do |flat_list|
-      flat_list.each do |page|
-        prev = old[page.path]
-        if page.lower.try(&.path) != prev[0] || page.higher.try(&.path) != prev[1]
+      flat_list.each_with_index do |page, idx|
+        lower = idx > 0 ? flat_list[idx - 1] : nil
+        higher = flat_list[idx + 1]?
+        if page.lower.try(&.path) != lower.try(&.path) || page.higher.try(&.path) != higher.try(&.path)
           changed << page
         end
+        page.lower = lower
+        page.higher = higher
       end
     end
     changed
