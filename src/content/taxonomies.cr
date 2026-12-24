@@ -153,7 +153,7 @@ module Hwaro
             # No early exit on an empty map: like the root, a configured
             # taxonomy writes its (empty) index so `/<lang>/tags/` links
             # never 404 on a site with no terms yet.
-            lang_taxonomies = build_language_taxonomies(pages, config, lang_cfg.taxonomies, honor_suppressed)
+            lang_taxonomies = build_language_taxonomies(pages, config, lang_code, lang_cfg.taxonomies, honor_suppressed)
 
             lang_taxonomy_configs = config.taxonomies.select { |t| lang_cfg.taxonomies.includes?(t.name) }
             add_term_spaces(spaces, lang_taxonomy_configs, config, honor_suppressed, language: lang_code, lang_prefix: "/#{lang_code}", lang_taxonomies: lang_taxonomies)
@@ -202,7 +202,7 @@ module Hwaro
           # Only list terms whose term pages are actually written for this
           # language, so the index never links to a term page that the
           # language-filtered loop below skips (dead /tags/<term>/ links).
-          index_terms = if language
+          index_terms = if language && !lang_taxonomies
                           terms_map.select { |_term, pgs| pgs.any? { |p| (p.language || config.default_language) == language } }.keys
                         else
                           terms_map.keys
@@ -273,7 +273,7 @@ module Hwaro
         language = space.language
         space.terms_map.each do |term, pages|
           # Filter pages to the requested language when doing per-lang generation
-          filtered_pages = if language
+          filtered_pages = if language && space.lang_prefix.empty?
                              pages.select { |p| (p.language || default_language) == language }
                            else
                              pages
@@ -408,7 +408,7 @@ module Hwaro
 
       # Build per-language taxonomy maps from the already-aggregated site.taxonomies,
       # but only using pages that belong to the given language.
-      private def self.build_language_taxonomies(pages : Array(Models::Page), config : Models::Config, enabled_taxonomy_names : Array(String), honor_suppressed : Bool = true) : Hash(String, Hash(String, Array(Models::Page)))
+      private def self.build_language_taxonomies(pages : Array(Models::Page), config : Models::Config, language : String, enabled_taxonomy_names : Array(String), honor_suppressed : Bool = true) : Hash(String, Hash(String, Array(Models::Page)))
         result = {} of String => Hash(String, Array(Models::Page))
 
         pages.each do |page|
@@ -434,10 +434,14 @@ module Hwaro
                 tax_map[term]
               end
 
-              term_list << page
+              # Keep the first encounter order across languages for URL
+              # planning, but only accumulate and sort this locale's pages.
+              term_list << page if (page.language || config.default_language) == language
             end
           end
         end
+
+        result.each_value { |terms| terms.reject! { |_, list| list.empty? } }
 
         # Sort each term's pages per its taxonomy's configured order
         # (consistent with global behavior)
