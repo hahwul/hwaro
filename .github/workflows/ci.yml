@@ -26,7 +26,7 @@ on:
       # change too.
       - flake.nix
       - flake.lock
-      - packaging/nix/shards.nix
+      - "packaging/nix/*.nix"
       # package-macos.sh only ever ran during a release before, so a break in
       # it was discovered by users rather than by CI. These are the two files
       # that decide what the macOS tarball contains -- the script itself and
@@ -100,7 +100,7 @@ jobs:
             # losing coverage must never be the quiet outcome of an API hiccup.
             if files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename'); then
               native='src/ext/.+\.(c|h)'
-              grep -qE "^($native|flake\.nix|flake\.lock|packaging/nix/shards\.nix|shard\.lock|shard\.yml|\.github/workflows/ci\.yml)$" <<<"$files" && nix="$nix_all"
+              grep -qE "^($native|flake\.nix|flake\.lock|packaging/nix/[^/]+\.nix|shard\.lock|shard\.yml|\.github/workflows/ci\.yml)$" <<<"$files" && nix="$nix_all"
               grep -qE "^($native|packaging/docker/[^/]+|action\.yml|shard\.lock|shard\.yml|\.github/workflows/ci\.yml)$" <<<"$files" && docker="$docker_all"
             else
               echo "::warning::could not list the PR's files; building the full matrices"

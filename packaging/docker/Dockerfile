@@ -18,13 +18,19 @@ COPY --from=crystal /usr/lib/crystal /usr/lib/crystal
 COPY --from=crystal /usr/share/crystal /usr/share/crystal
 
 COPY shard.yml shard.lock ./
-RUN shards install --production
+# Keep downloaded repositories out of the dependency layer. The installed
+# shards in lib/ must still be usable on a fresh builder with only layer cache.
+RUN --mount=type=cache,id=hwaro-shards,target=/root/.cache/shards,sharing=locked \
+    SHARDS_CACHE_PATH=/root/.cache/shards shards install --production
 
-COPY . .
+# An entrypoint-only change should never recompile the release binary.
+COPY src/ src/
+ARG TARGETARCH
 # Parallelism comes from Crystal's execution contexts (see src/main.cr) so `hwaro build`
 # can use multiple cores on big sites. Default workers = 4; override with
 # CRYSTAL_WORKERS at run time.
-RUN shards build --release --no-debug --production && \
+RUN --mount=type=cache,id=hwaro-crystal-${TARGETARCH},target=/root/.cache/crystal,sharing=locked \
+    shards build --release --no-debug --production && \
     strip /hwaro/bin/hwaro
 
 ##= RUNNER =##
