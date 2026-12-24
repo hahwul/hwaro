@@ -30,8 +30,18 @@ module Hwaro
         # page was pure waste. Resolving it here (rather than memoizing it
         # process-wide) keeps the guard correct for callers that run under a
         # different working directory later in the same process.
+        checked_path(output_path, canonical?(output_dir, cwd), cwd)
+      end
+
+      # A pass has a fixed base directory. Capture only immutable strings
+      # so workers can share this check without a lock.
+      def resolver(output_dir : String, cwd : String) : Proc(String, String?)
+        root = canonical?(output_dir, cwd)
+        ->(path : String) { checked_path(path, root, cwd) }
+      end
+
+      private def checked_path(output_path : String, canonical_dir : String?, cwd : String) : String?
         canonical_output = canonical?(output_path, cwd)
-        canonical_dir = canonical?(output_dir, cwd)
         if canonical_output && canonical_dir && PathUtils.within?(canonical_output, canonical_dir)
           canonical_output
         else

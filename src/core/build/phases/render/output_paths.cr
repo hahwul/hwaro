@@ -51,7 +51,11 @@ module Hwaro::Core::Build::Phases::Render
     url_path = url_output_path(page.url)
     return unless url_path
     output_path = File.join(output_dir, url_path, filename)
-    Utils::OutputGuard.safe_output_path(output_path, output_dir, output_cwd)
+    cwd = output_cwd
+    if (resolver = @output_resolver) && resolver[0] == output_dir && resolver[1] == cwd
+      return resolver[2].call(output_path)
+    end
+    Utils::OutputGuard.safe_output_path(output_path, output_dir, cwd)
   end
 
   # Source + output path pair the cache keys a page by. The output path is
