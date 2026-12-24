@@ -281,6 +281,9 @@ describe Hwaro::Services::LiveReloadHandler do
       end,
     }.each do |label, attack|
       it "drops a client that sends #{label}" do
+        {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+          pending!("the stdlib before 1.22 takes a fragmented ping") if label == "a fragmented ping"
+        {% end %}
         handler = Hwaro::Services::LiveReloadHandler.new
         server = Hwaro::Services::DevHTTPServer.new([handler.as(HTTP::Handler)])
         port = server.bind_unused_port("127.0.0.1").port
