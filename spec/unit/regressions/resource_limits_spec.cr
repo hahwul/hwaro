@@ -181,6 +181,15 @@ describe "resource limits on untrusted input" do
       compile("a { b: 1#{" + 1" * 1_900}; }").should contain("b: 1901;")
     end
 
+    # On Windows the exception ran out of stack on its way up.
+    it "survives an error at the bottom of a deep expression, and what follows it" do
+      failing = "a { b: (1px + 1s)#{" + 1" * 1_900}; }"
+      deep = "a { b: 1#{" + 1" * 1_900}; }"
+      compile("#{failing}\n#{failing}\n#{deep}").should contain("b: 1901;")
+      nested = "@function f($n) { @if $n > 0 { @return f($n - 1)#{" + 1" * 20}; } @return #{"(" * 600}1#{")" * 600}; }"
+      expect_raises(Hwaro::Assets::Sass::SyntaxError, "nesting exceeds 512 levels") { compile("#{nested} $x: 0; @if f(90) > 0 { a { b: c; } }") }
+    end
+
     it "refuses selectors and values that multiply before building them" do
       error = "too large, over 16 MB"
       list = (0...3_000).join(",") { |i| ".class-name-#{i}" }

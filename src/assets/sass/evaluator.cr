@@ -253,9 +253,12 @@ module Hwaro
             eval_node(node)
             break if @return_value
           end
-        ensure
           expr_leave
           @statement = enclosing
+        rescue ex # not `ensure`, see `Expr::Evaluator#eval`
+          expr_leave
+          @statement = enclosing
+          raise ex
         end
 
         private def eval_node(node : Ast::Node) : Nil

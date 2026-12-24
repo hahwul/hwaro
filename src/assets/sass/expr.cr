@@ -960,9 +960,10 @@ module Hwaro
           # the result of any `not` applied to a comparison.
           private def parse_unary : Node
             # Sole recursion choke point — see MAX_DEPTH.
+            # Not given back when parsing fails: that ends the parser.
             @depth += 1
-            begin
-              raise DepthExceeded.new("expression nesting exceeds #{MAX_DEPTH} levels") if @depth > MAX_DEPTH
+            raise DepthExceeded.new("expression nesting exceeds #{MAX_DEPTH} levels") if @depth > MAX_DEPTH
+            node =
               if (tok = peek) && tok.kind.ident? && tok.text == "not"
                 @pos += 1
                 Unary.new(:not, parse_unary)
@@ -973,9 +974,8 @@ module Hwaro
               else
                 parse_concat
               end
-            ensure
-              @depth -= 1
-            end
+            @depth -= 1
+            node
           end
 
           # Adjacent primaries with no whitespace merge into a concat
@@ -1867,14 +1867,19 @@ module Hwaro
                          @coercing : Bool = false, @fold_calc : Bool = true)
           end
 
+          # `rescue` and not `ensure`, here and wherever evaluation calls itself:
+          # on Windows an exception takes more stack at every `ensure` it passes
+          # and gives it back at a `rescue`, so an error below a thousand
+          # operators ended the process with a stack overflow.
           def eval(node : Node) : Value
-            @host.expr_step(1)
             @host.expr_enter
-            begin
-              eval_kind(node)
-            ensure
-              @host.expr_leave
-            end
+            @host.expr_step(1)
+            value = eval_kind(node)
+            @host.expr_leave
+            value
+          rescue ex
+            @host.expr_leave
+            raise ex
           end
 
           private def eval_kind(node : Node) : Value
@@ -2298,11 +2303,12 @@ module Hwaro
           # calculation, evaluate any subtree with compatible units.
           private def calc_text(node : Node, simplify : Bool = true) : String
             @host.expr_enter
-            begin
-              calc_text_of(node, simplify)
-            ensure
-              @host.expr_leave
-            end
+            text = calc_text_of(node, simplify)
+            @host.expr_leave
+            text
+          rescue ex
+            @host.expr_leave
+            raise ex
           end
 
           private def calc_text_of(node : Node, simplify : Bool) : String
