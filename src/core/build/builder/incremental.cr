@@ -826,7 +826,7 @@ module Hwaro
             needs_taxonomy: needs_taxonomy,
             # Sections too, as the `--cache` page-set fingerprint does: a
             # section's page list carries its child sections as entries.
-            page: fields ? compute_page_set_fingerprint((scoped && touched) || (site.pages + site.sections), fields) : "",
+            page: fields ? compute_page_set_fingerprint(scoped && touched ? touched : site.pages + site.sections, fields) : "",
             section: needs_section ? compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?) : "",
             menu: needs_menu ? compute_menu_set_fingerprint(site) : "",
             taxonomy: needs_taxonomy ? compute_taxonomy_slug_fingerprint(site) : "",
@@ -865,7 +865,7 @@ module Hwaro
           # An excluded page drops out of surviving_edits and changes the
           # projection even if all remaining entries are identical.
           page_changed = before.needs_page &&
-                         compute_page_set_fingerprint((before.scoped && surviving_edits) || all_pages, listing_page_fields(templates)) != before.page
+                         compute_page_set_fingerprint(before.scoped && surviving_edits ? surviving_edits : all_pages, listing_page_fields(templates)) != before.page
           section_changed = before.needs_section &&
                             compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?) != before.section
           menu_changed = before.needs_menu &&
