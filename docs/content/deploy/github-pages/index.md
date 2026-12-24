@@ -42,6 +42,7 @@ compare and replace the old workflow, then switch the Pages source to
 | `pages_branch` | Branch to push the built site to | `gh-pages` |
 | `output_dir` | Output directory the action builds into and deploys | `public` |
 | `build_flags` | Extra flags passed to `hwaro build` | — |
+| `mount_cjk_font` | Mount the Linux runner’s Noto Sans CJK Regular font read-only for [PNG previews](/deploy/docker/#cjk-fonts-for-og-images). Install `fonts-noto-cjk` on the runner first. | `false` |
 | `repository` | Repository to deploy to | current repository |
 | `github_hostname` | GitHub hostname (for GitHub Enterprise) | `github.com` |
 | `token` | GitHub token for deployment | workflow token when deploying; none for `build_only` runs |

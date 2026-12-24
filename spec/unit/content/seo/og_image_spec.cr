@@ -1232,6 +1232,42 @@ describe Hwaro::Content::Seo::OgImage do
   end
 
   describe "manifest" do
+    it "refreshes only CJK cards when a fallback font is mounted, replaced or removed" do
+      Dir.mktmpdir do |dir|
+        config = Hwaro::Models::Config.new
+        config.title = "Site"
+        config.og.auto_image.enabled = true
+        config.og.auto_image.format = "png"
+        pages = ["Hello", "한글"].map_with_index do |title, i|
+          page = Hwaro::Models::Page.new("post#{i}.md")
+          page.title = title
+          page.url = "/post#{i}/"
+          page.render = true
+          page
+        end
+        generate = -> { Hwaro::Content::Seo::OgImage.generate(pages, config, dir) }
+
+        # Simulate a bind mount even on hosts with no installed CJK fonts.
+        # The two bundled faces stand in for distinct mounted font files.
+        path = File.join(dir, "cjk")
+        paths = Hwaro::Content::Seo::OgPngRenderer::CJK_FONT_SEARCH_PATHS
+        original = paths.dup
+        begin
+          paths.replace([path])
+          generate.call.should eq({generated: 2, skipped: 0})
+          File.write(path, Hwaro::Content::Seo::OgPngRenderer::BUNDLED_FONT_DISPLAY)
+          generate.call.should eq({generated: 1, skipped: 1})
+          generate.call.should eq({generated: 0, skipped: 2})
+          File.write(path, Hwaro::Content::Seo::OgPngRenderer::BUNDLED_FONT_BOLD)
+          generate.call.should eq({generated: 1, skipped: 1})
+          File.delete(path)
+          generate.call.should eq({generated: 1, skipped: 1})
+        ensure
+          paths.replace(original)
+        end
+      end
+    end
+
     it "creates manifest file after generation" do
       Dir.mktmpdir do |dir|
         config = Hwaro::Models::Config.new

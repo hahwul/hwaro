@@ -66,6 +66,31 @@ docker run --rm -v $(pwd):/site -w /site ghcr.io/hahwul/hwaro build
 docker run --rm -it -v $(pwd):/site -w /site --entrypoint /bin/sh ghcr.io/hahwul/hwaro
 ```
 
+## OG 이미지에 한글 폰트 사용하기
+
+기본 이미지는 용량을 줄이기 위해 CJK 폰트를 포함하지 않습니다. [Open Graph 미리보기](/ko/features/og-images/)에 한국어, 일본어, 중국어를 표시하려면 호스트의 **폰트 파일 하나**를 `/usr/local/share/fonts/hwaro/cjk`에 읽기 전용으로 마운트하세요. Hwaro가 파일을 직접 읽으므로 컨테이너 안에 폰트를 설치할 필요가 없습니다.
+
+`config.toml`에서 PNG 생성을 켜고 `font_path`는 설정하지 않습니다.
+
+```toml
+[og.auto_image]
+enabled = true
+format = "png"
+```
+
+사이트 루트에서 `CJK_FONT`에 호스트의 폰트 파일 절대 경로를 지정합니다. 아래 예시는 Debian과 Ubuntu의 `fonts-noto-cjk` 패키지에 포함된 Noto Sans CJK를 사용합니다.
+
+```bash
+CJK_FONT=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+docker run --rm -v "$PWD:/site" -w /site \
+  --mount "type=bind,src=$CJK_FONT,dst=/usr/local/share/fonts/hwaro/cjk,readonly" \
+  ghcr.io/hahwul/hwaro:main build --cache
+```
+
+빌드할 때마다 마운트를 유지하세요. 폰트를 추가·교체·제거하면 `--cache`를 사용해도 영향을 받는 PNG가 다시 생성됩니다. `public/og-images/`에서 제목과 설명이 제대로 표시되는지 확인하세요. `font_path`를 지정하면 해당 폰트가 우선하므로 한글을 지원하는 파일을 선택해야 합니다.
+
+[GitHub Pages 액션](/ko/deploy/github-pages/#액션-입력값)을 쓸 때는 Linux 러너에 `fonts-noto-cjk`를 설치하고 `hahwul/hwaro@main` 단계의 `with`에 `mount_cjk_font: true`를 추가하세요.
+
 ## 함께 보기
 
 - [배포 설정](/ko/deploy/config/) — 타깃 설정과 매처

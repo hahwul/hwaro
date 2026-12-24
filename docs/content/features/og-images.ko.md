@@ -438,6 +438,8 @@ PNG가 기본값입니다. stb_truetype과 stb_image_write로 자체 렌더링�
 
 시스템에 CJK 폰트가 있으면 CJK 제목과 설명에 별도 설정이 필요 없습니다. Hwaro가 처음 찾은 폰트(macOS는 Arial Unicode, Apple SD Gothic Neo, PingFang, Hiragino Sans GB, Linux는 Noto Sans CJK)를 폰트 체인에 추가합니다. 최소 구성의 Linux 컨테이너나 CI 러너처럼 CJK 폰트가 없는 환경에서는 CJK 문자가 이미지에서 빠지므로, Noto Sans CJK를 설치하거나 `font_path`에 CJK를 지원하는 폰트를 지정하세요. `font_path`를 설정하면 이 시스템 폰트 탐색을 대신하므로, 지정한 폰트가 CJK 글리프를 직접 포함해야 합니다.
 
+Docker에서는 [CJK 폰트를 읽기 전용으로 마운트](/ko/deploy/docker/#og-이미지에-한글-폰트-사용하기)하면 영문에는 기존 번들 폰트를 그대로 사용할 수 있습니다.
+
 의존성 없는 SVG 출력이 필요하면 `format = "svg"`로 설정합니다. 다만 소셜 플랫폼은 일반적으로 SVG `og:image`를 렌더링하지 않습니다.
 
 ## 증분 생성
@@ -448,6 +450,7 @@ Hwaro는 생성 이미지 옆에 `.og_manifest.json`을 저장하고 입력이 �
 |--------|-------------|
 | 페이지 제목, 설명, URL | 해당 페이지만 |
 | OG 설정, 또는 로고/배경 이미지의 **파일 내용** | 전체 페이지 |
+| CJK 대체 폰트 추가·교체·제거 | 페이지 제목, 설명 또는 사이트 이름에 CJK 문자가 있는 PNG만 |
 | 디스크에 이미지 파일이 없음 | 해당 페이지만 |
 
 ## 개발 서버 속도 개선

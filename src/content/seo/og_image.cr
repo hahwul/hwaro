@@ -335,29 +335,21 @@ module Hwaro
           font_ctx = nil
           cached_logo = nil
           cached_bg = nil
+          site_cjk = format == "png" && ai.font_path.nil? && contains_cjk?(config.title)
           if format == "png"
-            # Does any page need CJK glyph coverage? If so, prefer a CJK-capable
-            # system font (which also covers Latin) so titles don't render as
-            # blank "tofu" boxes. A user-set font_path always takes precedence.
-            needs_cjk = ai.font_path.nil? &&
-                        pages.any? { |p| contains_cjk?(display_title(p, config)) || contains_cjk?(p.description || "") }
-
+            # The site name can need the fallback even on a Latin-only page.
+            needs_cjk = ai.font_path.nil? && (site_cjk || pages.any? { |p| page_needs_cjk?(p) })
             font_ctx = OgPngRenderer.load_fonts(ai.font_path, prefer_cjk: needs_cjk)
+            cjk_digest = font_ctx.try(&.cjk_digest)
             png_available = !font_ctx.nil?
             unless png_available
               Logger.warn "  PNG format requested but font initialization failed. Falling back to SVG."
             end
 
-            # Warn only when CJK text is present but no CJK-capable font could be
-            # found on the system (and the user set no font_path) — i.e. when we
-            # genuinely can't avoid the blank "tofu" boxes.
-            if png_available && needs_cjk && !@@cjk_font_warning_shown &&
-               OgPngRenderer.find_cjk_font.nil?
+            if png_available && needs_cjk && !@@cjk_font_warning_shown && !cjk_digest
               @@cjk_font_warning_shown = true
-              Logger.warn "  OG images: page titles/descriptions contain CJK characters, " \
-                          "but no CJK-capable system font was found — they will render " \
-                          "as blank boxes. Set [og.auto_image].font_path to a CJK-capable font " \
-                          "(e.g. Noto Sans CJK)."
+              Logger.warn "  OG images: no CJK fallback font loaded. Missing characters will be omitted. " \
+                          "Set [og.auto_image].font_path or mount a CJK font at #{OgPngRenderer::CJK_FONT_MOUNT} in Docker."
             end
           end
 
@@ -436,7 +428,11 @@ module Hwaro
             next if (img = page.image) && !auto_assigned?(img, ai)
 
             slug = forced_slug || slug_for(page, seen_slugs)
-            page_hash = compute_page_hash(page)
+            # A restored manifest can predate a font mount. Key only affected
+            # PNGs on the fallback so mixed-language and partial builds keep
+            # cache hits for pages that do not use it.
+            uses_cjk = cjk_digest && (site_cjk || page_needs_cjk?(page))
+            page_hash = compute_page_hash(page, uses_cjk ? cjk_digest : nil)
             new_entries[slug] = page_hash
 
             expected_png = File.join(img_dir, "#{slug}.png")
@@ -1581,9 +1577,14 @@ module Hwaro
           ""
         end
 
+        private def self.page_needs_cjk?(page : Models::Page) : Bool
+          contains_cjk?(page.title) || contains_cjk?(page.description || "")
+        end
+
         # Compute a hash of page content that affects OG image rendering.
-        def self.compute_page_hash(page : Models::Page) : String
-          Digest::SHA256.hexdigest("#{page.title}|#{page.description}|#{page.url}")
+        def self.compute_page_hash(page : Models::Page, cjk_digest : String? = nil) : String
+          content = "#{page.title}|#{page.description}|#{page.url}"
+          Digest::SHA256.hexdigest(cjk_digest ? "#{content}|#{cjk_digest}" : content)
         end
 
         # Delete the images of slugs the manifest recorded and this build no
