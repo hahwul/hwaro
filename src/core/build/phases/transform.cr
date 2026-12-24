@@ -357,15 +357,10 @@ module Hwaro::Core::Build::Phases::Transform
     # index.md/_index.md, so a translated-only bundle's assets were also
     # collected (and published) by every ancestor bundle.
     bundle_dirs = Set(String).new
-    ctx.all_pages.each do |p|
-      bundle_dirs << Path[p.path].dirname.to_s if p.is_index
-    end
+    bundles = ctx.all_pages.select(&.is_index)
+    bundles.each { |p| bundle_dirs << File.dirname(p.path) }
 
-    ctx.sections.each do |section|
-      section.collect_assets("content", content_files, bundle_dirs)
-    end
-
-    ctx.pages.each do |page|
+    bundles.each do |page|
       page.collect_assets("content", content_files, bundle_dirs)
     end
   end
