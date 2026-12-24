@@ -320,9 +320,12 @@ module Hwaro
       # together — so two pages whose URLs differ only that way overwrite each
       # other there while both publish fine on a case-sensitive host.
       def output_fold_key(key : String) : String
-        # NFC is the identity for ASCII, which is nearly every URL, and this
-        # runs once per page per build.
-        nfc(key).downcase
+        # String#downcase allocates even for a lowercase ASCII path.
+        key.each_byte do |byte|
+          return nfc(key).downcase if byte >= 0x80
+          return nfc(key).downcase if 'A'.ord <= byte <= 'Z'.ord
+        end
+        key
       end
 
       # Does the filesystem that `reference` lives on fold letter case in file

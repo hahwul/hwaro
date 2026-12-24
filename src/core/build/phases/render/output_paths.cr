@@ -51,7 +51,11 @@ module Hwaro::Core::Build::Phases::Render
     url_path = url_output_path(page.url)
     return unless url_path
     output_path = File.join(output_dir, url_path, filename)
-    Utils::OutputGuard.safe_output_path(output_path, output_dir, output_cwd)
+    cwd = output_cwd
+    if (resolver = @output_resolver) && resolver[0] == output_dir && resolver[1] == cwd
+      return resolver[2].call(output_path)
+    end
+    Utils::OutputGuard.safe_output_path(output_path, output_dir, cwd)
   end
 
   # Source + output path pair the cache keys a page by. The output path is
@@ -118,6 +122,9 @@ module Hwaro::Core::Build::Phases::Render
     # Build the directory map on the first stub file.
     stub_files = {} of String => {String, String}
     claimed_dirs : Hash(String, {String, String, Bool})? = nil
+    # Only a numeric directory ending in index.html can be a pager.
+    # Gather section writers on demand, preserving claim order.
+    pager_writers : Array(Models::Section)? = nil
     alias_owners.each do |page|
       next if page.aliases.empty?
       own_file = Utils::PathUtils.output_file_key(page.url).try { |dir| Path.posix(dir, "index.html").to_s }
@@ -136,15 +143,19 @@ module Hwaro::Core::Build::Phases::Render
         # its render, so they beat a redirect stub too. Without the claim the
         # winner was write order: the pager page on a cold build, the stub on
         # a `--cache` build that re-rendered only the aliasing page.
-        if (alias_file = alias_output_file(a)) && (owner = pager_page_owner(alias_file, writers))
-          Logger.warn "Duplicate alias output path '#{norm}' — alias on '#{page.path}' collides with a pagination page of '#{owner}' and is not written"
-          winners[norm] = owner
-          next
+        alias_file = alias_output_file(a)
+        if alias_file && alias_file.matches?(/\/[1-9]\d*\/index\.html\z/)
+          pager_writers ||= writers.compact_map(&.as?(Models::Section))
+          if owner = pager_page_owner(alias_file, pager_writers)
+            Logger.warn "Duplicate alias output path '#{norm}' — alias on '#{page.path}' collides with a pagination page of '#{owner}' and is not written"
+            winners[norm] = owner
+            next
+          end
         end
 
         # A redirect stub is a published file too, so it goes through the same
         # file/fold identity check a page URL does.
-        if file_key = alias_output_file(a)
+        if file_key = alias_file
           # The folded directory map can hold another spelling of this path.
           # Check against the exact owner file before claiming the stub.
           next if alias_covers_page_file?(file_key, own_file)
@@ -382,6 +393,13 @@ module Hwaro::Core::Build::Phases::Render
     {suppressed, folds_case}
   end
 
+  # Page files end in index.html. A format or pagination conflict
+  # requires a dot in a directory component before that final name.
+  private def dotted_output_directory?(file : String) : Bool
+    size = file.bytesize - "index.html".bytesize
+    size > 0 && !file.to_slice[0, size].index('.'.ord.to_u8).nil?
+  end
+
   # Only directories named index.html can conflict with a page's HTML file.
   # A claim can run into an earlier one in either direction.
   private def index_directory_collision(file : String, files : Hash(String, String), directories : Hash(String, String), dotted : Bool) : String?
@@ -422,10 +440,9 @@ module Hwaro::Core::Build::Phases::Render
   # output path `paginated_output_path` writes), or nil. Compared as files,
   # not URLs: a pager URL escapes `paginate_path` (`/blog/p%23x/2/`) while
   # its directory keeps the raw name (`blog/p#x/2/`).
-  private def pager_page_owner(file_key : String, writers : Array(Models::Page)) : String?
+  private def pager_page_owner(file_key : String, writers : Array(Models::Section)) : String?
     return unless (site = @site) && (templates = @templates)
     writers.each do |section|
-      next unless section.is_a?(Models::Section)
       next unless dir = url_output_path(section.url.lchop("/").rstrip("/"))
       base = dir.empty? ? "#{section.paginate_path}/" : "#{dir}/#{section.paginate_path}/"
       next unless file_key.starts_with?(base) && (match = file_key[base.size..].match(/\A([1-9]\d*)\/index\.html\z/))

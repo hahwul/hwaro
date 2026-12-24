@@ -21,6 +21,52 @@ module Hwaro
       # Longer than any system takes a path (see `mkdir_p`).
       MAX_PATH_BYTES = {{ flag?(:win32) ? 32_767 : 4096 }}
 
+      # Stat before opening to stamp the source for cache validation. A
+      # concurrent save can change the size, so bound the initial allocation
+      # and let the buffer grow through EOF on the same open file.
+      def self.read_source(path : String, info : File::Info) : String
+        capacity = info.size.clamp(256, 1024 * 1024).to_i
+        {% if flag?(:linux) %}
+          return read_regular_source(path, capacity) if info.file?
+        {% end %}
+        File.open(path) do |file|
+          String.build(capacity) { |io| IO.copy(file, io) }
+        end
+      end
+
+      {% if flag?(:linux) %}
+        # Regular files don't need a polling descriptor or its fcntl setup.
+        # Keep O_NONBLOCK in case the source was replaced by a pipe after
+        # discovery, and retry interrupted reads on the original fd.
+        private def self.read_regular_source(path : String, capacity : Int32) : String
+          path.check_no_null_byte
+          flags = LibC::O_RDONLY | LibC::O_CLOEXEC | LibC::O_NONBLOCK
+          fd = loop do
+            result, error = Fiber.syscall { {LibC.open(path, flags), Errno.value} }
+            break result if result >= 0
+            next if error == Errno::EINTR
+            raise File::Error.from_os_error("Error opening file with mode 'r'", error, file: path)
+          end
+          begin
+            String.build(capacity) do |io|
+              buffer = uninitialized UInt8[32768]
+              bytes = buffer.to_slice
+              loop do
+                count, error = Fiber.syscall { {LibC.read(fd, bytes, bytes.size), Errno.value} }
+                break if count == 0
+                if count < 0
+                  next if error == Errno::EINTR
+                  raise File::Error.from_os_error("Error reading file", error, file: path)
+                end
+                io.write(bytes[0, count.to_i])
+              end
+            end
+          ensure
+            LibC.close(fd)
+          end
+        end
+      {% end %}
+
       # Equivalent to `FileUtils.mkdir_p` but tolerates concurrent creation
       # of any path component. Safe to call from MT workers without an
       # external mutex.

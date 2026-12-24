@@ -720,6 +720,11 @@ module Hwaro
         # reads, mark the claim set as a previous build's, and drop the mkdir
         # memo (see `forget_created_dirs`).
         private def begin_serve_pass : Nil
+          # A source can keep its path while its URL or aliases move.
+          @page_template_hash_mutex.synchronize do
+            @get_page_index = nil
+            @link_routes = nil
+          end
           # A serve pass is a new build for `asset_integrity()` and the SRI
           # tags: re-hash, and re-map the copied sources.
           Utils::SriCache.clear

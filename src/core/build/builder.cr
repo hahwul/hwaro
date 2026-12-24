@@ -343,8 +343,8 @@ module Hwaro
         # @page_template_hash_mutex.
         @filter_relations_hashes : Hash(String, String) = {} of String => String
         # `get_page` lookup index of one render pass, keyed by that pass's
-        # `link_targets` map (fresh per pass; holding it keeps its address
-        # from being reused). Guarded by @page_template_hash_mutex.
+        # `link_targets` map. begin_serve_pass expires both URL indices
+        # before that map can be reused. Guarded by @page_template_hash_mutex.
         @get_page_index : {Hash(String, Models::Page), {Hash(String, Models::Page), Hash(String, Models::Page)}}? = nil
         # pass_link_routes of one pass, keyed the same way. Guarded by
         # @page_template_hash_mutex.
@@ -570,6 +570,7 @@ module Hwaro
         # output and `Dir.current` is a getcwd syscall each time. Per build,
         # not per process — specs and tools `Dir.cd` between builds.
         @output_cwd : String? = nil
+        @output_resolver : {String, String, Proc(String, String?)}?
         # Files a page wrote BESIDES its own output: its `aliases` redirect
         # stubs and, for a section, its `/page/N/` pagination pages. Both are
         # produced by the render pass, so a warm `--cache` build that skips a
@@ -1109,13 +1110,13 @@ module Hwaro
               page.higher.try { |h| @page_crinja_value_cache.delete(h.path) }
             end
 
-            affected_sections.each do |section_name|
-              # Keyed by {section, language} (see build_template_variables), so
-              # drop every language's entry for the section, like section_pages.
-              @ancestors_crinja_cache.reject! { |k, _| k[0] == section_name }
-              @section_pages_crinja_cache.reject! { |k, _| k[0] == section_name }
-              @section_pages_url_index_cache.reject! { |k, _| k[0] == section_name }
-              @section_assets_crinja_cache.delete(section_name)
+            # Keys include language. Scan each cache once even for a
+            # checkout that changed many sections in a single batch.
+            unless affected_sections.empty?
+              @ancestors_crinja_cache.reject! { |k, _| affected_sections.includes?(k[0]) }
+              @section_pages_crinja_cache.reject! { |k, _| affected_sections.includes?(k[0]) }
+              @section_pages_url_index_cache.reject! { |k, _| affected_sections.includes?(k[0]) }
+              affected_sections.each { |name| @section_assets_crinja_cache.delete(name) }
             end
           end
         end

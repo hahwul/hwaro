@@ -142,13 +142,11 @@ module Hwaro
           # Digest every page-set projection the templates read, BEFORE the
           # re-parse, so the fan-out below can tell which of them this edit
           # actually moved. See listing_fanout_pages.
-          listing_sets = snapshot_listing_sets(site, templates)
-          backlink_digests = snapshot_backlinks(site, templates)
-          page_urls = snapshot_page_urls(site)
-          term_state = term_metadata_state(site)
-
-          # Build O(1) lookup map for changed file matching
           pages_map = @pages_by_path || build_pages_by_path(site)
+          touched = changed_content_files.compact_map { |file| pages_map[path_relative_to(file, "content")]? }.uniq!(&.path)
+          listing_sets = snapshot_listing_sets(site, templates, touched)
+          backlink_digests = snapshot_backlinks(site, templates)
+          term_state = term_metadata_state(site)
 
           reparsed = reparse_changed_pages(changed_content_files, site, config, output_dir, pages_map)
           return run(base_options) unless reparsed
@@ -167,8 +165,9 @@ module Hwaro
           # Re-claim output URLs: the edit may have introduced or resolved a
           # slug/alias collision, and a stale winner map would keep
           # suppressing (or racing) writes for the rest of the serve session.
-          previously_suppressed = (site.pages + site.sections).select(&.output_suppressed)
-          @output_url_winners = compute_output_url_winners((site.pages + site.sections).as(Array(Models::Page)))
+          all_pages = (site.pages + site.sections).as(Array(Models::Page))
+          previously_suppressed = all_pages.select(&.output_suppressed)
+          @output_url_winners = compute_output_url_winners(all_pages)
 
           # --- 2. Incrementally update relationships ---
           # Identify pages that should be excluded (draft/expired/future)
@@ -177,7 +176,7 @@ module Hwaro
           # would otherwise still show the drafted page in tag clouds and
           # term counts until the next full build.
           excluded_pages = apply_publication_exclusions!(changed_pages, options)
-          return run(base_options) if excluded_section?(excluded_pages) || bundle_variants_move?(changed_pages, excluded_pages, page_urls)
+          return run(base_options) if excluded_section?(excluded_pages) || bundle_variants_move?(changed_pages, excluded_pages, reparsed.old_urls)
           unless refresh_term_metadata(site, config, changed_pages, excluded_pages, term_state)
             Logger.info "  Taxonomy term _index files changed role — running full rebuild."
             return run(base_options)
@@ -195,7 +194,11 @@ module Hwaro
           # The excluded pages leave site.pages only at
           # drop_excluded_and_orphaned_outputs below; keep them out of the
           # index now, or the summaries and renders here still link to them.
-          refresh_wikilink_index((site.pages + site.sections).reject { |p| excluded_paths.includes?(p.path) }, site)
+          targets = all_pages
+          if site.config.markdown.wikilinks && !excluded_paths.empty?
+            targets = all_pages.reject { |p| excluded_paths.includes?(p.path) }
+          end
+          refresh_wikilink_index(targets, site)
 
           # Run taxonomy update on ALL re-parsed pages (including the excluded
           # ones — their OLD entries must be removed; excluded_paths keeps
@@ -206,9 +209,9 @@ module Hwaro
           # the `cache.save` below vouches for the tree again.
           @cache.try(&.invalidate_on_disk)
           drop_excluded_and_orphaned_outputs(site, changed_pages, excluded_pages, old_output_paths, output_dir)
-          relinked_counterparts = relink_counterparts(site)
+          relinked_counterparts = relink_counterparts(site, claims_current: excluded_pages.empty?)
 
-          all_pages = (site.pages + site.sections).as(Array(Models::Page))
+          all_pages = (site.pages + site.sections).as(Array(Models::Page)) unless excluded_pages.empty?
 
           # The winner map above was claimed before the exclusion pass and the
           # relink: a page just drafted still owned its URL, and an alias the
@@ -220,12 +223,11 @@ module Hwaro
           end
           regained = regained_output_pages(previously_suppressed.reject { |p| excluded_paths.includes?(p.path) }, all_pages, output_dir)
 
-          # Rebuild lookup index (page data may have changed)
-          site.build_lookup_index
+          excluded_pages.empty? ? site.refresh_listings : site.build_lookup_index
 
           # Pages linking to a page this edit moved. Their `<!-- more -->`
           # summary prints the link too, in every listing and feed.
-          linkers = linkers_of_moved_pages(site, page_urls)
+          linkers = linkers_of_moved_pages(site, reparsed.old_urls, changed_pages, excluded_pages)
 
           # Re-link the global reading order; `renav_pages` is every page whose
           # prev/next pointer actually changed (a section weight/sort/reverse edit
@@ -234,7 +236,11 @@ module Hwaro
           # can change during counterpart linking, never page ownership.
           losers = Set(String).new
           all_pages.each { |page| losers << page.path if page.output_suppressed }
-          renav_pages = relink_navigation_for_sections(site, affected_sections, losers)
+          renav_pages = if reparsed.order_changed || !excluded_pages.empty? || !losers.empty? || !previously_suppressed.empty?
+                          relink_navigation_for_sections(site, affected_sections, losers)
+                        else
+                          Set(Models::Page).new
+                        end
           related_changed = changed_pages + publish_flips(site, previously_suppressed, losers)
 
           # Recompute series for affected series (if enabled), including old memberships
@@ -302,7 +308,7 @@ module Hwaro
           # reach them, and their on-disk HTML kept showing the pre-edit title
           # (or kept listing a page just flipped to draft) until something
           # unrelated happened to re-render them.
-          fanout = listing_fanout_pages(site, templates, all_pages, listing_sets)
+          fanout = listing_fanout_pages(site, templates, all_pages, listing_sets, changed_pages)
           fanout.each { |p| pages_to_render << p }
           regained.each { |p| pages_to_render << p }
 
@@ -328,7 +334,9 @@ module Hwaro
           # otherwise render against the site snapshot of the last FULL
           # build: old titles, old term sets, old menus.
           @render_global_vars = global_vars
-          @pages_by_path = build_pages_by_path(site)
+          # Reparse preserves source paths and language suffixes. Only an
+          # exclusion can remove a path or uncover a default-language alias.
+          @pages_by_path = excluded_pages.empty? ? pages_map : build_pages_by_path(site)
           cache = @cache || Cache.new(enabled: false)
 
           # Render in parallel like run_rerender/the cold build — a section
@@ -407,7 +415,6 @@ module Hwaro
           # projections exist re-renders on its own account anyway.
           listing_sets = snapshot_listing_sets(site, @templates)
           backlink_digests = snapshot_backlinks(site, @templates)
-          page_urls = snapshot_page_urls(site)
           term_state = term_metadata_state(site)
 
           reparsed = reparse_changed_pages(changed_content_files, site, config, output_dir, pages_map)
@@ -423,7 +430,7 @@ module Hwaro
           # feeds, and on disk — because only the content-only strategy
           # applied the filters.
           excluded_pages = apply_publication_exclusions!(changed_pages, build_options)
-          return run(options) if excluded_section?(excluded_pages) || bundle_variants_move?(changed_pages, excluded_pages, page_urls)
+          return run(options) if excluded_section?(excluded_pages) || bundle_variants_move?(changed_pages, excluded_pages, reparsed.old_urls)
           unless refresh_term_metadata(site, config, changed_pages, excluded_pages, term_state)
             Logger.info "  Taxonomy term _index files changed role — running full rebuild."
             return run(options)
@@ -442,7 +449,7 @@ module Hwaro
           relinked_counterparts = relink_counterparts(site)
           invalidate_caches_for_pages(relinked_counterparts, Set(String).new) unless relinked_counterparts.empty?
 
-          site.build_lookup_index
+          excluded_pages.empty? ? site.refresh_listings : site.build_lookup_index
           # run_rerender claims the URLs; the flags are still the last pass's.
           losers = site_output_losers(site)
           renav_pages = relink_navigation_for_sections(site, affected_sections, losers)
@@ -474,7 +481,7 @@ module Hwaro
             relinked_counterparts, renav_pages, affected_series, related_pages_updated, excluded_paths)
           force_pages = relationship_render_set(site, reparsed, changed_pages, moved, excluded_paths)
           backlinks_moved_pages(site, @templates, backlink_digests).each { |p| force_pages << p }
-          linkers_of_moved_pages(site, page_urls).each { |p| force_pages << p }
+          linkers_of_moved_pages(site, reparsed.old_urls, changed_pages, excluded_pages).each { |p| force_pages << p }
           run_rerender(options, force_pages: force_pages.to_a, membership_changed: !excluded_pages.empty?,
             listing_sets: listing_sets)
         end
@@ -623,7 +630,7 @@ module Hwaro
         # `render = false` changes pages the edit never touched, which kept
         # linking to (and canonicalizing on) a URL that no longer existed
         # until the next full rebuild.
-        private def relink_counterparts(site : Models::Site) : Array(Models::Page)
+        private def relink_counterparts(site : Models::Site, *, claims_current : Bool = false) : Array(Models::Page)
           config = site.config
           return [] of Models::Page unless config.multilingual? || config.versions.enabled?
           pages = (site.pages + site.sections).as(Array(Models::Page))
@@ -640,7 +647,11 @@ module Hwaro
             page.version.try { |v| Content::Versions.root_url(config, v, Content::Versions.lang_prefix(page, config)) }
           end
           before = pages.map { |page| {page.translations.dup, page.version_links.dup, page.aliases.dup, version_url.call(page)} }
-          unwritten = output_losers(pages)
+          unwritten = if claims_current
+                        pages.each_with_object(Set(String).new) { |p, paths| paths << p.path if p.output_suppressed }
+                      else
+                        output_losers(pages)
+                      end
           warn_translation_key_collisions(Content::Multilingual.link_translations!(pages, config, unwritten))
           Content::Versions.link!(pages, config, unwritten)
           moved = [] of Models::Page
@@ -650,39 +661,25 @@ module Hwaro
           moved
         end
 
-        # Every page's URL before a re-parse, so linkers_of_moved_pages can
-        # tell which pages the edit moved (re-slugged, drafted, removed).
-        private def snapshot_page_urls(site : Models::Site) : Hash(String, {String, Models::Page})
-          urls = Hash(String, {String, Models::Page}).new(initial_capacity: site.pages.size + site.sections.size)
-          {site.pages, site.sections}.each do |pages|
-            pages.each { |page| urls[page.path] = {page.url, page} }
-          end
-          urls
-        end
-
         # Pages whose `[[wikilink]]`, `@/` link or root-relative link names a
         # page this re-parse moved: a URL change, a page that left the
         # published set (draft, expired) or one that joined it. Their own
         # source did not change, but the link they render did — to the new URL,
         # to the missing span, or to the page that now answers the name.
         # Empty for the usual body edit, which moves nothing.
-        private def linkers_of_moved_pages(site : Models::Site, before : Hash(String, {String, Models::Page})) : Array(Models::Page)
-          all = (site.pages + site.sections).as(Array(Models::Page))
-          moved = [] of Models::Page
+        private def linkers_of_moved_pages(
+          site : Models::Site, before : Hash(String, String),
+          changed : Array(Models::Page), excluded : Array(Models::Page),
+        ) : Array(Models::Page)
+          # Reparse mutates existing pages in place. A new source, a cascade
+          # edit or a change of term role already escalated to a full build.
+          moved = changed.reject { |page| before[page.path] == page.url }
+          return moved if moved.empty? && excluded.empty?
           urls = Set(String).new
-          # Last use of this pass's snapshot. Entries left over are removals.
-          all.each do |page|
-            old = before.delete(page.path)
-            next if old && old[0] == page.url
-            moved << page
-            urls << page.url
-            urls << old[0] if old
-          end
-          before.each_value do |url, page|
-            moved << page
-            urls << url
-          end
-          return [] of Models::Page if moved.empty?
+          moved.each { |page| urls << page.url }
+          moved.concat(excluded)
+          moved.each { |page| urls << before[page.path] }
+          all = (site.pages + site.sections).as(Array(Models::Page))
 
           names = Set(String).new
           paths = Set(String).new
@@ -784,7 +781,8 @@ module Hwaro
           lookup_targets : Array(String) = [] of String,
           lookup_fields : ListingPageFields = ListingPageFields.new(false, false),
           lookup : String = "",
-          asset_urls : Hash(String, String)? = nil do
+          asset_urls : Hash(String, String)? = nil,
+          scoped : Bool = false do
           def self.inert : ListingSetSnapshot
             new(false, false, false, false, "", "", "", "")
           end
@@ -794,7 +792,7 @@ module Hwaro
         # before the first build, where there is nothing to fan out to —
         # returning `inert` also keeps a throwaway Hash out of
         # `listing_source_union`, which memoizes on the hash's object_id.
-        private def snapshot_listing_sets(site : Models::Site, templates : Hash(String, String)?) : ListingSetSnapshot
+        private def snapshot_listing_sets(site : Models::Site, templates : Hash(String, String)?, touched : Array(Models::Page)? = nil) : ListingSetSnapshot
           return ListingSetSnapshot.inert unless templates
 
           blob = templates.values.join("\n")
@@ -815,14 +813,20 @@ module Hwaro
           lookup_fields = relation_page_fields(blob)
           needs_asset_urls = Phases::Render::ASSET_URL_MARKERS.any? { |marker| blob.includes?(marker) }
 
+          # On content-only edits, only touched pages can change their
+          # own metadata. Counterpart links and summaries can also change
+          # on untouched pages, so retain the full comparison for those.
+          fields = listing_page_fields(templates) if needs_page
+          scoped = !touched.nil? && !site.config.multilingual? && !site.config.versions.enabled? && !fields.try(&.content_derived)
           ListingSetSnapshot.new(
+            scoped: scoped,
             needs_page: needs_page,
             needs_section: needs_section,
             needs_menu: needs_menu,
             needs_taxonomy: needs_taxonomy,
             # Sections too, as the `--cache` page-set fingerprint does: a
             # section's page list carries its child sections as entries.
-            page: needs_page ? compute_page_set_fingerprint(site.pages + site.sections, listing_page_fields(templates)) : "",
+            page: fields ? compute_page_set_fingerprint(scoped && touched ? touched : site.pages + site.sections, fields) : "",
             section: needs_section ? compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?) : "",
             menu: needs_menu ? compute_menu_set_fingerprint(site) : "",
             taxonomy: needs_taxonomy ? compute_taxonomy_slug_fingerprint(site) : "",
@@ -856,9 +860,12 @@ module Hwaro
           templates : Hash(String, String),
           all_pages : Array(Models::Page),
           before : ListingSetSnapshot,
+          surviving_edits : Array(Models::Page)? = nil,
         ) : Array(Models::Page)
+          # An excluded page drops out of surviving_edits and changes the
+          # projection even if all remaining entries are identical.
           page_changed = before.needs_page &&
-                         compute_page_set_fingerprint(site.pages + site.sections, listing_page_fields(templates)) != before.page
+                         compute_page_set_fingerprint(before.scoped && surviving_edits ? surviving_edits : all_pages, listing_page_fields(templates)) != before.page
           section_changed = before.needs_section &&
                             compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?) != before.section
           menu_changed = before.needs_menu &&
@@ -917,8 +924,16 @@ module Hwaro
           old_taxonomies_snapshot : Hash(String, Hash(String, Array(String))),
           old_series_names : Hash(String, String?),
           old_output_paths : Hash(String, Array(String)),
+          order_changed : Bool,
+          old_urls : Hash(String, String),
           old_neighbors : Hash(String, {Models::Page?, Models::Page?}),
           old_home_languages : Set(String)
+
+        # Source path, language, section and version are fixed by discovery.
+        # Compare every editable SortUtils key and the two membership flags.
+        private def navigation_keys(page : Models::Page)
+          {page.title, page.weight, page.date, page.updated, page.render, page.has_redirect?}
+        end
 
         # Re-parse the changed content files in place (front matter, URL,
         # cascade defaults) and snapshot their pre-edit state. Shared by the
@@ -948,6 +963,8 @@ module Hwaro
           old_output_paths = {} of String => Array(String)
 
           # Snapshot old neighbors before re-linking (for render set)
+          order_changed = false
+          old_urls = {} of String => String
           old_neighbors = {} of String => {Models::Page?, Models::Page?}
           # The languages whose homepage is written: a non-default page's
           # JSON-LD Home crumb links it only while it is (see
@@ -980,10 +997,16 @@ module Hwaro
               next
             end
 
+            # Editors can deliver the same source more than once in a batch.
+            # Preserve the original state for taxonomy and output cleanup.
+            next if old_urls.has_key?(page.path)
+
             # Snapshot before re-parse (includes property-backed taxonomies
             # like authors — see snapshot_page_taxonomies)
             old_taxonomies_snapshot[page.path] = snapshot_page_taxonomies(page, site)
             old_series_names[page.path] = page.series
+            old_order = navigation_keys(page)
+            old_urls[page.path] = page.url
             old_neighbors[page.path] = {page.lower, page.higher}
             old_cascade = page.is_a?(Models::Section) ? page.cascade : nil
             # Bundle assets publish under the page URL too, so a slug edit or
@@ -1018,13 +1041,14 @@ module Hwaro
               return
             end
 
+            order_changed ||= page.is_a?(Models::Section) || old_order != navigation_keys(page)
             changed_pages << page
             affected_sections << page.section
             # Also include ancestor sections that may list this page
             page.ancestors.each { |ancestor| affected_sections << ancestor.section }
           end
 
-          ReparsedPages.new(changed_pages, affected_sections, old_taxonomies_snapshot, old_series_names, old_output_paths, old_neighbors, old_home_languages)
+          ReparsedPages.new(changed_pages, affected_sections, old_taxonomies_snapshot, old_series_names, old_output_paths, order_changed, old_urls, old_neighbors, old_home_languages)
         end
 
         # A section leaving the build (drafted, expired) is still its
@@ -1044,13 +1068,13 @@ module Hwaro
         private def bundle_variants_move?(
           changed_pages : Array(Models::Page),
           excluded_pages : Array(Models::Page),
-          before : Hash(String, {String, Models::Page}),
+          before : Hash(String, String),
         ) : Bool
           variants = Content::Hooks::ImageHooks.resize_map_readonly
           return false if variants.empty?
-          moved = changed_pages.select { |page| before[page.path]?.try(&.[0]) != page.url } + excluded_pages
+          moved = changed_pages.select { |page| before[page.path]? != page.url } + excluded_pages
           moved.each do |page|
-            next unless old_url = before[page.path]?.try(&.[0])
+            next unless old_url = before[page.path]?
             bundle = File.dirname(page.path)
             next unless page.assets.any? { |asset| variants.has_key?(File.join(old_url, Utils::PathUtils.nfc(Path[asset].relative_to(bundle).to_s))) }
             Logger.info "  Image bundle #{page.path} moved or left the build — running full rebuild."

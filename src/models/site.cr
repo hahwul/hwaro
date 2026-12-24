@@ -70,19 +70,28 @@ module Hwaro
       def home_language?(language : String?) : Bool
         homes = @memo_mutex.synchronize { @home_languages_cache }
         unless homes
-          homes = all_content.select { |p| p.home? && p.render && !p.draft }.map(&.language).to_set
+          homes = Set(String?).new
+          {@pages, @sections}.each do |list|
+            list.each { |p| homes << p.language if p.home? && p.render && !p.draft }
+          end
           @memo_mutex.synchronize { @home_languages_cache = homes }
         end
         homes.includes?(language)
+      end
+
+      # Content edits mutate the indexed objects in place. Keep their
+      # path/section groupings but discard views affected by front matter.
+      def refresh_listings
+        @pages_for_section_cache.clear
+        @home_languages_cache = nil
       end
 
       def build_lookup_index
         @pages_by_section.clear
         @sections_by_parent.clear
         @sections_by_name.clear
-        @pages_for_section_cache.clear
+        refresh_listings
         @all_content_cache = nil
-        @home_languages_cache = nil
 
         @pages.each do |p|
           list = @pages_by_section[p.section]?

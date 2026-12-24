@@ -172,12 +172,13 @@ module Hwaro::Core::Build::Phases::Render
         # The shared per-section list + url index read by non-paginated pages.
         # build_global_vars already populated most section lists. Both
         # tables are built together before the workers start reading.
-        unless @section_pages_url_index_cache.has_key?({page.section, page.language})
-          cached_section_pages_with_index(page.section, page.language, site)
-        end
-
-        if !page.is_a?(Models::Section) && !@section_assets_crinja_cache.has_key?(page.section)
-          if section_page = site.section_for(page.section, page.language)
+        # A regular page without a section index has no section context
+        # in build_template_variables, even if it has many siblings.
+        if page.is_a?(Models::Section) || (section_page = site.section_for(page.section, page.language))
+          unless @section_pages_url_index_cache.has_key?({page.section, page.language})
+            cached_section_pages_with_index(page.section, page.language, site)
+          end
+          if section_page && !@section_assets_crinja_cache.has_key?(page.section)
             @section_assets_crinja_cache[page.section] = section_page.assets.map { |a| Crinja::Value.new(a) }
           end
         end

@@ -1185,3 +1185,85 @@ describe "Builder#run_incremental translation links and output collisions" do
     end
   end
 end
+
+describe "Builder#run_incremental edit batches" do
+  it "updates an unrelated listing after a rename and a draft in the same batch" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", %(title = "T"\nbase_url = "https://example.org"))
+        FileUtils.mkdir_p("content")
+        FileUtils.mkdir_p("templates")
+        File.write("templates/page.html", "{{ page.title }}")
+        File.write("templates/archive.html", "{% for p in site.pages %}[{{ p.title }}]{% endfor %}")
+        File.write("content/a.md", "+++\ntitle = \"First\"\n+++\n")
+        File.write("content/b.md", "+++\ntitle = \"Second\"\n+++\n")
+        File.write("content/m.md", "Middle")
+        File.write("content/z.md", "+++\ntitle = \"List\"\ntemplate = \"archive\"\n+++\n")
+        builder = Hwaro::Core::Build::Builder.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false)
+        options.serve_mode = true
+        options.preserve_output = true
+        builder.run(options)
+        listing = "public/z/index.html"
+        File.read(listing).should contain("[Second]")
+        File.write("content/a.md", "+++\ntitle = \"Changed\"\n+++\n")
+        File.write("content/b.md", "+++\ntitle = \"Second\"\ndraft = true\n+++\n")
+        builder.run_incremental(["content/b.md", "content/a.md", "content/a.md"], options)
+        updated = File.read(listing)
+        updated.should contain("[Changed]")
+        updated.should_not contain("[First]")
+        updated.should_not contain("[Second]")
+        File.exists?("public/b/index.html").should be_false
+        builder.run(options)
+        File.read(listing).should eq(updated)
+      end
+    end
+  end
+
+  it "keeps the pre-edit URL for linkers when a source is notified twice" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", %(title = "T"\nbase_url = "http://localhost"))
+        FileUtils.mkdir_p("content")
+        FileUtils.mkdir_p("templates")
+        File.write("templates/page.html", "{{ content | safe }}")
+        File.write("content/a.md", "+++\ntitle = \"A\"\n+++\n")
+        File.write("content/m.md", "Middle")
+        File.write("content/z.md", "[link](@/a.md)")
+        builder = Hwaro::Core::Build::Builder.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false)
+        options.serve_mode = true
+        options.preserve_output = true
+        builder.run(options)
+        File.read("public/z/index.html").should contain("/a/")
+        File.write("content/a.md", "+++\ntitle = \"A\"\nslug = \"new\"\n+++\n")
+        builder.run_incremental(["content/a.md", "content/a.md"], options)
+        File.read("public/z/index.html").should contain("/new/")
+      end
+    end
+  end
+end
+
+describe "Builder#run_incremental link routes" do
+  it "rechecks the deployment prefix after a slug moves under the base path" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        File.write("config.toml", %(title = "T"\nbase_url = "https://example.org/posts"))
+        FileUtils.mkdir_p("content/posts")
+        FileUtils.mkdir_p("templates")
+        File.write("templates/page.html", "{{ content | safe }}")
+        source = "content/posts/a.md"
+        File.write(source, "[self](/posts/a/)")
+        builder = Hwaro::Core::Build::Builder.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false)
+        options.serve_mode = true
+        options.preserve_output = true
+        builder.run(options)
+        File.read("public/posts/a/index.html").should contain("/posts/posts/a/")
+        File.write(source, "+++\nslug = \"new\"\n+++\n[self](/posts/new/)")
+        builder.run_incremental([source], options)
+        File.read("public/posts/new/index.html").should contain("/posts/posts/new/")
+      end
+    end
+  end
+end

@@ -25,6 +25,7 @@ module Hwaro::Core::Build::Phases::OutputFormats
   private def validate_format_output_directories(pages : Array(Models::Page), config : Models::Config, output_dir : String) : Nil
     directories = {} of String => String
     @page_output_files.each do |file, source|
+      next unless dotted_output_directory?(file)
       file.scan(FORMAT_DIRECTORY) do |match|
         directory = file.byte_slice(0, match.byte_end(0))
         directories[directory] ||= source

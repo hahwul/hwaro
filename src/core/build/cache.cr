@@ -1032,8 +1032,10 @@ module Hwaro
             read_digest = source_read.try(&.[2])
             edited_since_read = source_read && read_digest.nil? && {source_read[0], source_read[1]} != {mtime, size}
 
-            # A racy or edited source always needs a new entry.
-            unless read_digest || edited_since_read
+            # A racy or edited source always needs a new entry. A parser
+            # digest from an empty CLI cache also makes the locked reuse
+            # probe unnecessary. The stamp check above still applies.
+            unless read_digest || edited_since_read || (source_read && cold_source_digest)
               @mutex.synchronize do
                 existing = @entries[file_path]?
                 if existing && existing.mtime == mtime && existing.size == size && existing.output_path == output_path &&
