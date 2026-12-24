@@ -70,7 +70,10 @@ module Hwaro
       def home_language?(language : String?) : Bool
         homes = @memo_mutex.synchronize { @home_languages_cache }
         unless homes
-          homes = all_content.select { |p| p.home? && p.render && !p.draft }.map(&.language).to_set
+          homes = Set(String?).new
+          {@pages, @sections}.each do |list|
+            list.each { |p| homes << p.language if p.home? && p.render && !p.draft }
+          end
           @memo_mutex.synchronize { @home_languages_cache = homes }
         end
         homes.includes?(language)
