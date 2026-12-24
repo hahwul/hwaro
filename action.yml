@@ -23,6 +23,10 @@ inputs:
     description: "Additional flags to pass to hwaro build command"
     required: false
     default: ""
+  mount_cjk_font:
+    description: "Mount the Linux runner's Noto Sans CJK Regular font read-only for PNG Open Graph images"
+    required: false
+    default: "false"
   build_only:
     description: "Set to true to only build without deploying"
     required: false
@@ -114,12 +118,23 @@ runs:
         BUILD_DIR: ${{ inputs.build_dir }}
         OUT_DIR: ${{ inputs.output_dir }}
         BUILD_FLAGS: ${{ inputs.build_flags }}
+        MOUNT_CJK_FONT: ${{ inputs.mount_cjk_font }}
         BUILD_ONLY: ${{ inputs.build_only }}
         REPOSITORY: ${{ inputs.repository }}
         GITHUB_HOSTNAME: ${{ inputs.github_hostname }}
         INPUT_TOKEN: ${{ steps.token.outputs.value }}
       run: |
+        font_args=()
+        if [[ "${MOUNT_CJK_FONT,,}" == true ]]; then
+          font=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+          if [[ ! -f "$font" ]]; then
+            echo "::error::mount_cjk_font requires $font. Install fonts-noto-cjk on the runner."
+            exit 1
+          fi
+          font_args=(--mount "type=bind,src=$font,dst=/usr/local/share/fonts/hwaro/cjk,readonly")
+        fi
         docker run --rm \
+          "${font_args[@]}" \
           -v "$WORKSPACE":"/github/workspace" \
           -w /github/workspace \
           -e GITHUB_ACTIONS=true \
