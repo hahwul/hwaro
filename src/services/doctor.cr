@@ -17,6 +17,7 @@ require "../content/menus"
 require "../content/processors/markdown"
 require "../content/processors/internal_link_resolver"
 require "../content/multilingual"
+require "../content/i18n"
 require "../core/build/parallel"
 require "../core/build/shortcode_processor"
 require "./config_snippets"
@@ -107,7 +108,7 @@ module Hwaro
       def initialize(@content_dir : String = "content", @config_path : String = "config.toml", @templates_dir : String = "templates", @static_dir : String = "static", @env : String? = nil)
       end
 
-      def run(*, translation_review : TranslationReview? = nil) : Array(Issue)
+      def run(*, translation_review : TranslationReview? = nil, i18n_keys : Bool = false) : Array(Issue)
         translation_review.try &.reset
         @term_metadata = nil
         @content_ignore = ContentWalk::Ignore.none
@@ -119,6 +120,7 @@ module Hwaro
         if config
           check_content_schema(issues, config)
           check_translations(issues, config, translation_review)
+          check_i18n_keys(issues, config) if i18n_keys
           check_referenced_paths(issues, config)
           check_lexers(issues, config)
           check_sass(issues, config)

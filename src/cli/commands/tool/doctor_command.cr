@@ -22,6 +22,8 @@ module Hwaro
           # that machine consumers may rely on.
           JSON_SCHEMA_VERSION     = 1
           REVIEW_SCHEMA_VERSION   = 3
+          I18N_SCHEMA_VERSION     = 4
+          I18N_KEYS_FLAG          = FlagInfo.new(short: nil, long: "--i18n-keys", description: "Compare UI translation keys with the default language")
           TRANSLATION_REVIEW_FLAG = FlagInfo.new(short: nil, long: "--translation-review", description: "Compare translations with their last reviewed source")
 
           # Translation issues listed per language in the human report.
@@ -40,6 +42,7 @@ module Hwaro
             FlagInfo.new(short: nil, long: "--strict", description: "Treat warnings as errors when computing the exit code"),
             MAX_WARNINGS_FLAG,
             TRANSLATION_REVIEW_FLAG,
+            I18N_KEYS_FLAG,
             JSON_FLAG,
             QUIET_FLAG,
             HELP_FLAG,
@@ -72,6 +75,7 @@ module Hwaro
             dry_run_mode = false
             strict_mode = false
             review_requested = false
+            i18n_keys = false
             max_warnings = -1 # < 0 means "unlimited"
 
             OptionParser.parse(args) do |parser|
@@ -99,6 +103,7 @@ module Hwaro
                 max_warnings = parsed
               end
               CLI.register_flag(parser, TRANSLATION_REVIEW_FLAG) { |_| review_requested = true }
+              CLI.register_flag(parser, I18N_KEYS_FLAG) { |_| i18n_keys = true }
               CLI.register_flag(parser, JSON_FLAG) { |_| json_output = true }
               CLI.register_flag(parser, QUIET_FLAG) { |_| Logger.quiet = true }
               CLI.register_flag(parser, HELP_FLAG) { |_| Logger.result parser.to_s; exit }
@@ -123,6 +128,8 @@ module Hwaro
             Runner.enable_json_mode! if json_output
 
             review = Services::TranslationReview.new if review_requested
+            schema_version = review_requested ? REVIEW_SCHEMA_VERSION : JSON_SCHEMA_VERSION
+            schema_version = I18N_SCHEMA_VERSION if i18n_keys
             doctor = Services::Doctor.new(content_dir: content_dir, config_path: config_path, env: env_name)
 
             if dry_run_mode && !fix_mode && !approve_mode && !full_mode
@@ -138,7 +145,7 @@ module Hwaro
               # `--fix` gates value normalization, `--approve` gates section
               # appends — a bare `--approve` must not silently edit values.
               summary = doctor.fix_config(approve_sections: approve_mode, dry_run: dry_run_mode, apply_value_fixes: fix_mode)
-              remaining = doctor.run(translation_review: review)
+              remaining = doctor.run(translation_review: review, i18n_keys: i18n_keys)
               code = exit_code_for(remaining, strict: strict_mode, max_warnings: max_warnings)
 
               if json_output
@@ -148,7 +155,7 @@ module Hwaro
                 # an empty stderr, leaving a consumer no way to see WHY. Carry
                 # the same `issues`/`exit_code` fields the non-fix path emits.
                 payload = {
-                  "schema_version" => JSON_SCHEMA_VERSION,
+                  "schema_version" => schema_version,
                   "sections_added" => summary.sections_added,
                   "value_fixes"    => summary.value_fixes,
                   "dry_run"        => summary.dry_run,
@@ -164,24 +171,26 @@ module Hwaro
                 print_json(payload, review)
               else
                 render_translation_review(review) if review && !Logger.quiet?
+                render_i18n_keys(remaining) if i18n_keys
                 outstanding = remaining.count { |i| i.level != :info }
                 render_fix_summary(summary, approve_sections: approve_mode, dry_run: dry_run_mode, outstanding: outstanding)
                 # Not only on a failing exit: a warning `--fix` cannot repair
                 # (an inline-table priority, a placeholder title) used to end
                 # the run on "Config is up to date" with nothing else said.
                 if outstanding > 0
-                  Logger.warn "#{outstanding} issue(s) remain — run 'hwaro doctor' for details."
+                  command = i18n_keys ? "hwaro doctor --i18n-keys" : "hwaro doctor"
+                  Logger.warn "#{outstanding} issue(s) remain — run '#{command}' for details."
                 end
               end
               exit(code)
             end
 
-            issues = doctor.run(translation_review: review)
+            issues = doctor.run(translation_review: review, i18n_keys: i18n_keys)
             code = exit_code_for(issues, strict: strict_mode, max_warnings: max_warnings)
 
             if json_output
               result = {
-                "schema_version" => JSON_SCHEMA_VERSION,
+                "schema_version" => schema_version,
                 "issues"         => issues,
                 "summary"        => {
                   "errors"   => issues.count { |i| i.level == :error },
@@ -196,9 +205,9 @@ module Hwaro
             end
 
             if Logger.quiet?
-              render_quiet(issues, code)
+              render_quiet(issues)
             else
-              render_human(issues, config_path, doctor.observed_blocking_ids)
+              render_human(issues, config_path, doctor.observed_blocking_ids, i18n_keys)
               render_translation_review(review) if review
             end
             exit(code)
@@ -206,10 +215,22 @@ module Hwaro
 
           private def print_json(payload, review : Services::TranslationReview?) : Nil
             if review
-              puts payload.merge({"schema_version" => REVIEW_SCHEMA_VERSION, "translation_review" => review.by_language}).to_json
+              puts payload.merge({"translation_review" => review.by_language}).to_json
             else
               puts payload.to_json
             end
+          end
+
+          private def render_i18n_keys(issues : Array(Services::Issue)) : Nil
+            findings = issues.select { |issue| issue.category == "i18n_keys" }
+            return if findings.empty?
+            if Logger.quiet?
+              render_quiet(findings)
+              return
+            end
+            Logger.info "UI translation keys:"
+            findings.each { |issue| print_issue(issue) }
+            Logger.info ""
           end
 
           private def render_translation_review(review : Services::TranslationReview) : Nil
@@ -271,7 +292,7 @@ module Hwaro
           # what was wrong. Now `--quiet` skips the inline check headers
           # and prints one line per non-info issue, exit-code only on
           # success.
-          private def render_quiet(issues : Array(Services::Issue), exit_code : Int32)
+          private def render_quiet(issues : Array(Services::Issue))
             # Logger.quiet silences `Logger.info`, but a CI run that fails
             # still needs *something*. Write past the Logger gate — the
             # actionable issues only, no inline check headers, no banner —
@@ -287,7 +308,7 @@ module Hwaro
           # Render human-readable diagnostics with inline status glyphs per check.
           # `blocking_ids` comes from the service and is NOT filtered by
           # `[doctor] ignore` — see `Doctor#observed_blocking_ids`.
-          private def render_human(issues : Array(Services::Issue), config_path : String, blocking_ids : Set(String))
+          private def render_human(issues : Array(Services::Issue), config_path : String, blocking_ids : Set(String), i18n_keys : Bool = false)
             plain = plain_output?
 
             Logger.heading("doctor")
@@ -295,6 +316,7 @@ module Hwaro
             # form's historical blank so piped output stays byte-identical.
             Logger.info "" unless Logger.color_enabled?
             Services::CHECK_GROUPS.each do |group|
+              next if group.key == :i18n_keys && !i18n_keys
               heading = group.key == :config ? config_path : group.default_heading
               Logger.info "  #{heading}"
               group.checks.each do |spec|
@@ -375,6 +397,8 @@ module Hwaro
               end
               Logger.info ""
             end
+
+            render_i18n_keys(issues) if i18n_keys
 
             # Summary — one severity-aware outcome line: the lead glyph reflects
             # the worst level found (✗ error / ⚠ warning / spark when clean).
