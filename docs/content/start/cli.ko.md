@@ -385,7 +385,7 @@ hwaro build --cache --full
 
 `template_changed`인 페이지의 `changed_templates`에는 중첩된 include를 비롯해 현재 페이지가 사용하는 템플릿 중 변경된 파일이 표시됩니다. 사이트 전체가 `templates_changed`로 무효화되면 `cache_explanation`에 목록을 한 번만 표시합니다. 경로는 프로젝트 기준으로 정렬됩니다. 캐시 빌드는 `--explain-cache` 사용 여부와 관계없이 사이트당 한 벌의 템플릿 해시를 저장합니다. 이전 캐시에 해시가 없거나 변경된 템플릿을 특정할 수 없으면 목록을 생략합니다.
 
-처음 보는 파일은 `no_entry`, 본문 변경은 `source_changed`, 의존 템플릿 변경은 `template_changed`, 관련 페이지 변경은 `relations_changed`로 표시합니다. 출력 파일이 사라지면 `output_missing`, 크기가 바뀌면 `output_size_changed`가 표시됩니다. `config_changed`는 설정, 데이터, 렌더링 옵션을 함께 검사한 결과입니다.
+처음 보는 파일은 `no_entry`, 본문 변경은 `source_changed`, 의존 템플릿 변경은 `template_changed`, 관련 페이지 변경은 `relations_changed`로 표시합니다. 출력 파일이 사라지면 `output_missing`, 크기가 바뀌면 `output_size_changed`가 표시됩니다. 크기가 같아도 출력 경로나 함께 생성하는 파일 형식이 바뀌면 `output_path_changed`가 표시될 수 있습니다. 캐시 파일이 비었거나 형식이 잘못됐거나 같은 소스가 여러 번 기록돼 있으면 전체를 다시 빌드합니다. `config_changed`는 설정, 데이터, 렌더링 옵션을 함께 검사한 결과입니다.
 
 자세한 내용은 [증분 빌드](/ko/features/incremental-build/)를 참고합니다.
 
@@ -492,6 +492,8 @@ hwaro serve -i /path/to/my-site -p 8080
 파일 감시기는 `.git`, `.obsidian`, `.idea`, `.vscode` 디렉터리를 건너뛰며 `static/.well-known/` 안의 파일은 계속 감시합니다. `static/`이 심볼릭 링크라면 프로젝트 안의 다른 디렉터리로 대상을 바꿀 때 파일 크기와 수정 시각이 같아도 변경 사항을 반영합니다. `content/`나 `static/`이 프로젝트 밖을 가리키면 빌드가 멈춥니다.
 
 `[build]`의 `drafts`, `cache`, `parallel` 변경은 다음 재빌드에 반영되며, 명시한 CLI 옵션이 우선합니다. `[serve]`의 `allowed_hosts`, `headers`, `fast` 변경을 적용하려면 서버를 재시작해야 합니다.
+
+`hwaro serve --cache`는 재빌드 결과를 모두 쓴 뒤 캐시를 저장합니다. HTML 통계를 켜면 통계 파일까지, `--fast-start`를 사용하면 백그라운드 렌더링까지 마친 뒤 저장합니다. 출력 도중 프로세스가 중단되면 다음에 캐시를 켜고 시작할 때 사이트 전체를 다시 빌드합니다.
 
 시작 빌드에 실패하면 오류를 고치는 동안 서버가 이전 세션의 출력을 계속 보여줄 수 있습니다. 첫 재빌드에 성공하면 시작 빌드와 같은 정리 규칙을 적용해 소스가 삭제된 페이지를 정리합니다.
 
