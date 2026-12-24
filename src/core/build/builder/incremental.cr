@@ -237,7 +237,11 @@ module Hwaro
           # can change during counterpart linking, never page ownership.
           losers = Set(String).new
           all_pages.each { |page| losers << page.path if page.output_suppressed }
-          renav_pages = relink_navigation_for_sections(site, affected_sections, losers)
+          renav_pages = if reparsed.order_changed || !excluded_pages.empty? || !losers.empty? || !previously_suppressed.empty?
+                          relink_navigation_for_sections(site, affected_sections, losers)
+                        else
+                          Set(Models::Page).new
+                        end
           related_changed = changed_pages + publish_flips(site, previously_suppressed, losers)
 
           # Recompute series for affected series (if enabled), including old memberships
@@ -907,9 +911,16 @@ module Hwaro
           old_taxonomies_snapshot : Hash(String, Hash(String, Array(String))),
           old_series_names : Hash(String, String?),
           old_output_paths : Hash(String, Array(String)),
+          order_changed : Bool,
           old_urls : Hash(String, String),
           old_neighbors : Hash(String, {Models::Page?, Models::Page?}),
           old_home_languages : Set(String)
+
+        # Source path, language, section and version are fixed by discovery.
+        # Compare every editable SortUtils key and the two membership flags.
+        private def navigation_keys(page : Models::Page)
+          {page.title, page.weight, page.date, page.updated, page.render, page.has_redirect?}
+        end
 
         # Re-parse the changed content files in place (front matter, URL,
         # cascade defaults) and snapshot their pre-edit state. Shared by the
@@ -939,6 +950,7 @@ module Hwaro
           old_output_paths = {} of String => Array(String)
 
           # Snapshot old neighbors before re-linking (for render set)
+          order_changed = false
           old_urls = {} of String => String
           old_neighbors = {} of String => {Models::Page?, Models::Page?}
           # The languages whose homepage is written: a non-default page's
@@ -980,6 +992,7 @@ module Hwaro
             # like authors — see snapshot_page_taxonomies)
             old_taxonomies_snapshot[page.path] = snapshot_page_taxonomies(page, site)
             old_series_names[page.path] = page.series
+            old_order = navigation_keys(page)
             old_urls[page.path] = page.url
             old_neighbors[page.path] = {page.lower, page.higher}
             old_cascade = page.is_a?(Models::Section) ? page.cascade : nil
@@ -1015,13 +1028,14 @@ module Hwaro
               return
             end
 
+            order_changed ||= page.is_a?(Models::Section) || old_order != navigation_keys(page)
             changed_pages << page
             affected_sections << page.section
             # Also include ancestor sections that may list this page
             page.ancestors.each { |ancestor| affected_sections << ancestor.section }
           end
 
-          ReparsedPages.new(changed_pages, affected_sections, old_taxonomies_snapshot, old_series_names, old_output_paths, old_urls, old_neighbors, old_home_languages)
+          ReparsedPages.new(changed_pages, affected_sections, old_taxonomies_snapshot, old_series_names, old_output_paths, order_changed, old_urls, old_neighbors, old_home_languages)
         end
 
         # A section leaving the build (drafted, expired) is still its
