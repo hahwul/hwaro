@@ -166,8 +166,9 @@ module Hwaro
           # Re-claim output URLs: the edit may have introduced or resolved a
           # slug/alias collision, and a stale winner map would keep
           # suppressing (or racing) writes for the rest of the serve session.
-          previously_suppressed = (site.pages + site.sections).select(&.output_suppressed)
-          @output_url_winners = compute_output_url_winners((site.pages + site.sections).as(Array(Models::Page)))
+          all_pages = (site.pages + site.sections).as(Array(Models::Page))
+          previously_suppressed = all_pages.select(&.output_suppressed)
+          @output_url_winners = compute_output_url_winners(all_pages)
 
           # --- 2. Incrementally update relationships ---
           # Identify pages that should be excluded (draft/expired/future)
@@ -207,7 +208,7 @@ module Hwaro
           drop_excluded_and_orphaned_outputs(site, changed_pages, excluded_pages, old_output_paths, output_dir)
           relinked_counterparts = relink_counterparts(site)
 
-          all_pages = (site.pages + site.sections).as(Array(Models::Page))
+          all_pages = (site.pages + site.sections).as(Array(Models::Page)) unless excluded_pages.empty?
 
           # The winner map above was claimed before the exclusion pass and the
           # relink: a page just drafted still owned its URL, and an alias the
