@@ -1283,7 +1283,11 @@ module Hwaro
                 entry.template_hash = last.template_hash if entry.template_hash == last.template_hash
               end
               previous = entry
-              entries[entry.path] = reanchored(entry)
+              # The writer emits one record per source. Replacing it would
+              # silently discard the first record's output claims.
+              if entries.put(entry.path, reanchored(entry)) { nil }
+                array.raise("Duplicate cache source")
+              end
             end
           end
           {metadata, entries}

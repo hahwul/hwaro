@@ -33,4 +33,9 @@ describe "Build cache recovery" do
   it "rejects a second entries array that drops previous claims" do
     reject_snapshot(%({"metadata":#{recovery_metadata.to_json},"entries":[{"path":"post.md"}],"entries":[]}))
   end
+
+  it "rejects duplicate source records instead of losing an output" do
+    entries = [{path: "a", output_path: "public/old"}, {path: "a", output_path: "public/new"}]
+    reject_snapshot({metadata: recovery_metadata, entries: entries}.to_json)
+  end
 end
