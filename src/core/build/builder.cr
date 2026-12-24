@@ -1110,13 +1110,13 @@ module Hwaro
               page.higher.try { |h| @page_crinja_value_cache.delete(h.path) }
             end
 
-            affected_sections.each do |section_name|
-              # Keyed by {section, language} (see build_template_variables), so
-              # drop every language's entry for the section, like section_pages.
-              @ancestors_crinja_cache.reject! { |k, _| k[0] == section_name }
-              @section_pages_crinja_cache.reject! { |k, _| k[0] == section_name }
-              @section_pages_url_index_cache.reject! { |k, _| k[0] == section_name }
-              @section_assets_crinja_cache.delete(section_name)
+            # Keys include language. Scan each cache once even for a
+            # checkout that changed many sections in a single batch.
+            unless affected_sections.empty?
+              @ancestors_crinja_cache.reject! { |k, _| affected_sections.includes?(k[0]) }
+              @section_pages_crinja_cache.reject! { |k, _| affected_sections.includes?(k[0]) }
+              @section_pages_url_index_cache.reject! { |k, _| affected_sections.includes?(k[0]) }
+              affected_sections.each { |name| @section_assets_crinja_cache.delete(name) }
             end
           end
         end
