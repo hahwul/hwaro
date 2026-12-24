@@ -76,13 +76,19 @@ module Hwaro
         homes.includes?(language)
       end
 
+      # Content edits mutate the indexed objects in place. Keep their
+      # path/section groupings but discard views affected by front matter.
+      def refresh_listings
+        @pages_for_section_cache.clear
+        @home_languages_cache = nil
+      end
+
       def build_lookup_index
         @pages_by_section.clear
         @sections_by_parent.clear
         @sections_by_name.clear
-        @pages_for_section_cache.clear
+        refresh_listings
         @all_content_cache = nil
-        @home_languages_cache = nil
 
         @pages.each do |p|
           list = @pages_by_section[p.section]?

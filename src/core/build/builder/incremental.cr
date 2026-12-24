@@ -224,8 +224,7 @@ module Hwaro
           end
           regained = regained_output_pages(previously_suppressed.reject { |p| excluded_paths.includes?(p.path) }, all_pages, output_dir)
 
-          # Rebuild lookup index (page data may have changed)
-          site.build_lookup_index
+          excluded_pages.empty? ? site.refresh_listings : site.build_lookup_index
 
           # Pages linking to a page this edit moved. Their `<!-- more -->`
           # summary prints the link too, in every listing and feed.
@@ -447,7 +446,7 @@ module Hwaro
           relinked_counterparts = relink_counterparts(site)
           invalidate_caches_for_pages(relinked_counterparts, Set(String).new) unless relinked_counterparts.empty?
 
-          site.build_lookup_index
+          excluded_pages.empty? ? site.refresh_listings : site.build_lookup_index
           # run_rerender claims the URLs; the flags are still the last pass's.
           losers = site_output_losers(site)
           renav_pages = relink_navigation_for_sections(site, affected_sections, losers)
