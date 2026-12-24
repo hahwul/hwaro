@@ -25,7 +25,9 @@ describe Hwaro::Utils::RedirectHtml do
 
     it "escapes JavaScript special characters" do
       result = Hwaro::Utils::RedirectHtml.full_redirect("/path/</script>")
-      result.should contain("<\\/script>")
+      result.should contain("\\u003c/script>")
+      # `<!--<script>` would keep the element open past its end tag.
+      Hwaro::Utils::RedirectHtml.full_redirect("/<!--<script>").should contain(%(href = "/\\u003c!--\\u003cscript>";))
     end
 
     it "includes redirect message with link" do

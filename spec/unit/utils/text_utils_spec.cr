@@ -400,7 +400,15 @@ describe Hwaro::Utils::TextUtils do
       Hwaro::Utils::TextUtils.strip_html("<script>" * 20_000 + "x").should eq("x")
       Hwaro::Utils::TextUtils.strip_html(%(<b aria-hidden="true">) * 20_000 + "x").should eq("x")
       Hwaro::Utils::TextUtils.excerpt_text("<pre>" * 20_000 + "x").should eq("x")
+      Hwaro::Utils::TextUtils.strip_html("#{"<script " * 100_000}>x").should eq("x")
+      Hwaro::Utils::TextUtils.strip_html(%(<i aria-hidden="true">y</i>#{"<b " * 200_000}>x)).should eq("x")
+      Hwaro::Utils::TextUtils.strip_html("x<b>\n<a #{%(aria-hidden="true" ) * 50_000}").should start_with("x")
+      Hwaro::Utils::TextUtils.excerpt_text("#{"<h2 " * 200_000}>x").should eq("x")
       (Time.instant - t).should be < 10.seconds # quadratic took 16s+; slack for a loaded suite
+    end
+
+    it "still drops an element that follows a start tag with a stray quote" do
+      Hwaro::Utils::TextUtils.excerpt_text("<h2 title=Bob's>A</h2> it's <pre>code</pre> b").should_not contain("code")
     end
 
     it "stays linear on many closed aria-hidden elements" do
@@ -824,6 +832,19 @@ describe Hwaro::Utils::TextUtils do
       Hwaro::Utils::TextUtils.count_words("a <\u00E9 b> c").should eq(4)
       Hwaro::Utils::TextUtils.count_words(String.new(Bytes[0x61, 0x20, 0xFF, 0xFE, 0x20, 0x62])).should eq(3)
       Hwaro::Utils::TextUtils.count_words_and_cjk("x\u{1F600}y \u4E2D").should eq({2, 1})
+    end
+  end
+
+  describe ".hide_userinfo" do
+    it "drops only the credentials of a URL" do
+      hide = ->(url : String) { Hwaro::Utils::TextUtils.hide_userinfo(url) }
+      hide.call("https://user:t@ken@host/r.git").should eq("https://***@host/r.git")
+      hide.call("https://ghp_x@github.com/o/r").should eq("https://***@github.com/o/r")
+      hide.call("https://host/a@b").should eq("https://host/a@b")
+      hide.call("https://user:to/k@en@host/r.git").should eq("https://***@host/r.git")
+      hide.call("https://host:8080/@scope/pkg").should eq("https://host:8080/@scope/pkg")
+      hide.call("git@github.com:o/r.git").should eq("git@github.com:o/r.git")
+      hide.call("origin").should eq("origin")
     end
   end
 end

@@ -45,6 +45,7 @@ module Hwaro
         # `[markdown_source]` mode `copy` is listed as kind `source` (the
         # same path the render would write). Repository mode adds no row.
         def plan_urls(options : Config::Options::BuildOptions, *, cascade_sections : Array(Models::Section)? = nil, resolve_redirects : Bool = false) : Array(PlannedUrl)
+          Utils::SourceRoot.guard_project!
           config = Models::Config.load(env: options.env)
           @config = config
           options.apply_build_config!(config.build)

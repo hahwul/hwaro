@@ -1,10 +1,21 @@
+##= COMPILER =##
+FROM crystallang/crystal:1.22.3 AS crystal
+
 ##= BUILDER =##
-FROM crystallang/crystal:1.21.0 AS builder
+# The same distro as the runner: a binary linked in the official image, on a
+# newer Ubuntu, asks for a glibc and a libxml2 the runner does not have. The
+# compiler itself is a static binary and runs anywhere.
+FROM debian:13-slim AS builder
 WORKDIR /hwaro
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends zlib1g-dev pkg-config && \
+    apt-get install -y --no-install-recommends ca-certificates gcc git libc6-dev \
+        libpcre2-dev libssl-dev libxml2-dev libyaml-dev pkg-config zlib1g-dev && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
+
+COPY --from=crystal /usr/bin/crystal /usr/bin/shards /usr/bin/
+COPY --from=crystal /usr/lib/crystal /usr/lib/crystal
+COPY --from=crystal /usr/share/crystal /usr/share/crystal
 
 COPY shard.yml shard.lock ./
 RUN shards install --production

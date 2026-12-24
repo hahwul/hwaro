@@ -1,6 +1,15 @@
 require "../../../spec_helper"
 
 describe Hwaro::Content::Processors::TableParser do
+  # 60 KB of this made 50 million cells.
+  it "leaves short rows short when filling them would multiply the page" do
+    wide = "|a" * 3000 + "|\n" + "|-" * 3000 + "|\n" + "|b|\n" * 3000
+    html = Hwaro::Content::Processors::TableParser.process("|a|b|\n|-|-|\n|c|\n\n#{wide}")
+    html.should contain("<tr>\n<td>c</td>\n<td></td>\n</tr>")
+    html.scan("<td>b</td>").size.should eq(3000)
+    html.bytesize.should be < 500_000
+  end
+
   describe ".has_table?" do
     it "returns false for pipe-only header without separator row" do
       Hwaro::Content::Processors::TableParser.has_table?("| a | b |").should be_false
@@ -1020,5 +1029,23 @@ describe "raw inline HTML in table cells" do
 
   it "leaves what is not a tag escaped" do
     cell.call("<!-- c --> <?x?> <a b=>", false).should eq("&lt;!-- c --&gt; &lt;?x?&gt; &lt;a b=&gt;")
+  end
+
+  it "ends an indented table before what follows it" do
+    html, _ = Hwaro::Processor::Markdown.render("- x\n  | a |\n  | - |\n  | b |\n  ```\n  <b>x</b>\n  ```\n- y\n")
+    html.should contain("<pre><code>&lt;b&gt;x&lt;/b&gt;\n</code></pre>")
+    html, _ = Hwaro::Processor::Markdown.render(" | a |\n | - |\n | b |\n**t**\n")
+    html.should contain("<p><strong>t</strong></p>")
+    # The next item ends it: the list stays tight.
+    {
+      "- x\n  | a |\n  | - |\n  | b |\n- y\n",
+      "- x\n  | a |\n  | - |\n  | b |\n  <!-- c -->\n- y\n",
+      "- x\n  - z\n\t| a |\n\t| - |\n\t| b |\n  - y\n",
+    }.each do |text|
+      html, _ = Hwaro::Processor::Markdown.render(text)
+      html.should contain("<li>y</li>")
+    end
+    html, _ = Hwaro::Processor::Markdown.render("<div>\n  | a |\n  | - |\n  | b |\n  <b>x</b> *t*\n</div>\n")
+    html.should contain("  <b>x</b> *t*\n</div>")
   end
 end

@@ -240,7 +240,7 @@ module Hwaro
           end
 
           frontmatter = "---\n#{yaml_lines.join("\n")}\n---"
-          body = rewrite_internal_links(body)
+          body = escape_liquid(rewrite_internal_links(body))
 
           # A refused destination (outside `output_dir`) is reported as
           # skipped; the bundle-asset accounting below only describes files
@@ -250,6 +250,18 @@ module Hwaro
           note_exported_index(file_path, content_dir)
           note_flattened_bundle(file_path, content_dir, out_path, output_dir)
           :exported
+        end
+
+        # Jekyll runs Liquid over a page before Markdown, code blocks included,
+        # while Hwaro publishes `{{ … }}` and `{% … %}` as text unless they
+        # name a shortcode. Each opening brace becomes an expression that
+        # prints it, which holds in every Liquid version and, unlike a
+        # `{% raw %}` block, cannot be closed from the page.
+        LIQUID_OPENING_RE = /\{(?=[{%])/
+        LIQUID_BRACE      = %({{ "{" }})
+
+        private def escape_liquid(body : String) : String
+          body.includes?("{{") || body.includes?("{%") ? body.gsub(LIQUID_OPENING_RE, LIQUID_BRACE) : body
         end
 
         private def slugged_regular_page?(file_path : String, fields : Hash(String, YAML::Any)) : Bool

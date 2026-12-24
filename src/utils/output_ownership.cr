@@ -68,7 +68,7 @@ module Hwaro
 
       def recorded?(resolved : String, project_root : String) : Bool
         path = File.join(project_root, FILE)
-        return false unless File.file?(path)
+        return false unless HwaroDir.state_file?(path)
         # `presence`: the project root itself is "" and must never match a blank line.
         relative = PathUtils.relative_path(resolved, project_root).presence
         File.each_line(path) do |line|
@@ -88,7 +88,7 @@ module Hwaro
         FileSafe.mkdir_p(dir)
         HwaroDir.ensure_self_ignore(dir)
         entry = PathUtils.relative_path(resolved, project_root).presence || resolved
-        File.open(File.join(project_root, FILE), "a") { |f| f.puts entry }
+        HwaroDir.append_line(File.join(project_root, FILE), entry)
       rescue ex : File::Error
         Logger.debug "Could not record output directory ownership for #{resolved}: #{ex.message}"
       end

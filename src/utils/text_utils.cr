@@ -64,6 +64,13 @@ module Hwaro
       # contracts hwaro prints elsewhere are byte-preserved.
       MAX_ERROR_CHARS = 4000
 
+      # A URL, or a command naming some, for a message: without the
+      # credentials of `https://user:token@host/…`, which `$VAR` often puts
+      # there. A token may hold a raw `/`; `host:8080/@scope` is no token.
+      def hide_userinfo(url : String) : String
+        url.gsub(/:\/\/(?:[^\/\s]*@|[^\/\s:@]*:(?!\d*+(?:\/|\z))\S*@)/, "://***@")
+      end
+
       # Clamp `message` to `max` CHARACTERS (not bytes — the count is what the
       # suffix reports, and slicing on a character boundary can never split a
       # codepoint in the terminal). Returns the message untouched when it fits,
@@ -934,10 +941,37 @@ module Hwaro
       # so giving nothing back changes no match.
       HTML_TAG_ATTRS = %q((?:[^>"']++|"[^"]*+"|'[^']*+')*+)
 
-      # Like HTML_TAG_ATTRS, but a quote opens a value only right after `=`,
-      # as in HTML: a stray quote (`alt=Bob's`, `alt="55" TV"`) is plain text,
-      # so the tag still ends at its `>` exactly as a `[^>]*` scan did.
-      HTML_TAG_ATTRS_QUOTED_VALUES = %q((?:[^>=]++|=\s*+"[^"]*+"|=\s*+'[^']*+'|=)*+)
+      # Like HTML_TAG_ATTRS, but a quote opens a value only right after the `=`
+      # of an attribute, as in HTML: a stray quote (`alt=Bob's`, `alt="55" TV"`,
+      # `href=x?y="z`, `<a =">`) is plain text, so the tag still ends at its `>`
+      # exactly as a `[^>]*` scan did.
+      HTML_TAG_ATTRS_QUOTED_VALUES = %q((?:[\s\/]++|=?[^\s\/>=]++(?:\s*+=\s*+(?:"[^"]*+"|'[^']*+'|[^\s"'>][^\s>]*+))?+|=)*+)
+
+      # `html.scan(heading)`, where `heading` matches `<hN …>…</hN>`, without
+      # reading to the end of the page for every `<h2>` that has no `</h2>`
+      # after it. Group 1 of `open` and `close` is the level.
+      def scan_headings(html : String, heading : Regex, open : Regex, close : Regex, &) : Nil
+        last_close = StaticArray(Int32, 10).new(-1)
+        level = ->(match : Regex::MatchData) { html.byte_at(match.byte_begin(1)).to_i - '0'.ord }
+        html.scan(close) { |match| last_close[level.call(match)] = match.byte_begin }
+        last_tag_end = html.to_slice.rindex('>'.ord.to_u8) || -1
+        # Without it every match checks the whole page's encoding again.
+        options = html.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
+        pos = 0
+        while pos <= last_tag_end && (tag = open.match_at_byte_index(html, pos, options))
+          pos = tag.byte_end
+          next unless last_close[level.call(tag)] >= pos
+          next unless match = heading.match_at_byte_index(html, tag.byte_begin, options)
+          yield match
+          pos = match.byte_end
+        end
+      end
+
+      # Whether one of `ranges` holds `pos`. They must be in order and not
+      # overlap; a linear search per match is quadratic on a long line.
+      def covered?(ranges : Array(Range(Int32, Int32)), pos : Int32) : Bool
+        ranges.bsearch { |range| (range.excludes_end? ? range.end - 1 : range.end) >= pos }.try(&.includes?(pos)) || false
+      end
 
       # One HTML attribute: name in $1 and the double-quoted, single-quoted,
       # or unquoted value in $2, $3, or $4. Scan from the start of the
@@ -965,13 +999,15 @@ module Hwaro
       # RAW_TEXT_ELEMENT: an unterminated or same-tag-nested element just
       # falls through to the tag stripper, which is harmless here because the
       # result is text either way.
-      ARIA_HIDDEN_ELEMENT = /<([a-zA-Z][a-zA-Z0-9]*)\s[^>]*aria-hidden=["']true["'][^>]*>/
+      ARIA_HIDDEN_ELEMENT = /<([a-zA-Z][a-zA-Z0-9]*)\s(?:(?=[^>]*+>)[^>]*aria-hidden=["']true["'][^>]*>|[^>]*+(*SKIP)(*F))/
 
       # Replace each `opener` match (capture 1 = tag name) and everything up to
       # the first matching `</tag>` with a space; an opener with no closer is
       # left to the tag stripper. A lazy `[\s\S]*?</\1>` regex rescans to the
       # end for every unclosed opener (quadratic on `<script>` x 20k), so the
       # closer is searched here and a tag with no closer left is not retried.
+      # Nor is every `<script` in the attributes of such a tag: past a few,
+      # the scan goes on after it.
       private def drop_elements(text : String, opener : Regex, ignore_case : Bool) : String
         match = opener.match(text) || return text
         # That match validated the UTF-8 (or raised); PCRE2 would redo it over
@@ -979,6 +1015,7 @@ module Hwaro
         opts = Regex::MatchOptions::NO_UTF_CHECK
         closers = {} of String => Regex
         dead = Set(String).new
+        dead_end = nested = 0
         pos = 0
         copied = 0
         String.build do |io|
@@ -994,7 +1031,9 @@ module Hwaro
               copied = pos = c.byte_end
             else
               dead << tag
-              pos = start + 1
+              nested = start < dead_end ? nested + 1 : 0
+              dead_end = m.byte_end if start >= dead_end
+              pos = nested > 10 ? dead_end : start + 1
             end
             match = opener.match_at_byte_index(text, pos, opts) || break
           end

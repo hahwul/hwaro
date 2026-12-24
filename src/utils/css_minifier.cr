@@ -87,6 +87,7 @@ module Hwaro
       private def extract_tokens(css : String, preserves : Array(String)) : String
         bytes = css.to_slice
         n = bytes.size
+        url_end = url_end(bytes)
         String.build(css.bytesize) do |io|
           i = 0
           # Last byte written verbatim (0 after a placeholder or at start).
@@ -102,7 +103,7 @@ module Hwaro
           while i < n
             b = bytes[i]
             if stmt_start && ((b == '-'.ord && bytes[i + 1]? == '-'.ord) || lower(b) == 'r'.ord) &&
-               (stop = raw_brace_value_end(bytes, i, n))
+               (stop = raw_brace_value_end(bytes, i, n, url_end))
               stash(io, preserves, String.new(bytes[i, stop - i]))
               last = 0_u8
               stmt_start = false
@@ -183,7 +184,7 @@ module Hwaro
               end
               # Unterminated literal: emit verbatim, like the old regex pass.
             when 'u'.ord, 'U'.ord
-              if url = scan_url(bytes, i, n)
+              if url = scan_url(bytes, i, url_end)
                 i, value = url
                 stash(io, preserves, value)
                 last = 0_u8
@@ -205,9 +206,11 @@ module Hwaro
         end
       end
 
+      MAX_RAW_NESTING = 100
+
       # Brace blocks in custom properties and CSS function result
       # descriptors keep their internal whitespace and semicolons.
-      private def raw_brace_value_end(bytes : Bytes, start : Int32, n : Int32) : Int32?
+      private def raw_brace_value_end(bytes : Bytes, start : Int32, n : Int32, url_end : Int32) : Int32?
         custom = bytes[start] == '-'.ord
         i = custom ? start + 2 : start
         name_start = i
@@ -255,7 +258,7 @@ module Hwaro
               next
             end
           when 'u'.ord, 'U'.ord
-            if url = scan_url(bytes, i, n)
+            if url = scan_url(bytes, i, url_end)
               i = url[0]
               next
             end
@@ -272,6 +275,8 @@ module Hwaro
             return has_brace ? i : nil if byte == '}'.ord && closing.empty?
             return unless closing.pop? == byte
           end
+          # Unclosed, every `--a:{` in a run of them would be read to the end.
+          return if closing.size > MAX_RAW_NESTING
           i += 1
         end
         n if has_brace && closing.empty?
@@ -355,6 +360,12 @@ module Hwaro
       end
 
       record UrlToken, stop : Int32, quote : UInt8, value : String
+
+      # Where the last url() can end. Passed as `n` below, it keeps each
+      # unclosed `url(` from being read to the end of the stylesheet.
+      def url_end(bytes : Bytes) : Int32
+        (bytes.rindex(')'.ord.to_u8) || -1) + 1
+      end
 
       # Read a standalone url() for minification or bundle URL rebasing.
       # Keep the raw escapes and the quoting context for the caller.

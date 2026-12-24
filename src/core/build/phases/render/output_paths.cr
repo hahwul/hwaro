@@ -225,6 +225,8 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   private def claim_output_dirs(dirs : Hash(String, {String, String, Bool}), file : String, owner : String) : Nil
+    # Nothing is written to a path this long, and it has thousands of parents.
+    return if file.bytesize > Utils::FileSafe::MAX_PATH_BYTES
     dir = File.dirname(file)
     alias_claim = !@page_output_files.has_key?(file)
     until dir == "."
@@ -471,7 +473,7 @@ module Hwaro::Core::Build::Phases::Render
     # site without its own `content/index.md` that stub BECAME the homepage.
     url_path = url_output_path(page.url.lchop("/"))
     unless url_path
-      Logger.warn "Not publishing #{page.path}: its URL #{page.url.inspect} cannot be written inside the output directory (a path segment traverses or escapes it). Rename the file or set an explicit `slug`/`path` in its front matter."
+      Logger.warn "Not publishing #{page.path}: its URL #{page.url.inspect} cannot be written inside the output directory (a path segment traverses, escapes it or names .git). Rename the file or set an explicit `slug`/`path` in its front matter."
       note_unpublished_page
       return
     end

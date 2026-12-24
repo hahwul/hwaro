@@ -652,4 +652,46 @@ describe "serve: watch root traversal" do
       end
     end
   end
+
+  # The build rewrites that file each time, so watching it never ends.
+  it "does not watch a file through a link into .hwaro or out of the project" do
+    posix_only!("symlinks need privileges on Windows")
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "site", ".hwaro", "serve"))
+      File.write(File.join(dir, "outside.json"), "{}")
+      Dir.cd(File.join(dir, "site")) do
+        File.write("config.toml", "title = \"t\"\n")
+        {"data", "content", "shared"}.each { |name| Dir.mkdir(name) }
+        File.write(".hwaro/serve/search.json", "[]")
+        File.write("shared/ok.json", "{}")
+        File.symlink("../.hwaro/serve/search.json", "data/loop.json")
+        File.symlink("../../outside.json", "data/outside.json")
+        File.symlink("../shared/ok.json", "data/ok.json")
+        File.symlink("../.hwaro/serve/search.json", "content/loop.md")
+        watched = Hwaro::Services::Server.new.watch_spec_scan.keys.map { |path| File.basename(path) }
+        watched.should contain("ok.json")
+        (watched & ["loop.json", "outside.json", "loop.md"]).should be_empty
+      end
+    end
+  end
+
+  it "watches a grammar through a link out of the project, as the build reads it" do
+    posix_only!("symlinks need privileges on Windows")
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "site", "grammars"))
+      File.write(File.join(dir, "zz.xml"), "<lexer/>")
+      Dir.cd(File.join(dir, "site")) do
+        File.write("config.toml", "title = \"t\"\n[highlight]\nenabled = true\nmode = \"server\"\nlexers_dir = \"grammars\"\n")
+        File.symlink("../../zz.xml", "grammars/zz.xml")
+        File.symlink("../../zz.xml", "grammars/other.txt")
+        server = Hwaro::Services::Server.new
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public")
+        with_captured_log { server.watch_spec_builder.run(options) }
+        server.watch_spec_resolve_roots.should eq(["grammars"])
+        watched = server.watch_spec_scan.keys
+        watched.should contain("grammars/zz.xml")
+        watched.should_not contain("grammars/other.txt")
+      end
+    end
+  end
 end

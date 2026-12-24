@@ -251,7 +251,7 @@ module Hwaro
           Dir.glob(File.join(Utils::PathUtils.glob_escape(content_dir), "**", "*")) do |file|
             next unless ContentWalk.markdown?(file)
             next if in_output_directory?(file)
-            next if File.symlink?(file) && !Utils::PathUtils.resolves_within?(file, project_root)
+            next if File.symlink?(file) && !Utils::PathUtils.publishable_project_source?(file, project_root)
             next if rules.ignored?(file)
             # Directories named `x.md` and FIFOs (whose `File.read` blocks
             # forever) are skipped, as the build and the other tools do.
@@ -336,11 +336,14 @@ module Hwaro
               dir = File.dirname(dir)
             end
 
+            # The build withholds every file of a bundle or section whose
+            # index page it does not publish.
+            next if owner && !@exported_index_dirs.includes?(owner)
+
             ext = File.extname(src).downcase
             standalone = (rules.enabled? && rules.publish?(relative)) ||
                          ((ext == ".json" || ext == ".xml") && !rules.denied?(relative))
-            bundled = !owner.nil? && @exported_index_dirs.includes?(owner) &&
-                      (!rules.enabled? || rules.publish?(relative))
+            bundled = !owner.nil? && (!rules.enabled? || rules.publish?(relative))
             yield src, relative, owner if standalone || bundled
           end
         end
@@ -648,7 +651,7 @@ module Hwaro
           # Offsets moved with the inline rewrites, so re-measure the code.
           code = code_byte_ranges(body)
           body.gsub(REFERENCE_DEF_RE) do |whole, match|
-            next whole if code.any?(&.includes?(match.byte_begin(0)))
+            next whole if Utils::TextUtils.covered?(code, match.byte_begin(0))
             "#{match[1]}#{rewrite_link_destination(match[2])}"
           end
         end
@@ -662,7 +665,7 @@ module Hwaro
             while opening = INLINE_LINK_OPEN_RE.match_at_byte_index(body, search, options)
               start = opening.byte_begin(0)
               search = opening.byte_end(0)
-              next if code.any?(&.includes?(start))
+              next if Utils::TextUtils.covered?(code, start)
 
               finish = if bytes[search] === '<'
                          INLINE_ANGLE_TARGET_RE.match_at_byte_index(body, search, options).try(&.byte_end(0))
@@ -688,9 +691,9 @@ module Hwaro
           return unless body.includes?("<!--")
           code = code_byte_ranges(body)
           pos = 0
-          while match = body.match(Models::Page::MORE_MARKER_REGEX, pos)
-            return match unless code.any?(&.includes?(match.byte_begin(0)))
-            pos = match.end(0)
+          while match = Models::Page::MORE_MARKER_REGEX.match_at_byte_index(body, pos)
+            return match unless Utils::TextUtils.covered?(code, match.byte_begin(0))
+            pos = match.byte_end(0)
           end
         end
 

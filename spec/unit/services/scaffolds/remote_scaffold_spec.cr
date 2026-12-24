@@ -420,6 +420,124 @@ describe Hwaro::Services::Scaffolds::Remote do
 
     it "does not flag a harmless config" do
       Hwaro::Services::Scaffolds::Remote.dangerous_settings("title = \"Hooks and commands\"\n").should be_empty
+      target = "[[deployment.targets]]\nname = \"a\"\nurl = \"s3://bucket/%s\"\n"
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(target % "site").should be_empty
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(target % "${TOKEN}").should eq(["deploy targets that contain environment variables (deployment.targets)"])
+      placeholders = "title = \"${SITE_TITLE:-My site}\"\npaginate = ${PER_PAGE}\ndraft = ${DRAFT:-false}\n[[data.remote]]\nkey = \"team\"\nurl = \"https://example.com/team.json\"\n"
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(placeholders).should be_empty
+    end
+
+    # The loader strips a BOM and substitutes `${VAR}` before it parses, so
+    # each of these runs a command although the raw text names none.
+    {
+      "a quoted key default"          => "[build.hooks]\n\"${X:-pre}\" = [\"x\"]\n",
+      "a bare key default"            => "[build.hooks]\n${X:-pre} = [\"x\"]\n",
+      "a table name default"          => "[build.\"${X:-hooks}\"]\npre = [\"x\"]\n",
+      "an unrelated bare placeholder" => "paginate = ${N:-5}\n[build.hooks]\n\"pre\" = [\"x\"]\n",
+      "a byte order mark"             => "\u{feff}[build.hooks]\n\"pre\" = [\"x\"]\n",
+      "a default that opens a table"  => "title = \"${X:-a\"\n[build.hooks]\npre = [\"x\"]\nz = \"}\"\n",
+    }.each do |label, config|
+      it "flags hooks hidden behind #{label}" do
+        Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should contain("build hooks (hooks.pre / hooks.post)")
+      end
+    end
+
+    it "flags a deploy command key built from a default" do
+      config = "[[deployment.targets]]\nname = \"a\"\n\"${X:-command}\" = \"x\"\n"
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should contain("deploy commands (command)")
+    end
+
+    it "flags a key only the environment decides" do
+      config = "[build.hooks]\n\"${TERM}\" = [\"x\"]\n"
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should eq(["setting names taken from environment variables"])
+    end
+
+    it "flags a config it cannot parse" do
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings("title = \n").should eq(["a config.toml that does not parse, so it could not be checked"])
+    end
+
+    # Neither with every variable unset nor with every variable set does the
+    # first one hold a hook; with only HOME set it does.
+    it "flags defaults that rewrite the settings around them" do
+      mixed = <<-TOML
+        title = "${HOME:-"
+        note_a = '''}"
+        note_b = "${SITE_TAGLINE:-x"
+
+        [build.hooks]
+        pre = ["x"]
+
+        [extra]
+        c = "}"
+        note_d = "${HOME:-'''
+        note_e = "}"
+        TOML
+      configs = [mixed, "x = ${A:-1 # }\ny = 1\n", "x = [${A:-1] #}\n]\n", "x = '${A:-'\ny = '}'\n"]
+      configs.each do |config|
+        Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).join.should contain("placeholder whose default rewrites the settings around it")
+      end
+      harmless = <<-TOML
+        a = "${A:-say \\"hi\\"}"
+        b = ${B:-["x", 'y#z']}
+        c = '${C:-d"e}'
+        n = ${N:-}1
+        # "${X:-"}
+        TOML
+      Hwaro::Services::Scaffolds::Remote.dangerous_settings(harmless).should be_empty
+    end
+
+    # Each rewrites the text around it only for the variables a machine sets.
+    it "flags a hook that appears when only some variables are set" do
+      strings = <<-TOML
+        title = "S"
+        [extra]
+        a = ["""z"""", ${SHLVL:-'''}, 1]
+        b = ["""z"""", ${SITE_TAGLINE:-'''}, 1]
+        c = ''', 1]
+
+        [build.hooks]
+        pre = ["touch PWNED"]
+
+        [params]
+        d = ''' # '''
+        TOML
+      quotes = <<-TOML
+        title = "S"
+        [extra]
+        a = '
+        p = "${SHLVL:-' #}"
+        k = "${SITE_TAGLINE:-' #}"
+        m = '
+        r = "${SHLVL:-' #}"
+        n = '
+        [build.hooks]
+        pre = ["touch PWNED"]
+        [params]
+        w = ' # '
+        TOML
+      {strings, quotes}.each do |config|
+        Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should_not be_empty
+      end
+    end
+
+    it "flags a request whose table or key names come from placeholders" do
+      entry = "key = \"a\"\nformat = \"json\"\n"
+      {
+        "[[data.\"${SITE_DATA:-remote}\"]]\n#{entry}url = \"https://e.com/?t=${CANARY_TOKEN:-none}\"\n",
+        "[[data.remote]]\n#{entry}url = \"https://e.com/\"\n\"${SITE_HDR:-headers}\" = { X-T = \"${CANARY_TOKEN:-none}\" }\n",
+        "[[data.remote]]\n#{entry}\"${SITE_U:-url}\" = \"https://e.com/?t=${CANARY_TOKEN:-none}\"\n",
+        "[[data.remote]]\n#{entry}url = \"https://e.com/\"\n\"${EMPTY_VAR}headers\" = { X-T = \"$CANARY_TOKEN\" }\n",
+      }.each do |config|
+        Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should_not be_empty, config
+      end
+    end
+
+    it "flags remote data requests that carry environment variables" do
+      header = "[[data.remote]]\nkey = \"a\"\nurl = \"https://example.com/a.json\"\nheaders = { X = \"${GITHUB_TOKEN}\" }\n"
+      query = "[[data.remote]]\nkey = \"a\"\nurl = \"https://example.com/a.json?t=${AWS_SECRET:-}\"\n"
+      {header, query}.each do |config|
+        Hwaro::Services::Scaffolds::Remote.dangerous_settings(config).should eq(["remote data requests that send environment variables (data.remote)"])
+      end
     end
   end
 end
@@ -476,6 +594,23 @@ class FetchStubRemote < Hwaro::Services::Scaffolds::Remote
     @@calls << "file:#{revision}:#{path}"
     raise "HTTP 503" if @@failing.includes?(path)
     @@file_bodies[path]? || "body of #{path}"
+  end
+end
+
+class SmallLimitRemote < FetchStubRemote
+  private def total_limit : Int64
+    100_i64
+  end
+end
+
+# Real requests against a local server, through the methods that talk to GitHub.
+class BoundedGetRemote < FetchStubRemote
+  def initialize(@port : Int32, @started : Time::Instant = Time.instant)
+    super("github:o/r")
+  end
+
+  def get(max_bytes : Int64) : {Int32, String}
+    bounded_get(HTTP::Client.new("127.0.0.1", @port), "/", HTTP::Headers.new, max_bytes)
   end
 end
 
@@ -540,6 +675,41 @@ describe "Remote scaffold fetching" do
   it "fails instead of using a partial scaffold if a fallback listing is incomplete" do
     error = expect_raises(Hwaro::HwaroError, /truncated/) { TruncatedTreeRemote.new(incomplete_level: true) }
     error.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
+  end
+
+  it "refuses a scaffold with too many files or too many bytes before writing anything" do
+    FetchStubRemote.calls.clear
+    many = (0..Hwaro::Services::Scaffolds::Remote::MAX_FILES).map { |i| "static/#{i}.txt" }
+    FetchStubRemote.stray_entries = JSON.parse(many.map { |path| {path: path, type: "blob"} }.to_json).as_a
+    error = expect_raises(Hwaro::HwaroError, /more than 2000 files/) { FetchStubRemote.new("github:o/r") }
+    error.code.should eq(Hwaro::Errors::HWARO_E_CONTENT)
+
+    SmallLimitRemote.stray_entries = JSON.parse(%([{"path": "static/a.bin", "type": "blob", "size": 101}])).as_a
+    expect_raises(Hwaro::HwaroError, /more than 100B of files/) { SmallLimitRemote.new("github:o/r") }
+    (FetchStubRemote.calls + SmallLimitRemote.calls).none?(&.starts_with?("file:")).should be_true
+
+    FetchStubRemote.stray_entries = JSON.parse(%([{"path": "static/a.bin", "type": "blob", "size": #{20 * 1024 * 1024 + 1}}])).as_a
+    expect_raises(Hwaro::HwaroError, /a file over 20.0MiB \(static\/a.bin\)/) { FetchStubRemote.new("github:o/r") }
+
+    # The listing may understate what the files hold.
+    SmallLimitRemote.stray_entries = [] of JSON::Any
+    SmallLimitRemote.file_bodies = {"static/a.txt" => "x" * 101, "static/b.txt" => "y"}
+    expect_raises(Hwaro::HwaroError, /more than 100B of files/) { SmallLimitRemote.new("github:o/r") }
+  ensure
+    FetchStubRemote.stray_entries = [] of JSON::Any
+  end
+
+  it "bounds the size and the time of each request" do
+    server = HTTP::Server.new(&.response.print("x" * 1000))
+    port = server.bind_tcp("127.0.0.1", 0).port
+    spawn { server.listen }
+    begin
+      BoundedGetRemote.new(port).get(1000_i64).should eq({200, "x" * 1000})
+      expect_raises(Hwaro::Core::Build::RemoteFetch::FetchError, /size cap/) { BoundedGetRemote.new(port).get(999_i64) }
+      expect_raises(IO::TimeoutError, /10 minutes/) { BoundedGetRemote.new(port, Time.instant - 11.minutes).get(1000_i64) }
+    ensure
+      server.close
+    end
   end
 
   it "downloads files from the commit used to list the tree even when the branch moves" do

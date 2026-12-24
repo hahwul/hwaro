@@ -151,7 +151,7 @@ def main():
 | `linenos` | `true` / `false` | 줄 번호 표시. 이 블록에 한해 `[highlight] line_numbers` 기본값을 덮어씀 |
 | `hl_lines` | 예: `"2-4 7"` | 지정한 줄을 강조. 공백/쉼표로 구분한 줄 번호나 범위. 블록의 첫 줄을 1로 세며 `linenostart`의 영향을 받지 않음 |
 | `linenostart` | 예: `5` | 표시되는 첫 줄 번호(기본 `1`). 화면에 보이는 번호만 바꿀 뿐, `hl_lines`가 가리키는 줄은 그대로 |
-| `hide_lines` | 예: `"1 9-12"` | 지정한 줄을 렌더링 출력에서 제외(서버 모드 전용, 아래 참고). `hl_lines`와 같은 형식의 줄 번호 사용 |
+| `hide_lines` | 예: `"1 9-12"` | 지정한 줄을 렌더링 출력에서 제외(서버 모드 전용, 아래 참고). `hl_lines`와 같은 형식의 줄 번호 사용. `mermaid` 펜스에서는 무시되며, 페이지의 Markdown 원본 출력에는 그대로 남음 |
 | `copy` | `true` / `false` | 이 블록에 복사 버튼 표시. `[highlight] copy` 기본값을 덮어씀. `mermaid` 펜스에서는 무시됨 |
 | `name` | 예: `"main.cr"` | 블록 위에 렌더링되는 파일명/제목 라벨(`title=`도 별칭으로 허용). `mermaid` 펜스에서는 무시됨 |
 

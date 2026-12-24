@@ -12,6 +12,7 @@ require "../../../services/importers/hexo_importer"
 require "../../../services/importers/astro_importer"
 require "../../../services/importers/eleventy_importer"
 require "../../../utils/errors"
+require "../../../utils/source_root"
 require "../../../utils/logger"
 
 module Hwaro
@@ -109,6 +110,7 @@ module Hwaro
             receipt.row("mode", "dry run — nothing will be written") if options.dry_run
             receipt.emit
 
+            Utils::SourceRoot.guard!(options.output_dir)
             importer.dry_run = options.dry_run
             result = importer.run(options)
 

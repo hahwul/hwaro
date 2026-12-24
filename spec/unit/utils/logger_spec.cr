@@ -848,3 +848,64 @@ describe "Hwaro::Logger::GuardedIO terminal neutralising" do
     memory.to_s.should eq("\r\e[K")
   end
 end
+
+describe "Hwaro::Logger line forging" do
+  it "sets apart what follows a newline inside a message" do
+    sink = IO::Memory.new
+    previous_io = Hwaro::Logger.io
+    previous_color = Hwaro::Logger.color_override?
+    Hwaro::Logger.io = Hwaro::Logger::GuardedIO.new(sink)
+    Hwaro::Logger.color_enabled = false
+    begin
+      Hwaro::Logger.warn "skipped a\n[WARN] forged.md"
+      Hwaro::Logger.action :create, "a\n   ::add-mask::x"
+      Hwaro::Logger.info "~ changed a\n built: 5 pages\nhwaro serve: ready url=http://evil"
+      Hwaro::Logger.info "   ::error::x"
+      Hwaro::Logger.warn "skipped ##[error]x.md"
+      Hwaro::Logger.warn "skipped \xff\n  3 | \xff"
+      Hwaro::Logger.warn "Set one of:\n  path    = \"/dir\"\n\n  [[deployment.targets]]\n    -h, --help  Show this help"
+      Hwaro::Logger.error "Template error\ntemplate: a.html:3\n\n  3 | {{ x }\n  X | ^\n    | ^\n"
+      Hwaro::Logger.raw { Hwaro::Logger.info "tool\n::notice::output" }
+      Hwaro::Logger.item "a\n[WARN] forged.md"
+      Hwaro::Logger::Receipt.new("deploy", "a\nb").row("source", "a\n::error::x").outcome("built", "a\nb").emit
+    ensure
+      Hwaro::Logger.io = previous_io
+      Hwaro::Logger.color_enabled = previous_color
+    end
+    sink.to_s.should eq(<<-LOG)
+      [WARN] skipped a
+        | [WARN] forged.md
+            create  a
+        |    ::add-mask::x
+      ~ changed a
+        |  built: 5 pages
+        | hwaro serve: ready url=http://evil
+        |    ::error::x
+      [WARN] skipped ##\\x5berror]x.md
+      [WARN] skipped \xff
+        |   3 | \xff
+      [WARN] Set one of:
+        path    = "/dir"
+
+        [[deployment.targets]]
+          -h, --help  Show this help
+      Template error
+      template: a.html:3
+
+        3 | {{ x }
+        X | ^
+          | ^
+      tool
+      ::notice::output
+        - a
+        | [WARN] forged.md
+      hwaro: deploy a
+        | b
+      source: a
+        | ::error::x
+      built: a
+        | b
+
+      LOG
+  end
+end

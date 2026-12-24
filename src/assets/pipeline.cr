@@ -258,6 +258,7 @@ module Hwaro
           reference_start = -1
           depth = 0
           image_set_depths = [] of Int32
+          url_end = Utils::CssMinifier.url_end(bytes)
           while i < n
             b = bytes[i]
             if css_import_at?(bytes, i)
@@ -275,7 +276,7 @@ module Hwaro
               i = css_comment_end(css, i)
             elsif b == '\\'.ord
               i += 2
-            elsif (b == 'u'.ord || b == 'U'.ord) && (url = Utils::CssMinifier.read_url(bytes, i, n))
+            elsif (b == 'u'.ord || b == 'U'.ord) && (url = Utils::CssMinifier.read_url(bytes, i, url_end))
               if ref = rebase_css_reference(url.value, url.quote, source_dir, bundle_dir)
                 io.write(bytes[copied, i - copied])
                 io << "url(" << ref << ')'
@@ -324,7 +325,7 @@ module Hwaro
         suffix = url[path_part.size..]
         # Decode percent escapes only for the existence check. Encoded dots
         # or slashes can change the segment structure, so keep those as-is.
-        return if path_part.matches?(/%2[EeFf]/)
+        return if path_part.includes?('\0') || path_part.matches?(/%2[EeFf]/)
         target = Path.posix(source_dir, path_part).normalize
         return if Utils::PathUtils.escapes_parent?(target.to_s)
         decoded = URI.decode(target.to_s)

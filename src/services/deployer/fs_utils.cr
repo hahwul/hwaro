@@ -97,12 +97,13 @@ module Hwaro
       end
 
       # Stop at the first match for checks that only need evidence of a file.
-      private def any_project_file?(root : String, follow_symlinks : Bool = true, dot_dirs : Bool = true, &block : String -> Bool) : Bool
+      # `skipped` collects the paths left out, instead of a warning for each.
+      private def any_project_file?(root : String, follow_symlinks : Bool = true, dot_dirs : Bool = true, skipped : Array(String)? = nil, &block : String -> Bool) : Bool
         visited = Set(String).new
         root_real = Hwaro::Utils::PathUtils.resolved_real_path(root)
         project_root_real = Hwaro::Utils::PathUtils.resolved_real_path(Dir.current)
         visited << root_real
-        walk_project_files(root, root_real, project_root_real, visited, follow_symlinks, dot_dirs, &block)
+        walk_project_files(root, root_real, project_root_real, visited, follow_symlinks, dot_dirs, skipped: skipped, &block)
       end
 
       private def walk_project_files(
@@ -112,16 +113,29 @@ module Hwaro
         visited : Set(String),
         follow_symlinks : Bool,
         dot_dirs : Bool,
+        linked : Bool = false,
+        skipped : Array(String)? = nil,
         &block : String -> Bool
       ) : Bool
         Dir.each_child(dir) do |entry|
-          next if entry == ".DS_Store"
           full = File.join(dir, entry)
+          if entry == ".DS_Store"
+            # A file of that name is Finder's; a link or directory is not.
+            skipped << full if skipped && !File.info?(full, follow_symlinks: false).try(&.file?)
+            next
+          end
+          # Below a followed link lies a directory of the project, not one the
+          # build wrote: its dotenv files are the project's own.
+          if linked && Hwaro::Utils::PathUtils.protected_name?(entry)
+            skipped ? skipped << full : Logger.warn("Skipped protected path below a symlink: #{full}")
+            next
+          end
           # `public/` itself may be a symlink to an external output directory.
           # Follow links that stay within that resolved source root as well as
-          # links within the project; reject links that escape both boundaries.
+          # links within the project; reject links that escape both boundaries
+          # or lead to a file no build publishes (`.git/`, `.hwaro/`, dotenv).
           if follow_symlinks && link_escapes_roots?(full, source_root_real, project_root_real)
-            Logger.warn "Skipped symlink outside project and deploy source roots: #{full}"
+            skipped ? skipped << full : Logger.warn("Skipped symlink outside project and deploy source roots or at a protected target: #{full}")
             next
           end
           # info? follows symlinks; broken links and ELOOP entries are
@@ -140,7 +154,10 @@ module Hwaro
           end
           if info.directory?
             if entry.starts_with?(".")
-              next if VCS_DIRS.includes?(entry)
+              if VCS_DIRS.includes?(entry.downcase)
+                skipped.try(&.<<(full))
+                next
+              end
               next unless dot_dirs || entry == ".well-known"
             end
             # `visited` holds the resolved ancestors of the directory being
@@ -156,7 +173,7 @@ module Hwaro
             end
             next if visited.includes?(real)
             visited << real
-            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, &block)
+            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, linked || File.symlink?(full), skipped, &block)
             visited.delete(real)
             return true if matched
           elsif info.file?
@@ -164,6 +181,48 @@ module Hwaro
           end
         end
         false
+      end
+
+      # A copy of `source_dir` a provider CLI may upload whole, or nil when it
+      # may upload `source_dir` itself. aws, gsutil and az walk the tree on
+      # their own and follow its links, so they would publish what
+      # `each_project_file` leaves out. A tree with nothing to leave out
+      # (every tree Hwaro writes) needs no copy. The files keep their times,
+      # which the CLIs compare. The caller removes the copy.
+      private def stage_uploadable_tree(source_dir : String, dry_run : Bool) : String?
+        skipped = [] of String
+        files = [] of String
+        any_project_file?(source_dir, skipped: skipped) do |file|
+          files << file
+          false
+        end
+        return if skipped.empty?
+
+        Logger.warn "Leaving out #{skipped.size} path(s) of #{source_dir} that must not be published: #{skipped.first(5).join(", ")}#{", …" if skipped.size > 5}"
+        return if dry_run
+
+        staged = File.join(Dir.tempdir, "hwaro-deploy-#{Random::Secure.hex(8)}")
+        begin
+          Dir.mkdir(staged, 0o700)
+          files.each do |file|
+            destination = File.join(staged, relative_to(file, source_dir))
+            Utils::FileSafe.mkdir_p(File.dirname(destination))
+            stage_file(File.realpath(file), destination)
+          end
+        rescue ex
+          FileUtils.rm_rf(staged)
+          raise ex
+        end
+        staged
+      end
+
+      private def stage_file(source : String, destination : String) : Nil
+        File.link(source, destination)
+      rescue File::Error
+        # Another filesystem, or one without hard links.
+        modified = File.info(source).modification_time
+        File.copy(source, destination)
+        File.utime(modified, modified, destination)
       end
 
       # True only for a symlink that resolves, and resolves outside both
@@ -177,24 +236,15 @@ module Hwaro
         rescue File::Error | IO::Error
           return false
         end
-        !within_real_root?(real, project_root_real) && !within_real_root?(real, source_root_real)
+        !Hwaro::Utils::PathUtils.publishable_project_path?(real, project_root_real) &&
+          !Hwaro::Utils::PathUtils.publishable_project_path?(real, source_root_real)
       end
 
-      private def within_real_root?(real : String, root_real : String) : Bool
-        Hwaro::Utils::PathUtils.within?(real, root_real)
-      end
-
+      # The result names the file at the destination, so `\` becomes `/` only
+      # where it is a separator. On POSIX `..\..\x` is one file name, and
+      # folding it wrote and deleted outside the destination.
       private def relative_to(path : String, root : String) : String
-        normalized_root = root.gsub('\\', '/')
-        normalized_root += "/" unless normalized_root.ends_with?("/")
-        normalized_path = path.gsub('\\', '/')
-        rel =
-          if normalized_path.starts_with?(normalized_root)
-            normalized_path[normalized_root.size, normalized_path.size - normalized_root.size]
-          else
-            normalized_path
-          end
-        rel.starts_with?("/") ? rel.lchop('/') : rel
+        (Hwaro::Utils::PathUtils.relative_path(path, root) || path).lstrip('/')
       end
 
       # True when `b` is `a` or lies under it. Both are absolute, resolved

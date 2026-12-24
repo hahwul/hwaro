@@ -16,6 +16,7 @@ require "uri"
 require "./base"
 require "../../utils/errors"
 require "../../utils/path_utils"
+require "../../core/build/remote_fetch"
 
 module Hwaro
   module Services
@@ -36,6 +37,20 @@ module Hwaro
         # file) ran a large scaffold out of file descriptors, and every
         # failed request used to become an empty file.
         FETCH_CONCURRENCY = 8
+
+        # What one scaffold may bring in. The repository is somebody else's,
+        # and its files are held in memory until all of them have arrived.
+        MAX_FILES         = 2_000
+        MAX_FILE_BYTES    = 20_i64 * 1024 * 1024
+        MAX_TOTAL_BYTES   = 100_i64 * 1024 * 1024
+        MAX_API_BYTES     = 32_i64 * 1024 * 1024
+        FETCH_DEADLINE    = 10.minutes
+        MAX_TREE_LISTINGS = 500
+
+        # The clock every request of this scaffold shares, and the bytes its
+        # files have brought in.
+        @started : Time::Instant = Time.instant
+        @downloaded = Atomic(Int64).new(0_i64)
 
         # Match the build's Markdown extension check, including its case fold.
         CONTENT_EXTENSIONS = {".md", ".markdown"}
@@ -238,6 +253,7 @@ module Hwaro
 
           # Collect files to download
           targets = [] of {category: Symbol, key: String, full_path: String, display: String}
+          announced = 0_i64
 
           tree.each do |entry|
             next unless entry = entry.as_h?
@@ -253,6 +269,11 @@ module Hwaro
             if classified = self.class.classify(path)
               category, key = classified
               targets << {category: category, key: key, full_path: full_path, display: path}
+              size = entry["size"]?.try(&.as_i64?) || 0_i64
+              too_large!(label, "a file over #{MAX_FILE_BYTES.humanize_bytes} (#{path})") if size > MAX_FILE_BYTES
+              announced += size.clamp(0_i64, MAX_TOTAL_BYTES)
+              too_large!(label, "more than #{MAX_FILES} files") if targets.size > MAX_FILES
+              too_large!(label, "more than #{total_limit.humanize_bytes} of files") if announced > total_limit
             end
           end
 
@@ -281,7 +302,12 @@ module Hwaro
                 error = nil
                 # One retry: a transient reset should not sink the scaffold.
                 2.times do
+                  if @downloaded.get > total_limit
+                    error = "over the #{total_limit.humanize_bytes} a scaffold may have"
+                    break
+                  end
                   body = fetch_file(owner, repo, revision, target[:full_path])
+                  @downloaded.add(body.bytesize.to_i64)
                   error = nil
                   break
                 rescue ex
@@ -319,6 +345,7 @@ module Hwaro
             Logger.action :fetch, result[:display]
           end
 
+          too_large!(label, "more than #{total_limit.humanize_bytes} of files") if @downloaded.get > total_limit
           unless failed.empty?
             shown = failed.sort.first(5).join(", ")
             more = failed.size > 5 ? " (and #{failed.size - 5} more)" : ""
@@ -332,6 +359,18 @@ module Hwaro
           Logger.info "Fetched #{targets.size} files from remote scaffold."
 
           warn_dangerous_config(@config_data, label) unless @config_data.empty?
+        end
+
+        private def total_limit : Int64
+          MAX_TOTAL_BYTES
+        end
+
+        private def too_large!(label : String, what : String) : NoReturn
+          raise Hwaro::HwaroError.new(
+            code: Hwaro::Errors::HWARO_E_CONTENT,
+            message: "The scaffold #{label} has #{what}.",
+            hint: "Nothing was written. Name a subdirectory (github:owner/repo/path), or clone the repository yourself.",
+          )
         end
 
         # Use one commit for the tree and every file, even if the branch moves
@@ -363,42 +402,85 @@ module Hwaro
           {branch, revision, source.subpath}
         end
 
-        # Settings in a remote config.toml that run shell commands:
-        # `[build.hooks] pre`/`post` and every deploy target's `command`.
-        # Read from the parsed document — a text match on `hooks.pre =`
-        # missed the `[build.hooks]` table form the loader actually reads.
+        # Stands in for an environment value: digits, so it parses as a bare
+        # value (within Int64), inside a string and as a key alike.
+        ENV_SENTINEL = "809182736455463728"
+
+        # Settings in a remote config.toml that run shell commands
+        # (`[build.hooks] pre`/`post`, a deploy target's `command`) or send
+        # environment variables to another host (`[[data.remote]]`).
+        #
+        # The loader substitutes `${VAR}` before it parses, and a default is
+        # inserted as TOML source, so `"${X:-pre}" = [...]` is a hook and a
+        # default can even open a table. The document is therefore judged the
+        # two ways the loader can see it: every variable unset (defaults in
+        # place) and every variable set. One that does not parse is reported
+        # rather than guessed at, and so is a default that reaches beyond its
+        # own value: a quote or newline in it can hide a hook in both of those
+        # views that appears once some variables are set and others are not.
         def self.dangerous_settings(config_data : String) : Array(String)
+          text = Utils::TextUtils.strip_bom(config_data)
           dangerous = [] of String
+          if default = Utils::EnvSubstitutor.uncontained_default(text)
+            dangerous << "a placeholder whose default rewrites the settings around it, so they could not be checked: #{default.inspect[0, 80]}"
+          end
+          sentinel = ->(_name : String) { ENV_SENTINEL.as(String?) }
+          defaults, _ = Utils::EnvSubstitutor.substitute_toml(text, ->(_name : String) { nil.as(String?) })
+          # What is left has no default; it needs some value to parse.
+          defaults, _ = Utils::EnvSubstitutor.substitute_toml(defaults, sentinel)
+          all_set, _ = Utils::EnvSubstitutor.substitute_toml(text, sentinel)
+
+          {defaults, all_set}.each { |document| dangerous.concat(dangerous_in(document)) }
+          dangerous.uniq!
+        end
+
+        private def self.dangerous_in(document : String) : Array(String)
           begin
-            doc = TOML.parse(config_data)
+            doc = TOML.parse(document)
           rescue
-            # Unparseable: the build will reject it anyway, but fall back to
-            # a textual scan so a hostile file cannot dodge the warning by
-            # being slightly malformed.
-            dangerous << "build hooks (hooks.pre / hooks.post)" if config_data.matches?(/\b(?:pre|post)\s*=/m) && config_data.includes?("hooks")
-            dangerous << "deploy commands (command)" if config_data.matches?(/\bcommand\s*=/m)
-            return dangerous
+            return ["a config.toml that does not parse, so it could not be checked"]
           end
 
-          hooks = doc["build"]?.try(&.as_h?).try(&.["hooks"]?).try(&.as_h?)
+          dangerous = [] of String
+          build = doc["build"]?.try(&.as_h?)
+          hooks = build.try(&.["hooks"]?).try(&.as_h?)
           if hooks && (hooks.has_key?("pre") || hooks.has_key?("post"))
             dangerous << "build hooks (hooks.pre / hooks.post)"
           end
 
-          targets = doc["deployment"]?.try(&.as_h?).try(&.["targets"]?).try(&.as_a?)
-          if targets && targets.any?(&.as_h?.try(&.has_key?("command")))
-            dangerous << "deploy commands (command)"
+          deployment = doc["deployment"]?.try(&.as_h?)
+          targets = (deployment.try(&.["targets"]?).try(&.as_a?) || [] of TOML::Any).compact_map(&.as_h?)
+          dangerous << "deploy commands (command)" if targets.any?(&.has_key?("command"))
+          if targets.any?(&.each_value.any?(&.as_s?.try(&.includes?(ENV_SENTINEL))))
+            dangerous << "deploy targets that contain environment variables (deployment.targets)"
+          end
+
+          data = doc["data"]?.try(&.as_h?)
+          remotes = (data.try(&.["remote"]?).try(&.as_a?) || [] of TOML::Any).compact_map(&.as_h?)
+          if remotes.any? { |remote| sends_env?(remote) }
+            dangerous << "remote data requests that send environment variables (data.remote)"
+          end
+
+          tables = [doc, build, hooks, deployment, data].compact + targets + remotes
+          if tables.any?(&.each_key.any?(&.includes?(ENV_SENTINEL)))
+            dangerous << "setting names taken from environment variables"
           end
           dangerous
         end
 
+        private def self.sends_env?(remote : Hash(String, TOML::Any)) : Bool
+          values = [remote["url"]?.try(&.as_s?)]
+          remote["headers"]?.try(&.as_h?).try(&.each { |name, value| values << name << value.as_s? })
+          values.any?(&.try(&.includes?(ENV_SENTINEL)))
+        end
+
         # Warn the user if a remote scaffold's config.toml contains settings
-        # that can execute arbitrary commands (build hooks, deploy commands).
+        # that can execute arbitrary commands or send secrets out.
         private def warn_dangerous_config(config_data : String, label : String)
           dangerous = self.class.dangerous_settings(config_data)
           return if dangerous.empty?
 
-          Logger.warn "Security warning: remote scaffold '#{label}' contains config that can execute shell commands:"
+          Logger.warn "Security warning: remote scaffold '#{label}' contains config that can execute shell commands or send data out:"
           dangerous.each { |d| Logger.warn "  - #{d}" }
           Logger.warn "Review config.toml carefully before running 'hwaro build' or 'hwaro deploy'."
         end
@@ -470,7 +552,9 @@ module Hwaro
 
           entries = [] of JSON::Any
           pending = [{ref, subpath}]
+          listings = 0
           while node = pending.pop?
+            too_large!("#{owner}/#{repo}", "more than #{MAX_TREE_LISTINGS} directories") if (listings += 1) > MAX_TREE_LISTINGS
             tree_ref, prefix = node
             fetch_tree_level(owner, repo, tree_ref).each do |entry|
               next unless attrs = entry.as_h?
@@ -483,6 +567,8 @@ module Hwaro
               when "blob"
                 attrs["path"] = JSON::Any.new(path)
                 entries << entry
+                # Files outside the scaffold count here, so this only bounds memory.
+                too_large!("#{owner}/#{repo}", "more than #{MAX_FILES} files") if entries.size > MAX_FILES * 10
               end
             end
           end
@@ -546,13 +632,22 @@ module Hwaro
             headers["Authorization"] = "Bearer #{token}"
           end
 
-          begin
-            response = client.get(target, headers: headers)
-            raise "HTTP #{response.status_code}" unless response.status_code == 200
-            response.body
-          ensure
-            client.close
+          status, body = bounded_get(client, target, headers, MAX_FILE_BYTES)
+          raise "HTTP #{status}" unless status == 200
+          body
+        end
+
+        # GET within the scaffold's time budget: the status and the body, read
+        # up to `max_bytes` after decompression. Past that the request fails.
+        private def bounded_get(client : HTTP::Client, target : String, headers : HTTP::Headers, max_bytes : Int64) : {Int32, String}
+          remaining = FETCH_DEADLINE - (Time.instant - @started)
+          Core::Build::RemoteFetch.with_deadline(client, remaining, "exceeded the #{FETCH_DEADLINE.total_minutes.to_i} minutes a scaffold download may take") do
+            client.get(target, headers: headers) do |response|
+              {response.status_code, Core::Build::RemoteFetch.read_capped(response, max_bytes, @started, FETCH_DEADLINE)}
+            end
           end
+        ensure
+          client.close
         end
 
         private def encode_path(path : String) : String
@@ -588,15 +683,14 @@ module Hwaro
           end
 
           begin
-            client.get(path, headers: headers)
-          rescue ex : Socket::Error | IO::Error | OpenSSL::SSL::Error
+            status, body = bounded_get(client, path, headers, MAX_API_BYTES)
+            HTTP::Client::Response.new(status, body)
+          rescue ex : Core::Build::RemoteFetch::FetchError | Socket::Error | IO::Error | OpenSSL::SSL::Error
             raise Hwaro::HwaroError.new(
               code: Hwaro::Errors::HWARO_E_NETWORK,
               message: "Failed to reach GitHub API (#{path}): #{ex.message}",
               hint: "Check your network connection and try again.",
             )
-          ensure
-            client.close
           end
         end
       end

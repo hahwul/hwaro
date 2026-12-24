@@ -545,8 +545,20 @@ module Hwaro
       private def watchable_root?(dir : String) : Bool
         Dir.exists?(dir)
       rescue ex : File::Error
+        raise ex if Server.out_of_descriptors?(ex)
         Logger.debug "Skipping unwatchable directory #{dir}: #{ex.message}"
         false
+      end
+
+      # With no descriptor left every directory fails to open. Read as "nothing
+      # there", that deleted the whole site from the snapshot and rebuilt it
+      # empty; raised, the watch loop keeps the previous snapshot and retries.
+      def self.out_of_descriptors?(ex : Exception) : Bool
+        {% if flag?(:unix) %}
+          ex.is_a?(SystemError) && ex.os_error.in?(Errno::EMFILE, Errno::ENFILE)
+        {% else %}
+          false
+        {% end %}
       end
 
       # Keep just one directory open, even in deeply nested projects. Like
@@ -574,7 +586,12 @@ module Hwaro
                 end
                 next if Server.watcher_ignored?(file, scanned_name: name)
                 if info.symlink?
-                  next if linked_asset_root && !Utils::PathUtils.publishable_project_source?(file, Dir.current)
+                  # The build reads no file through a link that leaves the
+                  # project or enters `.hwaro/`. Watching one that led to the
+                  # serve output rebuilt the site without end. Templates and
+                  # grammars are the site owner's own and are read through any.
+                  next if root != "templates" && !lexers_path?(file) && !Utils::PathUtils.publishable_project_source?(file, Dir.current) &&
+                          (linked_asset_root || !Utils::PathUtils.publishable_project_source?(file, resolved))
                   info = File.info?(file)
                   next unless info && info.file?
                   target = File.realpath(file)
@@ -584,15 +601,18 @@ module Hwaro
                 end
                 yield file, info, target
               rescue ex : File::Error
+                raise ex if Server.out_of_descriptors?(ex)
                 # A dangling or cyclic link must not stop sibling scans.
                 Logger.debug "Failed to read file info for #{file}: #{ex.message}"
               end
             end
           rescue ex : File::Error
+            raise ex if Server.out_of_descriptors?(ex)
             Logger.debug "Skipping unwatchable directory #{dir}: #{ex.message}"
           end
         end
       rescue ex : File::Error
+        raise ex if Server.out_of_descriptors?(ex)
         Logger.debug "Skipping unwatchable root #{root}: #{ex.message}"
       end
 
@@ -647,6 +667,7 @@ module Hwaro
               mtimes[path] = MISSING_DEPENDENCY
             end
           rescue ex
+            raise ex if Server.out_of_descriptors?(ex)
             Logger.debug "Failed to read file info for #{path}: #{ex.message}"
           end
         end
@@ -680,6 +701,7 @@ module Hwaro
           next if info.nil? || !info.type.file?
           stamps[cfg] = FileStamp.new(info.modification_time, info.size.to_i64, file_digest(cfg), nil)
         rescue ex
+          raise ex if Server.out_of_descriptors?(ex)
           Logger.debug "Failed to stamp #{cfg}: #{ex.message}"
         end
         stamps
@@ -768,6 +790,7 @@ module Hwaro
       private def file_digest(path : String) : String?
         Digest::MD5.new.file(path).final.hexstring
       rescue ex
+        raise ex if Server.out_of_descriptors?(ex)
         Logger.debug "Failed to hash #{path}: #{ex.message}"
         nil
       end

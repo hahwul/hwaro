@@ -306,6 +306,7 @@ ignore = [
 | `template-read-error` | template | 템플릿 읽기 실패 ✗ |
 | `templates-autoescape-unset` | config | `templates/`가 있는데 `[templates] autoescape`를 불리언으로 정하지 않음 (info) |
 | `content-dir-missing` | content | 콘텐츠 디렉터리를 찾을 수 없음 |
+| `source-dir-outside-project` | content | `content/`나 `static/`이 프로젝트 밖이나 `.git/`, `.hwaro/`를 가리키는 링크 ✗ |
 | `content-frontmatter-invalid` | content | 프론트 매터 파싱 실패 ✗ |
 | `content-read-error` | content | 콘텐츠 파일 읽기 실패 ✗ |
 | `menu-undeclared` | content | 프론트 매터의 메뉴 이름이 설정에 선언되지 않음 |

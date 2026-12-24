@@ -430,8 +430,9 @@ describe Hwaro::Services::NotFoundHandler do
     end
   end
 
-  it "serves default 404 message if 404.html missing" do
+  it "serves default 404 message if 404.html is no file" do
     Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "404.html"))
       handler = Hwaro::Services::NotFoundHandler.new(dir)
 
       request = HTTP::Request.new("GET", "/nonexistent")

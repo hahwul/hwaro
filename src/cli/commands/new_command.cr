@@ -7,6 +7,7 @@ require "../../config/options/new_options"
 require "../../models/config"
 require "../../services/creator"
 require "../../utils/errors"
+require "../../utils/source_root"
 require "../../utils/logger"
 
 module Hwaro
@@ -191,6 +192,7 @@ module Hwaro
           options.path = sanitized
 
           schema_prompt = ->prompt_schema_field(Models::ContentSchemaField) if interactive
+          Utils::SourceRoot.guard!(Services::Creator::CONTENT_DIR)
           created_path = Services::Creator.new.run(options, load_config_if_present, schema_prompt: schema_prompt)
 
           if json_output

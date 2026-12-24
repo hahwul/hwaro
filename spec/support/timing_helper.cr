@@ -17,3 +17,12 @@ def best_cpu_time(runs : Int32 = 3, min : Time::Span = 50.milliseconds, &) : Tim
     spent / calls
   end.min
 end
+
+# The CPU time one call of the block takes, for a limit on what a hostile
+# input may cost.
+def cpu_time(&) : Time::Span
+  before = Process.times
+  yield
+  now = Process.times
+  (now.utime + now.stime - before.utime - before.stime).seconds
+end

@@ -22,6 +22,42 @@ module Hwaro
       # so a client this far behind is wedged, not merely slow.
       QUEUE_LIMIT = 32
 
+      # What one connection may send in total. The client script says
+      # CSS_SWAP_HELLO once and nothing else, but the stdlib buffers a
+      # message of any declared size until it ends.
+      INBOUND_LIMIT = 64 * 1024
+
+      # The upgraded connection, closed to further input past INBOUND_LIMIT:
+      # the read error ends the session like a lost connection.
+      class InboundLimit < IO
+        def initialize(@io : IO)
+          @remaining = INBOUND_LIMIT
+        end
+
+        def read(slice : Bytes) : Int32
+          count = @io.read(slice)
+          @remaining -= count
+          raise IO::Error.new("live-reload client sent too much data") if @remaining < 0
+          count
+        end
+
+        def write(slice : Bytes) : Nil
+          @io.write(slice)
+        end
+
+        def flush : Nil
+          @io.flush
+        end
+
+        def close : Nil
+          @io.close
+        end
+
+        def closed? : Bool
+          @io.closed?
+        end
+      end
+
       # A connected client: the socket, the bounded queue its writer fiber
       # drains, and a teardown flag.
       #
@@ -50,8 +86,10 @@ module Hwaro
         # `css:` message. A page still running an older client script (open
         # across a hwaro upgrade) never says so and keeps getting `reload`.
         property? css_swap : Bool = false
+        # The connection under `socket`, to end it when a write fails.
+        getter connection : IO?
 
-        def initialize(@socket)
+        def initialize(@socket, @connection = nil)
         end
       end
 
@@ -116,10 +154,25 @@ module Hwaro
             return
           end
 
+          client = nil.as(Client?)
+          connection = nil.as(IO?)
           ws = HTTP::WebSocketHandler.new do |socket, _ctx|
-            register_client(socket)
+            client = register_client(socket, connection)
           end
           ws.call(context)
+          return unless session = context.response.upgrade_handler
+          context.response.upgrade_handler = ->(io : IO) do
+            # An open tab is silent until the next save.
+            io.read_timeout = nil if io.is_a?(Socket)
+            connection = io
+            begin
+              session.call(InboundLimit.new(io))
+            ensure
+              # The stdlib ends a session over a protocol error without
+              # calling `on_close`.
+              client.try { |registered| unregister_client(registered) }
+            end
+          end
         else
           call_next(context)
         end
@@ -127,8 +180,8 @@ module Hwaro
 
       # Track a freshly handshaken live-reload socket: start its writer fiber,
       # register it for broadcasts, and queue the connect-time replay.
-      private def register_client(socket : HTTP::WebSocket)
-        client = Client.new(socket)
+      private def register_client(socket : HTTP::WebSocket, connection : IO? = nil) : Client
+        client = Client.new(socket, connection)
         # Started before the client is visible to broadcast: nothing else ever
         # writes to the socket, so a queued message with no writer is a message
         # that never arrives.
@@ -157,12 +210,15 @@ module Hwaro
         socket.on_message do |message|
           @sockets_mutex.synchronize { client.css_swap = true } if message == CSS_SWAP_HELLO
         end
-        socket.on_close do
-          @sockets_mutex.synchronize { @clients.delete(client) }
-          # Let the writer fiber retire: `receive?` returns nil once the queue
-          # is closed and drained.
-          client.queue.close
-        end
+        socket.on_close { unregister_client(client) }
+        client
+      end
+
+      private def unregister_client(client : Client) : Nil
+        @sockets_mutex.synchronize { @clients.delete(client) }
+        # Let the writer fiber retire: `receive?` returns nil once the queue
+        # is closed and drained.
+        client.queue.close
       end
 
       # Drain one client's queue on its own fiber — the ONLY place this handler
@@ -178,9 +234,13 @@ module Hwaro
             begin
               client.socket.send(message)
             rescue IO::Error | Socket::Error
-              # Peer is gone. `on_close` normally unregisters the client, but a
-              # write error can beat the read loop to it.
+              # Peer is gone, or stopped reading for the write timeout.
+              # `on_close` normally unregisters the client, but a write error
+              # can beat the read loop to it. End the connection: a stalled
+              # tab would otherwise stay open without updates, and only
+              # `onclose` makes it reconnect.
               @sockets_mutex.synchronize { @clients.delete(client) }
+              client.connection.try(&.close) rescue nil
               break
             end
           end

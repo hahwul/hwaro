@@ -33,12 +33,25 @@ else
 fi
 
 # Support both INPUT_TOKEN (from action inputs) and GITHUB_TOKEN.
-# Keep the deploy credential in DEPLOY_TOKEN — a name user-defined build
-# hooks have no reason to read — and remove GITHUB_TOKEN from the build
-# environment so untrusted site config can't exfiltrate it. See issue #550.
-DEPLOY_TOKEN="${INPUT_TOKEN:-${GITHUB_TOKEN:-}}"
-unset INPUT_TOKEN
-unset GITHUB_TOKEN
+# Keep the deploy credential in DEPLOY_TOKEN — a shell variable build hooks do
+# not inherit — and out of the build environment, so untrusted site config
+# can't exfiltrate it. See issue #550.
+#
+# `unset` is not enough: the environment a process was started with stays
+# readable in /proc/<pid>/environ. So start again without the token, and hand
+# it over on a file descriptor that is read once and closed.
+if [[ -n "${INPUT_TOKEN:-}${GITHUB_TOKEN:-}" ]]; then
+    exec 3<<<"${INPUT_TOKEN:-$GITHUB_TOKEN}"
+    unset INPUT_TOKEN GITHUB_TOKEN
+    HWARO_TOKEN_ON_FD3=1 exec "$BASH" "$0" "$@"
+fi
+unset INPUT_TOKEN GITHUB_TOKEN
+DEPLOY_TOKEN=""
+if [[ -n "${HWARO_TOKEN_ON_FD3:-}" ]]; then
+    IFS= read -r DEPLOY_TOKEN <&3
+    exec 3<&-
+    unset HWARO_TOKEN_ON_FD3
+fi
 
 if [[ -z "$DEPLOY_TOKEN" ]] && [[ "$BUILD_ONLY" != "true" ]]; then
     echo "Error: a GitHub token is required for deployment."

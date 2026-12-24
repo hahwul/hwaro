@@ -213,7 +213,7 @@ module Hwaro
 
         revision = @injector.try(&.current_revision)
         path_404 = File.join(@public_dir, "404.html")
-        body = File.exists?(path_404) ? File.read(path_404) : "404 Not Found"
+        body = File.file?(path_404) ? File.read(path_404) : "404 Not Found"
         if injector = @injector
           body = injector.inject_script(body, revision)
         end
@@ -246,6 +246,28 @@ module Hwaro
     class DevStaticFileHandler < HTTP::StaticFileHandler
       def initialize(public_dir : String, @revalidate : Bool)
         super(public_dir, directory_listing: false, fallthrough: true)
+      end
+
+      # `bytes=a-b`, `bytes=a-` or `bytes=-n`, a few at most, with offsets
+      # that fit an Int64. The stdlib reads the file once per listed range
+      # (thousands fit in a header) and overflows on `--9223372036854775807`.
+      RANGE_RE = /\Abytes=\s*(?:\d{1,18}-\d{0,18}|-\d{1,18})(?:\s*,\s*(?:\d{1,18}-\d{0,18}|-\d{1,18})){0,15}\s*\z/
+
+      # A server may ignore any Range (RFC 9110, section 14.2). HEAD gets no
+      # body, so only the one range whose length it reports is honoured.
+      def call(context) : Nil
+        headers = context.request.headers
+        if range = headers["Range"]?
+          headers.delete("Range") if !range.matches?(RANGE_RE) || (context.request.method == "HEAD" && range.includes?(','))
+        end
+        super
+      end
+
+      # Without this a HEAD reads the whole file for HeadBodyHandler to drop.
+      private def serve_file_full(context : HTTP::Server::Context, file : IO, file_info)
+        return super unless context.request.method == "HEAD"
+        context.response.status = :ok
+        context.response.content_length = file_info.size
       end
 
       private def add_cache_headers(headers : HTTP::Headers, last_modified : Time) : Nil

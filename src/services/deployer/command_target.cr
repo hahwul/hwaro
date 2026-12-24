@@ -43,14 +43,14 @@ module Hwaro
 
         if effective.dry_run
           Logger.info "Dry run: would run command:"
-          Logger.info "  #{expanded}"
+          Logger.info "  #{Utils::TextUtils.hide_userinfo(expanded)}"
           log_planned_uploads(uploads) unless uploads.empty?
           return true
         end
 
         # Always show the command that will be executed (unless pre-build
         # confirmation already printed it for this target).
-        Logger.info "  Command: #{expanded}" unless confirmed
+        Logger.info "  Command: #{Utils::TextUtils.hide_userinfo(expanded)}" unless confirmed
 
         # Warn and require confirmation for commands with shell
         # metacharacters. Judge the *template* the author wrote: placeholder
@@ -93,10 +93,22 @@ module Hwaro
         source_dir : String,
         target : Models::DeploymentTarget,
       ) : Bool
+        command = without_known_variables(command)
+        expanded = without_known_variables(expanded)
         DANGEROUS_SHELL_PATTERNS.matches?(command) ||
           (quoted_placeholder?(command) && DANGEROUS_SHELL_PATTERNS.matches?(expanded)) ||
           quoted_value_breakout?(command, source_dir, target) ||
           ({{ flag?(:windows) }} && expanded.count('%') > command.count('%'))
+      end
+
+      # A set variable reaches the shell as data, so naming it is no reason to
+      # ask. An unset one still is: `$HOST:/srv` would then name another place.
+      private def without_known_variables(command : String) : String
+        command.gsub(Utils::EnvSubstitutor::PATTERN) do |placeholder|
+          name = $~[1]? || $~[3]
+          # A default is the author's text, and judged like the rest of it.
+          $~[2]? || (ENV.has_key?(name) || name.starts_with?(Utils::EnvSubstitutor::DEPLOY_PREFIX) ? "" : placeholder)
+        end
       end
 
       private def raise_command_failed!(status : Process::Status, stderr : String, command : String) : NoReturn
@@ -115,7 +127,7 @@ module Hwaro
               end
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_IO,
-          message: "Deploy command failed (#{how}): #{command}",
+          message: "Deploy command failed (#{how}): #{Utils::TextUtils.hide_userinfo(command)}",
           hint: "Inspect the stderr above for details from the deploy tool.",
         )
       end
@@ -320,6 +332,8 @@ module Hwaro
         validate_no_unexpanded_placeholders!(command, target)
 
         command.gsub(COMMAND_PLACEHOLDER_RE) do |token|
+          # `${url}` names the variable when there is one.
+          next token if $~.begin(0) > 0 && command[$~.begin(0) - 1] == '$' && ENV.has_key?($~[1])
           case $~[1]
           when "source" then shell_escape(command_source(source_dir))
           when "url"    then shell_escape(target.url)
@@ -340,7 +354,8 @@ module Hwaro
       ) : Nil
         # `${NAME}` with an unknown NAME is shell parameter expansion
         # (`${HWARO_DEPLOY_TARGET}`), not a misspelt placeholder; it is left
-        # to the shell. `${source}` still expands like `{source}`.
+        # to the shell. `${source}` expands like `{source}` unless there is
+        # a variable of that name.
         unresolved = command.scan(COMMAND_PLACEHOLDER_RE)
           .reject { |m| m.begin(0) > 0 && command[m.begin(0) - 1] == '$' && !COMMAND_PLACEHOLDERS.includes?(m[1]) }
           .map { |m| m[1] }
@@ -461,7 +476,7 @@ module Hwaro
         # No scheme: treat as local path
         url
       rescue ex
-        Logger.debug "Failed to parse deploy URL '#{url}': #{ex.message}"
+        Logger.debug "Failed to parse deploy URL '#{Utils::TextUtils.hide_userinfo(url)}': #{ex.message}"
         nil
       end
     end

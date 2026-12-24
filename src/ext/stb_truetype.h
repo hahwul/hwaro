@@ -1279,20 +1279,24 @@ static stbtt__buf stbtt__cff_index_get(stbtt__buf b, int i)
 // on platforms that don't allow misaligned reads, if we want to allow
 // truetype fonts that aren't padded to alignment, define ALLOW_UNALIGNED_TRUETYPE
 
-#define ttBYTE(p)     (* (stbtt_uint8 *) (p))
-#define ttCHAR(p)     (* (stbtt_int8 *) (p))
+// hwaro: every read of the font file is checked against its size
+// (HWARO_TT_CHECK) and repeated work is counted (HWARO_TT_WORK); both are
+// defined in stb_impl.c, which rejects the glyph when either fails.
+static stbtt_uint8 ttBYTE(stbtt_uint8 *p)    { HWARO_TT_CHECK(p, 1); return p[0]; }
+static stbtt_int8 ttCHAR(stbtt_uint8 *p)     { HWARO_TT_CHECK(p, 1); return (stbtt_int8) p[0]; }
 #define ttFixed(p)    ttLONG(p)
 
-static stbtt_uint16 ttUSHORT(stbtt_uint8 *p) { return p[0]*256 + p[1]; }
-static stbtt_int16 ttSHORT(stbtt_uint8 *p)   { return p[0]*256 + p[1]; }
-static stbtt_uint32 ttULONG(stbtt_uint8 *p)  { return (p[0]<<24) + (p[1]<<16) + (p[2]<<8) + p[3]; }
-static stbtt_int32 ttLONG(stbtt_uint8 *p)    { return (p[0]<<24) + (p[1]<<16) + (p[2]<<8) + p[3]; }
+static stbtt_uint16 ttUSHORT(stbtt_uint8 *p) { HWARO_TT_CHECK(p, 2); return p[0]*256 + p[1]; }
+static stbtt_int16 ttSHORT(stbtt_uint8 *p)   { HWARO_TT_CHECK(p, 2); return p[0]*256 + p[1]; }
+static stbtt_uint32 ttULONG(stbtt_uint8 *p)  { HWARO_TT_CHECK(p, 4); return ((stbtt_uint32)p[0]<<24) + (p[1]<<16) + (p[2]<<8) + p[3]; }
+static stbtt_int32 ttLONG(stbtt_uint8 *p)    { return (stbtt_int32) ttULONG(p); }
 
 #define stbtt_tag4(p,c0,c1,c2,c3) ((p)[0] == (c0) && (p)[1] == (c1) && (p)[2] == (c2) && (p)[3] == (c3))
 #define stbtt_tag(p,str)           stbtt_tag4(p,str[0],str[1],str[2],str[3])
 
 static int stbtt__isfont(stbtt_uint8 *font)
 {
+   HWARO_TT_CHECK(font, 4); // hwaro
    // check the version number
    if (stbtt_tag4(font, '1',0,0,0))  return 1; // TrueType 1
    if (stbtt_tag(font, "typ1"))   return 1; // TrueType with type 1 font -- we don't support this!
@@ -1310,6 +1314,7 @@ static stbtt_uint32 stbtt__find_table(stbtt_uint8 *data, stbtt_uint32 fontstart,
    stbtt_int32 i;
    for (i=0; i < num_tables; ++i) {
       stbtt_uint32 loc = tabledir + 16*i;
+      HWARO_TT_CHECK(data+loc, 16); // hwaro
       if (stbtt_tag(data+loc+0, tag))
          return ttULONG(data+loc+8);
    }
@@ -1415,8 +1420,8 @@ static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, in
       info->fontdicts = stbtt__new_buf(NULL, 0);
       info->fdselect = stbtt__new_buf(NULL, 0);
 
-      // @TODO this should use size from table (not 512MB)
-      info->cff = stbtt__new_buf(data+cff, 512*1024*1024);
+      // hwaro: the rest of the file, not 512MB
+      info->cff = stbtt__new_buf(data+cff, HWARO_TT_LEFT(data+cff));
       b = info->cff;
 
       // read the header
@@ -1698,7 +1703,8 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
       n = 1+ttUSHORT(endPtsOfContours + numberOfContours*2-2);
 
       m = n + 2*numberOfContours;  // a loose bound on how many vertices we might need
-      vertices = (stbtt_vertex *) STBTT_malloc(m * sizeof(vertices[0]), info->userdata);
+      // hwaro: +1, an off-curve last point reads the vertex after it
+      vertices = (stbtt_vertex *) STBTT_malloc((m+1) * sizeof(vertices[0]), info->userdata);
       if (vertices == 0)
          return 0;
 
@@ -1715,9 +1721,10 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
 
       for (i=0; i < n; ++i) {
          if (flagcount == 0) {
-            flags = *points++;
-            if (flags & 8)
-               flagcount = *points++;
+            flags = ttBYTE(points); points++;
+            if (flags & 8) {
+               flagcount = ttBYTE(points); points++;
+            }
          } else
             --flagcount;
          vertices[off+i].type = flags;
@@ -1728,11 +1735,11 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
       for (i=0; i < n; ++i) {
          flags = vertices[off+i].type;
          if (flags & 2) {
-            stbtt_int16 dx = *points++;
+            stbtt_int16 dx = ttBYTE(points); points++;
             x += (flags & 16) ? dx : -dx; // ???
          } else {
             if (!(flags & 16)) {
-               x = x + (stbtt_int16) (points[0]*256 + points[1]);
+               x = x + ttSHORT(points);
                points += 2;
             }
          }
@@ -1744,11 +1751,11 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
       for (i=0; i < n; ++i) {
          flags = vertices[off+i].type;
          if (flags & 4) {
-            stbtt_int16 dy = *points++;
+            stbtt_int16 dy = ttBYTE(points); points++;
             y += (flags & 32) ? dy : -dy; // ???
          } else {
             if (!(flags & 32)) {
-               y = y + (stbtt_int16) (points[0]*256 + points[1]);
+               y = y + ttSHORT(points);
                points += 2;
             }
          }
@@ -1856,7 +1863,11 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
          n = (float) STBTT_sqrt(mtx[2]*mtx[2] + mtx[3]*mtx[3]);
 
          // Get indexed glyph.
+         // hwaro: a glyph can name itself, or fan out at every level
+         STBTT_assert(++hwaro_tt_depth <= HWARO_TT_MAX_DEPTH);
          comp_num_verts = stbtt_GetGlyphShape(info, gidx, &comp_verts);
+         --hwaro_tt_depth;
+         HWARO_TT_WORK(1 + num_vertices + comp_num_verts);
          if (comp_num_verts > 0) {
             // Transform vertices.
             for (i = 0; i < comp_num_verts; ++i) {
@@ -1931,6 +1942,7 @@ static void stbtt__csctx_v(stbtt__csctx *c, stbtt_uint8 type, stbtt_int32 x, stb
       c->pvertices[c->num_vertices].cy1 = (stbtt_int16) cy1;
    }
    c->num_vertices++;
+   HWARO_TT_WORK(8); // hwaro
 }
 
 static void stbtt__csctx_close_shape(stbtt__csctx *ctx)
@@ -2020,6 +2032,7 @@ static int stbtt__run_charstring(const stbtt_fontinfo *info, int glyph_index, st
    // this currently ignores the initial width value, which isn't needed if we have hmtx
    b = stbtt__cff_index_get(info->charstrings, glyph_index);
    while (b.cursor < b.size) {
+      HWARO_TT_WORK(1); // hwaro: subroutines nest 10 deep and can repeat
       i = 0;
       clear_stack = 1;
       b0 = stbtt__buf_get8(&b);
@@ -2519,6 +2532,7 @@ static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo *info, in
       stbtt_uint16 lookupType = ttUSHORT(lookupTable);
       stbtt_uint16 subTableCount = ttUSHORT(lookupTable + 4);
       stbtt_uint8 *subTableOffsets = lookupTable + 6;
+      HWARO_TT_WORK(64); // hwaro: tables can share one place in the file
       if (lookupType != 2) // Pair Adjustment Positioning Subtable
          continue;
 
@@ -2528,6 +2542,7 @@ static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo *info, in
          stbtt_uint16 posFormat = ttUSHORT(table);
          stbtt_uint16 coverageOffset = ttUSHORT(table + 2);
          stbtt_int32 coverageIndex = stbtt__GetCoverageIndex(table + coverageOffset, glyph1);
+         HWARO_TT_WORK(64); // hwaro
          if (coverageIndex == -1) continue;
 
          switch (posFormat) {
@@ -3085,6 +3100,7 @@ static void stbtt__fill_active_edges_new(float *scanline, float *scanline_fill, 
 
    while (e) {
       // brute force every pixel
+      HWARO_TT_WORK(1); // hwaro
 
       // compute intersection points with top & bottom
       STBTT_assert(e->ey >= y_top);
@@ -3157,6 +3173,7 @@ static void stbtt__fill_active_edges_new(float *scanline, float *scanline_fill, 
 
                x1 = (int) x_top;
                x2 = (int) x_bottom;
+               HWARO_TT_WORK(x2 - x1); // hwaro
                // compute intersection with y axis at x1+1
                y_crossing = y_top + dy * (x1+1 - x0);
 
@@ -3236,6 +3253,7 @@ static void stbtt__fill_active_edges_new(float *scanline, float *scanline_fill, 
             // x_top and x_bottom can be extrapolated at the top & bottom of
             // the shape and actually lie outside the bounding box
             int x;
+            HWARO_TT_WORK(len); // hwaro
             for (x=0; x < len; ++x) {
                // cases:
                //
@@ -3420,6 +3438,7 @@ static void stbtt__sort_edges_quicksort(stbtt__edge *p, int n)
    while (n > 12) {
       stbtt__edge t;
       int c01,c12,c,m,i,j;
+      HWARO_TT_WORK(n); // hwaro
 
       /* compute median of three */
       m = n >> 1;
@@ -3546,6 +3565,7 @@ static void stbtt__rasterize(stbtt__bitmap *result, stbtt__point *pts, int *wcou
 
 static void stbtt__add_point(stbtt__point *points, int n, float x, float y)
 {
+   HWARO_TT_WORK(1); // hwaro
    if (!points) return; // during first pass, it's unallocated
    points[n].x = x;
    points[n].y = y;

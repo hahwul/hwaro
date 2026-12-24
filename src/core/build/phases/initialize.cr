@@ -2,6 +2,7 @@ require "uri"
 require "../../../utils/dev_marker"
 require "../../../utils/hwaro_dir"
 require "../../../utils/output_ownership"
+require "../../../utils/source_root"
 
 # Phase: Initialize — output dir setup, cache init, config loading, template loading
 #
@@ -16,6 +17,9 @@ module Hwaro::Core::Build::Phases::Initialize
   private def execute_initialize_phase(ctx : Lifecycle::BuildContext, profiler : Profiler) : Lifecycle::HookResult
     profiler.start_phase("Initialize")
     result = @lifecycle.run_phase(Lifecycle::Phase::Initialize, ctx) do
+      # After the pre hooks, which may create a link, and before the output
+      # directory is cleared.
+      Utils::SourceRoot.guard_project!
       output_dir = ctx.options.output_dir
       verbose = ctx.options.verbose
       cache_enabled = ctx.options.cache
@@ -191,7 +195,7 @@ module Hwaro::Core::Build::Phases::Initialize
         config_hash = "#{config_hash}-privacy-tunnels:1" if config.privacy.enabled
         # Rebuild once when the protected-source policy changes, even when
         # the source and Hwaro::VERSION have not moved.
-        config_hash = "#{config_hash}-security-policy:2"
+        config_hash = "#{config_hash}-security-policy:3"
         # Refresh cached feed self links and sitemap indexes when the output
         # filename needs URL encoding. Other sites keep their warm cache.
         filenames = [config.feeds.filename, config.sitemap.filename]
@@ -452,10 +456,19 @@ module Hwaro::Core::Build::Phases::Initialize
     if kept = @kept_output_dir
       prepare_static_replacements(files_to_copy, kept, remove: true)
     end
+    warn_credential_files(files_to_copy.map(&.first))
     copy_static_pairs(files_to_copy)
 
     label = incremental ? "static files (#{files_to_copy.size} updated)" : "static files"
     Logger.action :copy, label, Logger::Role::Dim if verbose
+  end
+
+  # `static/` publishes what it holds, so a file named like a credential store
+  # is copied too. Say so: it may be there by mistake.
+  private def warn_credential_files(sources : Array(String)) : Nil
+    named = sources.select { |source| Utils::PathUtils.credential_name?(File.basename(source)) }
+    return if named.empty?
+    Logger.warn "Publishing #{named.map { |source| Path[source].to_posix.to_s }.sort!.join(", ")}: files with such names usually hold credentials. List them in [static] exclude if they are not meant to be public."
   end
 
   # The effective `[static]` publishing config, falling back to defaults (which

@@ -34,6 +34,9 @@ module Hwaro
         NTH_PSEUDOS         = {"nth-child", "nth-last-child"}
         NTH_SELECTOR_CLAUSE = /\A(.+?\s+of)\b\s*(.+)\z/i
         MAX_PSEUDO_DEPTH    = 256
+        # `:not(:not(…))` levels an `@extend` looks into. Each one writes out
+        # everything inside it again: 500 levels took 14 seconds.
+        MAX_EXTEND_DEPTH = 32
 
         # One `@extend` directive: the extending rule's resolved selectors,
         # one target selector, and the location for error reporting.
@@ -60,7 +63,7 @@ module Hwaro
         # which rewrites the extended selector itself) so the caller can
         # carry the extender's line-break flag.
         def extend_selector(selector : String, target : String,
-                            extenders : Array(String)) : Array({String, Int32})?
+                            extenders : Array(String), depth : Int32 = 0) : Array({String, Int32})?
           items = parse_items(selector)
           return unless items
           found = false
@@ -93,7 +96,7 @@ module Hwaro
             # `:is(.b)` extended by `.c` → `:is(.b, .c)` (dart-sass
             # semantics for selector pseudos).
             item.simples.each_with_index do |simple, si|
-              extended = extend_pseudo_args(simple, target, extenders)
+              extended = extend_pseudo_args(simple, target, extenders, depth)
               next unless extended
               found = true
               next if extended == simple
@@ -109,27 +112,43 @@ module Hwaro
           found ? results : nil
         end
 
+        # Every simple selector `extend_selector` compares with a target:
+        # those of `selector`, and of its selector pseudos' arguments.
+        def simple_selectors(selector : String, depth : Int32 = 0) : Array(String)
+          found = [] of String
+          parse_items(selector).try &.each do |item|
+            next unless item.is_a?(Compound)
+            item.simples.each do |simple|
+              found << simple
+              next unless depth < MAX_EXTEND_DEPTH && (parts = selector_pseudo_parts(simple))
+              Parser.split_top_level_commas(parts[2]).each { |arg| found.concat(simple_selectors(arg.strip, depth + 1)) }
+            end
+          end
+          found
+        end
+
         # nil when `simple` is not a pseudo whose argument list contains
         # the target; otherwise the pseudo with every extension appended
         # to its argument list (unchanged text when nothing unified).
         private def extend_pseudo_args(simple : String, target : String,
-                                       extenders : Array(String)) : String?
-          return unless parts = selector_pseudo_parts(simple)
+                                       extenders : Array(String), depth : Int32) : String?
+          return unless depth < MAX_EXTEND_DEPTH && (parts = selector_pseudo_parts(simple))
           _, prefix, inner = parts
           args = Parser.split_top_level_commas(inner).map(&.strip).reject(&.empty?)
           found = false
           expanded = [] of String
           additions = [] of String
+          seen = args.to_set
           args.each do |arg|
             expanded << arg
-            results = extend_selector(arg, target, extenders)
+            results = extend_selector(arg, target, extenders, depth + 1)
             next unless results
             found = true
             # Placeholder arms will disappear from the output. Put their
             # replacements at the same position among the surviving arms.
             destination = target.starts_with?('%') ? expanded : additions
             results.each do |(sel, _)|
-              destination << sel unless args.includes?(sel) || destination.includes?(sel)
+              destination << sel if seen.add?(sel)
             end
           end
           return unless found
@@ -299,6 +318,7 @@ module Hwaro
         def parse_items(selector : String) : Array(Item)?
           items = [] of Item
           chars = selector.chars
+          offsets = char_offsets(selector)
           i = 0
           while i < chars.size
             c = chars[i]
@@ -310,13 +330,31 @@ module Hwaro
             else
               stop = scan_compound(chars, i)
               return if stop.nil? || stop <= i
-              simples = split_compound(selector[i...stop])
+              simples = split_compound(slice(selector, offsets, i, stop))
               return unless simples
               items << Compound.new(simples)
               i = stop
             end
           end
           items
+        end
+
+        # Byte offset of each character, nil when they are the same.
+        # `String#[]` walks other text from its start each time.
+        private def char_offsets(text : String) : Array(Int32)?
+          return if text.ascii_only?
+          offsets = Array(Int32).new(text.bytesize + 1)
+          reader = Char::Reader.new(text)
+          while reader.has_next?
+            offsets << reader.pos
+            reader.next_char
+          end
+          offsets << text.bytesize
+        end
+
+        private def slice(text : String, offsets : Array(Int32)?, from : Int32, to : Int32) : String
+          from, to = offsets[from], offsets[to] if offsets
+          text.byte_slice(from, to - from)
         end
 
         # Advances past one compound selector (stops at whitespace or a
@@ -354,6 +392,7 @@ module Hwaro
         private def split_compound(text : String) : Array(String)?
           simples = [] of String
           chars = text.chars
+          offsets = char_offsets(text)
           i = 0
           start = 0
           while i < chars.size
@@ -364,9 +403,9 @@ module Hwaro
               j = skip_bracket(chars, i)
               return unless j
               if i > start
-                simples << text[start...i]
+                simples << slice(text, offsets, start, i)
               end
-              simples << text[i...j]
+              simples << slice(text, offsets, i, j)
               start = j
               i = j
             when '('
@@ -377,7 +416,7 @@ module Hwaro
               # The second colon of `::element` continues the previous
               # simple selector instead of starting a new one.
               if i > start && !(c == ':' && chars[i - 1] == ':')
-                simples << text[start...i]
+                simples << slice(text, offsets, start, i)
                 start = i
               end
               i += 1
@@ -385,7 +424,7 @@ module Hwaro
               i += 1
             end
           end
-          simples << text[start...chars.size] if start < chars.size
+          simples << slice(text, offsets, start, chars.size) if start < chars.size
           simples
         end
 

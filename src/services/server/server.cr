@@ -17,6 +17,7 @@ require "socket"
 require "../../core/build/builder"
 require "../../content/hooks"
 require "../../utils/errors"
+require "../../utils/source_root"
 require "../../utils/logger"
 require "../../config/options/serve_options"
 require "../../config/options/build_options"
@@ -34,6 +35,12 @@ require "./rebuild"
 
 module Hwaro
   module Services
+    class DevHTTPServer < HTTP::Server
+      # Connections being served, and whether the first refusal was reported.
+      @connections = Atomic(Int32).new(0)
+      @busy_warned = Atomic(Bool).new(false)
+    end
+
     class Server
       # What the watcher records per file: mtime plus size. Size catches
       # same-tick rewrites on coarse-mtime filesystems (Docker bind mounts,
@@ -492,7 +499,7 @@ module Hwaro
         Hwaro::Utils::FileSafe.mkdir_p(File.dirname(lock_path))
         # "a", not "w": truncating a file another process holds locked fails
         # on Windows before the lock is even tried.
-        file = File.open(lock_path, "a")
+        file = Hwaro::Utils::HwaroDir.open_append(lock_path)
         begin
           file.flock_exclusive(blocking: false)
         rescue ex : IO::Error

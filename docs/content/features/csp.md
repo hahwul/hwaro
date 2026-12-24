@@ -119,9 +119,11 @@ JavaScript off, its styles apply and the policy still checks them.
 ## Hosts for Hwaro's Features
 
 When a page uses a feature that loads from another host, that host is added
-to the page's policy. A host is added only when its URL is in the page's
-final HTML, so a CDN that [`[privacy]`](/features/privacy/) moved to your
-own site, or a shortcode the page does not use, adds nothing.
+to the page's policy. A host is added only when a script, link, frame, style
+sheet, custom element or `data-*` attribute of the page's final HTML names its
+URL, so a CDN that
+[`[privacy]`](/features/privacy/) moved to your own site, a shortcode the page
+does not use, or a URL that is only text adds nothing.
 
 | Feature | Added |
 |---------|-------|

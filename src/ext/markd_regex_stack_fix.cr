@@ -65,7 +65,7 @@ require "./markd_entity_fix" # Rule::NAMED_HTML_ENTITY
 # shard bump that changes them would be silently reverted. Fail the build
 # loudly instead; re-verify against the new source, then bump the pin.
 {% if Markd::VERSION != "0.5.0" %}
-  {% raise "src/ext/markd_regex_stack_fix.cr replaces Markd::Parser::Inline#match/#html_tag/#link_title/#link_label/#link_destination/#reference, Markd::Parser::Block#add_line, Markd::Node#text and Markd::Rule::HTMLBlock#match/CodeBlock#match/Paragraph#token verbatim from markd 0.5.0, but markd #{Markd::VERSION} is vendored. Re-check the patch against the new upstream source and update the version pin." %}
+  {% raise "src/ext/markd_regex_stack_fix.cr replaces Markd::Parser::Inline#match/#backtick/#html_tag/#link_title/#link_label/#link_destination/#reference, Markd::Parser::Block#add_line, Markd::Node#text and Markd::Rule::HTMLBlock#match/CodeBlock#match/Paragraph#token verbatim from markd 0.5.0, but markd #{Markd::VERSION} is vendored. Re-check the patch against the new upstream source and update the version pin." %}
 {% end %}
 
 module Hwaro
@@ -272,8 +272,42 @@ module Markd::Parser
       end
     end
 
+    # Upstream searches the rest of the text for the closing run once per
+    # opening run, so a paragraph of `\`` pairs was quadratic. As cmark does,
+    # skip the search when no run of that length follows.
+    private def backtick(node : Node)
+      start_pos = @pos
+      while char_at?(@pos) == '`'
+        @pos += 1
+      end
+      return false if start_pos == @pos
+
+      num_ticks = @pos - start_pos
+      after_open_ticks = @pos
+      if (hwaro_memo.last_ticks[num_ticks]? || -1) >= after_open_ticks
+        while ticks = match(Rule::TICKS)
+          next unless ticks.bytesize == num_ticks
+          child = Node.new(Node::Type::Code)
+          child_text = @text.byte_slice(after_open_ticks, (@pos - num_ticks) - after_open_ticks).gsub(Rule::LINE_ENDING, " ")
+          if child_text.bytesize >= 2 && child_text[0] == ' ' && child_text[-1] == ' ' && child_text.matches?(/[^ ]/)
+            child_text = child_text.byte_slice(1, child_text.bytesize - 2)
+          end
+          child.text = child_text
+          node.append_child(child)
+
+          return true
+        end
+      end
+
+      @pos = after_open_ticks
+      node.append_child(text("`" * num_ticks))
+
+      true
+    end
+
     private def html_tag(node : Node)
       memo = hwaro_memo
+      return false unless memo.html_closer_after?(@pos)
       length = Hwaro::MarkdRegexStackFix.html_tag_length(@text, @pos, memo.valid) { memo.ucp }
       text = length.try { |len| @text.byte_slice(@pos, len) }
       @pos += length if length
@@ -339,6 +373,10 @@ module Markd::Parser
                  when '('
                    @pos += 1
                    open_parens += 1
+                   # As in cmark. Every `[](` in a run of them opens one more
+                   # level for the links before it, each of which read on to
+                   # the next space.
+                   return if open_parens > 32
                  when ')'
                    break if open_parens < 1
 
@@ -377,6 +415,11 @@ module Markd::Parser
       @valid : Bool? = nil
       @ucp : Bool? = nil
       @last_dest_stop : Int32? = nil
+      @last_ticks : Hash(Int32, Int32)? = nil
+      @last_tag_end : Int32? = nil
+      @last_cdata_end : Int32? = nil
+      @instruction_line_end = 0
+      @instruction_end = 0
 
       def initialize(@text : String)
       end
@@ -393,6 +436,54 @@ module Markd::Parser
         cached = @ucp
         return cached unless cached.nil?
         @ucp = valid && Hwaro::MarkdRegexStackFix.non_ascii_space?(@text)
+      end
+
+      # Where the last backtick run of each length starts.
+      def last_ticks : Hash(Int32, Int32)
+        if cached = @last_ticks
+          return cached
+        end
+        found = {} of Int32 => Int32
+        bytes = @text.to_slice
+        pos = 0
+        while pos < bytes.size
+          start = pos
+          while pos < bytes.size && bytes.unsafe_fetch(pos) == '`'.ord
+            pos += 1
+          end
+          pos > start ? (found[pos - start] = start) : (pos += 1)
+        end
+        @last_ticks = found
+      end
+
+      # Whether what ends the tag opening at `pos` can follow it. Each `<?`,
+      # `<![CDATA[` or `<!X ` without its end read on to the end of the text.
+      def html_closer_after?(pos : Int32) : Bool
+        case @text.byte_at?(pos + 1)
+        when '?'.ord
+          # Ends on its own line, unlike the others.
+          @instruction_line_end = @text.byte_index('\n', pos) || @text.bytesize if pos >= @instruction_line_end
+          @instruction_end = @text.byte_index("?>", pos + 2) || Int32::MAX if pos + 2 > @instruction_end
+          @instruction_end < @instruction_line_end
+        when '!'.ord
+          (@text.byte_at?(pos + 2) == '['.ord ? last_cdata_end : last_tag_end) > pos
+        else last_tag_end > pos
+        end
+      end
+
+      private def last_tag_end : Int32
+        @last_tag_end ||= @text.to_slice.rindex('>'.ord.to_u8) || -1
+      end
+
+      private def last_cdata_end : Int32
+        @last_cdata_end ||= begin
+          bytes = @text.to_slice
+          pos = bytes.size - 3
+          while pos >= 0 && !(bytes[pos] == ']'.ord && bytes[pos + 1] == ']'.ord && bytes[pos + 2] == '>'.ord)
+            pos -= 1
+          end
+          pos
+        end
       end
 
       def last_dest_stop : Int32

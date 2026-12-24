@@ -1,5 +1,6 @@
 require "../../../spec_helper"
 require "../../../../src/services/server/live_reload_handler"
+require "../../../../src/services/server/server"
 
 # Reopened to register a client without a real WebSocket upgrade — what's under
 # test is the broadcast path, not the handshake.
@@ -57,6 +58,51 @@ private def receive_livereload_message(messages : Channel(String)) : String
     message
   when timeout(2.seconds)
     raise "Timed out waiting for a live-reload message"
+  end
+end
+
+# Sets a short write timeout on upgraded connections.
+private class ShortWrites
+  include HTTP::Handler
+
+  def call(context)
+    call_next(context)
+    return unless session = context.response.upgrade_handler
+    context.response.upgrade_handler = ->(io : IO) do
+      io.write_timeout = 200.milliseconds if io.is_a?(Socket)
+      session.call(io)
+    end
+  end
+end
+
+describe "a live reload tab that stops reading" do
+  # It used to stay connected with no updates, so it never reconnected.
+  it "is disconnected once a write to it times out" do
+    pending!("a socket timeout can crash this Crystal on Windows") if Hwaro::Services::DevHTTPServer::IDLE_TIMEOUT.nil?
+    handler = Hwaro::Services::LiveReloadHandler.new
+    server = HTTP::Server.new([ShortWrites.new, handler])
+    port = server.bind_tcp("127.0.0.1", 0).port
+    spawn { server.listen }
+    Fiber.yield
+    begin
+      client = TCPSocket.new("127.0.0.1", port)
+      client.read_timeout = 3.seconds
+      client << "GET #{Hwaro::Services::LiveReloadHandler::LIVE_RELOAD_PATH} HTTP/1.1\r\nHost: 127.0.0.1:#{port}\r\nOrigin: http://127.0.0.1:#{port}\r\n" \
+                "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+      client.gets.to_s.should contain("101")
+      sleep 100.milliseconds
+      handler.notify_build_error("x" * 8_000_000)
+      sleep 600.milliseconds
+      # Reads what the kernel still held, then the end of the connection.
+      begin
+        client.gets_to_end
+      rescue ex : IO::Error
+        ex.should_not be_a(IO::TimeoutError)
+      end
+    ensure
+      client.try(&.close)
+      server.close
+    end
   end
 end
 
@@ -216,6 +262,68 @@ describe Hwaro::Services::LiveReloadHandler do
       end
 
       handler.@clients.should be_empty
+    end
+  end
+
+  # The stdlib buffers a message until it ends, whatever size it declares,
+  # and ends a session over a protocol error without calling `on_close`.
+  describe "hostile clients" do
+    {
+      "a message past the inbound limit" => ->(socket : TCPSocket) do
+        limit = Hwaro::Services::LiveReloadHandler::INBOUND_LIMIT
+        # A masked text frame declaring 1 TiB; only the start is ever sent.
+        socket.write(Bytes[0x81, 0xff])
+        socket.write_bytes(1_u64 << 40, IO::ByteFormat::NetworkEndian)
+        socket.write(Bytes.new(4))
+        socket.write(Bytes.new(limit + 1, 0x61_u8))
+      end,
+      "a fragmented ping" => ->(socket : TCPSocket) do
+        socket.write(Bytes[0x09, 0x80, 0, 0, 0, 0])
+      end,
+    }.each do |label, attack|
+      it "drops a client that sends #{label}" do
+        {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+          pending!("the stdlib before 1.22 takes a fragmented ping") if label == "a fragmented ping"
+        {% end %}
+        handler = Hwaro::Services::LiveReloadHandler.new
+        server = Hwaro::Services::DevHTTPServer.new([handler.as(HTTP::Handler)])
+        port = server.bind_unused_port("127.0.0.1").port
+        spawn { server.listen }
+        until server.listening?
+          Fiber.yield
+        end
+        socket = TCPSocket.new("127.0.0.1", port)
+        begin
+          socket.read_timeout = 5.seconds
+          socket << "GET #{Hwaro::Services::LiveReloadHandler::LIVE_RELOAD_PATH} HTTP/1.1\r\nHost: localhost:#{port}\r\nOrigin: http://localhost:#{port}\r\n" \
+                    "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+          socket.flush
+          until (line = socket.gets) == ""
+            line.should_not be_nil
+          end
+          deadline = Time.instant + 5.seconds
+          while handler.@clients.empty? && Time.instant < deadline
+            sleep 5.milliseconds
+          end
+          handler.@clients.size.should eq(1)
+          # An open tab is silent between saves, so it must not time out.
+          handler.@clients.first.socket.@ws.@io.as(Hwaro::Services::LiveReloadHandler::InboundLimit).@io.as(Socket).read_timeout.should be_nil
+
+          begin
+            attack.call(socket)
+            socket.flush
+          rescue IO::Error
+            # Closed while still sending: that is the point.
+          end
+          while !handler.@clients.empty? && Time.instant < deadline
+            sleep 5.milliseconds
+          end
+          handler.@clients.should be_empty
+        ensure
+          socket.close rescue nil
+          server.close
+        end
+      end
     end
   end
 

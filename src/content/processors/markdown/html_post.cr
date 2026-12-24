@@ -109,6 +109,9 @@ module Hwaro
           output.to_s
         end
 
+        HEADING_OPEN_REGEX  = /<h([1-6])(?:\s#{Utils::TextUtils::HTML_TAG_ATTRS})?>/i
+        HEADING_CLOSE_REGEX = /<\/h([1-6])>/i
+
         # Lightweight regex-based post-processing.
         # Replaces the previous XML.parse_html approach which constructed a full
         # DOM tree for every page — very expensive for large sites.
@@ -142,7 +145,7 @@ module Hwaro
             # Keep the original HTML if every heading already has its ID.
             updated = nil
             copied = 0
-            result.scan(HEADING_TAG_REGEX) do |match|
+            Utils::TextUtils.scan_headings(result, HEADING_TAG_REGEX, HEADING_OPEN_REGEX, HEADING_CLOSE_REGEX) do |match|
               # A commented-out heading is invisible: it gets no id, and no TOC
               # entry (see `html_comment_spans`).
               next if in_comment?(comment_spans, match.byte_begin(0))

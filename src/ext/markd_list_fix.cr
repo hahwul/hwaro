@@ -45,7 +45,45 @@ require "markd"
   {% raise "src/ext/markd_list_fix.cr replaces Markd::Rule::List#parse_list_marker from markd 0.5.0, but markd #{Markd::VERSION} is vendored. Re-check the patch against the new upstream source and update the version pin." %}
 {% end %}
 
+module Hwaro::MarkdListFix
+  # List items and quotes one line may open inside each other (`- - > a`).
+  # Every level rescans the line, so 50 KB of `- ` took seconds; browsers stop
+  # nesting elements at 512 anyway. The rest of such a line is text.
+  MAX_PER_LINE = 200
+end
+
+module Markd::Parser
+  class Block
+    @hwaro_opened_line : String?
+    @hwaro_opened = 0
+
+    # Counts a block opened on the current line; false once there are too many.
+    def hwaro_open_block? : Bool
+      unless @hwaro_opened_line.same?(@line)
+        @hwaro_opened_line = @line
+        @hwaro_opened = 0
+      end
+      (@hwaro_opened += 1) <= Hwaro::MarkdListFix::MAX_PER_LINE
+    end
+  end
+end
+
 module Markd::Rule
+  struct BlockQuote
+    def match(parser : Parser, container : Node) : MatchValue
+      # hwaro: see MAX_PER_LINE
+      if match?(parser) && parser.hwaro_open_block?
+        seek(parser)
+        parser.close_unmatched_blocks
+        parser.add_child(Node::Type::BlockQuote, parser.next_nonspace)
+
+        MatchValue::Container
+      else
+        MatchValue::None
+      end
+    end
+  end
+
   struct List
     private def parse_list_marker(parser : Parser, container : Node) : Node::DataType?
       return if parser.indent >= 4
@@ -89,6 +127,7 @@ module Markd::Rule
          parser.line[(parser.next_nonspace + first_match_size)..-1].each_char.all? &.ascii_whitespace?
         return
       end
+      return unless parser.hwaro_open_block?
 
       # Build the marker only after the whitespace tests accept it.
       data = {

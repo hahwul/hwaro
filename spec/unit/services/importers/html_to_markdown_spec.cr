@@ -61,7 +61,7 @@ describe Hwaro::Services::Importers::HtmlToMarkdown do
 
     it "escapes a backslash that would eat the next punctuation" do
       Hwaro::Services::Importers::HtmlToMarkdown.convert(%(<img src="/x.png" alt="a\\*b" />)).should eq(
-        "![a\\\\*b](/x.png)"
+        "![a\\\\\\*b](/x.png)"
       )
     end
 
@@ -377,10 +377,9 @@ describe Hwaro::Services::Importers::HtmlToMarkdown do
       table.should eq("| h |\n| --- |\n| xy |")
     end
 
-    it "does not escape pipes inside a fenced block in a table cell" do
-      result = Hwaro::Services::Importers::HtmlToMarkdown.convert("<table><tr><td>h</td></tr><tr><td><pre>a|b</pre></td></tr></table>")
-      result.should contain("a|b")
-      result.should_not contain(%q(a\|b))
+    it "writes a <pre> in a table cell as a code span: a row is one line" do
+      result = Hwaro::Services::Importers::HtmlToMarkdown.convert("<table><tr><td>h</td></tr><tr><td><pre>a|b\nc</pre></td></tr></table>")
+      result.should eq(%q(| h |) + "\n| --- |\n" + %q(| `a\|b c` |))
     end
 
     it "decodes every spelling of an encoded ampersand exactly once" do

@@ -1308,6 +1308,34 @@ describe "ImageProcessor animated PNG" do
   end
 end
 
+describe "ImageProcessor.hold_decode_memory" do
+  it "makes large pictures wait for each other and small ones share" do
+    processor = Hwaro::Content::Processors::ImageProcessor
+    header = ->(side : Int32) { "BM".bytes + le32(0) + le32(0) + le32(54) + le32(40) + le32(side) + le32(side) + le16(1) + le16(24) + le32(0) + le32(0) + le32(0) + le32(0) + le32(0) + le32(0) }
+    Dir.mktmpdir do |dir|
+      small = write_bytes(dir, "s.bmp", header.call(10).to_unsafe.to_slice(54))
+      large = write_bytes(dir, "l.bmp", header.call(30_000).to_unsafe.to_slice(54))
+      first = processor.hold_decode_memory(small)
+      first.should eq(1)
+      processor.hold_decode_memory(write_bytes(dir, "x.bmp", Bytes[1, 2])).should eq(0)
+      done = Channel(Int32).new(1)
+      spawn { done.send(processor.hold_decode_memory(large)) }
+      select
+      when done.receive then fail "did not wait"
+      when timeout(100.milliseconds)
+      end
+      processor.release_decode_memory(first)
+      held = select
+      when slots = done.receive then slots
+      when timeout(5.seconds) then fail "never got its share"
+      end
+      held.should eq(Hwaro::Content::Processors::ImageProcessor::DECODE_SLOTS)
+      processor.release_decode_memory(held)
+      processor.release_decode_memory(nil)
+    end
+  end
+end
+
 describe "ImageProcessor.implausible_size? by format" do
   processor = Hwaro::Content::Processors::ImageProcessor
 
@@ -1343,6 +1371,26 @@ describe "ImageProcessor.implausible_size? by format" do
     Dir.mktmpdir do |dir|
       processor.implausible_size?(write_bytes(dir, "ok.bmp", bmp.call(40, 30, 54 + 40 * 30 * 3))).should be_false
       processor.implausible_size?(write_bytes(dir, "cut.bmp", bmp.call(400, 300, 54 + 400 * 300 * 3 // 2))).should be_false
+    end
+  end
+end
+
+describe "ImageProcessor.implausible_size? for pictures too large to decode" do
+  it "refuses a valid file past the pixel limit and keeps the largest phone photo" do
+    processor = Hwaro::Content::Processors::ImageProcessor
+    png = ->(w : UInt32, h : UInt32) do
+      bytes = Bytes.new(300_000)
+      PNG_1X1.copy_to(bytes)
+      IO::ByteFormat::BigEndian.encode(w, bytes[16, 4])
+      IO::ByteFormat::BigEndian.encode(h, bytes[20, 4])
+      bytes
+    end
+    Dir.mktmpdir do |dir|
+      processor.implausible_size?(write_bytes(dir, "phone.png", png.call(16_320_u32, 12_240_u32)), 4).should be_false
+      large = write_bytes(dir, "large.png", png.call(16_000_u32, 16_000_u32))
+      log = with_captured_log { processor.implausible_size?(large).should be_true }
+      log.should contain("16000x16000 is past the 200 megapixels")
+      processor.resize_and_lqip(large, File.join(dir, "out"), [20], 85, 0, 20)[0].should be_empty
     end
   end
 end

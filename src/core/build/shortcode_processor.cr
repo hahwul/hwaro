@@ -12,6 +12,7 @@
 
 require "crinja"
 require "digest/sha256"
+require "../../utils/code_spans"
 require "../../utils/logger"
 require "../../content/processors/fence_tracker"
 require "../../content/processors/inline_markdown"
@@ -68,21 +69,6 @@ module Hwaro
         # PREFIX/SUFFIX so the two can't drift).
         SHORTCODE_PLACEHOLDER_RE = Content::Processors::InlineMarkdown::SHORTCODE_PLACEHOLDER_RE
 
-        # Matches CommonMark-style inline code spans (1 to 3 leading
-        # backticks; the same count must close the span). A span may wrap
-        # onto the next line, as a hard-wrapped paragraph does, but never
-        # across a blank line or into a fence line: a call on the first line
-        # of a wrapped span was expanded while Markd rendered the span as
-        # `<code>`, leaking the escaped placeholder comment into it. The
-        # per-line scanners only ever see one line, so for them the span
-        # simply has to close there. Runs of non-backtick characters are
-        # possessive, wrapped lines included: one backtracking frame per
-        # backtick instead of per character or line, or a stray backtick
-        # before a long paragraph or table (~40k lines) overflows PCRE2's JIT
-        # stack ("Regex match error") and fails the page. Only a backtick
-        # can start the closer, so taking such a run whole matches the same.
-        INLINE_CODE_RE = /(`{1,3})((?:(?:[^\n`]++|\n(?![ \t]*(?:\r?\n|\r?\z|`{3}|~{3})))++|(?!\1)`)+?)\1/
-
         # Fast pre-filter used by the render hot path (see render.cr).
         # Returns true only when {{ or {% appear *outside* fenced code blocks
         # (``` / ~~~) and *outside* inline code spans. This lets us skip the
@@ -115,18 +101,13 @@ module Hwaro
           false
         end
 
-        # Byte offsets and one UTF-8 check for the line (see
-        # `utf_checked_once`): a char-position match per code span converted
-        # the offset and re-validated the line each time, quadratic on a long
-        # line of spans.
         private def has_shortcode_token_outside_inline_code?(line : String) : Bool
-          options = utf_checked_once(line)
           pos = 0
-          while match = INLINE_CODE_RE.match_at_byte_index(line, pos, options)
-            before = line.byte_slice(pos, match.byte_begin - pos)
+          Utils::CodeSpans.each(line) do |start, _, finish|
+            before = line.byte_slice(pos, start - pos)
             return true if before.includes?("{{") || before.includes?("{%")
 
-            pos = match.byte_end
+            pos = finish
           end
 
           tail = line.byte_slice(pos)
@@ -394,8 +375,14 @@ module Hwaro
             masked = mask_glossary_code_examples(masked, spans)
           end
           processed = process_shortcodes_in_chunk(masked, templates, context, shortcode_results, crinja_env_override, template_cache_override, depth, spans, warnings)
+          processed = processed.gsub(BRACE_BEFORE_LITERAL_RE) { %( {{- "#{$1}" }}) } if shortcode_results.nil?
           unmask_inline_code(processed, spans)
         end
+
+        # What `literal_template_text` writes, right after a `{` of the layout
+        # (`.a{{{ rules() }}`): the three braces would open the tag one too
+        # early. The space keeps them apart and `-` takes it out again.
+        BRACE_BEFORE_LITERAL_RE = /(?<=\{)\{\{ "([{%#])" \}\}/
 
         # Keep the built-in glossary literal in raw HTML examples as well as
         # Markdown code spans. Other shortcodes can still populate raw HTML.
@@ -419,9 +406,12 @@ module Hwaro
         # in markdown source, so the token can never collide with real text.
         INLINE_CODE_MASK_RE = /\x00HWARO-INLINE-CODE-(\d{1,9})\x00/
 
+        # A span may wrap onto the next line, as a hard-wrapped paragraph
+        # does, but never across a blank line or into a fence line: a call on
+        # the first line of a wrapped span was expanded while Markd rendered
+        # the span as `<code>`, leaking the escaped placeholder comment into it.
         private def mask_inline_code(content : String, spans : Array(String) = [] of String) : {String, Array(String)}
-          return {content, spans} unless content.includes?('`')
-          masked = content.gsub(INLINE_CODE_RE) do |span|
+          masked = Utils::CodeSpans.gsub(content, :paragraph) do |span, _|
             spans << span
             "\x00HWARO-INLINE-CODE-#{spans.size - 1}\x00"
           end
@@ -743,6 +733,25 @@ module Hwaro
           nil
         end
 
+        # The next match of one tag pattern for a scan that only moves
+        # forward: a match ahead of the scan stays the next one until the scan
+        # passes it, and once there is none there never will be. Searching
+        # again from every position was quadratic on tag-dense pages.
+        private class TagCursor
+          @match : Regex::MatchData? = nil
+          @exhausted = false
+
+          def next(from : Int32, & : -> Regex::MatchData?) : Regex::MatchData?
+            return if @exhausted
+            if (match = @match) && match.byte_begin >= from
+              return match
+            end
+            match = yield
+            @exhausted = match.nil?
+            @match = match
+          end
+        end
+
         # Stack-based block shortcode parser that correctly handles nested
         # block shortcodes of the same type. Scans for opening tags {% name(...) %}
         # and closing tags {% end %}, tracking nesting depth to pair them correctly.
@@ -784,27 +793,18 @@ module Hwaro
           pos = 0
           content_bytesize = content.bytesize
 
-          # Memoized scans: a match found ahead of the cursor stays the next
-          # match until the cursor passes it, so re-running the regex from
-          # every new position is pure waste — consuming each stray
-          # `{% end %}` used to rescan every control tag ahead of it,
-          # quadratic on keyword-dense pages (Jinja documentation).
-          cached_open : Regex::MatchData? = nil
-          cached_close : Regex::MatchData? = nil
+          # Each opener found so far => its `{% end %}`, nil when it has none.
+          closers = {} of Int32 => Regex::MatchData?
+          opens = TagCursor.new
+          closes = TagCursor.new
+          pair_opens = TagCursor.new
+          pair_closes = TagCursor.new
 
           while pos < content_bytesize
             # Find next opening tag (control tags skipped)
-            open_match = if (c = cached_open) && c.byte_begin >= pos
-                           c
-                         else
-                           cached_open = next_block_open(content, pos, match_opts)
-                         end
+            open_match = opens.next(pos) { next_block_open(content, pos, match_opts) }
             # Find next closing tag (to handle stray {% end %} gracefully)
-            close_match = if (c = cached_close) && c.byte_begin >= pos
-                            c
-                          else
-                            cached_close = close_re.match_at_byte_index(content, pos, match_opts)
-                          end
+            close_match = closes.next(pos) { close_re.match_at_byte_index(content, pos, match_opts) }
 
             # No more opening tags — append rest and done
             unless open_match
@@ -842,46 +842,30 @@ module Hwaro
               next
             end
 
-            # Find the matching {% end %} by tracking nesting depth. Same
-            # memoization as the outer loop: matches ahead of scan_pos stay
-            # valid until the scan passes them.
-            nesting = 1
-            scan_pos = body_start
-            body_end = nil
-            nest_open : Regex::MatchData? = nil
-            nest_close : Regex::MatchData? = nil
-
-            while nesting > 0 && scan_pos < content_bytesize
-              next_open = if (c = nest_open) && c.byte_begin >= scan_pos
-                            c
-                          else
-                            nest_open = next_block_open(content, scan_pos, match_opts)
-                          end
-              next_close = if (c = nest_close) && c.byte_begin >= scan_pos
-                             c
-                           else
-                             nest_close = close_re.match_at_byte_index(content, scan_pos, match_opts)
-                           end
-
-              break unless next_close
-              next_close_start = next_close.byte_begin
-
-              if next_open
-                next_open_start = next_open.byte_begin
-                if next_open_start < next_close_start
-                  nesting += 1
-                  scan_pos = next_open_start + next_open[0].bytesize
-                  next
+            # Find the matching {% end %}. One scan pairs every opener it
+            # passes, so openers left unclosed do not each rescan the rest of
+            # the page (quadratic: 240 KB of `{% x %}` took a minute).
+            unless closers.has_key?(open_start)
+              pending = [open_start]
+              scan_pos = body_start
+              while !pending.empty? && scan_pos < content_bytesize
+                break unless next_close = pair_closes.next(scan_pos) { close_re.match_at_byte_index(content, scan_pos, match_opts) }
+                next_open = pair_opens.next(scan_pos) { next_block_open(content, scan_pos, match_opts) }
+                if next_open && next_open.byte_begin < next_close.byte_begin
+                  pending << next_open.byte_begin
+                  scan_pos = next_open.byte_begin + next_open[0].bytesize
+                else
+                  closers[pending.pop] = next_close
+                  scan_pos = next_close.byte_begin + next_close[0].bytesize
                 end
               end
+              pending.each { |start| closers[start] = nil }
+            end
 
-              nesting -= 1
-              if nesting == 0
-                body_end = next_close_start
-                pos = next_close_start + next_close[0].bytesize
-              else
-                scan_pos = next_close_start + next_close[0].bytesize
-              end
+            body_end = nil
+            if closer = closers[open_start]
+              body_end = closer.byte_begin
+              pos = body_end + closer[0].bytesize
             end
 
             unless body_end
@@ -933,7 +917,11 @@ module Hwaro
         # starts its line.
         private def body_line_prefix(content : String, open_start : Int32) : String?
           line_start = open_start
-          while line_start > 0 && content.byte_at(line_start - 1) != '\n'.ord
+          while line_start > 0 && (byte = content.byte_at(line_start - 1)) != '\n'.ord
+            # Anything else cannot be a prefix: stop here instead of walking
+            # to the line start for every block on a long line.
+            char = byte.unsafe_chr
+            return unless char.ascii_number? || char.in?(' ', '\t', '>', '-', '*', '+', '.', ')')
             line_start -= 1
           end
           return if line_start == open_start
@@ -1053,7 +1041,42 @@ module Hwaro
             # source. Keep data-derived label text out of that template syntax.
             html.gsub('{', "&#123;").gsub('}', "&#125;")
           else
-            html
+            literal_template_text(html, args)
+          end
+        end
+
+        # A template construct, and a `{` (or the rest of one, after a `{` in
+        # the layout) that would start one in text pasted into a template source.
+        TEMPLATE_CONSTRUCT_RE = /\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}/m
+        CONSTRUCT_START_RE    = /\{(?=[{%#]|\z)|\A[{%#]/
+
+        # `html`, rendered by a shortcode a layout calls, as template source
+        # that prints it. Crinja compiles the layout after this pass, so a
+        # `{{ env("TOKEN") }}` in a page title or data file the shortcode
+        # printed used to run as if the layout's author had written it. What
+        # that author did write in the call's arguments and block body
+        # (`{% note() %}{{ content }}{% end %}`) still compiles.
+        private def literal_template_text(html : String, args : Hash(String, String)) : String
+          return html unless html.includes?('{') || html.starts_with?('%') || html.starts_with?('#')
+          written = {} of String => String
+          args.each_value do |value|
+            value.scan(TEMPLATE_CONSTRUCT_RE) do |m|
+              written[m[0]] = m[0]
+              written[HTML.escape(m[0])] = m[0]
+            end
+          end
+          literal = ->(text : String) { text.gsub(CONSTRUCT_START_RE) { |char| %({{ "#{char}" }}) } }
+          return literal.call(html) if written.empty?
+
+          # Longest first, so a construct is never read as a shorter one.
+          kept = Regex.union(written.keys.sort_by! { |text| -text.bytesize })
+          String.build do |io|
+            pos = 0
+            html.scan(kept) do |m|
+              io << literal.call(html.byte_slice(pos, m.byte_begin - pos)) << written[m[0]]
+              pos = m.byte_end
+            end
+            io << literal.call(html.byte_slice(pos))
           end
         end
 

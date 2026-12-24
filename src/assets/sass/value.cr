@@ -81,8 +81,26 @@ module Hwaro
           to_css
         end
 
+        # Whether `to_css` is empty, without rendering all of it.
+        def css_empty? : Bool
+          to_css.empty?
+        end
+
+        # Lists and maps inside one another down to the deepest value.
+        def nesting : Int32
+          0
+        end
+
         def truthy? : Bool
           true
+        end
+
+        # A list or map around values nested `inner` deep. Storage reads back
+        # no deeper value, and the methods that recurse into one would run out
+        # of stack: `map.set` with n keys nests n maps in one call.
+        def self.nest(inner : Int32) : Int32
+          Fiber.current.hwaro_sass.try(&.runaway("lists and maps are nested too deeply (runaway loop?)")) if inner >= Expr::Parser::MAX_DEPTH
+          inner + 1
         end
 
         # Sass equality (`==`). Subclasses override; default is identity
@@ -496,28 +514,35 @@ module Hwaro
         # must not divide. Never part of equality or serialization.
         getter? lazy_slash : Bool
 
+        getter nesting : Int32
+
         def initialize(@items : Array(Value), @sep : Sep = Sep::Space, @bracketed : Bool = false,
                        @lazy_slash : Bool = false)
+          @nesting = Value.nest(@items.max_of?(&.nesting) || 0)
         end
 
         def to_css : String
-          serialize(&.to_css)
+          serialize(@items.map(&.to_css).reject!(&.empty?))
+        end
+
+        def css_empty? : Bool
+          !@bracketed && @items.all?(&.css_empty?)
         end
 
         def interp_css : String
           # Membership in the output is decided by `to_css` (that is what
           # drops nulls), while each surviving member renders unquoted.
-          serialize(&.interp_css)
+          serialize(@items.reject(&.css_empty?).map(&.interp_css))
         end
 
-        private def serialize(& : Value -> String) : String
+        private def serialize(members : Array(String)) : String
           joiner =
             case @sep
             in Sep::Space then " "
             in Sep::Comma then ", "
             in Sep::Slash then " / "
             end
-          inner = @items.reject(&.to_css.empty?).map { |item| yield item }.join(joiner)
+          inner = members.join(joiner)
           @bracketed ? "[#{inner}]" : inner
         end
 
@@ -600,8 +625,10 @@ module Hwaro
 
       class MapV < Value
         getter entries : Array(MapEntry)
+        getter nesting : Int32
 
         def initialize(@entries : Array(MapEntry))
+          @nesting = Value.nest(@entries.max_of? { |entry| {entry.key.nesting, entry.value.nesting}.max } || 0)
         end
 
         def to_css : String
@@ -637,7 +664,11 @@ module Hwaro
           return entries.empty? && other.items.empty? if other.is_a?(ListV)
           return false unless other.is_a?(MapV)
           return false unless entries.size == other.entries.size
-          entries.all? do |entry|
+          entries.each_with_index.all? do |entry, index|
+            # Mostly the same map again, with its keys in the same place.
+            twin = other.entries[index]
+            next entry.value.eq?(twin.value) if entry.key.eq?(twin.key)
+            Fiber.current.hwaro_sass.try(&.expr_step(entries.size // 16))
             found = other[entry.key]?
             !found.nil? && entry.value.eq?(found)
           end

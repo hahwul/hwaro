@@ -169,6 +169,7 @@ module Hwaro
                             fit : Bool = false) : CachedImage?
           return unless File.exists?(path)
 
+          held = Processors::ImageProcessor.hold_decode_memory(path, 4)
           return unless loaded = load_rgba_upright(path)
           src_pixels, src_w, src_h = loaded
 
@@ -196,6 +197,8 @@ module Hwaro
           ensure
             LibC.free(src_pixels.as(Void*))
           end
+        ensure
+          Processors::ImageProcessor.release_decode_memory(held)
         end
 
         # Decodes *path* as RGBA, turned upright by its EXIF orientation: a
@@ -276,7 +279,7 @@ module Hwaro
         private def self.init_font(data : Bytes) : {LibStb::HwaroFontInfo, Bytes}?
           info = LibStb.hwaro_font_alloc
           return if info.null?
-          if LibStb.hwaro_font_init(info, data, 0) != 0
+          if data.size <= Int32::MAX && LibStb.hwaro_font_init(info, data, data.size, 0) != 0
             {info, data}
           else
             LibStb.hwaro_font_free(info)
@@ -1231,6 +1234,7 @@ module Hwaro
         private def self.composite_image(pixels : UInt8*, image_path : String, dx : Int32, dy : Int32, dw : Int32, dh : Int32)
           return unless File.exists?(image_path)
 
+          held = Processors::ImageProcessor.hold_decode_memory(image_path, 4)
           return unless loaded = load_rgba_upright(image_path)
           src_pixels, src_w, src_h = loaded
 
@@ -1272,6 +1276,8 @@ module Hwaro
           ensure
             LibC.free(src_pixels.as(Void*))
           end
+        ensure
+          Processors::ImageProcessor.release_decode_memory(held)
         end
 
         # Render style patterns onto pixel buffer. Every pattern is a

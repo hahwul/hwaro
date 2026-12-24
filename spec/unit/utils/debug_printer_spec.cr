@@ -54,6 +54,16 @@ describe Hwaro::Utils::DebugPrinter do
       plain_output.should contain("- Post 1 (blog/post1.md)")
     end
 
+    it "keeps a page title from starting a line of its own" do
+      site = Hwaro::Models::Site.new(Hwaro::Models::Config.new)
+      page = Hwaro::Models::Page.new("a.md")
+      page.title = "\n::error::forged"
+      site.pages << page
+      io = IO::Memory.new
+      Hwaro::Utils::DebugPrinter.print(site, Hwaro::Logger::GuardedIO.new(io))
+      io.to_s.should contain("- \n  | ::error::forged (a.md)")
+    end
+
     it "prints a site with nested sections" do
       config = Hwaro::Models::Config.new
       site = Hwaro::Models::Site.new(config)

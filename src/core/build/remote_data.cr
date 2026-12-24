@@ -28,6 +28,7 @@ require "../../utils/file_safe"
 require "../../utils/hwaro_dir"
 require "../../utils/logger"
 require "../../utils/text_utils"
+require "./privacy"
 require "./remote_fetch"
 
 module Hwaro
@@ -55,6 +56,8 @@ module Hwaro
         # exactly like an edited `data/` file.
         record Result, value : Crinja::Value, body : String
 
+        CACHE_PERMISSIONS = File::Permissions.new(0o600)
+
         # Load one `[[data.remote]]` entry: serve it from a fresh disk cache
         # when the TTL allows, otherwise fetch it. Returns nil only for
         # `on_error = "warn-and-skip"` failures; `fail` (and an unusable
@@ -80,7 +83,8 @@ module Hwaro
           # build for up to the read timeout; say what it is waiting for.
           Logger.info "  Fetching site.data.#{entry.key} from #{sanitized_url(entry.url)}..."
           begin
-            body, content_type, final_url = RemoteFetch.fetch(entry.url, entry.headers, max_bytes, deadline)
+            body, content_type, final_url = RemoteFetch.fetch(entry.url, entry.headers, max_bytes, deadline,
+              guard: ->(hop : URI) { vet_hop(entry.url, hop) })
             # The extension fallback reads the url the redirects LANDED on:
             # a bare `/team` that 302s to a CDN's `/…/team.json` served as
             # application/octet-stream has no other way to be inferred.
@@ -94,6 +98,29 @@ module Hwaro
           write_cache(entry, cache_dir, digest, now, body, format)
           Logger.debug "Remote data site.data.#{entry.key}: fetched #{sanitized_url(entry.url)} (#{body.bytesize} bytes, #{format})"
           Result.new(value, body)
+        end
+
+        # The configured host is the operator's choice, an intranet API
+        # included. A public one must not redirect the build into the machine's
+        # own network, whose answer would be published: such a hop is refused,
+        # and any other is pinned to the addresses vetted here.
+        def vet_hop(configured_url : String, hop : URI) : Array(String)?
+          configured = URI.parse(configured_url)
+          return if host_name(configured) == host_name(hop)
+          addresses = resolve(hop)
+          internal = addresses.find { |ip| Privacy.internal_address?(ip) }
+          return addresses.map(&.address).uniq! unless internal
+          return if resolve(configured).any? { |ip| Privacy.internal_address?(ip) }
+          raise FetchError.new("refused a redirect to #{host_name(hop)}, which resolves to the non-public address #{internal.address}")
+        end
+
+        private def host_name(uri : URI) : String
+          uri.host.to_s.downcase.lchop('[').rchop(']')
+        end
+
+        private def resolve(uri : URI) : Array(Socket::IPAddress)
+          port = uri.port || (uri.scheme.try(&.downcase) == "https" ? 443 : 80)
+          Socket::Addrinfo.tcp(host_name(uri), port, timeout: RemoteFetch::CONNECT_TIMEOUT).map(&.ip_address)
         end
 
         # Explicit `format` wins; otherwise the response Content-Type, then
@@ -287,7 +314,7 @@ module Hwaro
         # the query string, and the cache must not persist it.
         private def read_meta(cache_dir : String, key : String) : {url_digest: String, fetched_at: Time, format: String?}?
           path = meta_path(cache_dir, key)
-          return unless File.file?(path)
+          return unless Utils::HwaroDir.state_file?(path)
           # A root that is not an object makes `JSON::Any#[]?` raise.
           json = JSON.parse(File.read(path)).as_h? || return
           url_digest = json["url_digest"]?.try(&.as_s?)
@@ -301,7 +328,10 @@ module Hwaro
 
         private def read_body(cache_dir : String, key : String) : String?
           path = body_path(cache_dir, key)
-          File.file?(path) ? File.read(path) : nil
+          return unless Utils::HwaroDir.state_file?(path)
+          # A cache written before CACHE_PERMISSIONS was world-readable.
+          File.chmod(path, CACHE_PERMISSIONS) if File.info(path).permissions != CACHE_PERMISSIONS
+          File.read(path)
         rescue IO::Error
           nil
         end
@@ -317,9 +347,11 @@ module Hwaro
           # itself so the cache never shows up in `git status`. The basename
           # guard makes this a no-op for a custom cache_dir (specs, callers).
           Utils::HwaroDir.ensure_self_ignore(File.dirname(cache_dir))
-          Utils::FileSafe.atomic_write(body_path(cache_dir, entry.key), body)
+          # Owner-only: a payload fetched with credentials is not for every
+          # account on a shared machine.
+          Utils::FileSafe.atomic_write(body_path(cache_dir, entry.key), body, CACHE_PERMISSIONS)
           meta = {url_digest: digest, fetched_at: now.to_unix, format: format}
-          Utils::FileSafe.atomic_write(meta_path(cache_dir, entry.key), meta.to_json)
+          Utils::FileSafe.atomic_write(meta_path(cache_dir, entry.key), meta.to_json, CACHE_PERMISSIONS)
         rescue ex
           Logger.warn "Remote data site.data.#{entry.key}: could not write the disk cache under #{cache_dir}/: #{ex.message}"
         end

@@ -138,6 +138,14 @@ module Hwaro
             )
             result = service.run
 
+            if delete_mode && service.incomplete? && !result.unused_files.empty?
+              raise Hwaro::HwaroError.new(
+                code: Hwaro::Errors::HWARO_E_IO,
+                message: "Refusing to delete: some sources could not be read, so assets they use look unused",
+                hint: "Fix the skipped files named above, then run the command again.",
+              )
+            end
+
             if json_output
               # Honour --delete in JSON mode too: previously the early return
               # printed the report and skipped deletion entirely, so

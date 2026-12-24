@@ -72,7 +72,7 @@ description = "${SITE_DESC:-My awesome site}"
 | `$VAR` | 위와 동일 (축약형) |
 | `${VAR:-default}` | `VAR`가 없거나 비어 있으면 `default` 사용 |
 
-기본값 없이 누락된 변수는 그대로 남고 빌드 경고가 발생합니다. `base_url`에 쓴 변수가 없으면 `--base-url`을 주지 않는 한 `hwaro build`가 그 변수 이름을 알리며 중단됩니다. 자체 로컬 URL을 쓰는 `hwaro serve`와 다른 명령은 그대로 동작합니다. 템플릿에서의 사용법은 [환경 변수](/ko/features/env-variables/)를 참고합니다.
+기본값 없이 누락된 변수는 그대로 남고 빌드 경고가 발생합니다. `base_url`에 쓴 변수가 없으면 `--base-url`을 주지 않는 한 `hwaro build`가 그 변수 이름을 알리며 중단됩니다. 자체 로컬 URL을 쓰는 `hwaro serve`와 다른 명령은 그대로 동작합니다. 훅과 배포 명령의 변수는 셸이 풉니다. 이 내용과 템플릿에서의 사용법은 [환경 변수](/ko/features/env-variables/)를 참고합니다.
 
 ## 빌드 옵션
 
@@ -337,6 +337,8 @@ exclude = ["*.bak", "drafts/**"]         # 추가로 건너뛸 패턴
 
 내장 차단 목록은 잔여 파일만 제거합니다. `.well-known/`, `.domains` 같은 정상적인 점(dot) 경로는 **절대** 걸러지지 않고 항상 게시되며, 콜드 빌드와 `--cache`/증분 빌드에서 동일하게 동작합니다. 내장 필터링을 완전히 끄려면 `use_default_excludes = false`로 설정합니다.
 
+이름으로 보아 자격 증명이 담긴 파일(`.env`와 그 변형, `.npmrc`, `.netrc`, `.pypirc`, `.pgpass`, `.git-credentials`, `id_rsa` 같은 SSH 키 이름)도 게시하지만 경고를 냅니다. 공개할 파일이 아니면 `exclude`에 넣으세요.
+
 ## 템플릿
 
 ```toml
@@ -464,15 +466,15 @@ url = "/posts/"
 
 Hwaro는 프로젝트 소유자가 통제하는 것과 기여자가 바꿀 수 있는 것을 구분합니다.
 
-**신뢰하는 영역(코드를 실행할 수 있음):** `config.toml`과 환경별 오버레이, `templates/`, 그리고 이들이 지정하는 것들입니다. [빌드 훅](/ko/features/build-hooks/)과 [배포 명령](/ko/deploy/config/)은 현재 환경 변수를 가진 셸 명령으로 실행되고, 템플릿은 `env()`와 `load_data()`를 호출할 수 있습니다. 이 파일을 바꾸는 풀 리퀘스트는 CI 변경처럼 검토하세요. `hwaro init --scaffold github:user/repo`로 받은 `config.toml`에 훅이나 배포 명령이 있으면 Hwaro가 경고하니 내려받은 뒤 확인하세요.
+**신뢰하는 영역(코드를 실행할 수 있음):** `config.toml`과 환경별 오버레이, `templates/`, 그리고 이들이 지정하는 것들입니다. [빌드 훅](/ko/features/build-hooks/)과 [배포 명령](/ko/deploy/config/)은 현재 환경 변수를 가진 셸 명령으로 실행되고, 템플릿은 `env()`와 `load_data()`를 호출할 수 있습니다. 이 파일을 바꾸는 풀 리퀘스트는 CI 변경처럼 검토하세요. `hwaro init --scaffold github:user/repo`로 받은 `config.toml`에 훅이나 배포 명령, 또는 환경 변수를 실어 보내는 `[[data.remote]]` 요청이 있으면 Hwaro가 경고하니 내려받은 뒤 확인하세요.
 
 **신뢰하지 않는 영역(코드를 실행할 수 없음):** `content/`, `data/`, `static/`와 그 안의 파일 이름입니다. 마크다운과 front matter는 템플릿으로 평가되지 않습니다. 페이지에 쓰거나 숏코드 인자로 넘긴 `{{ env("X") }}`는 글자 그대로 남고, 숏코드 인자는 단순 문자열이며, `template = "…"`은 `templates/`에 있는 템플릿만 고를 수 있고, 콘텐츠가 지정한 주소를 빌드가 가져오지 않습니다(옵트인 방식인 [`[privacy]`](/ko/features/privacy/) 모드는 찾은 외부 에셋을 내려받지만 사설·루프백 주소는 거부합니다). 파일 이름과 Git 메타데이터는 별도 인자로만 명령에 전달되고 셸을 거치지 않습니다. 이 디렉터리만 바꾸는 풀 리퀘스트는 사이트 내용을 바꿀 수는 있어도 `hwaro build`가 명령을 실행하게 하거나 환경 변수를 읽게 할 수는 없습니다.
 
 기여받은 콘텐츠를 빌드할 때 다음 경계를 확인하세요.
 
-- `include_code`와 `include_md`는 페이지가 프로젝트 루트 안의 어떤 파일이든(`config.toml`, `data/` 파일 등) 게시하게 합니다. `.git/`, dotenv 파일(`.env`, `.env.*`), `.hwaro/`, 출력 디렉터리, 프로젝트 밖의 파일은 거부합니다. 자격 증명은 사이트가 포함할 수 있는 파일이 아니라 환경 변수(`${VAR}`)에 두세요.
+- `include_code`와 `include_md`는 페이지가 프로젝트 루트 안의 어떤 파일이든(`config.toml`, `data/` 파일 등) 게시하게 합니다. `.git/`, dotenv 파일(`.env`, `.env.*`, `.envrc`), `.hwaro/`, 출력 디렉터리, 프로젝트 밖의 파일은 거부합니다. 자격 증명은 사이트가 포함할 수 있는 파일이 아니라 환경 변수(`${VAR}`)에 두세요.
 - `hwaro tool check-links`는 콘텐츠에서 찾은 모든 외부 URL을 요청합니다(사설·루프백 주소는 건너뜁니다). 기여받은 콘텐츠에는 다른 크롤러와 같은 주의를 기울여 실행하세요.
-- 빌드는 출력 디렉터리 안에만 씁니다. 페이지 URL, 별칭, 리다이렉트 페이지의 경로가 출력 디렉터리를 벗어나면(`..` 세그먼트, 퍼센트 인코딩하거나 역슬래시로 쓴 경우 포함) 경고와 함께 발행하지 않습니다. 택소노미 용어와 `[[content.generate]]` 슬러그는 슬러그로 바뀌므로 구분자를 담을 수 없습니다. `content/`와 `static/`에서 발행하는 심볼릭 링크가 프로젝트 밖이나 `.git/`, `.hwaro/`, dotenv 파일(`.env`, `.env.*`. 단 `.env.example`, `.env.sample`, `.env.template`은 허용)을 가리키면 경고와 함께 건너뜁니다. `static/`의 디렉터리 심볼릭 링크는 따라가지 않습니다.
+- 빌드는 출력 디렉터리 안에만 씁니다. 페이지 URL, 별칭, 리다이렉트 페이지의 경로가 출력 디렉터리를 벗어나거나(`..` 세그먼트, 퍼센트 인코딩하거나 역슬래시로 쓴 경우 포함) `.git` 디렉터리로 들어가면 경고와 함께 발행하지 않습니다. 택소노미 용어와 `[[content.generate]]` 슬러그는 슬러그로 바뀌므로 구분자를 담을 수 없습니다. `content/`와 `static/`에서 발행하는 심볼릭 링크가 프로젝트 밖이나 `.git/`, `.hwaro/`, dotenv 파일(`.envrc`, `.env`, `.env.*`. 단 `.env.example`, `.env.sample`, `.env.template`은 허용)을 가리키면 경고와 함께 건너뜁니다. `static/`의 디렉터리 심볼릭 링크는 따라가지 않습니다. `content/`나 `static/` 자체가 프로젝트 밖(또는 `.git/`, `.hwaro/` 안)을 가리키는 링크면 빌드는 아무것도 쓰기 전에 멈추고, 이 디렉터리를 읽거나 변환하거나 정리하는 도구도 멈춥니다.
 
 ## 함께 보기
 

@@ -26,6 +26,7 @@ require "html"
 require "./fence_tracker"
 require "./inline_markdown"
 require "./render_hooks"
+require "../../utils/code_spans"
 
 module Hwaro
   module Content
@@ -49,12 +50,18 @@ module Hwaro
           def initialize(@headers, @alignments, @rows)
           end
 
+          # Cells GFM adds to rows shorter than the header.
+          def missing_cells : Int64
+            @rows.sum(0_i64) { |row| {@headers.size - row.size, 0}.max.to_i64 }
+          end
+
           # Convert table to HTML. `math: true` keeps `$…$` spans in cells
           # untransformed for the later math pass (see InlineMarkdown.render).
           # With a `hooks` context whose table hook is configured, the stock
           # markup (plus its thead/tbody sections) is handed to
-          # `hooks.render_table` instead of returned directly.
-          def to_html(math : Bool = false, flags : InlineMarkdown::Flags? = nil, hooks : RenderHooks::HookRenderContext? = nil) : String
+          # `hooks.render_table` instead of returned directly. `fill: false`
+          # leaves short rows short (see MAX_FILLED_CELLS).
+          def to_html(math : Bool = false, flags : InlineMarkdown::Flags? = nil, hooks : RenderHooks::HookRenderContext? = nil, fill : Bool = true) : String
             effective = flags || InlineMarkdown::Flags.new(math: math)
 
             header_html = String.build do |str|
@@ -80,7 +87,7 @@ module Hwaro
                                 str << "<td#{align_attr}>#{render_inline_markdown(cell.strip, effective)}</td>\n"
                               end
                               # Fill missing cells if row has fewer columns than headers
-                              if row.size < @headers.size
+                              if fill && row.size < @headers.size
                                 (@headers.size - row.size).times do |j|
                                   alignment = @alignments[row.size + j]? || Alignment::Left
                                   align_attr = alignment_attr(alignment)
@@ -119,6 +126,12 @@ module Hwaro
           end
         end
 
+        # Filling every short row costs header cells times rows: 60 KB of
+        # Markdown made 50 million cells and took gigabytes. Tables past this
+        # many added cells in one text keep their short rows, which a browser
+        # shows the same way. cmark-gfm has such a limit for the same reason.
+        MAX_FILLED_CELLS = 200_000_i64
+
         # Process markdown content and convert tables to HTML
         # Tables are converted to HTML placeholders, then markd processes the rest,
         # and placeholders are replaced with actual HTML tables.
@@ -144,6 +157,7 @@ module Hwaro
           # isn't converted to a real <table> — including ``` examples nested
           # in ```` fences and indented-code lines where ``` is literal text.
           tracker = FenceTracker.new
+          fillable = MAX_FILLED_CELLS
 
           while i < lines.size
             if tracker.fence_line?(lines[i])
@@ -173,7 +187,8 @@ module Hwaro
                 end
                 table, consumed = parse_table(quoted, 0)
                 if table
-                  MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks), trusted).each_line(chomp: true) do |html_line|
+                  fillable -= table.missing_cells
+                  MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted).each_line(chomp: true) do |html_line|
                     result << "#{quote}#{html_line}"
                   end
                   # A `<table>` starts a type-6 HTML block that runs until a
@@ -192,7 +207,8 @@ module Hwaro
               # Try to parse the table
               table, consumed = parse_table(lines, i)
               if table
-                html = MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks), trusted)
+                fillable -= table.missing_cells
+                html = MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted)
                 # A table inside a list item is indented by the item's content
                 # column. The HTML block must carry the same indent, or it
                 # ends the item (and the list), orphaning what follows. (A
@@ -205,9 +221,12 @@ module Hwaro
                 i += consumed
                 # As in the quoted branch: a blank line ends the `<table>`
                 # HTML block, or the next line (a heading, a quote, text) is
-                # swallowed into it verbatim. Inside a list item the blank
-                # would make a tight list loose, so it is left out there.
-                result << "" if indent.nil? && i < lines.size && !lines[i].blank?
+                # swallowed into it verbatim. The next list item ends it too,
+                # and a blank there would make a tight list loose. Inside a
+                # `<div>` the author's own lines are HTML either way.
+                if i < lines.size && !lines[i].blank? && !(indent && (tracker.html_block_line? || ended_by_item?(lines, i, indent)))
+                  result << ""
+                end
                 next
               end
             end
@@ -217,6 +236,25 @@ module Hwaro
           end
 
           result.join("\n")
+        end
+
+        # Whether a list marker further left ends a table indented by `indent`,
+        # or a blank line does. Comments between, which is what a template call
+        # is at this point, are HTML after the table as they would be alone.
+        private def ended_by_item?(lines : Array(String), i : Int32, indent : String) : Bool
+          first = i
+          while i < lines.size && COMMENT_LINE_RE.matches?(lines[i])
+            i += 1
+          end
+          return i > first if i == lines.size || lines[i].blank?
+          marker = lines[i].match(/\A([ \t]*+)(?:[-+*]|\d{1,9}[.)])(?=[ \t]|\z)/)
+          !marker.nil? && columns(marker[1]) < columns(indent)
+        end
+
+        COMMENT_LINE_RE = /\A[ \t]*+(?:<!--(?:[^-]++|-(?!->))*+-->[ \t]*+)++\r?\z/
+
+        private def columns(indent : String) : Int32
+          indent.each_char.reduce(0) { |column, char| char == '\t' ? column + 4 - column % 4 : column + 1 }
         end
 
         # The blockquote marker of a single-level quote line: up to three
@@ -325,6 +363,7 @@ module Hwaro
           cells = [] of String
           current = String::Builder.new
           len = bytes.size
+          spans = Utils::CodeSpans.new(bytes)
           i = 0
 
           while i < len
@@ -333,6 +372,12 @@ module Hwaro
               # Escaped pipe - include literal pipe
               current << '|'
               i += 2
+            elsif byte == 0x5C_u8
+              # Up to the backslash of a `\|`, or past the backtick of a
+              # `` \` ``, which opens no code span.
+              taken = backslashes_size(bytes, i)
+              current.write(bytes[i, taken])
+              i += taken
             elsif byte == 0x60_u8 # '`'
               # Inline code span: keep an interior `|` from splitting the cell.
               # An opening run of N backticks is closed by the next run of
@@ -340,8 +385,8 @@ module Hwaro
               # resumes from the next character. `\|` is still unescaped to a
               # bare pipe inside the span (GFM tables collapse it before the
               # code span is rendered — see the spec's `b `\|` az` example).
-              run_len = backtick_run_length(bytes, i)
-              close = find_closing_backtick_run(bytes, i + run_len, run_len)
+              run_len = spans.run(i)
+              close = spans.closer(i + run_len, run_len)
               if close
                 end_index = close + run_len
                 k = i
@@ -384,31 +429,18 @@ module Hwaro
           cells
         end
 
-        # Number of consecutive backticks starting at `start`.
-        private def backtick_run_length(bytes : Bytes, start : Int32) : Int32
-          run = 0
-          while start + run < bytes.size && bytes[start + run] == 0x60_u8
-            run += 1
+        # Size of the backslashes at `start` to copy as they are: without the
+        # last one when it escapes a pipe, with the backtick when they escape one.
+        private def backslashes_size(bytes : Bytes, start : Int32) : Int32
+          stop = start
+          while bytes[stop]? == 0x5C_u8
+            stop += 1
           end
-          run
-        end
-
-        # Index where a closing backtick run of exactly `run_len` backticks
-        # begins, scanning from `start`. Returns nil when the span is never
-        # closed (the opening run is then treated as literal text). Runs of a
-        # different length are skipped, per CommonMark's code-span rule.
-        private def find_closing_backtick_run(bytes : Bytes, start : Int32, run_len : Int32) : Int32?
-          i = start
-          while i < bytes.size
-            if bytes[i] == 0x60_u8
-              run = backtick_run_length(bytes, i)
-              return i if run == run_len
-              i += run
-            else
-              i += 1
-            end
+          case bytes[stop]?
+          when 0x7C_u8 then stop - start - 1
+          when 0x60_u8 then (stop - start).odd? ? stop - start + 1 : stop - start
+          else              stop - start
           end
-          nil
         end
 
         # Parse alignment from separator cell

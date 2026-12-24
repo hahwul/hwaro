@@ -6,15 +6,15 @@
 # scanners blank those regions out first. `tool check-links` and
 # `tool validate` share this one stripper so they agree on what counts.
 
+require "./code_spans"
 require "../content/processors/fence_tracker"
-require "../content/processors/inline_markdown"
 
 module Hwaro
   module Utils
     module MarkdownCode
       extend self
 
-      INLINE_CODE_OR_COMMENT_RE = /#{Content::Processors::InlineMarkdown::INLINE_CODE_SPAN_RE.source}|<!--/
+      ESCAPE_CODE_OR_COMMENT_RE = /\\[\\`]|`++|<!--/
 
       # Markdown links inside fenced code blocks or inline code spans are
       # documentation examples (e.g. a `![Diagram](/images/diagram.png)`
@@ -47,11 +47,22 @@ module Hwaro
           # Match spans and comment openers in source order. A backtick in
           # a comment cannot open a code span that consumes rendered text.
           options = line.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
-          while match = INLINE_CODE_OR_COMMENT_RE.match_at_byte_index(line, offset, options)
+          spans = CodeSpans.new(line.to_slice)
+          while match = ESCAPE_CODE_OR_COMMENT_RE.match_at_byte_index(line, offset, options)
             start = match.byte_begin(0)
-            result << line.byte_slice(offset, start - offset) << ' '
+            result << line.byte_slice(offset, start - offset)
             offset = match.byte_end(0)
-            next unless match[0] == "<!--"
+            unless match[0] == "<!--"
+              ticks = match[0].bytesize
+              if match[0].starts_with?('`') && (closer = spans.closer(offset, ticks))
+                result << ' '
+                offset = closer + ticks
+              else
+                result << match[0]
+              end
+              next
+            end
+            result << ' '
 
             unless close = line.byte_index("-->", offset)
               in_comment = true

@@ -736,6 +736,48 @@ describe "RemoteData.load" do
     seen_auth.should be_nil
   end
 
+  # Literal addresses, so nothing here is looked up or connected to.
+  it "refuses a public source's redirect into the internal network" do
+    hop = ->(from : String, to : String) { RemoteData.vet_hop(from, URI.parse(to)) }
+    public_source = "https://93.184.216.34/team.json"
+    ["http://127.0.0.1:8500/v1/kv", "http://169.254.169.254/latest/meta-data", "http://[::1]/", "http://10.0.0.5/", "http://[::ffff:0:7f00:1]/"].each do |target|
+      expect_raises(Hwaro::Core::Build::RemoteFetch::FetchError, "non-public address") { hop.call(public_source, target) }
+    end
+    # Another public host is pinned to the address that was checked.
+    hop.call(public_source, "https://1.1.1.1/x").should eq(["1.1.1.1"])
+    # The configured host is the operator's choice, and an intranet source
+    # may redirect inside its intranet.
+    hop.call(public_source, "https://93.184.216.34/other").should be_nil
+    hop.call("http://10.0.0.5/team.json", "http://10.0.0.6/team.json").should be_nil
+  end
+
+  it "keeps the disk cache readable by its owner only" do
+    posix_only!("file permission bits")
+    handler = ->(ctx : HTTP::Server::Context) do
+      ctx.response.content_type = "application/json"
+      ctx.response.print %({"secret": true})
+    end
+    with_test_server(handler) do |base|
+      Dir.mktmpdir do |dir|
+        cache = File.join(dir, "cache")
+        RemoteData.load(remote_entry("#{base}/team"), cache_dir: cache)
+        {"team.data", "team.json"}.each do |name|
+          (File.info(File.join(cache, name)).permissions.value & 0o777).should eq(0o600)
+        end
+      end
+    end
+  end
+
+  it "keeps an interpolated credential out of the bad-url error" do
+    message = expect_config_error(<<-TOML).message.to_s
+      [[data.remote]]
+      key = "team"
+      url = "ftp://user:tok-123@api.example.com/team?key=tok-456"
+      TOML
+    message.should contain("must be absolute http:// or https://")
+    message.should_not contain("tok-")
+  end
+
   it "rejects a redirect to a non-http(s) scheme" do
     handler = ->(ctx : HTTP::Server::Context) do
       ctx.response.status_code = 302

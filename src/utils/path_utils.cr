@@ -144,6 +144,10 @@ module Hwaro
       # never be both published and linked to correctly everywhere. Refusing
       # is the only honest answer for a name whose depth is ambiguous;
       # resolving it either way silently destroys somebody's page.
+      #
+      # `.git` is refused in any letter case. The output often is, or is
+      # synced into, a Git checkout, and a front matter `path` must not reach
+      # that repository's hooks and config.
       def split_safe_segments(path : String) : {Array(String), Bool}
         # Fast path — no percent-encoding, no NUL, no backslash: the decode
         # loop and NUL-strip are identity and no segment can be hiding a
@@ -227,7 +231,8 @@ module Hwaro
         refused = false
         parts.reject! do |segment|
           next true if segment.empty?
-          next false unless segment.rstrip(". ").empty?
+          name = segment.rstrip(". ")
+          next false unless name.empty? || name.compare(".git", case_insensitive: true) == 0
           refused = true
         end
         {parts, refused}
@@ -271,7 +276,7 @@ module Hwaro
           return reason
         end
         _, refused = split_safe_segments(value.lchop("/"))
-        "a path segment would escape the output directory" if refused
+        "a path segment would escape the output directory or enter .git" if refused
       end
 
       # The output FILE a site-relative URL will be written to, normalized so
@@ -399,17 +404,54 @@ module Hwaro
         nil
       end
 
+      # Whether bytes of a file the (trusted) config names may reach the
+      # output. A path outside the project is the operator's own choice. One
+      # inside it names a file a contributor can replace with a link, so it
+      # follows the policy above. A linked top-level directory (`static ->
+      # ../shared`) is judged from the directory it leads to, like the copy
+      # of its files.
+      def publishable_config_source?(path : String, root : String) : Bool
+        full = File.expand_path(path, root)
+        relative = relative_path(full, File.expand_path(root))
+        return true unless relative
+        return true if publishable_project_source?(full, root)
+        top = File.join(root, relative.split('/').first)
+        top != full && File.symlink?(top) && publishable_project_source?(full, top)
+      end
+
       # Both arguments are already resolved by the caller.
       def publishable_project_path?(path : String, root : String) : Bool
         relative = relative_path(path, root)
         return false unless relative
 
-        relative.split(/[\/\\]/).none? do |part|
-          name = part.downcase
-          name == ".git" || name == ".hwaro" ||
-            ((name == ".env" || name.starts_with?(".env.")) &&
-              !name.in?(".env.example", ".env.sample", ".env.template"))
-        end
+        relative.split(/[\/\\]/).none? { |part| protected_name?(part) }
+      end
+
+      # A path segment nothing is published from or copied out of.
+      def protected_name?(segment : String) : Bool
+        name = segment.downcase
+        name == ".git" || name == ".hwaro" || dotenv_name?(name)
+      end
+
+      DOTENV_NAME_RE = /\A\.env(?:rc)?(?:\z|[^a-z0-9](?!(?:example|sample|template)\z))/
+
+      # Files that hold the credentials a build runs with: dotenv files and
+      # direnv's `.envrc`, with their variants and backups (`.env.local`,
+      # `.env-prod`, `.envrc~`). The committed samples are documentation. `name` is
+      # one lowercase path segment.
+      def dotenv_name?(name : String) : Bool
+        DOTENV_NAME_RE.matches?(name)
+      end
+
+      CREDENTIAL_NAMES = Set{
+        ".npmrc", ".netrc", ".pypirc", ".pgpass", ".git-credentials",
+        "id_rsa", "id_ecdsa", "id_ed25519",
+      }
+
+      # A file name (any case) that usually means the file holds credentials.
+      def credential_name?(name : String) : Bool
+        name = name.downcase
+        dotenv_name?(name) || CREDENTIAL_NAMES.includes?(name)
       end
 
       # True when `path` is `root` or lies under it. Both must already be in

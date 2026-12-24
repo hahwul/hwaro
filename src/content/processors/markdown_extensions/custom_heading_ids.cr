@@ -77,17 +77,19 @@ module Hwaro
         # Fence state (nested fences, indented code, closing-fence rules)
         # lives in the shared FenceTracker.
         #
-        # The block is called for every line outside fenced code; fence
+        # The block is called for every line outside fenced code, with the line
+        # after it; fence
         # delimiters, fence content, and engine marker lines pass through
         # verbatim.
         private def process_lines_fence_aware(content : String, &) : String
           String.build do |io|
             tracker = FenceTracker.new
-            content.each_line(chomp: false) do |line|
+            lines = content.lines(chomp: false)
+            lines.each_with_index do |line, i|
               if tracker.fence_line?(line) || engine_marker_line?(line)
                 io << line
               else
-                io << yield(line)
+                io << yield(line, lines[i + 1]?)
               end
             end
           end

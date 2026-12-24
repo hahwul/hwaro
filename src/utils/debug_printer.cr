@@ -62,10 +62,10 @@ module Hwaro
           label = node.name
           if section = node.section
             label += " (Section: #{section.title})"
-            io.puts Logger.paint("#{prefix}#{label}", Logger::Role::Dim, bold: true)
+            io.puts Logger.paint(Logger.mark_continuations("#{prefix}#{label}"), Logger::Role::Dim, bold: true)
           else
             label += " (Dir)"
-            io.puts Logger.paint("#{prefix}#{label}", Logger::Role::Dim)
+            io.puts Logger.paint(Logger.mark_continuations("#{prefix}#{label}"), Logger::Role::Dim)
           end
         end
 
@@ -73,7 +73,7 @@ module Hwaro
 
         # Print pages
         node.pages.sort_by!(&.title).each do |page|
-          io.puts "#{indent}- #{page.title} (#{page.path})"
+          io.puts Logger.mark_continuations("#{indent}- #{page.title} (#{page.path})")
         end
 
         # Print children

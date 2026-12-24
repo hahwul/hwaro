@@ -32,12 +32,26 @@ module Hwaro
         # history is unavailable for any reason.
         def collect(content_dir : String = "content") : Hash(String, Models::GitInfo)?
           return unless Dir.exists?(content_dir)
+          return unless repository = run_git(content_dir, ["rev-parse", "--is-inside-git-dir", "--is-shallow-repository"])
+          # Git also accepts a directory that itself holds `HEAD`, `objects/`
+          # and `refs/` as a bare repository. Committed under content/, those
+          # files bring their own `config`, whose settings run commands
+          # (`gpg.program`, a promisor remote's `uploadpack`). `rev-parse` only
+          # locates the repository, so refuse one here before `git log` obeys
+          # it. Asked of Git, which sees through a content/ that is a link or
+          # sits deeper in the repository. `safe.bareRepository` would do the
+          # same, but Git before 2.38 ignores it.
+          embedded, _, shallow = repository.chomp.partition('\n')
+          if embedded == "true"
+            Logger.warn "[git] enabled, but #{content_dir}/ itself holds Git repository files (HEAD, objects/, refs/) — ignoring them. page.git is unavailable and no lastmod fallback applies."
+            return
+          end
 
-          output = run_git(content_dir, ["-c", "core.quotePath=false", "log", "--no-merges", "--relative",
+          output = run_git(content_dir, ["-c", "core.quotePath=false", "-c", "log.showSignature=false", "log", "--no-merges", "--relative",
                                          "--format=#{LOG_FORMAT}", "--name-only", "--", "."])
           return unless output
 
-          warn_if_shallow(content_dir)
+          warn_shallow if shallow == "true"
           parse_log(output)
         end
 
@@ -173,14 +187,8 @@ module Hwaro
         # A shallow clone (`--depth N`, the GitHub Actions checkout default)
         # holds only the newest commits, so every older file appears to have
         # been created — and last modified — at the truncation boundary.
-        private def warn_if_shallow(content_dir : String)
-          stdout = IO::Memory.new
-          status = Process.run("git", ["rev-parse", "--is-shallow-repository"], chdir: content_dir, output: stdout, error: Process::Redirect::Close)
-          return unless status.success? && stdout.to_s.strip == "true"
+        private def warn_shallow : Nil
           Logger.warn "[git] the repository is a shallow clone — page.git.lastmod/first_commit may be wrong for files older than the clone depth. Fetch full history (e.g. actions/checkout with `fetch-depth: 0`)."
-        rescue IO::Error | RuntimeError
-          # The log call above already ran git successfully; a failure here is
-          # not worth a second warning.
         end
       end
     end

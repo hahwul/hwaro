@@ -76,6 +76,11 @@ describe Hwaro::Core::Build::Csp do
       scan.styles.should be_empty
     end
 
+    it "reads on after a self-closed text element in an inline SVG" do
+      Csp.scan("<svg><title/></svg><script>a</script>").scripts.should eq([sha("a")])
+      Csp.scan("<svg><title /></svg><style>b{}</style>").styles.should eq([sha("b{}")])
+    end
+
     it "hashes <noscript> styles, which apply when scripting is off" do
       Csp.scan(%(<noscript><style>.js{display:none}</style></noscript>)).styles.should eq([sha(".js{display:none}")])
     end
@@ -148,6 +153,27 @@ describe Hwaro::Core::Build::Csp do
       directive(Csp.policy(csp_config, cdn), "script-src").should eq("'self' https://cdnjs.cloudflare.com")
       local = %(<link rel="stylesheet" href="/assets/css/highlight/github.min.css">)
       directive(Csp.policy(csp_config, local), "style-src").should eq("'self'")
+    end
+
+    it "adds no host for a page that only names it" do
+      baseline = Csp.policy(csp_config, "<p>x</p>")
+      [
+        %(<p>https://www.youtube.com/embed/x https://cdn.jsdelivr.net/npm/katex@1</p>),
+        %(<a href="https://gist.github.com/a/1">g</a> <a href="https://codepen.io/a">c</a>),
+        %(<!-- <script src="https://platform.twitter.com/widgets.js"></script> -->),
+        %(<code>class="twitter-tweet"</code><img alt="https://cdn.jsdelivr.net/npm/mermaid@1">),
+        %(<textarea><iframe src="https://codepen.io/a/embed/b"></iframe></textarea>),
+        %(<img src="https://www.youtube.com/embed/x" title="https://codepen.io/a">),
+        %(<script type="application/ld+json">{"url": "https://www.youtube.com/embed/x"}</script>),
+      ].each { |html| Csp.policy(csp_config, html).should eq(baseline) }
+      [
+        %(<iframe data-src="https://codepen.io/a/embed/b"></iframe>),
+        %(<div class="lazy" data-embed="https://codepen.io/a/embed/b"></div>),
+        %(<lite-embed src=https://codepen.io/a/embed/b></lite-embed>),
+        %(<FRAME SRC="https://codepen.io/a/embed/b">),
+      ].each { |html| directive(Csp.policy(csp_config, html), "frame-src").to_s.should contain("https://codepen.io") }
+      directive(Csp.policy(csp_config, %(<style>@import url("https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css");</style>)), "style-src").to_s.should contain("https://cdn.jsdelivr.net")
+      directive(Csp.policy(csp_config, %(<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@10/x.mjs";</script>)), "script-src").to_s.should contain("https://cdn.jsdelivr.net")
     end
 
     it "recognizes the tweet and gist shortcodes after [privacy] localized their scripts" do

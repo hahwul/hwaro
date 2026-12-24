@@ -77,7 +77,7 @@ module Hwaro
           entries = {} of String => String
           lines = 0
           begin
-            if File.file?(path)
+            if Utils::HwaroDir.state_file?(path)
               File.each_line(path) do |line|
                 lines += 1
                 pair = begin
@@ -99,7 +99,7 @@ module Hwaro
           path = log_path
           Utils::FileSafe.mkdir_p(File.dirname(path))
           Utils::HwaroDir.ensure_self_ignore(File.dirname(path))
-          File.open(path, "a") { |io| io.puts [dest, fingerprint].to_json }
+          Utils::HwaroDir.append_line(path, [dest, fingerprint].to_json)
         rescue IO::Error
           nil # reuse just stays conservative: the next build regenerates
         end

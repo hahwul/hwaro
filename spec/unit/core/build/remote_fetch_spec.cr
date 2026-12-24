@@ -111,6 +111,17 @@ describe Hwaro::Core::Build::RemoteFetch do
     Hwaro::Core::Build::RemoteFetch.sanitized_url("http://example.com:99999999999999999999/x").should eq("<unparseable url>")
   end
 
+  it "refuses a redirect from https back to http" do
+    target = ->(from : String, location : String) { Hwaro::Core::Build::RemoteFetch.redirect_target(URI.parse(from), location).to_s }
+    expect_raises(Hwaro::Core::Build::RemoteFetch::FetchError, "from https to http (http://example.com/x)") do
+      target.call("https://example.com/a", "http://example.com/x?token=1")
+    end
+    target.call("https://example.com/a", "/x").should eq("https://example.com/x")
+    target.call("https://example.com/a", "//cdn.example.com/x").should eq("https://cdn.example.com/x")
+    target.call("http://example.com/a", "https://example.com/x").should eq("https://example.com/x")
+    target.call("http://example.com/a", "http://example.com/x").should eq("http://example.com/x")
+  end
+
   it "percent-encodes non-ASCII and spaces in the request line, leaving existing escapes alone" do
     server = TCPServer.new("127.0.0.1", 0)
     port = server.local_address.port

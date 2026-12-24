@@ -430,13 +430,12 @@ describe Hwaro::Utils::CrinjaUtils do
   # Cyclic YAML (self-referencing anchor)
   # ---------------------------------------------------------------------------
   describe "cyclic YAML" do
-    # `YAML.parse` accepts a self-referencing anchor and returns a CYCLIC
-    # YAML::Any. Every recursive walker over that graph used to run until the
-    # stack died — an unrescuable `Stack overflow`, exit 11, from two lines of
-    # a data file. The depth guard turns it into an ordinary exception the
-    # existing "skip this data file" rescues already handle.
+    # `ext/yaml_alias_limit_fix` keeps the parser from building one, but every
+    # recursive walker still ends in an ordinary exception rather than an
+    # unrescuable `Stack overflow` should it meet one.
     it "raises TooDeep instead of overflowing the stack" do
-      cyclic = YAML.parse("x: &a\n  b: *a\n")
+      cyclic = YAML::Any.new([] of YAML::Any)
+      cyclic.as_a << cyclic
       expect_raises(Hwaro::Utils::Nesting::TooDeep) do
         Hwaro::Utils::CrinjaUtils.from_yaml(cyclic)
       end

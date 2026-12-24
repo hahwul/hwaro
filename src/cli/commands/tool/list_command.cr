@@ -12,6 +12,7 @@ require "../../metadata"
 require "../../../services/content_lister"
 require "../../../services/generated_content"
 require "../../../utils/errors"
+require "../../../utils/source_root"
 require "../../../utils/logger"
 
 module Hwaro
@@ -136,6 +137,7 @@ module Hwaro
               )
             end
 
+            Utils::SourceRoot.guard!(content_dir)
             lister = Services::ContentLister.new(content_dir, Services::GeneratedContent.infos(content_dir))
 
             if json_output

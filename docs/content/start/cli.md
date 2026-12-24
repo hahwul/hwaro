@@ -144,6 +144,8 @@ Remote scaffolds fetch `config.toml`, `templates/`, `static/`, `data/`, `i18n/`,
 Nested files under `templates/shortcodes/` keep their directory structure.
 Percent sequences in repository filenames are preserved, so `logo%20dark.svg` and `logo dark.svg` remain separate files.
 
+A remote scaffold may bring up to 2,000 files and 100 MiB in total, 20 MiB per file, and has 10 minutes to arrive. Past any of these `init` stops before it writes anything; name a subdirectory (`github:owner/repo/path`) to fetch less.
+
 Hwaro resolves the selected ref to a commit and downloads every scaffold file from that commit, even if the branch changes during the download.
 If GitHub truncates the recursive file listing, Hwaro walks the selected scaffold directories individually. If a directory listing is still incomplete, initialization stops before writing any files.
 
@@ -482,7 +484,7 @@ A save that also touches `static/` alongside `templates/` or `content/` still ta
 
 The watcher groups rapid saves into a single batch and rebuilds from the final file state. A temporary file created and deleted within the same batch does not trigger a rebuild.
 
-The watcher skips `.git`, `.obsidian`, `.idea` and `.vscode` directories during scans. It still watches files under `static/.well-known/`. If `static/` is a symlink, switching it to a different directory refreshes files even when their sizes and modification times match.
+The watcher skips `.git`, `.obsidian`, `.idea` and `.vscode` directories during scans. It still watches files under `static/.well-known/`. If `static/` is a symlink, switching it to a different directory of the project refreshes files even when their sizes and modification times match. A `content/` or `static/` that leads outside the project stops the build.
 
 Changes to `[build] drafts`, `cache`, and `parallel` take effect on the next rebuild, with explicit CLI flags still taking precedence. Changes to `[serve]` settings such as `allowed_hosts`, `headers`, and `fast` require a server restart.
 
@@ -522,6 +524,7 @@ under its deployment path.
 **Request handling:**
 
 - The server answers `GET`, `HEAD`, and `OPTIONS`. Any other method returns `405 Method Not Allowed` with an `Allow: GET, HEAD, OPTIONS` header before any directory or mount-point redirects.
+- Up to 128 connections are served at once. A further one is refused (`503 Service Unavailable`), so a client that holds connections open cannot use up the file descriptors a rebuild needs.
 - Malformed request paths (for example a percent-encoded NUL byte) return `400 Bad Request`.
 - `HEAD` returns exactly the same headers as the matching `GET`, including the `Content-Length` of the live-reload-injected HTML, with no body.
 - By default, responses use `Cache-Control: no-store`, and static files are sent without timestamp-based validators so quick saves can be seen immediately. Setting a custom `Cache-Control` header restores timestamp-based revalidation for static files.
@@ -728,7 +731,8 @@ report and do not accept `--json`; every other `tool` subcommand does.
 See [Tools & Completion](/start/tools/) for detailed usage.
 
 `import` follows file symlinks within the site directory you pass it and skips
-(and counts as skipped) those resolving outside it.
+(and counts as skipped) those resolving outside it, or to `.git/`, `.hwaro/`,
+or a dotenv file.
 `export` and `convert` follow links within the project and skip links outside
 it. `agents-md --write` writes through an `AGENTS.md`
 symlink that resolves inside the project (such as `AGENTS.md -> CLAUDE.md`) and

@@ -2177,6 +2177,13 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
       html.should contain(%(<h2 id="1-intro" class="c">H</h2>))
     end
 
+    it "publishes no event handler of a block" do
+      cfg = make_config(attributes: true, heading_ids: true)
+      html, _ = Hwaro::Processor::Markdown.render(%(## T {onclick="a()" .x}\n\n![a](b.png){onerror=c width=3}\n), markdown_config: cfg)
+      html.should contain(%(<h2 class="x" id="t">T</h2>))
+      html.should contain(%(<img src="b.png" alt="a" width="3" />))
+    end
+
     it "leaves {#id .class key=val} literal when the attributes flag is off" do
       cfg = make_config(heading_ids: true)
       html, _ = Hwaro::Processor::Markdown.render("## H {#i .c k=v}", markdown_config: cfg)

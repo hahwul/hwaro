@@ -59,6 +59,14 @@ describe Hwaro::Content::Processors::MarkdownAttributes do
       parsed.attrs.should eq([{"k", "2"}])
     end
 
+    it "drops event handlers and keeps the rest of the block" do
+      parsed = Hwaro::Content::Processors::MarkdownAttributes.parse(%(#a onclick="alert(1)" .b ONERROR=x width=3 data-on=1)).not_nil!
+      parsed.id.should eq("a")
+      parsed.classes.should eq(["b"])
+      parsed.attrs.should eq([{"width", "3"}, {"data-on", "1"}])
+      Hwaro::Content::Processors::MarkdownAttributes.parse("onload=x").not_nil!.attrs.should be_empty
+    end
+
     it "accepts a bare (unquoted) value" do
       parsed = Hwaro::Content::Processors::MarkdownAttributes.parse("width=300").not_nil!
       parsed.attrs.should eq([{"width", "300"}])

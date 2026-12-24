@@ -8,6 +8,9 @@ module Hwaro
     class Server
       # Choose the cheapest rebuild strategy for a given ChangeSet and execute it.
       private def apply_changeset(changeset : ChangeSet, build_options : Config::Options::BuildOptions)
+        # `static/` or `content/` may just have become a link; the partial
+        # rebuilds below read them without the build's own check.
+        Utils::SourceRoot.guard_project!
         output_dir = sanitize_output_dir(build_options.output_dir)
         strategy = effective_strategy(changeset, output_dir)
         # Recreate a vanished output root before anything writes into it.
@@ -17,11 +20,12 @@ module Hwaro
         # outcome line below it. The strategy is implied by that outcome
         # (incremental N/M, re-render, full).
         timestamp = Time.local.to_s("%H:%M:%S")
+        Logger.info ""
         if Logger.color_enabled?
-          Logger.info "\n#{Logger.glyph(:watch)} #{changeset.display}" \
+          Logger.info "#{Logger.glyph(:watch)} #{changeset.display}" \
                       "#{Logger.paint(" · ", Logger::Role::Dim)}#{Logger.paint(timestamp, Logger::Role::Dim)}"
         else
-          Logger.info "\n~ #{timestamp}  changed  #{changeset.display}"
+          Logger.info "~ #{timestamp}  changed  #{changeset.display}"
         end
 
         # Resolve removed sources to their output files BEFORE the rebuild

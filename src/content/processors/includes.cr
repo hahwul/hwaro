@@ -10,6 +10,7 @@
 require "html"
 require "./fence_tracker"
 require "./syntax_highlighter"
+require "../../utils/code_spans"
 require "../../utils/frontmatter_scanner"
 require "../../utils/errors"
 require "../../utils/path_utils"
@@ -19,6 +20,7 @@ class Fiber
   # Splices the page expansion running on this fiber has made; see
   # `Includes::MAX_SPLICES` and `Phases::ParseContent#expand_includes`.
   property hwaro_include_splices : Int32 = 0
+  property hwaro_include_bytes : Int64 = 0_i64
 end
 
 module Hwaro
@@ -52,6 +54,9 @@ module Hwaro
         # eight deep, is 10^8 splices from nine tiny files — a build that
         # never finishes. Far above what any real page includes.
         MAX_SPLICES = 10_000
+        # Bytes one page may bring in that way: 2,500 copies of a 42 KB file
+        # made a 135 MB page and took over a gigabyte.
+        MAX_SPLICE_BYTES = 20_000_000
 
         # `#region name` / `#endregion name` after any comment leader (`//`,
         # `#`, `--`, `<!--`, `/*`, `;`). A name is a word run that may hold
@@ -115,8 +120,6 @@ module Hwaro
           raise Error.new("cannot read #{relative}: #{ex.message}")
         end
 
-        DOTENV_SAMPLES = {".env.example", ".env.sample", ".env.template"}
-
         private def refuse_output(path : String, relative : String, root : String, output_dir : String?) : Nil
           if Utils::PathUtils.within?(path, File.join(root, ".hwaro")) ||
              (output_dir && Utils::PathUtils.within?(path, File.expand_path(output_dir, root)))
@@ -127,10 +130,10 @@ module Hwaro
           # the lexical and the resolved path, case-folded for APFS/NTFS.
           if rel = Utils::PathUtils.relative_path(path, root)
             segments = rel.split(/[\/\\]/).map(&.downcase)
-            raise Error.new("#{relative} is inside .git/ and is refused") if segments.includes?(".git")
-            # Dotenv files hold the credentials a build runs with. The
-            # committed samples (`.env.example`, `.env.sample`) are documentation.
-            if segments.any? { |s| (s == ".env" || s.starts_with?(".env.")) && !DOTENV_SAMPLES.includes?(s) }
+            {".git", ".hwaro"}.each do |dir|
+              raise Error.new("#{relative} is inside #{dir}/ and is refused") if segments.includes?(dir)
+            end
+            if segments.any? { |s| Utils::PathUtils.dotenv_name?(s) }
               raise Error.new("#{relative} is a dotenv file and is refused")
             end
           end
@@ -363,8 +366,8 @@ module Hwaro
         private def visible_text(source : String) : String
           # Code spans are text as written, so they are set aside first.
           codes = [] of String
-          text = source.gsub(/(`+)(.+?)(?<!`)\1(?!`)/) do
-            codes << $2.strip
+          text = Utils::CodeSpans.gsub(source) do |span, ticks|
+            codes << span.byte_slice(ticks, span.bytesize - 2 * ticks).strip
             "\u{E000}#{codes.size - 1}\u{E001}"
           end
           text = text.gsub(/!\[([^\]]*)\]\([^)]*\)/, "\\1")

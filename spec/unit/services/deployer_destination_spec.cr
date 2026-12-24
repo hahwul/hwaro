@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/config_helper"
 require "../../../src/services/deployer"
 require "../../../src/models/config"
 require "../../../src/config/options/deploy_options"
@@ -331,6 +332,102 @@ describe Hwaro::Services::Deployer do
       end
     end
 
+    it "runs a command naming a set variable without asking, and one naming an unset variable not" do
+      posix_only!("sh")
+      Dir.mktmpdir do |dir|
+        ENV["HWARO_SPEC_BUCKET"] = "b; echo pwned"
+        ENV.delete("HWARO_SPEC_UNSET")
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: dest_spec_site(dir), targets: ["cmd"])
+        log = with_captured_log do
+          Hwaro::Services::Deployer.new.run(options, dest_spec_command_config(%(printf '%s,' "$HWARO_SPEC_BUCKET" "$HWARO_DEPLOY_TARGET" ${HWARO_SPEC_UNSET:-d})))
+        end
+        log.should contain("b; echo pwned,cmd,d,")
+        {"echo $HWARO_SPEC_UNSET", "echo ${HWARO_SPEC_UNSET:-`id`}", "${HWARO_DEPLOY_X:-rm -rf x}", "echo $(id)"}.each do |command|
+          expect_raises(Hwaro::HwaroError, /Cannot prompt/) do
+            with_captured_log { Hwaro::Services::Deployer.new.run(options, dest_spec_command_config(command)) }
+          end
+        end
+      ensure
+        ENV.delete("HWARO_SPEC_BUCKET")
+      end
+    end
+
+    it "keeps files behind links and repository metadata from a provider CLI" do
+      posix_only!("sh")
+      Dir.mktmpdir do |sandbox|
+        project = File.join(sandbox, "site")
+        src = dest_spec_site(project)
+        FileUtils.mkdir_p(File.join(project, "assets"))
+        File.write(File.join(project, "assets", ".env"), "SECRET")
+        File.write(File.join(project, "assets", "app.css"), "css")
+        File.write(File.join(sandbox, "outside.txt"), "SECRET")
+        bin = File.join(sandbox, "bin")
+        FileUtils.mkdir_p(bin)
+        File.write(File.join(bin, "aws"), "#!/bin/sh\necho \"tree $3\"\ncd \"$3\" && find -L . -type f | sort\n", perm: 0o755)
+        path = ENV["PATH"]
+        ENV["PATH"] = "#{bin}:#{path}"
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"])
+        config = dest_spec_command_config("")
+        config.deployment.targets.first.command = nil
+        config.deployment.targets.first.url = "s3://bucket"
+        Dir.cd(project) do
+          log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+          log.should contain("tree #{src}")
+          log.should_not contain("Leaving out")
+
+          FileUtils.mkdir_p(File.join(src, ".git"))
+          File.write(File.join(src, ".git", "config"), "SECRET")
+          File.symlink("../assets", File.join(src, "assets"))
+          File.symlink("../../outside.txt", File.join(src, "leak.txt"))
+          File.symlink("../..", File.join(src, ".DS_Store"))
+          log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+          log.should contain("Leaving out 4 path(s)")
+          tree = log.match!(/tree (\S+)/)[1]
+          tree.should_not contain(src)
+          Dir.exists?(tree).should be_false
+          listing = log.lines.map(&.strip).select(&.starts_with?("./"))
+          listing.should contain("./assets/app.css")
+          listing.should contain("./index.html")
+          listing.none? { |line| line.includes?(".env") || line.includes?(".DS_Store") || line.includes?(".git") || line.includes?("leak") }.should be_true
+        end
+      ensure
+        ENV["PATH"] = path if path
+      end
+    end
+
+    it "hides URL credentials in the plan and the log" do
+      posix_only!("sh")
+      Dir.mktmpdir do |dir|
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: dest_spec_site(dir), targets: ["cmd"])
+        config = dest_spec_command_config("true {url} https://bot:s3cret@mirror.example/x")
+        config.deployment.targets.first.url = "https://user:s3cret@host.example/r"
+        log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+        log.should contain("https://***@host.example/r")
+        log.should_not contain("s3cret")
+        op = Hwaro::Services::Deployer.new.plan(options, config).first
+        "#{op.path} #{op.destination}".should_not contain("s3cret")
+
+        config = load_config(<<-TOML)
+          [[deployment.targets]]
+          name = "cmd"
+          url = "s3://key:s3cret@bucket/x"
+          [[deployment.matchers]]
+          pattern = "\\\\.html$"
+          cache_control = "no-cache"
+          TOML
+        config.deployment.source_dir = options.source_dir.to_s
+        options = Hwaro::Config::Options::DeployOptions.new(targets: ["cmd"], dry_run: true)
+        {true, false}.each do |build|
+          config.deployment.targets.first.build = build
+          ops = Hwaro::Services::Deployer.new.plan(options, config)
+          ops.map(&.action).should eq(build ? ["build", "publish"] : ["command", "upload", "upload"])
+          log = with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+          log.should contain("s3://***@bucket/x")
+          "#{ops.map { |item| [item.path, item.destination] }} #{log}".should_not contain("s3cret")
+        end
+      end
+    end
+
     # `"{url}"` makes shell_escape's single quotes literal. A `"` in the
     # value closes the template quotes, and the newline is a new command.
     it "asks before a quoted placeholder can close its quotes" do
@@ -464,6 +561,20 @@ describe Hwaro::Services::Deployer do
       end
     end
 
+    it "skips repository metadata in any letter case" do
+      Dir.mktmpdir do |dir|
+        src = dest_spec_site(dir)
+        FileUtils.mkdir_p(File.join(src, ".GIT", "hooks"))
+        File.write(File.join(src, ".GIT", "hooks", "pre-commit"), "page")
+        dest = File.join(dir, "out")
+
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["local"])
+        Hwaro::Services::Deployer.new.run(options, dest_spec_config(dest))
+
+        Dir.children(dest).map(&.downcase).should_not contain(".git")
+      end
+    end
+
     it "deploys hidden source directories but never VCS metadata" do
       Dir.mktmpdir do |dir|
         src = dest_spec_site(dir)
@@ -542,6 +653,13 @@ describe Hwaro::Services::Deployer do
         options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["cmd"], dry_run: true)
         ops = Hwaro::Services::Deployer.new.plan(options, dest_spec_command_config("echo ${source}/"))
         ops.first.path.should eq("echo $'#{src}'/")
+
+        # A variable of that name is what `${…}` means to the shell.
+        ENV["source"] = "elsewhere"
+        ops = Hwaro::Services::Deployer.new.plan(options, dest_spec_command_config("echo ${source} {source}"))
+        ops.first.path.should eq("echo ${source} '#{src}'")
+      ensure
+        ENV.delete("source")
       end
     end
 

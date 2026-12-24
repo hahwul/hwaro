@@ -15,6 +15,11 @@ module Hwaro
       # so private/draft trees stay quiet. Issued at `:info` level so
       # CI doesn't gate on it.
       private def check_directory_structure(issues : Array(Issue), config : Models::Config?)
+        {@content_dir, @static_dir}.each do |dir|
+          next unless Utils::SourceRoot.leads_out?(dir)
+          issues << Issue.new(id: "source-dir-outside-project", level: :error, category: "content", file: dir,
+            message: "#{Utils::SourceRoot.message(dir)} — the build refuses to publish it")
+        end
         unless Dir.exists?(@content_dir)
           # A site with no content directory builds zero pages. `hwaro
           # build` says so at the end of a run; doctor used to skip both

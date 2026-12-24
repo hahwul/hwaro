@@ -26,6 +26,7 @@
  * The jump never crosses a Crystal frame: wrapper -> stb -> assert -> wrapper.
  * What stb had allocated for the failing call is leaked (bounded by one image
  * per failure); the FILE is closed by the wrapper, which owns it. */
+#include <limits.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +43,12 @@ static void hwaro_stb_assert_fail(const char *expr, const char *file, int line) 
 }
 #define STBI_ASSERT(x) ((x) ? (void)0 : hwaro_stb_assert_fail(#x, __FILE__, __LINE__))
 #define STBIR_ASSERT(x) ((x) ? (void)0 : hwaro_stb_assert_fail(#x, __FILE__, __LINE__))
+
+/* Zeroed: a JPEG that ends before its scan data "decodes" to a buffer nothing
+ * was written to, which published whatever the process had there before. */
+#define STBI_MALLOC(sz) calloc(1, sz)
+#define STBI_REALLOC(p, newsz) realloc(p, newsz)
+#define STBI_FREE(p) free(p)
 
 /* Decoders hwaro never needs. Sources are JPEG/PNG/BMP (IMAGE_EXTENSIONS), and
  * the OG renderer decodes a configured logo/background, which may also be a
@@ -134,6 +141,56 @@ static unsigned char *hwaro_png_zlib_compress(unsigned char *data, int data_len,
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include "stb_image_resize2.h"
 
+/* stb_truetype believes every offset, count and size in the font file, so a
+ * malformed font (og.auto_image.font_path) read or wrote outside its buffers,
+ * recursed without end, or aborted the build. stb_truetype.h carries hooks
+ * ("hwaro:") for the three checks below; a failed one drops the glyph. */
+#define STBTT_assert(x) ((x) ? (void)0 : hwaro_stb_assert_fail(#x, __FILE__, __LINE__))
+
+/* The font file being read (see hwaro_tt_run). */
+static HWARO_TLS const unsigned char *hwaro_tt_lo;
+static HWARO_TLS size_t hwaro_tt_len;
+#define HWARO_TT_LEFT(p) ((size_t)((const unsigned char *)(p) - hwaro_tt_lo) <= hwaro_tt_len ? hwaro_tt_len - (size_t)((const unsigned char *)(p) - hwaro_tt_lo) : 0)
+#define HWARO_TT_CHECK(p, n) STBTT_assert(HWARO_TT_LEFT(p) >= (size_t)(n))
+
+/* Steps one glyph may take. A complex glyph at the largest size takes under a
+ * million. */
+#define HWARO_TT_MAX_WORK 20000000
+static HWARO_TLS long long hwaro_tt_work;
+#define HWARO_TT_WORK(n) STBTT_assert((hwaro_tt_work -= (n)) > 0)
+
+/* Glyphs built from other glyphs. */
+#define HWARO_TT_MAX_DEPTH 32
+static HWARO_TLS int hwaro_tt_depth;
+
+/* Allocations of the current run, so that an abandoned one leaks nothing. */
+typedef struct hwaro_tt_block {
+    struct hwaro_tt_block *prev, *next;
+} hwaro_tt_block;
+static HWARO_TLS hwaro_tt_block *hwaro_tt_blocks;
+
+static void *hwaro_tt_malloc(size_t size) {
+    /* Also what a negative size turns into. */
+    if (size > INT_MAX) return NULL;
+    hwaro_tt_block *b = (hwaro_tt_block *)calloc(1, sizeof(*b) + size);
+    if (!b) return NULL;
+    b->next = hwaro_tt_blocks;
+    if (b->next) b->next->prev = b;
+    hwaro_tt_blocks = b;
+    return b + 1;
+}
+
+static void hwaro_tt_free(void *p) {
+    if (!p) return;
+    hwaro_tt_block *b = (hwaro_tt_block *)p - 1;
+    if (b->next) b->next->prev = b->prev;
+    if (b->prev) b->prev->next = b->next;
+    else hwaro_tt_blocks = b->next;
+    free(b);
+}
+#define STBTT_malloc(x, u) ((void)(u), hwaro_tt_malloc(x))
+#define STBTT_free(x, u) ((void)(u), hwaro_tt_free(x))
+
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 
@@ -143,37 +200,104 @@ static unsigned char *hwaro_png_zlib_compress(unsigned char *data, int data_len,
 
 /* ---- Thin C wrappers for stb_truetype (opaque pointer for Crystal) ---- */
 
-stbtt_fontinfo *hwaro_font_alloc(void) {
-    return (stbtt_fontinfo *)calloc(1, sizeof(stbtt_fontinfo));
+typedef struct {
+    stbtt_fontinfo info;
+    const unsigned char *data;
+    size_t len;
+} hwaro_font;
+
+/* Runs `fn` with the font's bytes as the only readable range and a fresh work
+ * budget. Returns 0 when it had to be abandoned (a read outside the file, a
+ * failed assertion, the budget used up); what it had allocated is freed. */
+static int hwaro_tt_run(const hwaro_font *font, void (*fn)(const hwaro_font *, void *), void *arg) {
+    jmp_buf jb;
+    jmp_buf *prev = hwaro_stb_guard;
+    volatile int ok = 0;
+    hwaro_tt_lo = font->data;
+    hwaro_tt_len = font->len;
+    hwaro_tt_work = HWARO_TT_MAX_WORK;
+    hwaro_tt_depth = 0;
+    hwaro_stb_guard = &jb;
+    if (setjmp(jb) == 0) {
+        fn(font, arg);
+        ok = 1;
+    }
+    hwaro_stb_guard = prev;
+    while (hwaro_tt_blocks) hwaro_tt_free(hwaro_tt_blocks + 1);
+    return ok;
 }
 
-void hwaro_font_free(stbtt_fontinfo *info) {
-    free(info);
+hwaro_font *hwaro_font_alloc(void) {
+    return (hwaro_font *)calloc(1, sizeof(hwaro_font));
 }
 
-int hwaro_font_init(stbtt_fontinfo *info, const unsigned char *data, int font_index) {
+void hwaro_font_free(hwaro_font *font) {
+    free(font);
+}
+
+typedef struct { hwaro_font *font; int index, ok; } hwaro_tt_init_args;
+
+static void hwaro_tt_init(const hwaro_font *f, void *arg) {
+    hwaro_tt_init_args *a = (hwaro_tt_init_args *)arg;
+    int ascent, descent;
     /* For TTC (TrueType Collection) files, we need to resolve the actual
        byte offset from the font index. stbtt_GetFontOffsetForIndex handles
        both TTC and plain TTF files correctly (returns 0 for plain TTF). */
-    int offset = stbtt_GetFontOffsetForIndex(data, font_index);
-    if (offset < 0) return 0;
-    return stbtt_InitFont(info, data, offset);
+    int offset = stbtt_GetFontOffsetForIndex(f->data, a->index);
+    if (offset < 0 || !stbtt_InitFont(&a->font->info, f->data, offset)) return;
+    /* The pixel height is divided by this. */
+    stbtt_GetFontVMetrics(&f->info, &ascent, &descent, NULL);
+    a->ok = ascent > descent;
+}
+
+int hwaro_font_init(hwaro_font *font, const unsigned char *data, int len, int font_index) {
+    hwaro_tt_init_args a = {font, font_index, 0};
+    if (len <= 0) return 0;
+    font->data = data;
+    font->len = (size_t)len;
+    return hwaro_tt_run(font, hwaro_tt_init, &a) && a.ok;
+}
+
+typedef struct { int codepoint, glyph; } hwaro_tt_glyph_args;
+
+static void hwaro_tt_find_glyph(const hwaro_font *f, void *arg) {
+    hwaro_tt_glyph_args *a = (hwaro_tt_glyph_args *)arg;
+    a->glyph = stbtt_FindGlyphIndex(&f->info, a->codepoint);
 }
 
 /* Returns 1 if the font defines a glyph for the given Unicode codepoint,
    0 otherwise. Used to detect CJK coverage (a Latin-only font returns 0 for
    e.g. Hangul, so the renderer can pick a CJK-capable font instead of
    emitting "tofu" boxes). */
-int hwaro_font_has_glyph(const stbtt_fontinfo *info, int codepoint) {
-    return stbtt_FindGlyphIndex(info, codepoint) != 0 ? 1 : 0;
+int hwaro_font_has_glyph(const hwaro_font *font, int codepoint) {
+    hwaro_tt_glyph_args a = {codepoint, 0};
+    return hwaro_tt_run(font, hwaro_tt_find_glyph, &a) && a.glyph != 0;
 }
 
-float hwaro_font_scale_for_pixel_height(const stbtt_fontinfo *info, float pixels) {
-    return stbtt_ScaleForPixelHeight(info, pixels);
+typedef struct { float pixels, scale; } hwaro_tt_scale_args;
+
+static void hwaro_tt_scale(const hwaro_font *f, void *arg) {
+    hwaro_tt_scale_args *a = (hwaro_tt_scale_args *)arg;
+    a->scale = stbtt_ScaleForPixelHeight(&f->info, a->pixels);
 }
 
-void hwaro_font_get_vmetrics(const stbtt_fontinfo *info, int *ascent, int *descent, int *line_gap) {
-    stbtt_GetFontVMetrics(info, ascent, descent, line_gap);
+float hwaro_font_scale_for_pixel_height(const hwaro_font *font, float pixels) {
+    hwaro_tt_scale_args a = {pixels, 0};
+    hwaro_tt_run(font, hwaro_tt_scale, &a);
+    return a.scale;
+}
+
+static void hwaro_tt_vmetrics(const hwaro_font *f, void *arg) {
+    int *m = (int *)arg;
+    stbtt_GetFontVMetrics(&f->info, &m[0], &m[1], &m[2]);
+}
+
+void hwaro_font_get_vmetrics(const hwaro_font *font, int *ascent, int *descent, int *line_gap) {
+    int m[3] = {0, 0, 0};
+    hwaro_tt_run(font, hwaro_tt_vmetrics, m);
+    *ascent = m[0];
+    *descent = m[1];
+    *line_gap = m[2];
 }
 
 /* Decode one UTF-8 sequence at `p` (NUL-terminated), storing the codepoint in
@@ -208,81 +332,105 @@ static int hwaro_utf8_next(const char *p, int *out) {
     return need + 1;
 }
 
-/* Measure text width in pixels for a given string (UTF-8) at a given scale */
-float hwaro_font_measure_text(const stbtt_fontinfo *info, const char *text, float scale) {
-    float x = 0;
-    int prev_codepoint = 0;
+/* One character of a text: its place, and where to draw it (`pixels` NULL to
+ * only measure). */
+typedef struct {
+    int prev_codepoint, codepoint;
+    float x, scale, baseline;
+    unsigned char *pixels;
+    int buf_w, buf_h;
+    unsigned int color;
+    float opacity;
+} hwaro_tt_text;
+
+static void hwaro_tt_kern(const hwaro_font *f, void *arg) {
+    hwaro_tt_text *t = (hwaro_tt_text *)arg;
+    t->x += t->scale * stbtt_GetCodepointKernAdvance(&f->info, t->prev_codepoint, t->codepoint);
+}
+
+static void hwaro_tt_advance(const hwaro_font *f, void *arg) {
+    hwaro_tt_text *t = (hwaro_tt_text *)arg;
+    int advance, lsb;
+    stbtt_GetCodepointHMetrics(&f->info, t->codepoint, &advance, &lsb);
+    t->x += t->scale * advance;
+}
+
+/* A glyph's bitmap is as large as the font says the glyph is. */
+#define HWARO_TT_MAX_BITMAP (64 * 1024 * 1024)
+
+static void hwaro_tt_draw(const hwaro_font *f, void *arg) {
+    hwaro_tt_text *t = (hwaro_tt_text *)arg;
+    int gw, gh, xoff, yoff, x0, y0, x1, y1;
+    stbtt_GetCodepointBitmapBox(&f->info, t->codepoint, t->scale, t->scale, &x0, &y0, &x1, &y1);
+    if (x1 <= x0 || y1 <= y0 || ((double)x1 - x0) * ((double)y1 - y0) > HWARO_TT_MAX_BITMAP) return;
+    unsigned char *glyph_bmp = stbtt_GetCodepointBitmap(&f->info, t->scale, t->scale, t->codepoint, &gw, &gh, &xoff, &yoff);
+    if (!glyph_bmp) return;
+
+    unsigned char r = (t->color >> 16) & 0xFF;
+    unsigned char g = (t->color >> 8) & 0xFF;
+    unsigned char b = t->color & 0xFF;
+    int bx = (int)(t->x + xoff);
+    int by = (int)(t->baseline + yoff);
+    for (int gy = 0; gy < gh; gy++) {
+        int py = by + gy;
+        if (py < 0 || py >= t->buf_h) continue;
+        for (int gx = 0; gx < gw; gx++) {
+            int px = bx + gx;
+            if (px < 0 || px >= t->buf_w) continue;
+            float alpha = (glyph_bmp[gy * gw + gx] / 255.0f) * t->opacity;
+            if (alpha <= 0) continue;
+            unsigned char *p = t->pixels + (py * t->buf_w + px) * 4;
+            unsigned char dr = p[0];
+            unsigned char dg = p[1];
+            unsigned char db = p[2];
+            unsigned char da = p[3];
+            p[0] = (unsigned char)(dr + (r - dr) * alpha);
+            p[1] = (unsigned char)(dg + (g - dg) * alpha);
+            p[2] = (unsigned char)(db + (b - db) * alpha);
+            float new_a = da / 255.0f + alpha * (1.0f - da / 255.0f);
+            p[3] = (unsigned char)(new_a * 255);
+        }
+    }
+    stbtt_FreeBitmap(glyph_bmp, NULL);
+}
+
+/* Each step is its own run: a glyph the font has no usable data for is left
+ * out, and the rest of the text is still set. */
+static float hwaro_tt_set_text(const hwaro_font *font, hwaro_tt_text *t, const char *text) {
     const char *p = text;
     while (*p) {
-        int codepoint;
-        p += hwaro_utf8_next(p, &codepoint);
-
-        int advance, lsb;
-        stbtt_GetCodepointHMetrics(info, codepoint, &advance, &lsb);
-        if (prev_codepoint)
-            x += scale * stbtt_GetCodepointKernAdvance(info, prev_codepoint, codepoint);
-        x += scale * advance;
-        prev_codepoint = codepoint;
+        p += hwaro_utf8_next(p, &t->codepoint);
+        if (t->prev_codepoint) hwaro_tt_run(font, hwaro_tt_kern, t);
+        if (t->pixels) hwaro_tt_run(font, hwaro_tt_draw, t);
+        hwaro_tt_run(font, hwaro_tt_advance, t);
+        t->prev_codepoint = t->codepoint;
     }
-    return x;
+    return t->x;
+}
+
+/* Measure text width in pixels for a given string (UTF-8) at a given scale */
+float hwaro_font_measure_text(const hwaro_font *font, const char *text, float scale) {
+    hwaro_tt_text t = {0};
+    t.scale = scale;
+    return hwaro_tt_set_text(font, &t, text);
 }
 
 /* Render text onto an RGBA buffer. Color is 0xRRGGBB. Returns final x position. */
-float hwaro_font_render_text(const stbtt_fontinfo *info, unsigned char *pixels, int buf_w, int buf_h,
+float hwaro_font_render_text(const hwaro_font *font, unsigned char *pixels, int buf_w, int buf_h,
                              float x, float y, float scale, const char *text,
                              unsigned int color, float opacity) {
     int ascent, descent, line_gap;
-    stbtt_GetFontVMetrics(info, &ascent, &descent, &line_gap);
-    float baseline = y + scale * ascent;
-
-    unsigned char r = (color >> 16) & 0xFF;
-    unsigned char g = (color >> 8) & 0xFF;
-    unsigned char b = color & 0xFF;
-
-    int prev_codepoint = 0;
-    const char *p = text;
-    while (*p) {
-        int codepoint;
-        p += hwaro_utf8_next(p, &codepoint);
-
-        if (prev_codepoint)
-            x += scale * stbtt_GetCodepointKernAdvance(info, prev_codepoint, codepoint);
-
-        int gw, gh, xoff, yoff;
-        unsigned char *glyph_bmp = stbtt_GetCodepointBitmap(info, scale, scale, codepoint, &gw, &gh, &xoff, &yoff);
-
-        if (glyph_bmp) {
-            int bx = (int)(x + xoff);
-            int by = (int)(baseline + yoff);
-            for (int gy = 0; gy < gh; gy++) {
-                int py = by + gy;
-                if (py < 0 || py >= buf_h) continue;
-                for (int gx = 0; gx < gw; gx++) {
-                    int px = bx + gx;
-                    if (px < 0 || px >= buf_w) continue;
-                    float alpha = (glyph_bmp[gy * gw + gx] / 255.0f) * opacity;
-                    if (alpha <= 0) continue;
-                    int idx = (py * buf_w + px) * 4;
-                    unsigned char dr = pixels[idx];
-                    unsigned char dg = pixels[idx + 1];
-                    unsigned char db = pixels[idx + 2];
-                    unsigned char da = pixels[idx + 3];
-                    pixels[idx]     = (unsigned char)(dr + (r - dr) * alpha);
-                    pixels[idx + 1] = (unsigned char)(dg + (g - dg) * alpha);
-                    pixels[idx + 2] = (unsigned char)(db + (b - db) * alpha);
-                    float new_a = da / 255.0f + alpha * (1.0f - da / 255.0f);
-                    pixels[idx + 3] = (unsigned char)(new_a * 255);
-                }
-            }
-            stbtt_FreeBitmap(glyph_bmp, NULL);
-        }
-
-        int advance, lsb;
-        stbtt_GetCodepointHMetrics(info, codepoint, &advance, &lsb);
-        x += scale * advance;
-        prev_codepoint = codepoint;
-    }
-    return x;
+    hwaro_font_get_vmetrics(font, &ascent, &descent, &line_gap);
+    hwaro_tt_text t = {0};
+    t.x = x;
+    t.scale = scale;
+    t.baseline = y + scale * ascent;
+    t.pixels = pixels;
+    t.buf_w = buf_w;
+    t.buf_h = buf_h;
+    t.color = color;
+    t.opacity = opacity;
+    return hwaro_tt_set_text(font, &t, text);
 }
 
 /* ---- In-memory JPEG writer for LQIP ---- */

@@ -88,7 +88,7 @@ module Hwaro
       private def raise_unsupported_scheme!(target : Models::DeploymentTarget, url : String) : NoReturn
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
-          message: "Unsupported deploy target URL scheme for '#{target.name}': #{url}",
+          message: "Unsupported deploy target URL scheme for '#{target.name}': #{Utils::TextUtils.hide_userinfo(url)}",
           hint: "Set 'command' for this target to use external tools (rsync/aws/gsutil/etc). " \
                 "Example: command = \"aws s3 sync {source}/ {url} --delete\"",
         )
@@ -185,7 +185,7 @@ module Hwaro
           # contains directories, if there are no site files under them.
           # A local sync already checks its selected files before deleting.
           return unless command_target
-          return if any_project_file?(source_dir) { |file| !ignored_file?(relative_to(file, source_dir)) }
+          return if any_project_file?(source_dir, skipped: [] of String) { |file| !ignored_file?(relative_to(file, source_dir)) }
         end
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
@@ -280,9 +280,8 @@ module Hwaro
         raise Hwaro::HwaroError.new(
           code: Hwaro::Errors::HWARO_E_CONFIG,
           message: "No deployment targets configured.",
-          hint: "Add a target to config.toml, for example:\n\n" \
-                "[[deployment.targets]]\nname = \"pages\"\ntype = \"github-pages\"\nbuild = true\n\n" \
-                "Run 'hwaro deploy --help' for other destination types.",
+          hint: "Add a target to config.toml (see 'hwaro deploy --help' for the destination types), for example:\n\n" \
+                "  [[deployment.targets]]\n  name = \"pages\"\n  type = \"github-pages\"\n  build = true",
         )
       end
 

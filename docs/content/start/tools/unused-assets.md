@@ -103,6 +103,11 @@ confirmation, or `cancelled: no files deleted`. The prompt needs a terminal: whe
 stdin or stdout is piped or redirected (CI, scripts), `--delete` without `--force`
 refuses with a usage error (exit 2) instead of waiting for an answer.
 
+When a source file, a directory or the configuration cannot be read (no permission,
+a broken link, UTF-16 text, a TOML error), the assets it uses look unused. The scan
+warns about it, and `--delete` then stops with an error (`HWARO_E_IO`) and deletes
+nothing.
+
 ## JSON Output
 
 ```json
@@ -119,5 +124,5 @@ refuses with a usage error (exit 2) instead of waiting for an answer.
 
 ## Limitations
 
-- Asset filenames referenced dynamically via template variables (e.g., `{{ page.image }}`) may not be detected, resulting in false positives.
+- Asset filenames referenced dynamically via template variables (e.g., `{{ page.image }}`) may not be detected, resulting in false positives. The same goes for files read through a computed path (`load_data(path=file)`).
 - The detection is based on filename matching. If two files in different directories share the same name, both may be considered referenced even if only one is actually used.

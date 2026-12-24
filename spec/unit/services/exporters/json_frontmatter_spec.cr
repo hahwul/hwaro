@@ -83,7 +83,9 @@ describe "JSON frontmatter export" do
             result.success.should be_true
             result.exported_count.should eq(1)
             exported = File.read(Dir.glob(File.join(output_dir, "**", "*.md")).first)
-            Hwaro::Utils::FrontmatterScanner.strip_frontmatter(exported).strip.should eq(body)
+            # Jekyll runs Liquid over the page, so its openings are escaped there.
+            expected = exporter_type == Hwaro::Services::Exporters::JekyllExporter ? body.gsub(/\{(?=[{%])/, %({{ "{" }})) : body
+            Hwaro::Utils::FrontmatterScanner.strip_frontmatter(exported).strip.should eq(expected)
           end
         end
       end

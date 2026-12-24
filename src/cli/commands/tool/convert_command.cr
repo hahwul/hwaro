@@ -11,6 +11,7 @@ require "option_parser"
 require "../../metadata"
 require "../../../services/frontmatter_converter"
 require "../../../utils/errors"
+require "../../../utils/source_root"
 require "../../../utils/logger"
 
 module Hwaro
@@ -80,6 +81,7 @@ module Hwaro
               )
             end
 
+            Utils::SourceRoot.guard!(content_dir)
             converter = Services::FrontmatterConverter.new(content_dir, dry_run: dry_run)
 
             fmt = format.as(String).downcase

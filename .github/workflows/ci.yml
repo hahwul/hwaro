@@ -145,10 +145,10 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       # Building the image proves it compiles; it does not prove it runs. The
-      # builder and the runner stage are different distros, so a glibc or
-      # SONAME mismatch (or a missing stage-package) surfaces only on `docker
-      # run` — which, without this, first happened in a user's workflow because
-      # this image is exactly what the composite action executes.
+      # runner stage installs its own packages, so a glibc or SONAME mismatch
+      # (or a missing stage-package) surfaces only on `docker run` — which,
+      # without this, first happened in a user's workflow because this image is
+      # exactly what the composite action executes.
       - name: Smoke test the image
         env:
           REPO: ${{ github.repository }}
@@ -160,7 +160,7 @@ jobs:
           # comes out root-owned. Harmless on ephemeral hosted runners, but it
           # would break the next run's checkout cleanup on a self-hosted one.
           # Trap rather than a trailing rm so a failed assertion still cleans up.
-          trap 'sudo rm -rf smoke' EXIT
+          trap 'sudo rm -rf smoke token' EXIT
 
           # 1. The binary links and starts.
           docker run --rm hwaro:ci --version
@@ -183,6 +183,26 @@ jobs:
             hwaro:ci
 
           test -f smoke/dist/index.html
+
+          # 4. A build hook must not find the deploy token, neither in its own
+          #    environment nor in that of the entrypoint (PID 1).
+          mkdir -p token/content token/templates
+          printf 'title = "t"\nbase_url = "http://localhost"\n[build]\nhooks.pre = ["sh ./hook.sh"]\n' > token/config.toml
+          printf 'env > hook-env.txt\ncat /proc/[0-9]*/environ >> hook-env.txt 2>/dev/null || true\n' > token/hook.sh
+          printf -- '+++\ntitle = "t"\n+++\n' > token/content/index.md
+          printf '{{ content }}' > token/templates/page.html
+          docker run --rm -v "$PWD/token":/github/workspace -w /github/workspace \
+            -e GITHUB_ACTIONS=true \
+            -e GITHUB_REPOSITORY="$REPO" \
+            -e GITHUB_ACTOR="$ACTOR" \
+            -e BUILD_ONLY=true \
+            -e INPUT_TOKEN=smoke-token-value \
+            hwaro:ci
+          grep -aq GITHUB_REPOSITORY token/hook-env.txt
+          if grep -aq smoke-token-value token/hook-env.txt; then
+            echo "::error::a build hook could read the deploy token"
+            exit 1
+          fi
           echo "Smoke test passed."
   lint:
     runs-on: ubuntu-latest
@@ -198,7 +218,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        crystal-version: [1.21.0, 1.22.0]
+        crystal-version: [1.21.0, 1.22.3]
     steps:
       - uses: actions/checkout@v6
       # install-crystal apt-installs its build deps with the image's cached
@@ -311,7 +331,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: crystal-lang/install-crystal@v1
         with:
-          crystal: 1.22.0
+          crystal: 1.22.3
       - name: Install build dependencies
         run: brew install openssl@3 pkg-config pcre2 libyaml
       # Same warm-compile cache as the tests job, on its own key -- macOS
@@ -323,9 +343,9 @@ jobs:
           path: |
             ~/.cache/crystal
             lib
-          key: crystal-${{ runner.os }}-1.22.0-${{ hashFiles('shard.lock') }}-${{ github.sha }}
+          key: crystal-${{ runner.os }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ github.sha }}
           restore-keys: |
-            crystal-${{ runner.os }}-1.22.0-${{ hashFiles('shard.lock') }}-
+            crystal-${{ runner.os }}-1.22.3-${{ hashFiles('shard.lock') }}-
       - name: Install shards
         run: shards install --without-development
       # Not --release: this job is about linkage and signatures, which are
@@ -353,7 +373,7 @@ jobs:
           path: |
             ~/.cache/crystal
             lib
-          key: crystal-${{ runner.os }}-1.22.0-${{ hashFiles('shard.lock') }}-${{ github.sha }}
+          key: crystal-${{ runner.os }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ github.sha }}
       # The runtime half of this job only means anything on arm64: x86_64
       # happily executes a stale signature. `macos-latest` is arm64 today but
       # it is an alias GitHub has re-pointed before, and a silent move would

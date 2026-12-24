@@ -50,6 +50,15 @@ For a site in a subdirectory such as `docs/`, set `build_dir: docs` on
 the build step and `path: docs/public` on the upload step. Adjust the
 upload path if you set a different output directory.
 
+### Build Hooks and the Token
+
+The deploy token is kept out of the environment of the build, so a build
+hook does not see it. The build and the deploy still share one container: a
+hook that sets out to interfere with the later `git push` can. When you do
+not control every hook or the packages it runs, build with
+`build_only: true` and deploy in a separate job, as the generated workflow
+above does.
+
 ### Pinning a Version
 
 `@v1` follows the 1.x releases: a site gets fixes and new features, and never an unreleased build or the next major version (see [Stability](/start/stability/#choosing-what-your-site-follows)). To pin one release, use its tag (`hahwul/hwaro@v1.0.0`) or the full commit SHA of that tag (`hahwul/hwaro@<40-character SHA> # v1.0.0`). `@main` follows the development branch. The action runs the Docker image published for that release; a SHA that is not a release commit fails with an error, because only releases have an image.

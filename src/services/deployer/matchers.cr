@@ -160,7 +160,7 @@ module Hwaro
         Logger.info "Dry run: would upload #{uploads.size} file(s) with metadata:"
         uploads.each do |upload|
           headers = metadata_headers(upload.matcher).join(", ") { |key, value| "#{key}: #{value}" }
-          Logger.info "  #{upload.rel} → #{upload.destination} (#{headers})"
+          Logger.info "  #{upload.rel} → #{Utils::TextUtils.hide_userinfo(upload.destination)} (#{headers})"
         end
       end
 

@@ -480,7 +480,7 @@ module Hwaro::Core::Build::Phases::ParseContent
         if !fenced && line.includes?("[^")
           # Refs inside inline code spans are literal text: blank the spans
           # out (byte offsets preserved) before looking.
-          probe = line.includes?('`') ? line.gsub(Content::Processors::InlineMarkdown::INLINE_CODE_SPAN_RE) { |span| " " * span.bytesize } : line
+          probe = Utils::CodeSpans.gsub(line) { |span, _| " " * span.bytesize }
           bytes = line.to_slice
           pos = 0
           probe.scan(SUMMARY_FOOTNOTE_REF_RE) do |match|
@@ -606,6 +606,7 @@ module Hwaro::Core::Build::Phases::ParseContent
       # fiber because the recursion threads no other state, and one page is
       # expanded on one fiber without yielding to another page's expansion.
       Fiber.current.hwaro_include_splices = 0
+      Fiber.current.hwaro_include_bytes = 0_i64
     end
     math = transclude && site.config.markdown.math
     map_shortcode_chunks(content) do |chunk|
@@ -663,7 +664,9 @@ module Hwaro::Core::Build::Phases::ParseContent
       own_line = prefix && md.post_match.blank?
       args = parse_shortcode_args_jinja(unmask_inline_code(md[2], spans))
       text = begin
-        md[1] == "code" ? include_code_text(args, site) : include_md_text(args, page, site, chain)
+        spliced = md[1] == "code" ? include_code_text(args, site) : include_md_text(args, page, site, chain)
+        count_include_bytes(chain.last, spliced.count('\n').to_i64 * prefix.bytesize) if prefix
+        spliced
       rescue ex : Content::Processors::Includes::Error
         raise Content::Processors::Includes::IncludeError.new("#{unmask_inline_code(call, spans)} in #{chain.last}: #{ex.message}")
       end
@@ -733,6 +736,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     text = read_include(relative)
     text = Content::Processors::Includes.region(text, args["region"], markdown: false) if args["region"]?
     text = Content::Processors::Includes.lines(text, args["lines"]) if args["lines"]?
+    count_include_bytes(relative, text.bytesize)
     lang = args["lang"]? || begin
       lexer = Content::Processors::Includes.language_for(relative)
       # highlight.js reads the class, and does not know every lexer's name.
@@ -746,6 +750,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     check_include_chain(relative, chain)
     text = Content::Processors::Includes.strip_front_matter(read_include(relative))
     text = Content::Processors::Includes.region(text, args["region"], markdown: true) if args["region"]?
+    count_include_bytes(relative, text.bytesize)
     expand_includes(text, page, site, chain + [relative])
   end
 
@@ -760,11 +765,20 @@ module Hwaro::Core::Build::Phases::ParseContent
   # be a serve rebuild loop.
   private def read_include(relative : String) : String
     raw = Content::Processors::Includes.read(relative, include_output_dir)
+    # A few lines of a large file cost the page little, but each call reads
+    # all of it.
+    count_include_bytes(relative, raw.bytesize // 50)
     record_include_source(relative, Digest::MD5.hexdigest(raw))
     Content::Processors::Includes.clean(raw)
   rescue ex : Content::Processors::Includes::MissingFile
     record_include_source(relative)
     raise ex
+  end
+
+  private def count_include_bytes(relative : String, size : Int) : Nil
+    limit = Content::Processors::Includes::MAX_SPLICE_BYTES
+    return if (Fiber.current.hwaro_include_bytes += size) <= limit
+    raise Content::Processors::Includes::Error.new("includes bring more than #{limit // 1_000_000} MB into the page at #{relative}")
   end
 
   private def check_include_chain(relative : String, chain : Array(String)) : Nil
@@ -806,6 +820,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     end
     begin
       check_include_chain(key, chain)
+      count_include_bytes(key, body.bytesize + body.count('\n').to_i64 * prefix.bytesize)
     rescue ex : Content::Processors::Includes::Error
       raise Content::Processors::Includes::IncludeError.new("![[#{inner}]] in #{chain.last}: #{ex.message}")
     end
@@ -1010,7 +1025,7 @@ module Hwaro::Core::Build::Phases::ParseContent
   # prev/next).
   private TERM_PAGE_IGNORED_KEYS = Set{
     "in_sitemap", "in_search_index", "paginate", "paginate_by", "paginate_path",
-    "pagination_enabled", "generate_feeds", "redirect_to",
+    "pagination_enabled", "generate_feeds", "redirect_to", "render",
   }
 
   # Template lookups are keyed by extension-stripped names ("section", not

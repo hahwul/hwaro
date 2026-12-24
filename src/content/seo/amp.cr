@@ -188,9 +188,46 @@ module Hwaro
         # Neither runs past a `<`: every `</iframe` before an unclosed tail
         # rescanned to the end of the page (quadratic).
         AMP_END_TAG_TAIL = %q((?:[\s\/](?:[^<>=]++|=\s*+"[^"<]*+"|=\s*+'[^'<]*+'|=)*+)?>)
-        AMP_VIDEO_RE     = /<video(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/video#{AMP_END_TAG_TAIL}/mi
-        AMP_IFRAME_RE    = /<iframe(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/iframe#{AMP_END_TAG_TAIL}/mi
-        AMP_SCRIPT_RE    = /<script(?=[\s\/>])(?![^>]*type=["']application\/ld\+json["'])(?![^>]*src=["']https:\/\/cdn\.ampproject\.org)[^>]*>[\s\S]*?<\/script#{AMP_END_TAG_TAIL}/mi
+
+        private def self.amp_skip(names : Array(String) = [] of String) : String
+          bodies = names.map { |name| "|<#{name}(?:\\s[^>]*+)?+(?<!\\/)>[\\s\\S]*?(?:<\\/#{name}(?=[\\s\\/>])|\\z)" }.join
+          "(?:<!--(?:-?>|[\\s\\S]*?(?:--!?>|\\z))#{bodies})(*SKIP)(*F)"
+        end
+
+        # `(*SKIP)(*F)`: with no end tag after this start tag there is none
+        # after a later one either, so the scan ends here instead of running
+        # to the end of the page for each. A script that may stay is skipped
+        # with its body, where a `<script>` is text. So is a comment, and the
+        # text of the elements named to `amp_skip`.
+        AMP_COMMENT    = amp_skip
+        AMP_VIDEO_RE   = /#{AMP_COMMENT}|<video(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/video#{AMP_END_TAG_TAIL}|<video[\s\S]*+(*SKIP)(*F)/mi
+        AMP_IFRAME_RE  = /#{AMP_COMMENT}|<iframe(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/iframe#{AMP_END_TAG_TAIL}|<iframe[\s\S]*+(*SKIP)(*F)/mi
+        AMP_SCRIPT_RE  = /#{amp_skip(["style", "textarea", "title"])}|<script(?=[\s\/>])(?:(?=[^>]*(?:type=["']application\/ld\+json["']|src=["']https:\/\/cdn\.ampproject\.org))[^>]*+(?:>[\s\S]*?(?:<\/script#{AMP_END_TAG_TAIL}|\z))?+(*SKIP)(*F)|[^>]*+>[\s\S]*?<\/script#{AMP_END_TAG_TAIL}|[\s\S]*+(*SKIP)(*F))/mi
+        AMP_STYLE_RE   = /#{amp_skip(["script", "textarea", "title"])}|<style(?=[\s\/>])(?:(?=[^>]*amp-(?:boilerplate|custom))[^>]*+(*SKIP)(*F)|[^>]*+>([\s\S]*?)<\/style#{AMP_END_TAG_TAIL}|[\s\S]*+(*SKIP)(*F))/mi
+        AMP_PICTURE_RE = /#{AMP_COMMENT}|<picture\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>(?:([\s\S]*?)<\/picture\s*>|[\s\S]*+(*SKIP)(*F))/i
+
+        AMP_COMMENT_OR_TAG_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|\z))|<[a-zA-Z][^\s\/<>]*+#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/
+        # One attribute with the space before it: name in $1, value in $2.
+        AMP_ATTRIBUTE_RE   = /[\s\/]*+(=?[^\s\/>=]++)(?:\s*+=\s*+("[^"]*+"|'[^']*+'|[^\s>]*+))?/
+        AMP_INLINE_CODE_RE = /\A(?:style|on\w+)\z/i
+
+        # Drop `style` and event handler attributes, reading each tag one
+        # attribute at a time. A match on the whole page also began inside
+        # another value (`alt="pic style='b"`) and ran to the next `'` of the
+        # text, taking the quote that ends the value with it: the text after
+        # it then became attributes, `onerror` included.
+        private def self.strip_inline_code_attributes(html : String) : String
+          Processors::MarkdownExtensions.outside_raw_text(html) do |chunk|
+            chunk.gsub(AMP_COMMENT_OR_TAG_RE) do |tag|
+              next tag if tag.starts_with?("<!--") || !tag.matches?(/[\s\/"'](?:style|on\w+)\s*+=/i)
+              name = tag.match!(/\A<[^\s\/>]+/)[0]
+              attrs = tag.byte_slice(name.bytesize, tag.bytesize - name.bytesize - 1)
+              attrs = attrs.gsub(AMP_ATTRIBUTE_RE) { |attr| $2? && $1.matches?(AMP_INLINE_CODE_RE) ? "" : attr }
+              # `<p style="x"class="y">` must not become `<pclass="y">`.
+              "#{name}#{" " unless attrs.empty? || attrs[0].in?(' ', '\t', '\n', '\r', '\f', '/')}#{attrs}>"
+            end
+          end
+        end
 
         private def self.strip_non_amp_attributes(attrs : String) : String
           attrs.gsub(AMP_DISALLOWED_ATTR_RE, "")
@@ -314,11 +351,7 @@ module Hwaro
 
           # Remove style attributes and JS event handlers BEFORE element conversion
           # (so that container divs added by amp-img conversion aren't affected).
-          # Each value runs to its OWN closing quote: `[^"']*` stopped at the
-          # first quote of either kind, so `onclick="f('x')"` lost only
-          # `onclick="f('` and left `x')"` behind as a garbage attribute.
-          result = result.gsub(/\s+style=(?:"[^"]*"|'[^']*')/i, "")
-          result = result.gsub(/\s+on\w+=(?:"[^"]*"|'[^']*')/i, "")
+          result = strip_inline_code_attributes(result)
 
           # Element conversions skip `<script>`/`<style>`/`<textarea>` bodies:
           # they are text, and an `<img>` sample in a textarea (or a JS
@@ -330,7 +363,7 @@ module Hwaro
             # fallback (the WebP sources `formats = ["webp"]` adds, or an
             # author's own picture), which the next step turns into amp-img.
             # Quote-aware like the <img> scan below (`media="(width > 600px)"`).
-            chunk = chunk.gsub(/<picture\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>([\s\S]*?)<\/picture\s*>/i) do |_, m|
+            chunk = chunk.gsub(AMP_PICTURE_RE) do |_, m|
               m[1].gsub(/<source\b(?:[^>"']++|"[^"]*+"|'[^']*+')*+>/i, "")
             end
 
@@ -429,9 +462,9 @@ module Hwaro
             end
             unless missing.empty?
               if result.matches?(/<\/head>/i)
-                result = result.sub(/<\/head>/i, "#{missing}\n</head>")
+                result = result.sub(/<\/head>/i) { "#{missing}\n</head>" }
               elsif result.matches?(/<\/body>/i)
-                result = result.sub(/<\/body>/i, "#{missing}\n</body>")
+                result = result.sub(/<\/body>/i) { "#{missing}\n</body>" }
               else
                 result = "#{result}#{missing}"
               end
@@ -447,12 +480,12 @@ module Hwaro
             # its <style> blocks untouched). A block ends at its end tag in any
             # form (`</style >`), and `<style-x>` is not one.
             theme_css = [] of String
-            result = result.gsub(/<style(?=[\s\/>])(?![^>]*amp-boilerplate)(?![^>]*amp-custom)[^>]*>([\s\S]*?)<\/style#{AMP_END_TAG_TAIL}/mi) do
+            result = result.gsub(AMP_STYLE_RE) do
               theme_css << $1
               ""
             end
             # `!important` is disallowed inside amp-custom.
-            extracted_css = strip_disallowed_at_rules(theme_css.join("\n").gsub(/\s*!important/i, ""))
+            extracted_css = strip_disallowed_at_rules(theme_css.join("\n").gsub(/(?<!\s)\s*+!important/i, ""))
 
             amp_boilerplate = <<-HTML
               <style amp-boilerplate>body{-webkit-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-moz-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-ms-animation:-amp-start 8s steps(1,end) 0s 1 normal both;animation:-amp-start 8s steps(1,end) 0s 1 normal both}@-webkit-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-moz-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-ms-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-o-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}</style><noscript><style amp-boilerplate>body{-webkit-animation:none;-moz-animation:none;-ms-animation:none;animation:none}</style></noscript>
@@ -463,10 +496,10 @@ module Hwaro
             # </head>, fall back to </body> (then end-of-doc) and warn rather than
             # silently emitting an invalid AMP page.
             if result.matches?(/<\/head>/i)
-              result = result.sub(/<\/head>/i, "#{amp_boilerplate}\n</head>")
+              result = result.sub(/<\/head>/i) { "#{amp_boilerplate}\n</head>" }
             elsif result.matches?(/<\/body>/i)
               Logger.warn "AMP: no </head> in #{page.url}; injecting AMP boilerplate before </body>."
-              result = result.sub(/<\/body>/i, "#{amp_boilerplate}\n</body>")
+              result = result.sub(/<\/body>/i) { "#{amp_boilerplate}\n</body>" }
             else
               Logger.warn "AMP: no </head> or </body> in #{page.url}; AMP page may be invalid."
               result = "#{result}\n#{amp_boilerplate}"
@@ -478,7 +511,7 @@ module Hwaro
           base_url = config.base_url.rstrip('/')
           canonical_url = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path("#{base_url}#{page.url}"))
           if !result.includes?("rel=\"canonical\"") && result.matches?(/<\/head>/i)
-            result = result.sub(/<\/head>/i, %(<link rel="canonical" href="#{canonical_url}">\n</head>))
+            result = result.sub(/<\/head>/i) { %(<link rel="canonical" href="#{canonical_url}">\n</head>) }
           end
 
           result
@@ -501,7 +534,7 @@ module Hwaro
           link_tag = %(<link rel="amphtml" href="#{amp_url}">)
 
           if html.matches?(/<\/head>/i)
-            updated = html.sub(/<\/head>/i, "#{link_tag}\n</head>")
+            updated = html.sub(/<\/head>/i) { "#{link_tag}\n</head>" }
             Hwaro::Utils::FileSafe.atomic_write(canonical_path, updated)
           else
             Logger.warn "AMP: no </head> in #{canonical_path}; cannot inject rel=amphtml link."

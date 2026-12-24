@@ -45,6 +45,22 @@ private def fixture_handler(hits : Hits) : HTTP::Server::Context ->
       css.call(%(@import "../css/inner.css";\nbody { background: url('../img/pic.png'); }\n))
     when "/css/inner.css"
       css.call(%(.i { background: url("/img/copy.png?v=2#hash"); }\n))
+    when "/css/escaped.css"
+      css.call(%(.content-\\[\\'\\'\\] { background: url("/img/pic.png"); }\n.\\" { background: url(a'b.png); }\n.z { background: url(/img/copy.png); }\n))
+    when "/css/spelled.css"
+      css.call(<<-'CSS')
+        @import/**/"inner.css";
+        @\69mport "../css/inner.css?2";
+        .a::after { content: "open\r /* "; }
+        .b { background: image-set("/img/pic.png?)" 1x, url("/img/copy.png?(") 2x); }
+        .c { background: u\72l(/img/pic.png?c); }
+        .d { background: \000055 rl( "/img/p\69 c.png?d" ); }
+        .e { background: src("/img/pic.png?e"); }
+        CSS
+    when "/css/icons.css"
+      css.call(%q(@namespace svg url(/ns);.i:before{content:"\f101"}.a{background:url("/img/pic.png?\22 x")}.b{background:url(/img/pic\.png)}.c{background:image-set(linear-gradient(rgba(calc(1)),red) 1x,"/img/copy.png" 2x)}@font-face{src:url(/fonts/a.woff2)}.d{background:url("/404.png?a\22 b")}))
+    when "/css/quoted.css"
+      css.call(%(.q::after { content: "/*"; }\n.r::after { content: 'it\\'s /*'; }\n.q { background: url("/img/pic.png"); }\n))
     when "/css2"
       # Google Fonts serves woff2 only to a browser User-Agent.
       font = ctx.request.headers["User-Agent"]?.try(&.includes?("Mozilla")) ? "a.woff2" : "a.ttf"
@@ -406,34 +422,217 @@ describe Hwaro::Core::Build::Privacy do
     end
   end
 
-  it "keeps integrity that matches the downloaded bytes and drops one that does not" do
+  it "keeps integrity that matches the downloaded bytes, and the external tag when they do not match" do
     with_cdn do |cdn, _hits, _server|
       with_privacy(privacy_config) do |privacy, _dir|
         good = Hwaro::Utils::DigestUtils.sri(JS)
         result = rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{good}" crossorigin="anonymous"></script>))
         result.should contain(%(integrity="#{good}" crossorigin="anonymous"))
 
-        log = with_captured_log do
-          result = rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA" crossorigin="anonymous"></script>))
-        end
-        result.should_not contain("integrity")
-        result.should_not contain("crossorigin")
-        log.should contain("does not match")
+        tag = %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA" crossorigin="anonymous"></script>)
+        log = with_captured_log { result = rewrite(privacy, tag) }
+        result.should eq(tag)
+        log.should contain("do not match")
         log.should contain("#{cdn}/js/app.js")
       end
     end
   end
 
-  it "drops the integrity of a stylesheet it rewrote without a warning" do
+  it "publishes nothing of a download that breaks its integrity, and renders the page again next time" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config, sri: true) do |privacy, dir|
+        tag = %(<link rel="stylesheet" href="#{cdn}/css/inner.css" integrity="sha384-AAAA">)
+        with_captured_log do
+          html, files, incomplete = privacy.rewrite_html(tag)
+          html.should eq(tag)
+          files.should be_empty
+          incomplete.should be_true
+
+          # Its preload tag names the same file, before or after the hash.
+          script = %(<script src="#{cdn}/js/app.js" INTEGRITY="sha384-AAAA"></script>)
+          preload = %(<link rel="preload" as="script" href="#{cdn}/js/app.js">)
+          privacy.rewrite_html(preload + script + preload)[0].should eq(preload + script + preload)
+        end
+        Dir.glob(File.join(dir, "public", "**", "*.{css,js}")).should be_empty
+      end
+    end
+  end
+
+  it "fails the build on it with on_error = \"fail\"" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config(%(on_error = "fail"))) do |privacy, _dir|
+        error = expect_raises(Hwaro::HwaroError, /do not match the tag's integrity/) do
+          rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA"></script>))
+        end
+        error.code.should eq(Hwaro::Errors::HWARO_E_NETWORK)
+      end
+    end
+  end
+
+  # As in a browser, a weak hash that matches does not outvote a strong one.
+  it "judges integrity by its strongest algorithm" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, _dir|
+        weak = "sha256-#{Base64.strict_encode(OpenSSL::Digest.new("SHA256").update(JS).final)}"
+        log = with_captured_log do
+          rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{weak} sha512-AAAA"></script>)).should contain(cdn)
+        end
+        log.should contain("do not match")
+      end
+    end
+  end
+
+  it "drops the integrity of a stylesheet it rewrote, which describes the file before that" do
+    source = %(.i { background: url("/img/copy.png?v=2#hash"); }\n)
     with_cdn do |cdn, _hits, _server|
       with_privacy(privacy_config) do |privacy, _dir|
         result = ""
         log = with_captured_log do
-          result = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/inner.css" integrity="sha384-AAAA" crossorigin="anonymous" />))
+          result = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/inner.css" integrity="#{Hwaro::Utils::DigestUtils.sri(source)}" crossorigin="anonymous" />))
         end
         result.should_not contain("integrity")
         result.should_not contain("crossorigin")
-        log.should_not contain("does not match")
+        result.should_not contain(cdn)
+        log.should_not contain("do not match")
+      end
+    end
+  end
+
+  # The bodies a hostile stylesheet host can send: each took quadratic time
+  # or overflowed PCRE2's JIT stack, which aborted the build.
+  it "scans hostile stylesheets in linear time" do
+    bodies = [
+      "url(" + " " * 200_000,
+      "url(" * 100_000,
+      "/*" * 200_000,
+      "image-set(" + "a" * 200_000,
+      "image-set(" * 50_000,
+      "a { background: image-set(url(" + " " * 200_000 + " 1x); }",
+      "image-set(\\\"" * 40_000,
+      "image-set(\"image-set('" * 20_000,
+      "image-set(((\"\\\"" * 40_000,
+      "@namespace \"" * 40_000,
+      "@import/**/" * 40_000,
+      "@import/*" * 40_000,
+      "\\0" * 100_000,
+      "u\\" * 100_000,
+    ]
+    server = HTTP::Server.new do |ctx|
+      ctx.response.content_type = "text/css"
+      ctx.response.print bodies[ctx.request.path.lchop("/").rchop(".css").to_i]
+    end
+    port = server.bind_tcp("127.0.0.1", 0).port
+    spawn { server.listen }
+    Fiber.yield
+    begin
+      with_privacy(privacy_config) do |privacy, _dir|
+        cpu_time do
+          bodies.each_index do |i|
+            rewrite(privacy, %(<link rel="stylesheet" href="http://127.0.0.1:#{port}/#{i}.css">)).should contain("/assets/external/")
+          end
+        end.should be < 5.seconds
+      end
+    ensure
+      server.close
+    end
+  end
+
+  it "scans a page of unclosed comments and raw-text elements in linear time" do
+    with_privacy(privacy_config) do |privacy, _dir|
+      cpu_time do
+        {"<!-- //", "<style //>", "<script //>", "<iframe //>", "<! //", "<img a='//", "<img a=\"//' ", "<a =\"//", "<img //= ", "<img / = / "}.each do |unit|
+          page = unit * 40_000
+          rewrite(privacy, page).should eq(page)
+        end
+      end.should be < 5.seconds
+    end
+  end
+
+  it "still localizes what follows markup or a comment that is only quoted text" do
+    ["<a title=\"<!-- x\">", "<p data-x='<style>'>", "<title><!-- </title>"].each do |before|
+      with_cdn do |cdn, _hits, _server|
+        with_privacy(privacy_config) do |privacy, _dir|
+          rewrite(privacy, %(#{before}<script src="#{cdn}/js/app.js"></script>)).should_not contain(cdn)
+        end
+      end
+    end
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, dir|
+        url = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/quoted.css">))[/href="([^"]+)"/, 1]
+        read_published(dir, url).should_not contain("/img/pic.png")
+      end
+    end
+  end
+
+  it "ends an element and a CSS token where a browser does" do
+    ["<svg><title/></svg>", "<svg><style /></svg>", "<!-- x --!>", "<script>a</script x>", "<title-x>", "<style>.a{}</style/>"].each do |before|
+      with_cdn do |cdn, _hits, _server|
+        with_privacy(privacy_config) do |privacy, _dir|
+          rewrite(privacy, %(#{before}<script src="#{cdn}/js/app.js"></script>)).should_not contain(cdn), before
+        end
+      end
+    end
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, dir|
+        url = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/escaped.css">))[/href="([^"]+)"/, 1]
+        read_published(dir, url).should_not contain("/img/")
+      end
+    end
+  end
+
+  it "reads attributes and raw text as a browser does" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, _dir|
+        script = %(<script src="#{cdn}/js/app.js"></script>)
+        {
+          %(<img alt="a"src="#{cdn}/img/pic.png">),
+          "<img/src=#{cdn}/img/pic.png>",
+          %(<img / alt=x"y / src='#{cdn}/img/pic.png'/>),
+          %(<a =">#{script}<a b=">),
+          %(<a href=x?y="z>#{script}<b c=">),
+          "<iframe><!-- </iframe>#{script}",
+          "<xmp><!-- </xmp>#{script}",
+          "<noframes><style></noframes>#{script}",
+          "<svg><![CDATA[ <!-- ]]></svg>#{script}",
+          "<?x <style> ?>#{script}",
+          %(<script async\n  src="#{cdn}/js/app.js"crossorigin></script>),
+        }.each do |html|
+          rewrite(privacy, html).should_not contain(cdn), html
+        end
+        rewrite(privacy, %(<img alt="a"src="#{cdn}/img/pic.png"\n  width=1>)).should match(/\A<img alt="a" src="[^"]+"\n  width=1>\z/)
+        # No request leaves for these: the first is text, the second another element.
+        {"<textarea>#{script}</textarea>", %(<img-x src="#{cdn}/img/pic.png">)}.each { |html| rewrite(privacy, html).should eq(html) }
+      end
+    end
+  end
+
+  it "reads escaped and unusual references in a stylesheet" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, dir|
+        url = rewrite(privacy, %(<link rel="stylesheet" href="#{cdn}/css/spelled.css">))[/href="([^"]+)"/, 1]
+        css = read_published(dir, url)
+        css.should_not match(/\/img\/|inner\.css"?;.*\n.*mport "\.\./)
+        css.scan(/[0-9a-f]{12}-/).size.should eq(7)
+      end
+    end
+  end
+
+  it "does not call a download tampered with when its integrity promises nothing it can check" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, _dir|
+        url_safe = Hwaro::Utils::DigestUtils.sri(JS).sub(/(?<=\d-).*/, &.tr("+/", "-_"))
+        {"", "md5-AAAA", url_safe}.each do |integrity|
+          log = with_captured_log { rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="#{integrity}"></script>)) }
+          log.should_not contain("do not match")
+        end
+      end
+    end
+  end
+
+  it "still localizes what follows an empty comment written <!-->" do
+    with_cdn do |cdn, _hits, _server|
+      with_privacy(privacy_config) do |privacy, _dir|
+        rewrite(privacy, %(<!--><script src="#{cdn}/js/app.js"></script>)).should_not contain(cdn)
       end
     end
   end
@@ -441,9 +640,12 @@ describe Hwaro::Core::Build::Privacy do
   it "stamps Hwaro's own integrity with [assets] sri" do
     with_cdn do |cdn, _hits, _server|
       with_privacy(privacy_config, sri: true) do |privacy, _dir|
-        result = rewrite(privacy, %(<script src="#{cdn}/js/app.js" integrity="sha384-AAAA"></script>))
-        result.should contain(%(integrity="#{Hwaro::Utils::DigestUtils.sri(JS)}" crossorigin="anonymous"))
-        result.should_not contain("sha384-AAAA")
+        good = "sha256-#{Base64.strict_encode(OpenSSL::Digest.new("SHA256").update(JS).final)}"
+        {"", %( integrity="#{good}")}.each do |integrity|
+          result = rewrite(privacy, %(<script src="#{cdn}/js/app.js"#{integrity}></script>))
+          result.should contain(%(integrity="#{Hwaro::Utils::DigestUtils.sri(JS)}" crossorigin="anonymous"))
+          result.should_not contain(good)
+        end
       end
     end
   end
@@ -548,7 +750,7 @@ describe Hwaro::Core::Build::Privacy do
         hits["/js/app.js"].should eq(1)
       end
       with_privacy(privacy_config, sri: true) do |privacy, _dir|
-        rewritten = rewrite(privacy, "<script src=#{cdn}/js/app.js integrity=sha384-abc= crossorigin=anonymous></script>")
+        rewritten = rewrite(privacy, "<script src=#{cdn}/js/app.js integrity=#{Hwaro::Utils::DigestUtils.sri(JS)} crossorigin=anonymous></script>")
         rewritten.should match(/\A<script src="[^"]+" integrity="sha\d+-[^"]+" crossorigin="anonymous"><\/script>\z/)
       end
     end
@@ -704,6 +906,21 @@ describe Hwaro::Core::Build::Privacy do
         css.should_not contain("../img")
         css.should match(/image-set\("[0-9a-f]{12}-pic\.png" type\("image\/png"\) 1x, url\("[0-9a-f]{12}-copy\.png"\) 2x\)/)
         hits["/css/image/png"].should eq(0)
+      end
+    end
+  end
+
+  it "reads on after an escape in a CSS string, and writes escapes back" do
+    with_cdn do |cdn, hits, _offline|
+      with_privacy(privacy_config) do |privacy, dir|
+        result = rewrite(privacy, %(<link rel=stylesheet integrity="md5-x"media=all href="#{cdn.sub("//", "&#47;&#47;")}/css/icons.css">))
+        result.should match(/\A<link rel=stylesheet media=all href="[^"]+">\z/)
+        css = read_published(dir, result.match!(/href="([^"]+)"/)[1])
+        local = /[0-9a-f]{12}/
+        css.should match(/\A@namespace svg url\(\/ns\);\.i:before\{content:"\\f101"\}\.a\{background:url\("#{local}-pic\.png"\)\}\.b\{background:url\("#{local}-pic\.png"\)\}/)
+        css.should match(/,red\) 1x,"#{local}-copy\.png" 2x\)\}@font-face\{src:url\("#{local}-a\.woff2"\)\}/)
+        css.should match(/\.d\{background:url\("http:[^"]+\/404\.png\?a(?:\\22 |%22)b"\)\}\z/)
+        hits["/ns"].should eq(0)
       end
     end
   end

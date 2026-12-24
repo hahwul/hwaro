@@ -1,3 +1,4 @@
+require "./file_safe"
 require "./logger"
 
 # Dev-output marker (issue #756)
@@ -75,7 +76,7 @@ module Hwaro
       end
 
       def write(output_dir : String) : Nil
-        File.write(path(output_dir), CONTENT)
+        FileSafe.atomic_write(path(output_dir), CONTENT)
       rescue ex : IO::Error
         # The marker is defense in depth, not a build product — a directory we
         # cannot stamp (read-only FS race, exotic mount) must not fail the

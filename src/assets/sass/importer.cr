@@ -26,8 +26,8 @@ module Hwaro
         # target is missing, ambiguous, or escapes the project root.
         def load(url : String, from_file : String, path : String, line : Int32, column : Int32,
                  legacy_import : Bool = false) : {String, String}
-          if url.empty?
-            raise SyntaxError.new("can't find stylesheet to import: \"\"", path, line, column)
+          if url.empty? || url.includes?('\0')
+            raise SyntaxError.new("can't find stylesheet to import: #{url.inspect}", path, line, column)
           end
 
           base_dir = File.dirname(File.expand_path(from_file, @root))

@@ -82,6 +82,7 @@ module Hwaro
       end
 
       def puts(string : String) : Nil
+        string = Logger.defuse_commands(string) unless Fiber.current.hwaro_log_raw
         string.ends_with?('\n') ? write(string.to_slice) : write("#{string}\n".to_slice)
       end
 
@@ -135,6 +136,41 @@ module Hwaro
         i += 1
       end
       io.to_slice
+    end
+
+    CONTINUATION_MARK = "  | "
+
+    # The lines Hwaro's own multi-line messages continue with: a template
+    # error's position and excerpt, a setting to copy, an option of `--help`,
+    # a backtrace. A forged one of these claims nothing.
+    OWN_CONTINUATION_RE = /\A(?:template: |\s*(?:(?:\d+|X) )?\||\s+--?\w|[\s^~]+\z|\s+[\w.-]+\s+= |\s+\[\[[\w.]+\]\]\s*\z|\s{4}\S+ in )/
+
+    # `message` with every line after the first set apart. A file name or a
+    # front matter value may hold a newline, and what follows it read as a
+    # line of its own: a forged `[WARN]`, or a result that never was. Text
+    # that is Hwaro's own (usage, a script) goes through `raw`.
+    def self.mark_continuations(message : String) : String
+      return message if !message.includes?('\n') || Fiber.current.hwaro_log_raw
+      first = true
+      String.build(message.bytesize + 16) do |io|
+        message.each_line(chomp: false) do |line|
+          io << CONTINUATION_MARK unless first || line.blank? || (line.valid_encoding? && line.matches?(OWN_CONTINUATION_RE))
+          first = false
+          io << line
+        end
+      end
+    end
+
+    # `text` without a line GitHub Actions would run as a command: `::name::`
+    # behind nothing but spaces, or `##[name]` anywhere.
+    def self.defuse_commands(text : String) : String
+      return text unless text.includes?("::") || text.includes?("##[")
+      String.build(text.bytesize + 16) do |io|
+        text.each_line(chomp: false) do |line|
+          io << CONTINUATION_MARK if line.lstrip.starts_with?("::")
+          io << line.gsub("##[", "##\\x5b")
+        end
+      end
     end
 
     # Inside the block this fiber's log lines reach the terminal as they are.
@@ -266,6 +302,7 @@ module Hwaro
     def self.debug(message : String)
       return if @@level > Level::Debug
       return if @@quiet
+      message = mark_continuations(message)
       clear_active_line
       @@io.puts paint("[DEBUG] #{message}", Role::Dim)
     end
@@ -304,6 +341,7 @@ module Hwaro
     def self.info(message : String)
       return if @@level > Level::Info
       return if @@quiet
+      message = mark_continuations(message)
       clear_active_line
       @@io.puts message
     end
@@ -312,6 +350,7 @@ module Hwaro
     # message body; plain form stays the bare message (no escapes, no glyph)
     # for pipes / CI.
     def self.error(message : String)
+      message = mark_continuations(message)
       clear_active_line
       if color_enabled?
         @@err_io.puts "#{glyph(:err)} #{paint(message, Role::Error)}"
@@ -325,6 +364,7 @@ module Hwaro
     def self.warn(message : String)
       return if @@level > Level::Warn
       return if (seen = Fiber.current.hwaro_warned) && !seen.add?(message)
+      message = mark_continuations(message)
       clear_active_line
       if color_enabled?
         @@err_io.puts "#{glyph(:warn)} #{paint(message, Role::Warn)}"
@@ -392,6 +432,7 @@ module Hwaro
 
     def self.success(message : String)
       return if @@quiet
+      message = mark_continuations(message)
       clear_active_line
       @@io.puts paint(message, Role::Success)
     end
@@ -402,6 +443,7 @@ module Hwaro
     # else. The plain form (`"      create  path"`) is unchanged.
     def self.action(label : String | Symbol, message : String, role : Role = Role::Success)
       return if @@quiet
+      message = mark_continuations(message)
       clear_active_line
       label_s = label.to_s.rjust(12)
       if color_enabled?
@@ -564,7 +606,7 @@ module Hwaro
     def self.item(message : String, glyph glyph_key : Symbol = :bullet, indent : Int32 = 2) : Nil
       return if @@quiet
       clear_active_line
-      @@io.puts "#{" " * indent}#{glyph(glyph_key)} #{message}"
+      @@io.puts "#{" " * indent}#{glyph(glyph_key)} #{mark_continuations(message)}"
     end
 
     # A dim lowercase label that groups the items below it, with an optional
@@ -572,6 +614,8 @@ module Hwaro
     # "label: note" so piped output stays grep-friendly.
     def self.section(label : String, note : String? = nil) : Nil
       return if @@quiet
+      label = mark_continuations(label)
+      note = note.try { |text| mark_continuations(text) }
       clear_active_line
       if color_enabled?
         line = "  #{paint(label, Role::Dim, bold: true)}"
@@ -614,6 +658,7 @@ module Hwaro
     # flattened like the other plain forms).
     def self.heading(kind : String, title : String? = nil) : Nil
       return if @@quiet
+      title = title.try { |text| mark_continuations(text) }
       clear_active_line
       if color_enabled?
         @@io.puts heading_str(kind, title)
@@ -643,6 +688,7 @@ module Hwaro
     # `:warn`/`:err` for problems) while the verb is always ember.
     def self.outcome(verb : String, value : String, glyph : Symbol = :result, ms : Float64? = nil) : Nil
       return if @@quiet
+      value = mark_continuations(value)
       clear_active_line
       @@io.puts outcome_str(verb, value, glyph, ms, !color_enabled?)
     end
@@ -664,7 +710,8 @@ module Hwaro
       @rows : Array(Row)
       @outcome : NamedTuple(verb: String, value: String, glyph: Symbol, ms: Float64?)?
 
-      def initialize(@kind : String, @title : String? = nil)
+      def initialize(@kind : String, title : String? = nil)
+        @title = title.try { |text| Logger.mark_continuations(text) }.as(String?)
         @rows = [] of Row
         @outcome = nil
       end
@@ -675,12 +722,13 @@ module Hwaro
       # trailing note (e.g. a phase timing) rendered on the TTY only — plain
       # output stays byte-identical for scripts that parse it.
       def row(label : String, value : String, role : Role = Role::Plain, emphasis : String? = nil, emphasis_role : Role = Role::Warn, detail : String? = nil) : self
+        value = Logger.mark_continuations(value)
         @rows << Row.new(label, value, role, emphasis, emphasis_role, detail) unless value.empty? && emphasis.nil?
         self
       end
 
       def outcome(verb : String, value : String, glyph : Symbol = :result, ms : Float64? = nil) : self
-        @outcome = {verb: verb, value: value, glyph: glyph, ms: ms}
+        @outcome = {verb: verb, value: Logger.mark_continuations(value), glyph: glyph, ms: ms}
         self
       end
 

@@ -414,6 +414,8 @@ describe Hwaro::Core::Build::Phases::Initialize do
             File.write("static/.DS_Store", "junk")
             File.write("static/css/.DS_Store", "junk")
             File.write("static/.git/config", "[core]")
+            FileUtils.mkdir_p("static/sub/.GIT")
+            File.write("static/sub/.GIT/config", "[core]")
             File.write("static/.main.css.swp", "swap")
             FileUtils.mkdir_p("public")
 
@@ -424,6 +426,7 @@ describe Hwaro::Core::Build::Phases::Initialize do
             File.exists?("public/.DS_Store").should be_false
             File.exists?("public/css/.DS_Store").should be_false
             File.exists?("public/.git/config").should be_false
+            File.exists?("public/sub/.GIT/config").should be_false
             File.exists?("public/.main.css.swp").should be_false
           end
         end
@@ -465,6 +468,23 @@ describe Hwaro::Core::Build::Phases::Initialize do
 
           Hwaro::Core::Build::Builder.new.test_copy_static_files("public")
           File.exists?("public/leak.json").should be_false
+        end
+      end
+    end
+
+    it "publishes a file named like a credential store, with a warning" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p(["static/sub", "static/.well-known", "public"])
+          [".env.example", ".well-known/a.txt", ".htaccess"].each { |name| File.write("static/#{name}", "x") }
+          with_captured_log { Hwaro::Core::Build::Builder.new.test_copy_static_files("public") }.should_not contain("credentials")
+
+          File.write("static/.npmrc", "x")
+          File.write("static/sub/.env.local", "x")
+          log = with_captured_log { Hwaro::Core::Build::Builder.new.test_copy_static_files("public") }
+          log.should contain("Publishing static/.npmrc, static/sub/.env.local: files with such names usually hold credentials.")
+          File.exists?("public/.npmrc").should be_true
+          File.exists?("public/sub/.env.local").should be_true
         end
       end
     end

@@ -484,6 +484,204 @@ describe "Path confinement" do
     end
   end
 
+  # Each of these opened a source by path right after another step had
+  # refused the same link.
+  describe "readers beside the link policy" do
+    secret = "CONFINE-DOTENV-CANARY-5d1e"
+
+    # "<label>" => the config that makes the build read `link` itself.
+    {
+      "an OG logo"              => {"static/logo.png", %([og.auto_image]\nenabled = true\nformat = "svg"\nlogo = "static/logo.png"\n)},
+      "an OG background"        => {"static/bg.png", %([og.auto_image]\nenabled = true\nformat = "svg"\nbackground_image = "static/bg.png"\n)},
+      "the [csp] headers file"  => {"static/_headers", %([csp]\nenabled = true\nmode = "headers"\n)},
+      "an OG logo behind a dir" => {"static/dir", %([og.auto_image]\nenabled = true\nformat = "svg"\nlogo = "static/dir/victim.png"\n)},
+    }.each do |label, (link, config)|
+      it "does not publish #{label} that links to a protected or outside file" do
+        posix_only!("symlinks")
+        targets = link.ends_with?("dir") ? ["../../outside"] : ["../.env", "../../outside/victim.png"]
+        targets.each do |target|
+          confine_sandbox do |_sandbox, proj|
+            confine_write_tree(proj, {
+              "config.toml"         => "#{BASIC_CONFIG}\n#{config}",
+              ".env"                => secret,
+              "content/post.md"     => "+++\ntitle = \"Post\"\n+++\nbody\n",
+              "templates/page.html" => "<html><head></head><body>{{ content }}</body></html>",
+              "static/ok.txt"       => "fine",
+            })
+            File.symlink(target, File.join(proj, link))
+            with_captured_log { confine_run_build(proj) }
+            File.exists?(File.join(proj, "public", "post", "index.html")).should be_true
+            markers = [secret, CONFINE_SIBLING_CANARY].flat_map { |s| [s, Base64.strict_encode(s)] }
+            confine_leaks(File.join(proj, "public"), markers).should be_empty
+          end
+        end
+      end
+    end
+
+    it "still embeds an OG logo linked inside the project or named outside it" do
+      posix_only!("symlinks")
+      ["static/logo.png", "static/linked.png", "../outside/victim.png"].each do |logo|
+        confine_sandbox do |_sandbox, proj|
+          confine_write_tree(proj, {
+            "config.toml"         => "#{BASIC_CONFIG}\n[og.auto_image]\nenabled = true\nformat = \"svg\"\nlogo = \"#{logo}\"\n",
+            "content/post.md"     => "+++\ntitle = \"Post\"\n+++\nbody\n",
+            "templates/page.html" => "{{ content }}",
+            "static/logo.png"     => CONFINE_SIBLING_CANARY,
+          })
+          File.symlink("logo.png", File.join(proj, "static", "linked.png"))
+          with_captured_log { confine_run_build(proj) }
+          File.read(File.join(proj, "public/og-images/post.svg")).should contain(Base64.strict_encode(CONFINE_SIBLING_CANARY))
+        end
+      end
+    end
+
+    it "asset_integrity() does not hash a refused link" do
+      posix_only!("symlinks")
+      confine_sandbox do |_sandbox, proj|
+        confine_write_tree(proj, {
+          "config.toml"           => BASIC_CONFIG,
+          "content/post/index.md" => "+++\ntitle = \"Post\"\n+++\nbody\n",
+          "templates/page.html"   => "{{ asset_integrity(name='/post/a.json') }}",
+        })
+        File.symlink("../../../outside/victim.json", File.join(proj, "content/post/a.json"))
+        expect_raises(Exception, "asset_integrity: unknown asset") do
+          with_captured_log { confine_run_build(proj) }
+        end
+      end
+    end
+
+    it "deploys no link to a protected file" do
+      posix_only!("symlinks")
+      confine_sandbox do |sandbox, proj|
+        confine_write_tree(proj, {
+          ".env"              => secret,
+          ".git/config"       => secret,
+          ".hwaro/x"          => secret,
+          "shared/ok.txt"     => "fine",
+          "shared/.env.local" => secret,
+          "shared/.hwaro/x"   => secret,
+          "public/index.html" => "page",
+        })
+        {"env.txt" => "../.env", "git.txt" => "../.git/config", "gitdir" => "../.git", "hwaro.txt" => "../.hwaro/x", "ok.txt" => "../shared/ok.txt", "dir" => "../shared"}.each do |name, target|
+          File.symlink(target, File.join(proj, "public", name))
+        end
+        dest = File.join(sandbox, "dest")
+        config = Hwaro::Models::Config.new
+        target = Hwaro::Models::DeploymentTarget.new
+        target.name = "local"
+        target.url = "file://#{dest}"
+        config.deployment.targets << target
+        Dir.cd(proj) do
+          options = Hwaro::Config::Options::DeployOptions.new(source_dir: "public", targets: ["local"], force: true)
+          with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+        end
+        Dir.children(dest).sort!.should eq(["dir", "index.html", "ok.txt"])
+        Dir.children(File.join(dest, "dir")).should eq(["ok.txt"])
+      end
+    end
+
+    # On POSIX `..\\..\\x` is one file name. Read as a path, it named a file
+    # outside the destination to write, and to delete when the site lost it.
+    it "deploys a file with backslashes in its name as that one file" do
+      posix_only!("file names with backslashes")
+      confine_sandbox do |sandbox, proj|
+        name = "..\\..\\outside\\victim.txt"
+        confine_write_tree(proj, {"public/index.html" => "page", "public/#{name}" => "new", "public/a/index.html" => "a"})
+        dest = File.join(proj, "one", "two")
+        FileUtils.mkdir_p(dest)
+        before = confine_snapshot(sandbox, skip: proj)
+        config = Hwaro::Models::Config.new
+        target = Hwaro::Models::DeploymentTarget.new
+        target.name = "local"
+        target.url = "file://#{dest}"
+        config.deployment.targets << target
+        deploy = -> do
+          Dir.cd(proj) do
+            options = Hwaro::Config::Options::DeployOptions.new(source_dir: "public", targets: ["local"], force: true)
+            with_captured_log { Hwaro::Services::Deployer.new.run(options, config) }
+          end
+        end
+        deploy.call
+        Dir.children(dest).sort!.should eq([name, "a", "index.html"])
+        File.write(File.join(dest, "..\\..\\config.toml"), "stale")
+        File.write(File.join(proj, "config.toml"), BASIC_CONFIG)
+        deploy.call
+        Dir.children(dest).sort!.should eq([name, "a", "index.html"])
+        File.read(File.join(proj, "config.toml")).should eq(BASIC_CONFIG)
+        Dir.children(File.join(proj, "one")).should eq(["two"])
+        confine_snapshot(sandbox, skip: proj).should eq(before)
+      end
+    end
+
+    it "neither reads nor writes hwaro's own state through a link" do
+      posix_only!("symlinks")
+      confine_sandbox do |sandbox, proj|
+        outside = File.join(sandbox, "outside", "victim.html")
+        kept = File.read(outside)
+        Dir.mkdir_p(File.join(proj, ".hwaro"))
+        {"outputs", "serve.lock", ".gitignore", "missing"}.each do |name|
+          File.symlink(outside, File.join(proj, ".hwaro", name))
+        end
+        state = Hwaro::Utils::HwaroDir
+        state.state_file?(File.join(proj, ".hwaro", "outputs")).should be_false
+        Hwaro::Utils::OutputOwnership.record(File.join(proj, "public"), proj)
+        Hwaro::Utils::OutputOwnership.recorded?(File.join(proj, "public"), proj).should be_true
+        state.append_line(File.join(proj, ".hwaro", "serve.lock"), "x")
+        File.delete(File.join(proj, ".hwaro", ".gitignore"))
+        File.symlink(File.join(sandbox, "outside", "new.txt"), File.join(proj, ".hwaro", ".gitignore"))
+        state.ensure_self_ignore(File.join(proj, ".hwaro"))
+        File.exists?(File.join(sandbox, "outside", "new.txt")).should be_false
+        File.read(outside).should eq(kept)
+      end
+    end
+
+    it "exports and imports no link to a protected file" do
+      posix_only!("symlinks")
+      confine_sandbox do |sandbox, proj|
+        confine_write_tree(proj, {".env" => secret, "config.toml" => BASIC_CONFIG, "content/a.md" => "+++\ntitle = \"A\"\n+++\nok\n"})
+        File.symlink("../.env", File.join(proj, "content", "leak.md"))
+        exported = File.join(sandbox, "exported")
+        imported = File.join(sandbox, "imported")
+        with_captured_log do
+          Hwaro::Services::Exporters::HugoExporter.new.run(
+            Hwaro::Config::Options::ExportOptions.new(target_type: "hugo", content_dir: File.join(proj, "content"), output_dir: exported))
+          Hwaro::Services::Importers::HugoImporter.new.run(
+            Hwaro::Config::Options::ImportOptions.new(source_type: "hugo", path: proj, output_dir: imported))
+        end
+        {exported, imported}.each do |dir|
+          Dir.glob(File.join(dir, "**", "a.md")).size.should eq(1)
+          confine_leaks(dir, [secret]).should be_empty
+        end
+      end
+    end
+
+    it "imports nothing through a source directory linked out of the site" do
+      posix_only!("symlinks")
+      {
+        "jekyll" => {"_posts", "2024-01-01-evil.md"},
+        "hexo"   => {"source/_posts", "evil.md"},
+        "hugo"   => {"content", "evil.md"},
+        "astro"  => {"src/content", "evil.md"},
+      }.each do |type, (link, name)|
+        confine_sandbox do |sandbox, proj|
+          File.copy(File.join(sandbox, "outside/evil.md"), File.join(sandbox, "outside", name)) unless name == "evil.md"
+          FileUtils.mkdir_p(File.dirname(File.join(proj, link)))
+          File.symlink(File.join(sandbox, "outside"), File.join(proj, link))
+          imported = File.join(sandbox, "imported")
+          options = Hwaro::Config::Options::ImportOptions.new(source_type: type, path: proj, output_dir: imported)
+          importer = case type
+                     when "jekyll" then Hwaro::Services::Importers::JekyllImporter.new
+                     when "hexo"   then Hwaro::Services::Importers::HexoImporter.new
+                     when "hugo"   then Hwaro::Services::Importers::HugoImporter.new
+                     else               Hwaro::Services::Importers::AstroImporter.new
+                     end
+          with_captured_log { importer.run(options) }
+          confine_leaks(imported, [CONFINE_SIBLING_CANARY]).should be_empty, type
+        end
+      end
+    end
+  end
+
   describe "content-chosen reads" do
     it "include reads refuse everything outside the project, .git/, .hwaro/ and the output directory" do
       posix_only!("symlinks")
@@ -492,6 +690,7 @@ describe "Path confinement" do
           confine_write_tree(proj, {
             ".git/config"         => "secret",
             ".hwaro/serve/a.html" => "secret",
+            "sub/.hwaro/a.txt"    => "secret",
             "public/a.html"       => "secret",
             "ok.txt"              => "fine",
           })
@@ -504,7 +703,7 @@ describe "Path confinement" do
 
           refused = ["to_parent.txt", "to_sibling/victim.html", "to_sibling/sub/v.txt", "to_git.txt",
                      "to_hwaro.html", "to_public.html", "gitdir/config", ".git/config", ".GIT/config",
-                     ".hwaro/serve/a.html", "public/a.html"]
+                     ".hwaro/serve/a.html", "sub/.hwaro/a.txt", "public/a.html"]
           refused.each do |rel|
             expect_raises(Hwaro::Content::Processors::Includes::Error) do
               Hwaro::Content::Processors::Includes.read(rel, "public")
@@ -641,6 +840,20 @@ describe "Path confinement" do
         File.read(File.join(dest, "sub", "v.txt")).should eq("new")
         confine_snapshot(sandbox, skip: proj).should eq(before)
       end
+    end
+  end
+end
+
+describe "front matter paths into a repository" do
+  it "publishes nothing under .git, so a checkout used as output keeps its hooks" do
+    pages = {
+      "a.md" => "+++\ntitle = \"a\"\npath = \".git/hooks\"\n+++\nbody",
+      "b.md" => "+++\ntitle = \"b\"\nslug = \".GIT\"\n+++\nbody",
+      "c.md" => "+++\ntitle = \"c\"\naliases = [\"/.git/info/x.html\"]\n+++\nbody",
+    }
+    build_site("title = \"t\"\nbase_url = \"https://example.com\"", pages, {"page.html" => "{{ content }}"}) do |dir|
+      Dir.children(File.join(dir, "public")).map(&.downcase).should_not contain(".git")
+      File.exists?(File.join(dir, "public", "c", "index.html")).should be_true
     end
   end
 end

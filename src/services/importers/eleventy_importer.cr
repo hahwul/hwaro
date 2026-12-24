@@ -63,7 +63,7 @@ module Hwaro
 
           warn_unimported_assets(path, [""], ->(entry : String) { entry.starts_with?(".") || entry == "node_modules" || entry == "_site" })
 
-          import_each(files, "Eleventy", wrapped_note: "contained Nunjucks/Liquid template tags. Imports kept the raw syntax — each will render as literal text until you hand-convert them.") do |file_path|
+          import_each(files, "Eleventy", wrapped_note: "contained Nunjucks/Liquid template tags. Imports kept the raw syntax — each will render as literal text, or run as a Hwaro shortcode where it is written like one (`{{ name(...) }}`), until you hand-convert them.") do |file_path|
             import_file(file_path, path, output_dir, dir_data, options.drafts, options.verbose, options.force)
           end
         end

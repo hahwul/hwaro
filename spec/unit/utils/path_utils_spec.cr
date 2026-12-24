@@ -296,6 +296,17 @@ describe Hwaro::Utils::PathUtils do
       end
     end
 
+    it "refuses a .git segment in every spelling a filesystem folds onto it" do
+      [".git", ".GIT/hooks/pre-commit", "a/.Git/config", "%2egit/config", ".git. /x"].each do |path|
+        _, refused = Hwaro::Utils::PathUtils.split_safe_segments(path)
+        refused.should be_true
+      end
+      [".github/x", ".gitignore", "a.git/x", "git/x"].each do |path|
+        _, refused = Hwaro::Utils::PathUtils.split_safe_segments(path)
+        refused.should be_false
+      end
+    end
+
     # Newly KEPT versus the old "contains .." rule: these cannot traverse on
     # any supported platform, and refusing them would break ordinary slugs.
     it "keeps segments that merely contain dots without flagging a refusal" do
@@ -517,6 +528,24 @@ describe Hwaro::Utils::PathUtils do
           found.should eq([File.join(dir, name, "f.txt")])
         end
       end
+    end
+  end
+
+  describe ".credential_name?" do
+    it "knows dotenv files and other credential stores in any case" do
+      names = %w[.env .ENV.local .npmrc .NPMRC .netrc .pypirc id_rsa]
+      names.reject { |name| Hwaro::Utils::PathUtils.credential_name?(name) }.should be_empty
+      others = %w[.env.example .htaccess .well-known .domains id_rsa.pub npmrc]
+      others.select { |name| Hwaro::Utils::PathUtils.credential_name?(name) }.should be_empty
+    end
+  end
+
+  describe ".dotenv_name?" do
+    it "covers variants and backups, not the committed samples" do
+      names = %w[.env .envrc .env.local .env.production .env-prod .env_local .envrc~ .env~ .envrc.bak .env.example.local]
+      names.reject { |name| Hwaro::Utils::PathUtils.dotenv_name?(name) }.should be_empty
+      others = %w[.env.example .env.sample .env.template .envrc.example .environment env .envoy.yaml]
+      others.select { |name| Hwaro::Utils::PathUtils.dotenv_name?(name) }.should be_empty
     end
   end
 end

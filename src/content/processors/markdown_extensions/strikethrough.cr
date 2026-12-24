@@ -18,9 +18,8 @@ module Hwaro
         # When math is also enabled, `preprocess` stashes `$…$`/`$$…$$`
         # spans into opaque placeholders before this pass runs, so `$~~x~~$`
         # reaches KaTeX verbatim instead of being rewritten here.
-        STRIKETHROUGH_CODE_RE = /`[^`]+`/
-        LINK_DEST_TOKEN_RE    = /\x00LD(\d{1,9})\x00/
-        HTML_TAG_TOKEN_RE     = /\x00HT(\d{1,9})\x00/
+        LINK_DEST_TOKEN_RE = /\x00LD(\d{1,9})\x00/
+        HTML_TAG_TOKEN_RE  = /\x00HT(\d{1,9})\x00/
 
         # The label of `![label](…)` / `![label][ref]`, brackets excluded:
         # it becomes the `alt` attribute (plain text), so no extension may
@@ -58,9 +57,7 @@ module Hwaro
         # literals like `` `~~x~~` ``, `` `[^1]` ``, and `` `$x$` `` survive
         # the HTML-injecting passes, including after a table cell or
         # definition body has already been rendered to `<code>…</code>`.
-        # Multi-line chunks pass SINGLE_LINE_CODE_SPAN_RE so a stray lone
-        # backtick in one paragraph can't absorb text from another.
-        private def transform_outside_code_spans(text : String, code_span_re : Regex = STRIKETHROUGH_CODE_RE, & : String -> String) : String
+        private def transform_outside_code_spans(text : String, & : String -> String) : String
           has_backticks = text.includes?('`')
           has_html_code = text.includes?("<code")
           has_link_destinations = text.includes?("](") || text.includes?("]:")
@@ -71,8 +68,8 @@ module Hwaro
           code_spans = [] of String
           stashed = text
           if has_backticks
-            stashed = stashed.gsub(code_span_re) do |match|
-              code_spans << match
+            stashed = Utils::CodeSpans.gsub(stashed) do |span, _|
+              code_spans << span
               "\x00CS#{code_spans.size - 1}\x00"
             end
           end

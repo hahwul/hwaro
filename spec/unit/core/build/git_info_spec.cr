@@ -115,6 +115,62 @@ describe Hwaro::Core::Build::GitInfo do
   end
 end
 
+describe "Hwaro::Core::Build::GitInfo.collect" do
+  # Files committed under content/ are untrusted. Git treats a directory with
+  # HEAD, objects/ and refs/ as a bare repository and obeys its config.
+  it "does not run commands configured by a repository embedded in content/" do
+    posix_only!("the embedded config names a shell script")
+    Dir.mktmpdir do |dir|
+      git = ->(args : Array(String)) do
+        output = IO::Memory.new
+        Process.run("git", args, chdir: dir, output: output).success?.should be_true
+        output.to_s.strip
+      end
+      git.call(["init", "-q", "."])
+      File.write(File.join(dir, "page.md"), "page")
+      git.call(["add", "page.md"])
+      File.write(File.join(dir, "commit"), <<-COMMIT)
+        tree #{git.call(["write-tree"])}
+        author a <a@example.com> 1700000000 +0000
+        committer a <a@example.com> 1700000000 +0000
+        gpgsig -----BEGIN PGP SIGNATURE-----
+         -----END PGP SIGNATURE-----
+
+        message
+        COMMIT
+      commit = git.call(["hash-object", "-t", "commit", "-w", "commit"])
+
+      content = File.join(dir, "content")
+      Dir.mkdir_p(File.join(content, "refs", "heads"))
+      FileUtils.cp_r(File.join(dir, ".git", "objects"), File.join(content, "objects"))
+      File.write(File.join(content, "HEAD"), "#{commit}\n")
+      marker = File.join(dir, "marker")
+      File.write(File.join(content, "sig.sh"), "#!/bin/sh\necho ran > '#{marker}'\n", perm: 0o755)
+      File.write(File.join(content, "config"), <<-CONFIG)
+        [core]
+        	repositoryformatversion = 0
+        	bare = true
+        [log]
+        	showSignature = true
+        [gpg]
+        	program = ./sig.sh
+        CONFIG
+
+      # A link to such a directory, or to one inside it, is no way around.
+      Dir.mkdir_p(File.join(content, "posts"))
+      File.symlink("content", File.join(dir, "linked"))
+      File.symlink("content/posts", File.join(dir, "deeper"))
+      Dir.cd(dir) do
+        {"content", "linked", "deeper"}.each do |name|
+          log = with_captured_log { Hwaro::Core::Build::GitInfo.collect(name) }
+          File.exists?(marker).should be_false
+          log.should contain("holds Git repository files")
+        end
+      end
+    end
+  end
+end
+
 describe "[git] config" do
   it "is disabled by default with use_lastmod on and use_date off" do
     config = load_config("title = \"x\"")

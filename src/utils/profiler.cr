@@ -236,7 +236,7 @@ module Hwaro
         count = tp.count.to_s.rjust(5)
         bytes = format_bytes(tp.total_bytes).rjust(10)
         time = format_time(tp.total_time_ms).rjust(10)
-        io.puts "#{name} | #{count} | #{bytes} | #{time}"
+        io.puts Logger.mark_continuations("#{name} | #{count} | #{bytes} | #{time}")
       end
 
       # Total row
@@ -269,7 +269,7 @@ module Hwaro
         count = mp.count.to_s.rjust(5)
         bytes = format_bytes(mp.total_bytes).rjust(10)
         time = format_time(mp.total_time_ms).rjust(10)
-        io.puts "#{name} | #{count} | #{bytes} | #{time}"
+        io.puts Logger.mark_continuations("#{name} | #{count} | #{bytes} | #{time}")
       end
 
       if sorted.size > 20

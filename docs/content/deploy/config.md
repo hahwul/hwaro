@@ -154,9 +154,16 @@ is replaced with the real thing, and a symlink with no counterpart in the
 source is unlinked. Neither case reads or deletes through the link, so
 content living outside the destination is never touched. Symlinks inside the
 source are followed: a real directory and each alias of it (`latest -> v2`)
-are all deployed. On a case-insensitive destination, a page that was only
+are all deployed, except links that leave the project and anything named
+`.git`, `.hwaro` or `.env*` behind a link. On a case-insensitive destination, a page that was only
 renamed by case (`Docs/Intro.html` to `docs/intro.html`) is updated in place,
 not deleted.
+
+**Cloud targets and symlinks.** The provider CLI walks the source itself and
+follows its links. When the source holds something the directory sync leaves
+out (version control metadata, a link out of the project, `.git`, `.hwaro` or
+`.env*` behind a link), Hwaro warns and gives the CLI a temporary copy without
+it. An explicit `command` still receives your source directory as it is.
 
 Both `--dry-run` and deploy report an error if an existing file or a broken symlink blocks the destination directory or one of its parents.
 
@@ -181,9 +188,9 @@ outside `include`/`exclude`), the deploy refuses before writing anything.
 stderr included. On an interactive terminal the tool can read your input (a
 login or confirmation prompt); in pipes, CI, `--quiet` and `--json` runs stdin
 is closed. The command also gets `HWARO_DEPLOY_TARGET`, `HWARO_DEPLOY_URL` and
-`HWARO_DEPLOY_SOURCE` in its environment. Read them from a script the command
-runs: config.toml expands `$VAR` and `${VAR}` itself when it is loaded, and
-warns about every one that is unset at that point.
+`HWARO_DEPLOY_SOURCE` in its environment. The shell expands these and every
+other `$VAR` in the command, not Hwaro (see
+[Hooks and Deploy Commands](/features/env-variables/#hooks-and-deploy-commands)).
 
 Placeholder values are single-quoted, which keeps them one inert word where
 the placeholder stands on its own (`rsync -a {source}/ host:`). Do not wrap a
@@ -193,7 +200,8 @@ confirmation when it finds any.
 
 A command whose own text contains shell metacharacters (`|`, `;`, `&`, a
 backtick or `$`, or `sudo` / `rm -rf`) also warns and asks for confirmation
-before it runs, such as `cd {source} && ./publish.sh`. Without a terminal to
+before it runs, such as `cd {source} && ./publish.sh`. A variable that is set
+(`$BUCKET`) does not count. Without a terminal to
 answer (CI, pipes), that prompt fails the deploy with a usage error (exit 2).
 Move the logic into a script the command calls, or pass `--force` (or set
 `force = true`) to skip the check.
@@ -222,8 +230,9 @@ Custom commands support placeholders:
 | `{url}` | Target URL |
 | `{target}` | Target name |
 
-Any other `{name}` token is rejected as a typo before the command runs. A
-`{` preceded by `$` is left to the shell.
+Any other `{name}` token is rejected as a typo before the command runs.
+`${NAME}` is left to the shell. `${source}`, `${url}` and `${target}` are
+placeholders too, unless a variable of that name is set.
 
 `include` and `exclude` are globs matched against the path relative to the
 source directory, e.g. `blog/post/index.html`. A malformed glob causes a

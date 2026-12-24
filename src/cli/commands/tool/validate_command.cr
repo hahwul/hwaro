@@ -13,6 +13,7 @@ require "../../../services/content_validator"
 require "../../../services/html_validator"
 require "../../../content/front_matter_schema"
 require "../../../utils/errors"
+require "../../../utils/source_root"
 require "../../../utils/logger"
 require "../../../utils/text_utils"
 
@@ -107,6 +108,7 @@ module Hwaro
                 directory = requested_output || configured_output_dir
                 issues = Services::HtmlValidator.new(directory).run
               else
+                Utils::SourceRoot.guard!(directory)
                 issues = Services::ContentValidator.new(directory).run
                 # Use the build's own schema check so both commands agree.
                 if config = load_schema_config(directory)

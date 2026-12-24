@@ -24,6 +24,13 @@ require "./extend"
 require "./functions"
 require "../../utils/logger"
 
+class Fiber
+  # The stylesheet this fiber is compiling, for built-in functions, which are
+  # not told: what they do counts towards its limits.
+  # :nodoc:
+  property hwaro_sass : Hwaro::Assets::Sass::Evaluator? = nil
+end
+
 module Hwaro
   module Assets
     module Sass
@@ -42,6 +49,40 @@ module Hwaro
         # of magnitude past any real stylesheet (palettes and grid systems land
         # in the hundreds).
         MAX_LOOP_ITERATIONS = 1_000_000
+        # Mixin, function and `@content` calls in ONE compile. The depth limits above allow
+        # 2^100 calls to a mixin that includes itself twice.
+        MAX_CALLS = 500_000
+        # `@import`s evaluated in ONE compile. Unlike `@use`, each one runs the
+        # sheet again: 18 files importing the next one twice are 2^18.
+        MAX_IMPORTS = 100_000
+        # Statements and parts of expressions evaluated, and bytes of CSS
+        # written, in ONE compile. The limits above count loops and calls, not
+        # what each of them holds.
+        MAX_STEPS        = 100_000_000_i64
+        MAX_OUTPUT_BYTES = 300_000_000_i64
+        # Bytes of ONE variable's value (`$s: $s + $s` in a loop took gigabytes
+        # after 30 rounds), and of all values assigned and read in ONE compile.
+        # A design system reads its map of tokens thousands of times, and one
+        # that builds the map in a loop assigns it as often.
+        MAX_VALUE_SIZE     =        16_000_000
+        MAX_ASSIGNED_BYTES = 5_000_000_000_i64
+        MAX_READ_BYTES     = 5_000_000_000_i64
+        # Bytes of selectors `@extend` may read and write in ONE compile. The
+        # limit per rule below does not help when each selector is itself long:
+        # ten rules that extend each other inside `:not()` ran for minutes.
+        MAX_EXTEND_BYTES = 100_000_000_i64
+        # Blocks and expressions being evaluated inside one another. The parser
+        # limits one expression and one file's blocks; a call adds its own.
+        MAX_EVAL_DEPTH = 2_500
+        # Time ONE compile may take, and memory it may add to the process.
+        # Nothing real comes near either; the limits above tell the author more,
+        # but cannot name every way to do a lot of work with few statements.
+        MAX_COMPILE_TIME = 5.minutes
+        MAX_HEAP_GROWTH  = 2_000_000_000_u64
+        # Steps between two looks at the clock and the heap.
+        CHECK_EVERY = 10_000
+        # Bytes of `@warn` and `@debug` messages printed.
+        MAX_MESSAGE_BYTES = 1_000_000
         # `&` slots per selector beyond which the parent cross-product is
         # not expanded (it grows as parents**slots).
         MAX_PARENT_REF_SLOTS = 4
@@ -103,6 +144,16 @@ module Hwaro
         @in_keyframes : Bool
         @include_depth : Int32
         @loop_iterations : Int64
+        @calls : Int32
+        @imports : Int32
+        @steps : Int64
+        @ticks : Int64
+        @output_bytes : Int64
+        # What is being evaluated, for errors that no single statement causes.
+        @statement : Ast::Node?
+        @assigned_bytes : Int64
+        @read_bytes : Int64
+        @extend_bytes : Int64
         @path : String
 
         def initialize(@importer : Importer, path : String)
@@ -116,6 +167,19 @@ module Hwaro
           @in_keyframes = false
           @include_depth = 0
           @loop_iterations = 0_i64
+          @calls = 0
+          @imports = 0
+          @steps = 0_i64
+          @ticks = 0_i64
+          @output_bytes = 0_i64
+          @assigned_bytes = 0_i64
+          @read_bytes = 0_i64
+          @extend_bytes = 0_i64
+          @eval_depth = 0
+          @message_bytes = 0
+          @started = Time.instant
+          @heap_before = GC.stats.heap_size.to_u64
+          @next_check = 0_i64
           @path = path
           # Sink the current rule was emitted into; when it is no longer
           # the sink's last node (a nested rule was emitted after it),
@@ -134,6 +198,8 @@ module Hwaro
           @return_value = nil.as(Value?)
           # Expression trees of this compile's templates (see `parse_expr`).
           @parsed_exprs = {} of Ast::TextTemplate => Expr::Node
+          # Sheets parsed for `@import`, by path, with the text they came from.
+          @imported_sheets = {} of String => {String, Ast::Stylesheet}
           @has_scoped_span_functions = false
           @call_depth = 0
           # Bumped when text spliced into a quoted string carries that
@@ -168,20 +234,36 @@ module Hwaro
         end
 
         def evaluate(sheet : Ast::Stylesheet) : Array(Css::Node)
+          outer = Fiber.current.hwaro_sass
+          Fiber.current.hwaro_sass = self
           eval_nodes(sheet.children)
           apply_extends
           Extend.scrub_placeholders(@sink)
           @sink
+        ensure
+          Fiber.current.hwaro_sass = outer
         end
 
+        # Afterwards the enclosing statement is the current one again: an error
+        # after a call into another file named that file's line with this path.
         private def eval_nodes(nodes : Array(Ast::Node)) : Nil
+          enclosing = @statement
+          expr_enter
           nodes.each do |node|
             eval_node(node)
             break if @return_value
           end
+          expr_leave
+          @statement = enclosing
+        rescue ex # not `ensure`, see `Expr::Evaluator#eval`
+          expr_leave
+          @statement = enclosing
+          raise ex
         end
 
         private def eval_node(node : Ast::Node) : Nil
+          @statement = node
+          expr_step(1)
           if @in_function
             case node
             when Ast::VarDeclNode, Ast::IfNode, Ast::EachNode, Ast::ForNode,
@@ -198,7 +280,11 @@ module Hwaro
 
           case node
           when Ast::VarDeclNode
-            @env.assign_var(node.name, node.default, node.global) { resolve_value(node.value) }
+            @env.assign_var(node.name, node.default, node.global) do
+              value = resolve_value(node.value)
+              @assigned_bytes += value.bytesize
+              check_value(value, node.name, node.line, node.column)
+            end
           when Ast::MixinDefNode
             @env.declare_mixin(node.name, MixinClosure.new(node, @env, @path))
           when Ast::FunctionDefNode
@@ -285,7 +371,7 @@ module Hwaro
           else
             selectors, breaks = combine_selectors(parts, part_breaks, node)
           end
-          rule = Css::Rule.new(selectors, breaks)
+          rule = written(Css::Rule.new(selectors, breaks))
           emit(rule)
 
           with_rule_scope(rule, selectors, breaks) { eval_nodes(node.children) }
@@ -353,7 +439,7 @@ module Hwaro
           if (frame = @at_frames.last?) && @sink.same?(frame.at.children) &&
              !frame.container.last?.same?(frame.at)
             stale = frame.at
-            fresh = Css::AtRule.new(stale.name, stale.prelude)
+            fresh = written(Css::AtRule.new(stale.name, stale.prelude))
             frame.container << fresh
             frame.at = fresh
             @sink = fresh.children
@@ -409,6 +495,7 @@ module Hwaro
           # to `a c, a d, b c, b d` — the parent varies slowest. For a
           # multi-`&` part the FIRST `&` slot is the one aligned with the
           # parent loop; the remaining slots run the full parent list.
+          grow_selectors(parts, amps_by_part, parents)
           result = [] of String
           result_breaks = [] of Bool
           parents.each_with_index do |parent, parent_i|
@@ -448,6 +535,20 @@ module Hwaro
             end
           end
           {result, result_breaks}
+        end
+
+        # What `parts` come to with `parents` in place of each `&` (see
+        # `expr_grow`), counted before it is built.
+        private def grow_selectors(parts : Array(String), amps_by_part : Array(Int32), parents : Array(String)) : Nil
+          longest = parents.max_of?(&.bytesize) || 0
+          bytes = 0_i64
+          parts.each_with_index do |part, i|
+            amps = amps_by_part[i]
+            each = part.bytesize.to_i64 + longest.to_i64 * Math.max(amps, 1)
+            bytes += each * (amps > MAX_PARENT_REF_SLOTS ? 1_i64 : Math.min(parents.size.to_i64 ** Math.max(amps, 1), MAX_RULE_SELECTORS.to_i64))
+            expr_grow(bytes) if bytes > MAX_VALUE_SIZE
+          end
+          expr_grow(bytes)
         end
 
         private def template_has_parent_ref?(template : Ast::TextTemplate) : Bool
@@ -564,6 +665,7 @@ module Hwaro
             next [arg] unless arg.includes?('&')
             arg = pseudo_parent_refs(arg, parents) || arg
             refs = count_parent_refs(arg)
+            grow_selectors([arg], [refs], parents) if refs > 0
             if refs == 0
               [arg]
             elsif refs > MAX_PARENT_REF_SLOTS || parents.size.to_i64 ** refs > MAX_RULE_SELECTORS
@@ -702,7 +804,7 @@ module Hwaro
           if !node.raw_value && (null_value || value.empty?) && !node.important
             return
           end
-          decl = Css::Decl.new(name, value, node.important)
+          decl = written(Css::Decl.new(name, value, node.important))
           if rule = open_rule
             rule.items << decl
           elsif @current_at
@@ -722,7 +824,7 @@ module Hwaro
           return unless rule
           sink = @current_rule_sink
           return rule if sink.nil? || sink.last?.same?(rule)
-          fresh = Css::Rule.new(rule.selectors, rule.breaks)
+          fresh = written(Css::Rule.new(rule.selectors, rule.breaks))
           sink << fresh
           @current_rule = fresh
           fresh
@@ -730,9 +832,9 @@ module Hwaro
 
         private def emit_comment(text : String) : Nil
           if rule = open_rule
-            rule.items << Css::Comment.new(text)
+            rule.items << written(Css::Comment.new(text))
           else
-            emit(Css::Comment.new(text))
+            emit(written(Css::Comment.new(text)))
           end
         end
 
@@ -748,7 +850,7 @@ module Hwaro
           children = node.children
           unless children
             text = prelude.empty? ? "@#{node.name};" : "@#{node.name} #{prelude};"
-            statement = Css::Raw.new(name, text)
+            statement = written(Css::Raw.new(name, text))
             # A statement like `@apply` belongs to the same selector as a
             # declaration. Reopen the rule after nested output to keep order.
             if rule = open_rule
@@ -771,14 +873,14 @@ module Hwaro
             # The enclosing frame carries any conditions it was able to
             # merge. Its container still enforces unmerged ancestors.
             parent = @at_frames.last
-            if merged = merge_media_pair(parent.at.prelude, prelude)
+            if merged = merge_media_pair(parent.at.prelude, prelude, node)
               return if merged.empty?
               prelude = merged
               container = parent.container
             end
           end
 
-          at = Css::AtRule.new(node.name, prelude)
+          at = written(Css::AtRule.new(node.name, prelude))
           if container.same?(@sink)
             emit(at)
           else
@@ -810,7 +912,7 @@ module Hwaro
             # `@media (x) { .a { color } }`). Descriptor at-rules
             # (@font-face, @page, @property, ...) never take a selector
             # wrapper — their declarations belong to the at-rule itself.
-            synthetic = Css::Rule.new(rule.selectors, rule.breaks)
+            synthetic = written(Css::Rule.new(rule.selectors, rule.breaks))
             at.children << synthetic
             @current_rule = synthetic
             @current_rule_sink = at.children
@@ -838,12 +940,15 @@ module Hwaro
 
         private record MediaQuery, media_type : String?, only : Bool, features : Array(String)
 
-        private def merge_media_pair(outer : String, inner : String) : String?
+        private def merge_media_pair(outer : String, inner : String, node : Ast::Node) : String?
           # If any branch cannot be represented by this merge, keep both
           # blocks. Dropping it would narrow a comma list's OR.
           outer_qs = parse_media_list(outer)
           inner_qs = parse_media_list(inner)
           return unless outer_qs && inner_qs
+          if outer_qs.size.to_i64 * inner_qs.size > MAX_RULE_SELECTORS
+            error_at(node.line, node.column, "nested @media rules combine to more than #{MAX_RULE_SELECTORS} queries")
+          end
 
           combined = [] of String
           outer_qs.each do |o|
@@ -942,6 +1047,7 @@ module Hwaro
 
         private def eval_include(node : Ast::IncludeNode) : Nil
           closure = lookup_mixin(node)
+          count_call("mixin #{node.name}", node.line, node.column)
 
           @include_depth += 1
           if @include_depth > MAX_INCLUDE_DEPTH
@@ -1210,6 +1316,7 @@ module Hwaro
         private def eval_content(node : Ast::ContentNode) : Nil
           block = @content
           return unless block # @include without a body: @content emits nothing
+          count_call("@content", node.line, node.column)
 
           # `@content(args)` arguments evaluate in the MIXIN body's scope
           # and bind to the include's `using (...)` parameters in the
@@ -1423,6 +1530,9 @@ module Hwaro
 
         private def eval_message(node : Ast::MessageNode) : Nil
           text = message_text(node.value)
+          unless node.kind == :error
+            return unless show_message?(text, node.line, node.column)
+          end
           location = "#{@path}:#{node.line}:#{node.column}"
           case node.kind
           when :debug
@@ -1432,6 +1542,14 @@ module Hwaro
           else
             error_at(node.line, node.column, text)
           end
+        end
+
+        # Counts a message that does not stop the compile (see MAX_MESSAGE_BYTES).
+        private def show_message?(text : String, line : Int32, column : Int32) : Bool
+          return false if @message_bytes > MAX_MESSAGE_BYTES
+          return true if (@message_bytes += text.bytesize + 100) <= MAX_MESSAGE_BYTES
+          Logger.warn "Sass: #{@path}:#{line}:#{column}: too many warnings and @debug messages; the rest are not shown."
+          false
         end
 
         private def message_text(template : Ast::TextTemplate) : String
@@ -1507,7 +1625,7 @@ module Hwaro
           error_at(node.line, node.column, "expected selector") if parts.empty?
           selectors, breaks = at_root_selectors(parts, part_breaks, parents, node.line, node.column)
 
-          rule = Css::Rule.new(selectors, breaks)
+          rule = written(Css::Rule.new(selectors, breaks))
           emit(rule)
           with_rule_scope(rule, selectors, breaks) { eval_nodes(node.children) }
           # A rule lifted to the root is its own output group — dart-sass
@@ -1553,6 +1671,7 @@ module Hwaro
                     "reduce the nesting or the comma-separated parent list")
                 end
               end
+              grow_selectors([part], [amps], parents)
               combos =
                 if amps <= MAX_PARENT_REF_SLOTS
                   parent_combinations(parents, amps)
@@ -1580,7 +1699,7 @@ module Hwaro
           @at_frames = frames.first(first_escaped)
           frames.each_with_index do |frame, index|
             next if index <= first_escaped || query.escapes_at?(frame.at.name)
-            at = Css::AtRule.new(frame.at.name, frame.at.prelude)
+            at = written(Css::AtRule.new(frame.at.name, frame.at.prelude))
             emit(at)
             @at_frames << AtFrame.new(at, @sink)
             @sink = at.children
@@ -1617,7 +1736,7 @@ module Hwaro
               # Rules kept: re-wrap the body in the enclosing selectors so
               # declarations keep their rule (`e { @at-root (without:
               # media) { f {} } }` → `e f` outside the media).
-              rule = Css::Rule.new(saved_parents, saved_breaks || [] of Bool)
+              rule = written(Css::Rule.new(saved_parents, saved_breaks || [] of Bool))
               emit(rule)
               @current_rule = rule
               @current_rule_sink = @sink
@@ -1663,6 +1782,7 @@ module Hwaro
           # arrays, and a request must not iterate an extender list that is
           # growing under it (self-extension aliases the two). Chains still
           # resolve through the per-rule fixpoint.
+          expr_step(rule.selectors.size)
           extenders = rule.selectors.dup
           extender_breaks = rule.breaks.dup
           targets.each do |target|
@@ -1674,6 +1794,9 @@ module Hwaro
         private def apply_extends : Nil
           return if @extends.empty?
           matched = Array(Bool).new(@extends.size, false)
+          @extends_by_target = {} of String => Array(Int32)
+          @extends.each_with_index { |req, i| (@extends_by_target[req.target] ||= [] of Int32) << i }
+          @extender_bytes = @extends.map(&.extenders.sum(&.bytesize))
           extend_nodes(@sink, matched)
           @extends.each_with_index do |req, i|
             next if req.optional || matched[i]
@@ -1693,6 +1816,31 @@ module Hwaro
               extend_nodes(node.children, matched) unless Css.keyframes_name?(node.name)
             end
           end
+        end
+
+        # Requests by target, so that a selector is only tried against those
+        # that name one of its parts.
+        @extends_by_target = {} of String => Array(Int32)
+
+        # Total size of each request's extending selectors.
+        @extender_bytes = [] of Int32
+
+        private def count_extend_bytes(req : Extend::Request, size : Int32) : Nil
+          expr_step(size // 32)
+          return if (@extend_bytes += size) <= MAX_EXTEND_BYTES
+          raise SyntaxError.new(
+            "@extend went through more than #{MAX_EXTEND_BYTES // 1_000_000} MB of selectors " \
+            "(rules extending each other?)",
+            req.path, req.line, req.column)
+        end
+
+        # Indices into `@extends`, ascending, of the requests that can apply.
+        private def extends_for(selector : String) : Array(Int32)
+          indices = [] of Int32
+          Extend.simple_selectors(selector).each do |simple|
+            @extends_by_target[simple]?.try { |found| indices.concat(found) }
+          end
+          indices.sort!.uniq!
         end
 
         # Grows the rule's selector list to a local fixpoint: selectors a
@@ -1719,7 +1867,10 @@ module Hwaro
           i = 0
           while i < selectors.size
             sel = selectors[i]
-            @extends.each_with_index do |req, ri|
+            pending = extends_for(sel)
+            while ri = pending.shift?
+              req = @extends[ri]
+              count_extend_bytes(req, sel.bytesize + @extender_bytes[ri])
               results = Extend.extend_selector(sel, req.target, req.extenders)
               next unless results
               matched[ri] = true
@@ -1730,7 +1881,9 @@ module Hwaro
               # %p }` (verified empirically; per-selector source order is
               # NOT preserved).
               offset = 1
+              tried = sel
               results.each do |(added, ext_i)|
+                count_extend_bytes(req, added.bytesize)
                 # Before placeholder pruning, replace the original pseudo
                 # in place. Keeping it too would let `:not(%p)` become `*`
                 # and match elements that extend the placeholder.
@@ -1773,6 +1926,8 @@ module Hwaro
                     req.path, req.line, req.column)
                 end
               end
+              # Rewritten in place: it may name other targets now.
+              pending = extends_for(sel).select!(&.>(ri)) unless sel.same?(tried)
             end
             i += 1
           end
@@ -1819,6 +1974,7 @@ module Hwaro
         # contexts report a located error.
         private def call_user_function(closure : FunctionClosure, name : String,
                                        args : Array(Value), kwargs : Hash(String, Value)) : Value
+          count_call("function #{name}", closure.node.line, closure.node.column)
           @call_depth += 1
           if @call_depth > MAX_CALL_DEPTH
             @call_depth -= 1
@@ -2041,6 +2197,7 @@ module Hwaro
           prefix = node.prefix
           config = forward_config(node, prefix)
           mod, cached = load_module(node.url, node.line, node.column, config, implicit: !config.empty?)
+          count_members(mod)
           mod.variable_bindings.each do |name, binding|
             exported = prefix ? prefix + name : name
             next unless forward_visible?(node, "$" + exported)
@@ -2057,6 +2214,11 @@ module Hwaro
             next unless forward_visible?(node, exported)
             add_forwarded_member(@forward_functions, exported, fn, "function", node)
           end
+        end
+
+        # A step is 32 bytes; a member of a table takes a few hundred.
+        private def count_members(mod : SassModule) : Nil
+          expr_step((mod.variable_bindings.size + mod.mixins.size + mod.functions.size) * 10)
         end
 
         private def add_forwarded_member(members : Hash(String, T), name : String, member : T,
@@ -2111,6 +2273,7 @@ module Hwaro
         private def register_module(node : Ast::UseNode, mod : SassModule) : Nil
           case ns = node.namespace
           when "*"
+            count_members(mod)
             scope = @env.root
             # `as *` dumps members into the global scope, so a name already
             # bound to something else is a genuine ambiguity — silently
@@ -2184,10 +2347,18 @@ module Hwaro
         end
 
         private def eval_import(node : Ast::ImportNode) : Nil
+          if (@imports += 1) > MAX_IMPORTS
+            error_at(node.line, node.column, "stylesheet exceeded #{MAX_IMPORTS} @imports (sheets importing each other repeatedly?)")
+          end
           canonical, source = @importer.load(node.url, @path, @path, node.line, node.column, legacy_import: true)
           check_cycle(canonical, node.line, node.column)
           display = @importer.display_path(canonical)
-          sheet = Parser.parse(source, display)
+          expr_step(source.bytesize // 32)
+          cached = @imported_sheets[canonical]?
+          unless cached && cached[0] == source
+            cached = @imported_sheets[canonical] = {source, Parser.parse(source, display)}
+          end
+          sheet = cached[1]
 
           saved_path = @path
           @path = display
@@ -2260,6 +2431,7 @@ module Hwaro
           end
           config = {} of String => String
           chain.reverse_each { |scope| config.merge!(scope.variables) }
+          expr_tick(config.size) # each file of a chain of imports holds one
           config
         end
 
@@ -2693,12 +2865,13 @@ module Hwaro
           if ns
             mod = @env.module?(ns)
             raise NamespacedEvalError.new("there is no module namespace \"#{ns}\"") unless mod
-            mod.variable?(Sass.normalize_ident(name)) ||
-              raise NamespacedEvalError.new("undefined variable: \"#{ns}.$#{name}\"")
+            value = mod.variable?(Sass.normalize_ident(name)) ||
+                    raise NamespacedEvalError.new("undefined variable: \"#{ns}.$#{name}\"")
           else
-            @env.lookup_var(name) ||
-              raise SoftEvalError.new("undefined variable: \"$#{name}\"")
+            value = @env.lookup_var(name) ||
+                    raise SoftEvalError.new("undefined variable: \"$#{name}\"")
           end
+          count_value(value, name)
         end
 
         # :nodoc:
@@ -2759,7 +2932,7 @@ module Hwaro
           elsif fn = @env.lookup_function(norm)
             invoke_fn(fn, name, args, kwargs)
           elsif builtin = Builtins::GLOBAL_FNS[norm]?
-            builtin.call(args, kwargs)
+            count_result(builtin.call(args, kwargs))
           end
         rescue ShapeMismatch
           # A CSS-shadowing built-in declining this call shape. Answering
@@ -2774,8 +2947,18 @@ module Hwaro
           in FunctionClosure
             call_user_function(fn, name, args, kwargs)
           in Builtins::Fn
-            fn.call(args, kwargs)
+            count_result(fn.call(args, kwargs))
           end
+        end
+
+        # What a built-in returns took it at least that long to build.
+        private def count_result(value : Value) : Value
+          case value
+          when Str, Raw then expr_step(value.text.bytesize // 32)
+          when ListV    then expr_step(value.items.size)
+          when MapV     then expr_step(value.entries.size)
+          end
+          value
         end
 
         # :nodoc:
@@ -2980,15 +3163,23 @@ module Hwaro
                     @null_elisions += 1
                   else
                     io << var_display_text(var_text)
+                    count_piece(var_text, io)
                   end
                 end
               in Ast::Interp
                 spliced = unquote_interp(resolve_interp(piece.inner, amp: allow_vars || !quote.nil?))
                 @quote_conflicts += 1 if quote && Str.contains_unescaped?(spliced, quote)
                 io << spliced
+                count_piece(spliced, io)
               end
             end
           end
+        end
+
+        # `piece` added to the text built in `io` (see MAX_VALUE_SIZE).
+        private def count_piece(piece : String, io : String::Builder) : Nil
+          too_large if io.bytesize > MAX_VALUE_SIZE
+          expr_step(piece.bytesize // 32)
         end
 
         # True when this `$name` is a keyword-argument label (`f($x: 1)`)
@@ -3070,12 +3261,13 @@ module Hwaro
           if ns = ref.namespace
             mod = @env.module?(ns)
             error_at(ref.line, ref.column, "there is no module namespace \"#{ns}\"") unless mod
-            mod.variable?(Sass.normalize_ident(ref.name)) ||
-              error_at(ref.line, ref.column, "undefined variable: \"#{ns}.$#{ref.name}\"")
+            value = mod.variable?(Sass.normalize_ident(ref.name)) ||
+                    error_at(ref.line, ref.column, "undefined variable: \"#{ns}.$#{ref.name}\"")
           else
-            @env.lookup_var(ref.name) ||
-              error_at(ref.line, ref.column, "undefined variable: \"$#{ref.name}\"")
+            value = @env.lookup_var(ref.name) ||
+                    error_at(ref.line, ref.column, "undefined variable: \"$#{ref.name}\"")
           end
+          count_value(value, ref.name, ref.line, ref.column)
         end
 
         # Collapse whitespace between tokens, preserving quoted strings
@@ -3127,6 +3319,78 @@ module Hwaro
           raise SyntaxError.new(message, @path, line, column)
         end
 
+        private def count_call(name : String, line : Int32, column : Int32) : Nil
+          return if (@calls += 1) <= MAX_CALLS
+          error_at(line, column, "stylesheet exceeded #{MAX_CALLS} calls at #{name} (runaway recursion?)")
+        end
+
+        # `value` on its way out of a variable (see MAX_VALUE_SIZE).
+        private def count_value(value : String, name : String, line : Int32? = nil, column : Int32? = nil) : String
+          @read_bytes += value.bytesize
+          check_value(value, name, line || @statement.try(&.line) || 1, column || @statement.try(&.column) || 1)
+        end
+
+        private def check_value(value : String, name : String, line : Int32, column : Int32) : String
+          if value.bytesize > MAX_VALUE_SIZE
+            error_at(line, column, "the value of $#{name} is too large (runaway loop?)")
+          elsif @assigned_bytes > MAX_ASSIGNED_BYTES
+            error_at(line, column, "variables are set too often, last $#{name} (runaway loop?)")
+          elsif @read_bytes > MAX_READ_BYTES
+            error_at(line, column, "variables are read too often, last $#{name} (runaway loop?)")
+          end
+          value
+        end
+
+        # Work done evaluating an expression, or one statement (see MAX_STEPS).
+        # What makes text counts one per 32 bytes.
+        def expr_step(count : Int) : Nil
+          runaway("stylesheet takes too many steps to evaluate (runaway loop?)") if (@steps += count) > MAX_STEPS
+          expr_tick(count)
+        end
+
+        # Reading a stored value back. A map of icons is read whole for each
+        # icon, so this counts toward no limit but the clock and the heap.
+        def expr_tick(count : Int) : Nil
+          return if (@ticks += count) < @next_check
+          @next_check = @ticks + CHECK_EVERY
+          runaway("stylesheet takes more than #{MAX_COMPILE_TIME.total_minutes.to_i} minutes to compile (runaway loop?)") if @started.elapsed > MAX_COMPILE_TIME
+          runaway("stylesheet takes more than #{MAX_HEAP_GROWTH // 1_000_000_000} GB of memory to compile (runaway loop?)") if GC.stats.heap_size.to_u64 > @heap_before + MAX_HEAP_GROWTH
+        end
+
+        # Before `bytes` of text are built in one go (see MAX_VALUE_SIZE).
+        def expr_grow(bytes : Int) : Nil
+          too_large if bytes > MAX_VALUE_SIZE
+          expr_step(bytes // 32)
+        end
+
+        private def too_large : NoReturn
+          runaway("a value or selector is too large, over #{MAX_VALUE_SIZE // 1_000_000} MB (runaway loop?)")
+        end
+
+        def expr_enter : Nil
+          runaway("calls, blocks and expressions are nested too deeply (runaway recursion?)") if (@eval_depth += 1) > MAX_EVAL_DEPTH
+        end
+
+        def expr_leave : Nil
+          @eval_depth -= 1
+        end
+
+        # `node` on its way into the stylesheet (see MAX_OUTPUT_BYTES), counted
+        # as its text, which exists three times by the time it is written, and
+        # the memory of the node itself. Each at-rule around it indents its
+        # lines: two, or one for each selector of a rule and one more.
+        private def written(node : T) : T forall T
+          lines = node.is_a?(Css::Rule) ? node.selectors.size + 1 : 2
+          @output_bytes += node.text_size.to_i64 * 3 + @at_frames.size.to_i64 * lines * 6 + 100
+          expr_step(node.text_size // 32)
+          runaway("stylesheet writes more than #{MAX_OUTPUT_BYTES // 1_000_000} MB of CSS (runaway loop?)") if @output_bytes > MAX_OUTPUT_BYTES
+          node
+        end
+
+        def runaway(message : String) : NoReturn
+          error_at(@statement.try(&.line) || 1, @statement.try(&.column) || 1, message)
+        end
+
         # One tick of the shared loop budget (see MAX_LOOP_ITERATIONS).
         private def count_loop_iteration(line : Int32, column : Int32) : Nil
           @loop_iterations += 1
@@ -3144,8 +3408,11 @@ module Hwaro
         # doesn't model (`-webkit-…()`, `progid:…`), which is never namespaced,
         # so this particular fallback is always a silent breakage: say so.
         private def warn_namespaced(template : Ast::TextTemplate, ex : NamespacedEvalError) : Nil
+          message = ex.message || ""
+          message = "#{message[0, 500]}…" if message.size > 500 # it quotes the value
+          return unless show_message?(message, template.line, template.column)
           Logger.warn "Sass: #{@path}:#{template.line}:#{template.column}: " \
-                      "#{ex.message} — emitted as literal text, which is not valid CSS."
+                      "#{message} — emitted as literal text, which is not valid CSS."
         end
       end
     end

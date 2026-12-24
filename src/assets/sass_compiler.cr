@@ -18,6 +18,10 @@ module Hwaro
     class SassCompiler
       SOURCE_DIR = "static"
 
+      # Bytes of CSS all entries together may compile to. They are held until
+      # the last one is compiled.
+      MAX_TOTAL_BYTES = 300_000_000_i64
+
       # The `.css` files the last `compile_all` wrote (output-dir paths).
       # Callers claim them (`Builder#claim_generated_output`) so a `--cache`
       # build prunes the stylesheet of a deleted or renamed `.scss` entry.
@@ -53,6 +57,7 @@ module Hwaro
         return 0 unless Dir.exists?(SOURCE_DIR)
 
         entries = [] of {String, String}
+        total = 0_i64
         glob_match = File::MatchOptions.glob_default | File::MatchOptions::DotFiles
         project_root = Dir.current
         Dir.glob(File.join(SOURCE_DIR, "**", "*.scss"), match: glob_match) do |src_path|
@@ -76,6 +81,9 @@ module Hwaro
           css = SassCompiler.compile_source(File.read(src_path), src_path, on_import)
           css = Utils::CssMinifier.minify(css) if @config.minify
 
+          if (total += css.bytesize) > MAX_TOTAL_BYTES
+            raise Hwaro::HwaroError.new(Hwaro::Errors::HWARO_E_CONTENT, "Sass: #{src_path}: the site's stylesheets come to more than #{MAX_TOTAL_BYTES // 1_000_000} MB of CSS")
+          end
           entries << {File.join(output_dir, css_path), css}
         end
 

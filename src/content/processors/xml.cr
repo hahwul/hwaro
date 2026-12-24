@@ -10,7 +10,7 @@ module Hwaro
         # CDATA sections and comments extracted as opaque placeholders
         # before minification. `\x00` is illegal in XML, so the token
         # cannot collide with author content.
-        private CDATA_COMMENT_RE  = /<!\[CDATA\[.*?\]\]>|<!--.*?-->/m
+        private CDATA_COMMENT_RE  = /<!\[CDATA\[.*?(?:\]\]>|\z)|<!--.*?(?:-->|\z)/m
         private PRESERVE_TOKEN_RE = /\x00HWXMLP(\d{1,9})\x00/
 
         # A whitespace-only text node that spans a line break — the
@@ -81,8 +81,13 @@ module Hwaro
           tokens = [] of String
           pos = 0
           size = work.bytesize
+          # Past the last `>` no tag closes; looking for one from every `<`
+          # is quadratic.
+          bytes = work.to_slice
+          last_close = bytes.rindex('>'.ord.to_u8) || -1
+          last_pi_close = (size - 2).downto(0).find { |i| bytes[i] === '?' && bytes[i + 1] === '>' } || -1
           while pos < size
-            if work.byte_at(pos) == '<'.ord && (close = tag_end(work, pos))
+            if work.byte_at(pos) == '<'.ord && pos < (bytes[pos + 1]? === '?' ? last_pi_close : last_close) && (close = tag_end(work, pos))
               tokens << work.byte_slice(pos, close - pos + 1)
               pos = close + 1
             else

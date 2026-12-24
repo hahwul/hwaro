@@ -74,7 +74,7 @@ description = "${SITE_DESC:-My awesome site}"
 | `$VAR` | Same as above (bare form) |
 | `${VAR:-default}` | Use `default` if `VAR` is unset or empty |
 
-Missing variables without defaults are left as-is and produce a build warning. An unset variable in `base_url` stops `hwaro build` with an error naming it unless `--base-url` is passed; `hwaro serve`, which uses its own local URL, and the other commands keep working. See [Environment Variables](/features/env-variables/) for template usage.
+Missing variables without defaults are left as-is and produce a build warning. An unset variable in `base_url` stops `hwaro build` with an error naming it unless `--base-url` is passed; `hwaro serve`, which uses its own local URL, and the other commands keep working. Hooks and deploy commands are left to the shell. See [Environment Variables](/features/env-variables/) for that and for template usage.
 
 ## Build Options
 
@@ -339,6 +339,8 @@ exclude = ["*.bak", "drafts/**"]         # extra patterns to skip
 
 The built-in denylist only removes cruft. Legitimate dot-paths such as `.well-known/` and `.domains` are **never** filtered and are always published, identically for cold and `--cache`/incremental builds. Set `use_default_excludes = false` to disable the built-in filtering entirely.
 
+A file whose name usually means credentials (`.env` and its variants, `.npmrc`, `.netrc`, `.pypirc`, `.pgpass`, `.git-credentials`, `id_rsa` and other SSH key names) is published too, with a warning. List it in `exclude` if it is not meant to be public.
+
 ## Templates
 
 ```toml
@@ -466,15 +468,15 @@ url = "/posts/"
 
 Hwaro separates what the project owner controls from what contributors can change.
 
-**Trusted (can run code):** `config.toml` and its environment overlays, `templates/`, and anything they name: [build hooks](/features/build-hooks/) and [deploy commands](/deploy/config/) run as shell commands with your environment, and templates can call `env()` and `load_data()`. Review a pull request that touches these like a change to CI. After `hwaro init --scaffold github:user/repo`, check the downloaded `config.toml`: Hwaro warns when it contains hooks or deploy commands.
+**Trusted (can run code):** `config.toml` and its environment overlays, `templates/`, and anything they name: [build hooks](/features/build-hooks/) and [deploy commands](/deploy/config/) run as shell commands with your environment, and templates can call `env()` and `load_data()`. Review a pull request that touches these like a change to CI. After `hwaro init --scaffold github:user/repo`, check the downloaded `config.toml`: Hwaro warns when it contains hooks or deploy commands, or `[[data.remote]]` requests that send environment variables.
 
 **Untrusted (cannot run code):** `content/`, `data/`, `static/`, and the names of files in them. Markdown and front matter are never evaluated as templates: `{{ env("X") }}` written in a page or passed as a shortcode argument stays literal text, shortcode arguments are plain strings, `template = "…"` can only pick a template that exists in `templates/`, and a build fetches nothing named by content (the opt-in [`[privacy]`](/features/privacy/) mode downloads external assets it finds, and refuses private and loopback addresses). File and Git metadata reach commands only as separate arguments, never through a shell. A pull request limited to those directories can change the published site, but cannot make `hwaro build` run a command or read your environment.
 
 Keep these boundaries in mind when you build contributed content:
 
-- `include_code` and `include_md` let a page publish any file inside the project root, such as `config.toml` or a `data/` file. `.git/`, dotenv files (`.env`, `.env.*`), `.hwaro/`, the output directory and anything outside the project are refused. Keep credentials in the environment (`${VAR}`), not in files the site could include.
+- `include_code` and `include_md` let a page publish any file inside the project root, such as `config.toml` or a `data/` file. `.git/`, dotenv files (`.env`, `.env.*`, `.envrc`), `.hwaro/`, the output directory and anything outside the project are refused. Keep credentials in the environment (`${VAR}`), not in files the site could include.
 - `hwaro tool check-links` requests every external URL found in content (private and loopback addresses are skipped). Run it on contributed content with the same care as any crawler.
-- A build writes only inside its output directory. A page URL, alias or redirect stub whose path would leave it (a `..` segment, also when percent-encoded or written with backslashes) is not published, with a warning; taxonomy terms and `[[content.generate]]` slugs are slugified and cannot hold a separator at all. Symlinks published from `content/` and `static/` are skipped with a warning when they resolve outside the project or to `.git/`, `.hwaro/`, or a dotenv file (`.env`, `.env.*`, except `.env.example`, `.env.sample`, and `.env.template`). Directory symlinks in `static/` are not followed.
+- A build writes only inside its output directory. A page URL, alias or redirect stub whose path would leave it (a `..` segment, also when percent-encoded or written with backslashes) or enter a `.git` directory is not published, with a warning; taxonomy terms and `[[content.generate]]` slugs are slugified and cannot hold a separator at all. Symlinks published from `content/` and `static/` are skipped with a warning when they resolve outside the project or to `.git/`, `.hwaro/`, or a dotenv file (`.env`, `.env.*`, `.envrc`, except `.env.example`, `.env.sample`, and `.env.template`). Directory symlinks in `static/` are not followed. When `content/` or `static/` itself is a link that leads outside the project (or into `.git/` or `.hwaro/`), the build stops before writing anything, and so do the tools that read, convert, or clean up those directories.
 
 ## See Also
 

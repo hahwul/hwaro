@@ -3,6 +3,7 @@ require "./fence_tracker"
 require "./inline_markdown"
 require "./markdown_attributes"
 require "../../models/config"
+require "../../utils/code_spans"
 require "../../utils/text_utils"
 
 require "./markdown_extensions/external_links"
@@ -87,7 +88,7 @@ module Hwaro
                             (image_attributes?(config) && (result.includes?('{') || scan.includes?(result, "<!--HATTR:")))
 
           if markers_present
-            result = process_lines_fence_aware(result) do |line|
+            result = process_lines_fence_aware(result) do |line, following|
               transformed = line
 
               # Author-typed engine markers are neutralized before the
@@ -112,7 +113,7 @@ module Hwaro
 
               if do_task_lists &&
                  (scan.includes?(transformed, "[ ]") || scan.includes?(transformed, "[x]") || scan.includes?(transformed, "[X]"))
-                transformed = preprocess_task_lists(transformed, trusted: trusted)
+                transformed = preprocess_task_lists(transformed, trusted: trusted, following: following)
               end
 
               if do_strikethrough && scan.includes?(transformed, "~~")

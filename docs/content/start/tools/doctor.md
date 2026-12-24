@@ -315,6 +315,7 @@ Rows marked ✗ are error level and **cannot** be ignored.
 | `template-read-error` | template | Failed to read template ✗ |
 | `templates-autoescape-unset` | config | `[templates] autoescape` not set to a boolean while `templates/` exists (info) |
 | `content-dir-missing` | content | Content directory not found |
+| `source-dir-outside-project` | content | `content/` or `static/` is a link that leaves the project or enters `.git/` or `.hwaro/` ✗ |
 | `content-frontmatter-invalid` | content | Front matter fails to parse ✗ |
 | `content-read-error` | content | Failed to read content file ✗ |
 | `menu-undeclared` | content | Front matter menu name not declared in config |

@@ -31,7 +31,8 @@ module Hwaro
         end
 
         html_escaped_url = TextUtils.escape_xml(url)
-        # For JavaScript context: escape backslashes, quotes, newlines, and </script>
+        # For JavaScript context: escape backslashes, quotes, newlines, and
+        # `<` (`</script>` ends the script, `<!--<script>` keeps it open)
         js_escaped_url = url
           .gsub("\\", "\\\\")
           .gsub("\"", "\\\"")
@@ -39,7 +40,7 @@ module Hwaro
           .gsub("\r", "\\r")
           .gsub("\u2028", "\\u2028") # JS line terminators: would otherwise
           .gsub("\u2029", "\\u2029") # break the string literal on pre-ES2019 engines
-          .gsub("</", "<\\/")
+          .gsub("<", "\\u003c")
 
         <<-HTML
           <!DOCTYPE html>

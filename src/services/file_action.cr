@@ -22,6 +22,11 @@ module Hwaro
 
       # Detect a leaf bundle's assets before deciding whether it can be
       # imported as a single file.
+      #
+      # A source site is not necessarily the author's own: a bundle's `.git/`,
+      # `.hwaro/` and dotenv files are no assets. Copied into the project, a
+      # `.git/config` runs commands the next time Git looks at it, and so
+      # does the `config` of a bare repository.
       def self.has_assets?(dir : String, markdown_extensions = MARKDOWN_EXTENSIONS) : Bool
         bundle_entries(dir).any? do |entry|
           path = File.join(dir, entry)
@@ -102,7 +107,10 @@ module Hwaro
       end
 
       private def self.bundle_entries(dir : String) : Array(String)
-        Dir.children(dir)
+        entries = Dir.children(dir)
+        names = entries.map(&.downcase)
+        return [] of String if {"head", "objects", "refs"}.all? { |name| names.includes?(name) }
+        entries.reject! { |entry| Utils::PathUtils.protected_name?(entry) }
       rescue ex : File::Error
         Logger.warn "Could not read bundle asset directory #{dir}: #{ex.message}"
         [] of String

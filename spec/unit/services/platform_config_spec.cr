@@ -227,6 +227,24 @@ describe Hwaro::Services::PlatformConfig do
     end
 
     describe "aliases" do
+      # `/*` is a literal path to the build, a rule for every page to a host.
+      it "leaves out aliases the host would read as a pattern" do
+        Dir.mktmpdir do |dir|
+          Dir.cd(dir) do
+            FileUtils.mkdir_p("content")
+            File.write("content/p.md", "---\ntitle: P\naliases:\n  - \"/*\"\n  - \"/:any\"\n  - \"/(.*)\"\n  - /clean/\n---\nBody\n")
+            generate = ->(platform : String) { Hwaro::Services::PlatformConfig.new(Hwaro::Models::Config.new).generate(platform) }
+            netlify = ""
+            log = with_captured_log { netlify = generate.call("netlify") }
+            netlify.should contain(%(from = "/clean/"))
+            netlify.should_not match(/from = "[^"]*[*:]/)
+            log.should contain("/:any")
+            JSON.parse(generate.call("vercel"))["redirects"].as_a.map(&.["source"].as_s).should eq(["/clean/"])
+            generate.call("cloudflare").scan(/^# (\/\S*) \S+ 301$/m).map(&.[1]).should_not contain("/*/")
+          end
+        end
+      end
+
       it "includes redirects from YAML frontmatter aliases" do
         Dir.mktmpdir do |dir|
           Dir.cd(dir) do

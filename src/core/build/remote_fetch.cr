@@ -1,7 +1,8 @@
 # The one outbound HTTP client of the build: `[[data.remote]]`
 # (`RemoteData`) and `[privacy]` (`Privacy`) both fetch through it.
 #
-# GET only, http(s) only on every redirect hop, a byte cap and a wall-clock
+# GET only, http(s) only on every redirect hop and never from https back to
+# http, a byte cap and a wall-clock
 # deadline spanning the whole redirect chain, and configured headers dropped
 # from the first cross-origin hop on. No cookie jar: nothing a response sets
 # is ever sent back.
@@ -90,18 +91,29 @@ module Hwaro
             if location
               redirects += 1
               raise FetchError.new("too many redirects (limit #{MAX_REDIRECTS})") if redirects > MAX_REDIRECTS
-              # `URI.parse` raises OverflowError, not URI::Error, for a port
-              # beyond Int32; a hostile Location must not escape `on_error`.
-              current = begin
-                current.resolve(location)
-              rescue OverflowError
-                raise FetchError.new("invalid redirect target (port out of range)")
-              end
+              current = redirect_target(current, location)
               final_url = current.to_s
             else
               return {body.as(String), content_type, final_url}
             end
           end
+        end
+
+        # Where a redirect from `current` leads. An https source must not be
+        # answered over plain http: anyone on the path could then supply the
+        # bytes the build publishes.
+        def redirect_target(current : URI, location : String) : URI
+          # `URI.parse` raises OverflowError, not URI::Error, for a port
+          # beyond Int32; a hostile Location must not escape `on_error`.
+          target = begin
+            current.resolve(location)
+          rescue OverflowError
+            raise FetchError.new("invalid redirect target (port out of range)")
+          end
+          if current.scheme.try(&.downcase) == "https" && target.scheme.try(&.downcase) == "http"
+            raise FetchError.new("refused a redirect from https to http (#{sanitized_url(target.to_s)})")
+          end
+          target
         end
 
         # The request line carries what a browser or curl would send: bytes
@@ -265,8 +277,8 @@ module Hwaro
         # Chunk-at-a-time rather than `IO.copy` so the wall-clock deadline is
         # re-checked between reads: each individual read can complete inside
         # READ_TIMEOUT forever while the transfer as a whole never ends.
-        private def read_capped(response : HTTP::Client::Response, max_bytes : Int64,
-                                started : Time::Instant, deadline : Time::Span) : String
+        def read_capped(response : HTTP::Client::Response, max_bytes : Int64,
+                        started : Time::Instant, deadline : Time::Span) : String
           io = response.body_io?
           unless io
             body = response.body

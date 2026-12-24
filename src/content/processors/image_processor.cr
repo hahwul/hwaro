@@ -61,6 +61,11 @@ module Hwaro
         # scaled to a few pixels. No real picture is near this.
         MAX_RESIZE_SIDE = 1 << 20
 
+        # Most pixels a source may have. A flat 16000x16000 PNG is a few
+        # hundred KB and took 1.3 GB to decode. The largest phone cameras
+        # write 16320x12240.
+        MAX_SOURCE_PIXELS = 200_000_000_i64
+
         # Largest width or height `dimensions` reports: stb refuses anything
         # bigger (STBI_MAX_DIMENSIONS), so a header claiming more is corrupt
         # and must not reach a page as `width="2147483647"`.
@@ -72,8 +77,8 @@ module Hwaro
         @@implausible_mutex = Mutex.new
 
         # True (with a warning) when `path`'s header claims far more pixels
-        # than the file could hold, or a side stb cannot resize, so it must
-        # not be handed to `stbi_load`.
+        # than the file could hold, more than a build should decode, or a side
+        # stb cannot resize, so it must not be handed to `stbi_load`.
         # `desired` is the channel count the caller decodes to (0 = stored).
         def implausible_size?(path : String, desired : Int32 = 0) : Bool
           w = uninitialized LibC::Int
@@ -81,19 +86,57 @@ module Hwaro
           comp = uninitialized LibC::Int
           return false if LibStb.stbi_info(path, pointerof(w), pointerof(h), pointerof(comp)) == 0
           return false unless info = File.info?(path)
-          too_long = w > MAX_RESIZE_SIDE || h > MAX_RESIZE_SIDE
-          unless too_long
-            claimed = w.to_i64 * h * (desired > 0 ? desired : comp)
-            return false unless claimed > info.size * MIN_DECODE_RATIO
-            head = Bytes.new(8)
-            kind = sniff(head[0, read_header(path, head)])
-            limit = (kind && DECODE_RATIOS[kind]?) || MAX_DECODE_RATIO
-            return false unless claimed > info.size * limit
-          end
+          # A BMP stored top-down has a negative height.
+          rows = h.to_i64.abs
+          reason = if w > MAX_RESIZE_SIDE || rows > MAX_RESIZE_SIDE
+                     "#{w}x#{rows} is past the #{MAX_RESIZE_SIDE} pixels a side that can be resized"
+                   elsif over_claimed?(path, w.to_i64 * rows * (desired > 0 ? desired : comp), info.size)
+                     "its header claims #{w}x#{rows} pixels but the file is only #{info.size} bytes (truncated or corrupt)"
+                   elsif w.to_i64 * rows > MAX_SOURCE_PIXELS
+                     "#{w}x#{rows} is past the #{MAX_SOURCE_PIXELS // 1_000_000} megapixels a source image may have"
+                   end
+          return false unless reason
           if @@implausible_mutex.synchronize { @@implausible_warned.add?("#{path}:#{info.size}:#{info.modification_time.to_unix_ms}") }
-            Logger.warn(too_long ? "#{path}: not processed, #{w}x#{h} is past the #{MAX_RESIZE_SIDE} pixels a side that can be resized" : "#{path}: not processed, its header claims #{w}x#{h} pixels but the file is only #{info.size} bytes (truncated or corrupt)")
+            Logger.warn "#{path}: not processed, #{reason}"
           end
           true
+        end
+
+        # True when `claimed` decoded bytes are more than a file of `size` bytes
+        # can hold in its format.
+        private def over_claimed?(path : String, claimed : Int64, size : Int64) : Bool
+          return false unless claimed > size * MIN_DECODE_RATIO
+          head = Bytes.new(8)
+          kind = sniff(head[0, read_header(path, head)])
+          claimed > size * ((kind && DECODE_RATIOS[kind]?) || MAX_DECODE_RATIO)
+        end
+
+        # Decoded pixels held at once, over all image workers. A picture larger
+        # than this on its own is processed alone.
+        DECODE_SLOTS      = 8
+        DECODE_SLOT_BYTES = 128_i64 * 1024 * 1024
+        @@decode_slots = Channel(Nil).new(DECODE_SLOTS)
+        @@decode_gate = Mutex.new
+
+        # Waits for the share of the memory above that decoding `path` takes,
+        # and returns it for `release_decode_memory`. A small file can decode
+        # to a gigabyte (a flat PNG compresses 1,000:1), and every worker did
+        # that at the same time.
+        def hold_decode_memory(path : String, desired : Int32 = 0) : Int32
+          w = uninitialized LibC::Int
+          h = uninitialized LibC::Int
+          comp = uninitialized LibC::Int
+          return 0 if LibStb.stbi_info(path, pointerof(w), pointerof(h), pointerof(comp)) == 0
+          bytes = w.to_i64 * h.to_i64.abs * (desired > 0 ? desired : comp)
+          slots = (bytes // DECODE_SLOT_BYTES + 1).clamp(1, DECODE_SLOTS).to_i32
+          # One fiber at a time collects slots: two holding half each would
+          # wait for each other.
+          @@decode_gate.synchronize { slots.times { @@decode_slots.send(nil) } }
+          slots
+        end
+
+        def release_decode_memory(slots : Int32?) : Nil
+          slots.try &.times { @@decode_slots.receive }
         end
 
         # Check if a file is a resizable image based on extension
@@ -178,6 +221,7 @@ module Hwaro
           src_h = uninitialized LibC::Int
           channels = uninitialized LibC::Int
           return if animated_png?(source) || implausible_size?(source)
+          held = hold_decode_memory(source)
           pixels = LibStb.stbi_load(source, pointerof(src_w), pointerof(src_h), pointerof(channels), 0)
           return if pixels.null?
 
@@ -225,6 +269,8 @@ module Hwaro
           ensure
             LibStb.stbi_image_free(pixels.as(Void*))
           end
+        ensure
+          release_decode_memory(held)
         end
 
         # Top-left corner of a region inside `slack_x`×`slack_y` spare pixels.
@@ -372,6 +418,7 @@ module Hwaro
           return {result_map, lqip_uri, dom_color} unless File.exists?(source)
           return {result_map, lqip_uri, dom_color} if animated_png?(source) || implausible_size?(source)
           quality = quality.clamp(1, 100)
+          held = hold_decode_memory(source)
 
           src_w = uninitialized LibC::Int
           src_h = uninitialized LibC::Int
@@ -493,6 +540,8 @@ module Hwaro
           end
 
           {result_map, lqip_uri, dom_color}
+        ensure
+          release_decode_memory(held)
         end
 
         # --- Private helpers ---

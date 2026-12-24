@@ -146,7 +146,8 @@ module Hwaro
           # Exact-name cruft (`.git`, `.DS_Store`, …) filters at any depth; the
           # swap-file suffix check applies to the leaf name only, so a directory
           # whose name happens to end in `.swp` doesn't take its subtree with it.
-          return true if segments.any? { |segment| DEFAULT_EXCLUDE_NAMES.includes?(segment) }
+          # `.GIT` is the repository too on a case-insensitive filesystem.
+          return true if segments.any? { |segment| DEFAULT_EXCLUDE_NAMES.includes?(segment) || segment.downcase == ".git" }
           return true if DEFAULT_EXCLUDE_SUFFIXES.any? { |suffix| segments.last.ends_with?(suffix) }
         end
 

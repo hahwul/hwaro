@@ -35,6 +35,20 @@ describe Hwaro::Core::Build::Cache do
       end
     end
 
+    it "does not wait on a pipe at the cache path" do
+      posix_only!("mkfifo")
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, ".hwaro_cache.json")
+        pending!("needs mkfifo") unless Process.run("mkfifo", [path]).success?
+        done = Channel(Int32).new(1)
+        spawn { done.send Hwaro::Core::Build::Cache.new(enabled: true, cache_path: path).stats[:total] }
+        select
+        when total = done.receive then total.should eq(0)
+        when timeout(5.seconds) then fail "still waiting"
+        end
+      end
+    end
+
     it "loads existing cache on init" do
       Dir.mktmpdir do |dir|
         cache_path = File.join(dir, ".hwaro_cache.json")

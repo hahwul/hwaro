@@ -196,7 +196,7 @@ module Hwaro
               hint = configured_targets_hint(env_name)
               unless hint.empty?
                 Logger.result ""
-                Logger.result hint
+                hint.each_line { |line| Logger.result line }
               end
               exit
             end
@@ -254,13 +254,13 @@ module Hwaro
             mapped = deployment.targets.map do |t|
               item = {
                 "name"    => t.name,
-                "url"     => t.url,
-                "command" => t.command,
+                "url"     => Utils::TextUtils.hide_userinfo(t.url),
+                "command" => t.command.try { |command| Utils::TextUtils.hide_userinfo(command) },
                 "build"   => t.build.nil? ? deployment.build : t.build,
               } of String => String | Bool?
               if pages = t.git_branch
                 item["type"] = pages.type
-                item["remote"] = pages.remote
+                item["remote"] = Utils::TextUtils.hide_userinfo(pages.remote)
                 item["branch"] = pages.branch
               end
               item
@@ -313,7 +313,7 @@ module Hwaro
           if pages = target.git_branch
             return "#{pages.destination} (#{pages.type})"
           end
-          url = target.url.empty? ? "(no url)" : target.url
+          url = target.url.empty? ? "(no url)" : Utils::TextUtils.hide_userinfo(target.url)
           extra = target.command ? " (command)" : ""
           "#{url}#{extra}"
         end

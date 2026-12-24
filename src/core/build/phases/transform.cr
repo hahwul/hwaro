@@ -1184,7 +1184,7 @@ module Hwaro::Core::Build::Phases::Transform
     base_path : String,
   ) : Models::Page?
     path = url.partition('#')[0].partition('?')[0]
-    return if path.empty?
+    return if path.empty? || path.includes?('\0')
     if path.starts_with?("@/")
       return Content::Processors::InternalLinkResolver.page_for(pages_by_path, path.lchop("@/"))
     end

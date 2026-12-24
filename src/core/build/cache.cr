@@ -1274,7 +1274,8 @@ module Hwaro
         # Load cache from disk
         def load
           return unless @enabled
-          return unless File.exists?(@cache_path)
+          # A pipe at this path would block the open for good.
+          return unless File.file?(@cache_path)
 
           begin
             metadata, entries = File.open(@cache_path) do |file|

@@ -251,11 +251,11 @@ Render a Markdown file in place, as if its text were written at that spot.
 
 Region markers inside fenced code blocks remain literal content.
 
-Shortcodes inside the included file expand, and its headings take part in the page's table of contents and heading ids. Its front matter is dropped. An included file can include others, up to 8 levels deep. A cycle is an error that shows the chain.
+Shortcodes inside the included file expand, and its headings take part in the page's table of contents and heading ids. Its front matter is dropped. An included file can include others, up to 8 levels deep, and all includes of a page together can bring in 20 MB. A cycle is an error that shows the chain.
 
 #### Paths and errors
 
-Both shortcodes read files under the project root only. Absolute paths, `..`, symlinks that resolve outside the project, the build output directory, `.hwaro/`, anything under `.git/` and dotenv files (`.env`, `.env.*` other than `.env.example`, `.env.sample` and `.env.template`) are refused. A missing file or region, a line range outside the file, or a refused path fails the build with an error that names the page and the file:
+Both shortcodes read files under the project root only. Absolute paths, `..`, symlinks that resolve outside the project, the build output directory, `.hwaro/`, anything under `.git/` and dotenv files (`.envrc`, and `.env`, `.env.*` other than `.env.example`, `.env.sample` and `.env.template`) are refused. A missing file or region, a line range outside the file, or a refused path fails the build with an error that names the page and the file:
 
 ```
 Error [HWARO_E_TEMPLATE]: {{ include_code(path="examples/app.cr", region="srv") }} in content/guide.md: region 'srv' not found
