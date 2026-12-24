@@ -391,6 +391,18 @@ module Hwaro
         end
       end
 
+      # The common one- and two-tag cases need no temporary array. Keep
+      # first occurrence order and leave the page's own tags untouched.
+      private def self.each_unique_term(values : Array(String), & : String ->) : Nil
+        if values.size <= 2
+          values.each_with_index do |term, i|
+            yield term unless (i == 1 && term == values.first) || term.strip.empty?
+          end
+        else
+          values.uniq.each { |term| yield term unless term.strip.empty? }
+        end
+      end
+
       # Build per-language taxonomy maps from the already-aggregated site.taxonomies,
       # but only using pages that belong to the given language.
       private def self.build_language_taxonomies(pages : Array(Models::Page), config : Models::Config, enabled_taxonomy_names : Array(String), honor_suppressed : Bool = true) : Hash(String, Hash(String, Array(Models::Page)))
@@ -408,10 +420,7 @@ module Hwaro
             values = page.taxonomy_values(tax_name)
             next if values.empty?
 
-            # `uniq`: a term repeated in one page's front matter lists the page once.
-            values.uniq.each do |term|
-              next if term.strip.empty?
-
+            each_unique_term(values) do |term|
               tax_map = result[tax_name]? || begin
                 result[tax_name] = {} of String => Array(Models::Page)
                 result[tax_name]
@@ -457,10 +466,7 @@ module Hwaro
             values = page.taxonomy_values(name)
             next if values.empty?
 
-            # `uniq`: a term repeated in one page's front matter lists the page once.
-            values.uniq.each do |term|
-              next if term.strip.empty?
-
+            each_unique_term(values) do |term|
               terms = index[name]? || begin
                 index[name] = {} of String => Array(Models::Page)
                 index[name]
