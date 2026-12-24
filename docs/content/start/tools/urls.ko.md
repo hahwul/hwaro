@@ -53,6 +53,7 @@ URL은 사이트 루트 기준 경로(`/posts/hello/`)이며 빌드가 링크하
 | -d, --drafts | 초안 콘텐츠 포함 |
 | --include-expired | 만료된 콘텐츠 포함 |
 | --include-future | 미래 날짜 콘텐츠 포함 |
+| --at TIME | 시간대가 있는 ISO 8601 시각을 기준으로 게시할 URL 확인 |
 | --diff FILE | 이전 `--json` 스냅샷과 현재 URL 계획 비교 |
 | --fail-on-removal | `--diff`에서 삭제된 URL이 있으면 실패로 종료 |
 | --check-redirects | 리다이렉트의 목적지 누락, 연쇄 이동, 순환 검사 |
@@ -91,6 +92,17 @@ URL은 사이트 루트 기준 경로(`/posts/hello/`)이며 빌드가 링크하
   ]
 }
 ```
+
+## 예약 발행 시점 비교
+
+`hwaro build --at`과 같은 시각을 지정해 사이트를 렌더링하지 않고도 예약 발행을 확인할 수 있습니다. 시각에는 `Z` 또는 UTC 오프셋을 포함하세요. 페이지는 `date` 시각부터 게시 대상에 들어가고 `expires` 시각부터 빠집니다.
+
+```bash
+hwaro tool urls --at 2030-06-15T08:59:59+09:00 --json > before.json
+hwaro tool urls --at 2030-06-15T09:00:00+09:00 --diff before.json
+```
+
+사라지는 URL이 있을 때 CI를 실패로 처리하려면 `--fail-on-removal`을 추가하세요. `--at`과 `--check-redirects`를 함께 쓰면 해당 시점의 리다이렉트 목적지를 검사합니다. 빌드 훅과 원격 데이터에는 기존의 제외 규칙을 적용합니다.
 
 ## CI에서 라우트 비교
 

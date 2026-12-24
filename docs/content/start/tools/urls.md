@@ -53,6 +53,7 @@ Files that are not routes of their own are left out: static and page-bundle file
 | -d, --drafts | Include draft content |
 | --include-expired | Include expired content |
 | --include-future | Include future-dated content |
+| --at TIME | Preview publication at an ISO 8601 timestamp with a time zone |
 | --diff FILE | Compare the current URL plan with a previous `--json` snapshot |
 | --fail-on-removal | Exit non-zero if `--diff` finds a removed URL |
 | --check-redirects | Detect missing redirect targets, chains, and cycles |
@@ -91,6 +92,17 @@ Files that are not routes of their own are left out: static and page-bundle file
   ]
 }
 ```
+
+## Preview scheduled changes
+
+Use the same clock as `hwaro build --at` to check a scheduled release without rendering the site. Include `Z` or a UTC offset. A page becomes eligible at its `date` and drops out at its `expires` time.
+
+```bash
+hwaro tool urls --at 2030-06-15T08:59:59+09:00 --json > before.json
+hwaro tool urls --at 2030-06-15T09:00:00+09:00 --diff before.json
+```
+
+Add `--fail-on-removal` to catch a disappearing URL in CI. Use `--at` with `--check-redirects` to check destinations at the chosen time. The usual exclusions for build hooks and remote data still apply.
 
 ## Comparing Routes in CI
 
