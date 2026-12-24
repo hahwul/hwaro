@@ -195,7 +195,11 @@ module Hwaro
           # The excluded pages leave site.pages only at
           # drop_excluded_and_orphaned_outputs below; keep them out of the
           # index now, or the summaries and renders here still link to them.
-          refresh_wikilink_index((site.pages + site.sections).reject { |p| excluded_paths.includes?(p.path) }, site)
+          targets = all_pages
+          if site.config.markdown.wikilinks && !excluded_paths.empty?
+            targets = all_pages.reject { |p| excluded_paths.includes?(p.path) }
+          end
+          refresh_wikilink_index(targets, site)
 
           # Run taxonomy update on ALL re-parsed pages (including the excluded
           # ones — their OLD entries must be removed; excluded_paths keeps
