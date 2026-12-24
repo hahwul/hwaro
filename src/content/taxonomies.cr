@@ -110,6 +110,9 @@ module Hwaro
       # generator keeps on `site.taxonomies`).
       private def self.term_spaces(config : Models::Config, pages : Array(Models::Page), root_map : Hash(String, Hash(String, Array(Models::Page))), honor_suppressed : Bool = true) : Array(TermSpace)
         spaces = [] of TermSpace
+        # The root index already owns sorted nonempty lists. Copy them
+        # only when there is a collision loser to filter out.
+        honor_suppressed &&= pages.any?(&.output_suppressed)
 
         # Generate root taxonomies. On a multilingual site the root is the
         # default language's space (its content pages live at the root), so
