@@ -468,7 +468,6 @@ module Hwaro
                 missing << "-->"
               end
               pos = gt + 1
-              tag = html.byte_slice(lt, pos - lt)
               if (inner = lower.byte_index('<'.ord.to_u8, lt + 1)) && inner < gt
                 unless quoted = quoted_tag(html, lt)
                   io << "&lt;"
@@ -477,6 +476,8 @@ module Hwaro
                 end
                 tag = "<#{quoted[1...-1].gsub('<', "&lt;").gsub('>', "&gt;")}>"
                 pos = lt + quoted.bytesize
+              else
+                tag = html.byte_slice(lt, pos - lt)
               end
               name = {"pre", "code"}.find do |word|
                 lower.byte_slice(lt + 1, word.bytesize) == word &&

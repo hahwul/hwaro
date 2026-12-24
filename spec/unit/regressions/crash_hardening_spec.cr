@@ -174,11 +174,11 @@ describe "crash hardening" do
         "{% x %}" * 20_000 + "{% end %}" * 20_000,
         "{% x %}a{% end %}" * 20_000,
       }.each do |body|
-        started = Time.instant
-        build_site(BASIC_CONFIG, {"a.md" => "+++\ntitle = \"A\"\n+++\n#{body}\n"}, {"page.html" => "{{ content }}", "shortcodes/x.html" => "<i>{{ body }}</i>"}) do
-          File.exists?("public/a/index.html").should be_true
-        end
-        (Time.instant - started).should be < 6.seconds
+        cpu_time do
+          build_site(BASIC_CONFIG, {"a.md" => "+++\ntitle = \"A\"\n+++\n#{body}\n"}, {"page.html" => "{{ content }}", "shortcodes/x.html" => "<i>{{ body }}</i>"}) do
+            File.exists?("public/a/index.html").should be_true
+          end
+        end.should be < 6.seconds
       end
     end
 

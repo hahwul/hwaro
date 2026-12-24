@@ -526,11 +526,11 @@ describe Hwaro::Core::Build::Privacy do
     Fiber.yield
     begin
       with_privacy(privacy_config) do |privacy, _dir|
-        started = Time.instant
-        bodies.each_index do |i|
-          rewrite(privacy, %(<link rel="stylesheet" href="http://127.0.0.1:#{port}/#{i}.css">)).should contain("/assets/external/")
-        end
-        (Time.instant - started).should be < 5.seconds
+        cpu_time do
+          bodies.each_index do |i|
+            rewrite(privacy, %(<link rel="stylesheet" href="http://127.0.0.1:#{port}/#{i}.css">)).should contain("/assets/external/")
+          end
+        end.should be < 5.seconds
       end
     ensure
       server.close
@@ -539,12 +539,12 @@ describe Hwaro::Core::Build::Privacy do
 
   it "scans a page of unclosed comments and raw-text elements in linear time" do
     with_privacy(privacy_config) do |privacy, _dir|
-      started = Time.instant
-      {"<!-- //", "<style //>", "<script //>", "<iframe //>", "<! //", "<img a='//", "<img a=\"//' ", "<a =\"//", "<img //= ", "<img / = / "}.each do |unit|
-        page = unit * 40_000
-        rewrite(privacy, page).should eq(page)
-      end
-      (Time.instant - started).should be < 5.seconds
+      cpu_time do
+        {"<!-- //", "<style //>", "<script //>", "<iframe //>", "<! //", "<img a='//", "<img a=\"//' ", "<a =\"//", "<img //= ", "<img / = / "}.each do |unit|
+          page = unit * 40_000
+          rewrite(privacy, page).should eq(page)
+        end
+      end.should be < 5.seconds
     end
   end
 

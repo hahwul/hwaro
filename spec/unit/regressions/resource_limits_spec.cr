@@ -15,7 +15,7 @@ end
 
 private def within(span : Time::Span, &)
   value = nil
-  Time.measure { value = yield }.should be < span
+  cpu_time { value = yield }.should be < span
   value.not_nil!
 end
 

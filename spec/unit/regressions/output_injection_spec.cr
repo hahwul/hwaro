@@ -299,14 +299,14 @@ describe "AMP pages" do
 
   it "reads elements without an end tag once" do
     head = "<html><head></head><body>"
-    started = Time.instant
-    {"<video>", "<video ", "<iframe>", "<script>", "<script ", "<style>", "<style a ", "<picture>"}.each do |unit|
-      html = "#{head}#{unit * 30_000}></body></html>"
-      convert.call(html).should contain(unit * 100)
-    end
-    spaces = "<style>a{x:y#{" " * 200_000}}</style>"
-    convert.call("#{head}#{spaces}</body></html>").should contain("a{x:y")
-    (Time.instant - started).should be < 5.seconds
+    cpu_time do
+      {"<video>", "<video ", "<iframe>", "<script>", "<script ", "<style>", "<style a ", "<picture>"}.each do |unit|
+        html = "#{head}#{unit * 30_000}></body></html>"
+        convert.call(html).should contain(unit * 100)
+      end
+      spaces = "<style>a{x:y#{" " * 200_000}}</style>"
+      convert.call("#{head}#{spaces}</body></html>").should contain("a{x:y")
+    end.should be < 5.seconds
 
     # An exempt or complete element after an unfinished tag is still handled.
     html = convert.call(%(#{head}<script type="application/ld+json">{"a": "<script>"}</script><script async src=/x.js>x</script><video src=/a.mp4></video><video src=/b.mp4>b</body></html>))

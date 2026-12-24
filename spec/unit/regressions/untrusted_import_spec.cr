@@ -69,16 +69,14 @@ describe "importing a site someone else wrote" do
   it "converts markup that repeats itself without multiplying it" do
     bodies = {
       "wide table" => "<table><tr>#{"<td>a</td>" * 4000}</tr>#{"<tr><td>b</td></tr>" * 4000}</table>",
-      "excerpts"   => "#{"<!--more " * 40_000}>",
+      "excerpts"   => "#{"<!--more " * 80_000}>",
       "code"       => "<code>a</code>" * 20_000,
     }
     bodies.each do |label, body|
       Dir.mktmpdir do |dir|
         path = File.join(dir, "e.xml")
         File.write(path, wxr(wxr_post(body)))
-        started = Time.instant
-        import("wordpress", path, File.join(dir, "content")).imported_count.should eq(1)
-        (Time.instant - started).should be < 5.seconds, label
+        cpu_time { import("wordpress", path, File.join(dir, "content")).imported_count.should eq(1) }.should be < 5.seconds, label
         File.size(File.join(dir, "content", "posts", "post.md")).should be < 1_000_000
       end
     end
@@ -90,9 +88,7 @@ describe "importing a site someone else wrote" do
       Dir.mktmpdir do |dir|
         Dir.mkdir(File.join(dir, "notes"))
         lines.each_with_index { |line, i| File.write(File.join(dir, "notes", "n#{i}.md"), "# N#{i}\n\n#{line}\n") }
-        started = Time.instant
-        import(type, File.join(dir, "notes"), File.join(dir, "content")).imported_count.should eq(lines.size)
-        (Time.instant - started).should be < 5.seconds
+        cpu_time { import(type, File.join(dir, "notes"), File.join(dir, "content")).imported_count.should eq(lines.size) }.should be < 5.seconds
       end
     end
   end
@@ -102,9 +98,7 @@ describe "importing a site someone else wrote" do
       Dir.mkdir_p(File.join(dir, "site", "content"))
       File.write(File.join(dir, "site", "content", "a.md"), "---\ntitle: T\n---\n# a#{" " * 20_000}b\n")
       File.write(File.join(dir, "site", "content", "b.md"), "---\ntitle: Same\n---\n#  Same  ##  \n\nBody\n")
-      started = Time.instant
-      import("hugo", File.join(dir, "site"), File.join(dir, "content")).imported_count.should eq(2)
-      (Time.instant - started).should be < 3.seconds
+      cpu_time { import("hugo", File.join(dir, "site"), File.join(dir, "content")).imported_count.should eq(2) }.should be < 3.seconds
       File.read(File.join(dir, "content", "b.md")).should_not contain("# ")
     end
   end

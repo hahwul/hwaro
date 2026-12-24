@@ -49,7 +49,7 @@ describe Hwaro::Utils::CodeSpans do
 
   it "reads runs that never close once" do
     {"\\``", "``\\`"}.each do |open|
-      Time.measure { spans(open * 100_000, :text).size.should eq(0) }.should be < 2.seconds
+      cpu_time { spans(open * 100_000, :text).size.should eq(0) }.should be < 2.seconds
     end
   end
 end
