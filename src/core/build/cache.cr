@@ -714,6 +714,7 @@ module Hwaro
           pull.read_object do |field|
             case field
             when "metadata"
+              pull.raise("Duplicate cache metadata") if metadata
               metadata = metadata_type.new(pull)
             when "entries"
               pull.raise("Expected an entries array") unless pull.kind.begin_array?

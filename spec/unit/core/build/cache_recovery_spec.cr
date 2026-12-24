@@ -1,0 +1,32 @@
+require "../../../spec_helper"
+
+private alias RecoveryCache = Hwaro::Core::Build::Cache
+
+private def recovery_metadata
+  {template_hash: "tpl", config_hash: "cfg", output_dir: "public", generator_version: Hwaro::VERSION}
+end
+
+private def reject_snapshot(text : String)
+  Dir.mktmpdir do |dir|
+    path = File.join(dir, "cache.json")
+    File.write(path, text)
+    cache = RecoveryCache.new(cache_path: path)
+    cache.tracks_output_dir?("public").should be_false
+    cache.stats[:total].should eq(0)
+    cache.take_orphaned_outputs.should be_empty
+    cache.invalidation_reason.should_not be_nil
+  end
+end
+
+describe "Build cache recovery" do
+  it "rejects conflicting metadata blocks even on the ownership-only path" do
+    text = %({"metadata":#{recovery_metadata.merge(output_dir: "elsewhere").to_json},"entries":[],"metadata":#{recovery_metadata.to_json}})
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "cache.json")
+      File.write(file, text)
+      RecoveryCache.discard_if_tracking("public", file)
+      File.exists?(file).should be_true
+    end
+    reject_snapshot(text)
+  end
+end
