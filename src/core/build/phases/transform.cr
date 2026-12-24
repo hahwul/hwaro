@@ -537,7 +537,7 @@ module Hwaro::Core::Build::Phases::Transform
     affected_tax_keys.each do |(name, term)|
       if pages_list = site.taxonomies[name]?.try(&.[term]?)
         cfg = tax_configs[name]?
-        site.taxonomies[name][term] = Utils::SortUtils.sort_pages(pages_list, cfg.try(&.sort_by) || "date", cfg.try(&.reverse) || false)
+        Utils::SortUtils.sort_pages!(pages_list, cfg.try(&.sort_by) || "date", cfg.try(&.reverse) || false)
       end
     end
 

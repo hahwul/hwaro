@@ -492,8 +492,8 @@ module Hwaro
           cfg = tax_configs[name]?
           sort_by = cfg.try(&.sort_by) || "date"
           reverse = cfg.try(&.reverse) || false
-          terms.each_key do |term|
-            terms[term] = Utils::SortUtils.sort_pages(terms[term], sort_by, reverse)
+          terms.each_value do |pages|
+            Utils::SortUtils.sort_pages!(pages, sort_by, reverse)
           end
         end
       end
