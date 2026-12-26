@@ -16,11 +16,7 @@ module Hwaro
         # untransformed for the later math pass) and the F10 opt-in inline
         # markup (ins/mark/sub/sup) into term/definition bodies.
         def preprocess_definition_lists(content : String, *, flags : InlineMarkdown::Flags = InlineMarkdown::Flags.new, trusted : Bool = false) : String
-          # Whole-content marker pre-check (memchr-fast): every definition line
-          # must lstrip-start with ": " (see the loop conditions below), so a
-          # content without ": " anywhere cannot contain a definition list and
-          # the walk is the identity transform — skip it.
-          return content unless Utils::ByteScan.includes?(content, ": ")
+          return content unless definition_marker?(content)
 
           lines = content.split("\n")
 
@@ -115,6 +111,25 @@ module Hwaro
           end
 
           result.join("\n")
+        end
+
+        # A colon in prose or a style attribute is common. Only split
+        # the document and track fences for a possible definition line.
+        # Match String#lstrip's Unicode whitespace. Backward probes cannot
+        # overlap because each preceding colon stops the next probe.
+        private def definition_marker?(content : String) : Bool
+          from = 0
+          while colon = content.byte_index(':', from)
+            from = colon + 1
+            next unless content.byte_at?(from) == ' '.ord
+            reader = Char::Reader.new(content, colon)
+            loop do
+              char = reader.previous_char?
+              return true if !char || char == '\n'
+              break unless char.whitespace?
+            end
+          end
+          false
         end
 
         private def dd_continuation?(line : String) : Bool
