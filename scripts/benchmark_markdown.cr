@@ -3,6 +3,7 @@
 #
 #   crystal build scripts/benchmark_markdown.cr --release --no-debug -o /tmp/md-bench
 #   CRYSTAL_WORKERS=1 /tmp/md-bench docs/content
+#   HWARO_MARKDOWN_ENGINE=native CRYSTAL_WORKERS=1 /tmp/md-bench docs/content
 #
 # Add -Dtrace_markd at compile time for attribution. The extra timers perturb
 # small documents. Use the uninstrumented build for comparisons between engines.
@@ -85,6 +86,7 @@ meters = [TOTAL]
 {% end %}
 
 config = Hwaro::Models::MarkdownConfig.new
+engine = Hwaro::Content::MarkdownBackend.native? ? "native" : "markd"
 ARGV.each do |root|
   bodies = Dir.cd(root) do
     Dir.glob("**/*.md").sort.map { |path| Hwaro::Processor::Markdown.parse(File.read(path))[:content] }
@@ -102,8 +104,13 @@ ARGV.each do |root|
     end
     warmup ||= output_bytes
     abort "Output size changed for #{root}" unless output_bytes == warmup
+    {% if flag?(:trace_markd) %}
+      if engine == "native" && (PARSE.calls > 0 || HTML_RENDER.calls > 0)
+        abort "Native rendering called Markd for #{root}"
+      end
+    {% end %}
     next if run == 0
-    puts({root: root, run: run, pages: bodies.size, input_bytes: input_bytes,
+    puts({engine: engine, root: root, run: run, pages: bodies.size, input_bytes: input_bytes,
           output_bytes: output_bytes, samples: meters.map(&.sample)}.to_json)
   end
 end
