@@ -20,15 +20,17 @@ module Hwaro::Content::MarkdownEngine
 
     OPEN_TAG_STRING               = "<#{TAG_NAME_STRING}#{ATTRIBUTE}*" + "\\s*/?>"
     CLOSE_TAG_STRING              = "</#{TAG_NAME_STRING}\\s*[>]"
-    COMMENT_STRING                = "<!---->|<!--(?:-?[^>-])(?:-?[^-])*-->"
-    PROCESSING_INSTRUCTION_STRING = "[<][?].*?[?][>]"
+    # A comment ends at the first -->. CommonMark also recognizes the
+    # empty <!--> and <!---> forms. Runs of hyphens in the body are legal.
+    COMMENT_STRING                = "<!--(?:>|->|(?:[^-]++|-(?!->))*+-->)"
+    PROCESSING_INSTRUCTION_STRING = "<\\?[\\s\\S]*?\\?>"
     DECLARATION_STRING            = "<![A-Z]+" + "\\s+[^>]*>"
     CDATA_STRING                  = "<!\\[CDATA\\[[\\s\\S]*?\\]\\]>"
     HTML_TAG_STRING               = "(?:#{OPEN_TAG_STRING}|#{CLOSE_TAG_STRING}|#{COMMENT_STRING}|#{PROCESSING_INSTRUCTION_STRING}|#{DECLARATION_STRING}|#{CDATA_STRING})"
     HTML_TAG                      = /^#{HTML_TAG_STRING}/i
 
     HTML_BLOCK_OPEN = [
-      /^<(?:script|pre|style)(?:\s|>|$)/i,
+      /^<(?:script|pre|style|textarea)(?:\s|>|$)/i,
       /^<!--/,
       /^<[?]/,
       /^<![A-Z]/,
@@ -38,7 +40,7 @@ module Hwaro::Content::MarkdownEngine
     ]
 
     HTML_BLOCK_CLOSE = [
-      /<\/(?:script|pre|style)>/i,
+      /<\/(?:script|pre|style|textarea)>/i,
       /-->/,
       /\?>/,
       />/,

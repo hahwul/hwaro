@@ -40,16 +40,15 @@ module Hwaro::Content::MarkdownEngine
       if c.ascii?
         !c.ascii_alphanumeric? && '!' <= c <= '~'
       else
-        c.to_s.matches?(/\p{P}/)
+        c.to_s.matches?(/[\p{P}\p{S}]/)
       end
     end
 
     def push(source, pos, marker, count)
       before = pos == 0 ? '\n' : Char::Reader.new(source, pos).previous_char
       after = pos + count == source.bytesize ? '\n' : Char::Reader.new(source, pos + count).current_char
-      # Preserve the site's existing non-breaking-space flanking behavior.
-      space_before = before.ascii_whitespace? || after == '\u00a0'
-      space_after = after.ascii_whitespace? || after == '\u00a0'
+      space_before = before.whitespace?
+      space_after = after.whitespace?
       punct_before = punctuation?(before)
       punct_after = punctuation?(after)
       left = !space_after && (!punct_after || space_before || punct_before)

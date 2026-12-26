@@ -23,7 +23,7 @@ module Hwaro::Content::MarkdownEngine
     @last_tag = -1
     @last_cdata = -1
     @instruction_end = 0
-    @line_end = 0
+    @comment_end = 0
     @unicode_spaces : Bool?
 
     def initialize(@links : Links, @smart : Bool)
@@ -33,7 +33,7 @@ module Hwaro::Content::MarkdownEngine
     def render(text : String, sink)
       @text = text.strip
       @valid = @text.valid_encoding?
-      @pos = @instruction_end = @line_end = 0
+      @pos = @instruction_end = @comment_end = 0
       @last_bracket = @active_after = -1
       @last_tag = @last_cdata = -1
       @unicode_spaces = nil
@@ -216,12 +216,16 @@ module Hwaro::Content::MarkdownEngine
         @targets << Link.new(Entities.normalize_uri(email ? "mailto:#{value}" : value))
         return true
       end
-      # A missing instruction or CDATA terminator must cost one failed
+      # A missing instruction, comment or CDATA terminator costs one failed
       # search across the entire leaf, even with many opening markers.
       if @text.byte_at?(@pos) == '?'.ord
-        @line_end = @text.byte_index('\n', start) || @text.bytesize if start >= @line_end
         @instruction_end = @text.byte_index("?>", start + 2) || Int32::MAX if start + 2 > @instruction_end
-        return false if @instruction_end >= @line_end
+        return false if @instruction_end == Int32::MAX
+      elsif @text.byte_at?(@pos) == '!'.ord && @text.byte_at?(@pos + 1) == '-'.ord && @text.byte_at?(@pos + 2) == '-'.ord
+        if @text.byte_at?(start + 4) != '>'.ord && !(@text.byte_at?(start + 4) == '-'.ord && @text.byte_at?(start + 5) == '>'.ord)
+          @comment_end = @text.byte_index("-->", start + 4) || Int32::MAX if start + 4 > @comment_end
+          return false if @comment_end == Int32::MAX
+        end
       elsif @text.byte_at?(@pos) == '!'.ord && @text.byte_at?(@pos + 1) == '['.ord
         if @last_cdata == -1
           @last_cdata = @text.bytesize - 3

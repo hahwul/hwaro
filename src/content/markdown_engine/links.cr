@@ -104,7 +104,7 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def normalize(key)
-      key.strip.downcase.gsub('\n', ' ')
+      key.strip.downcase(:fold).gsub(/[ \t\r\n]+/, ' ')
     end
 
     private def label : String?

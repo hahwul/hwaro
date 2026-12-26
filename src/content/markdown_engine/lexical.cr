@@ -6,9 +6,8 @@ module Hwaro::Content::MarkdownEngine
     # Possessive repetition bounds stack use on long attribute lists.
     OPEN_TAG_STRING = "<#{Grammar::TAG_NAME_STRING}#{Grammar::ATTRIBUTE}*+\\s*/?>"
     OPEN_TAG        = OPEN_TAG_STRING
-    COMMENT_STRING  = "<!---->|<!--(?:-?[^>-])(?:-?[^-])*+-->"
 
-    HTML_TAG_STRING = "(?:#{OPEN_TAG_STRING}|#{Grammar::CLOSE_TAG_STRING}|#{COMMENT_STRING}|" \
+    HTML_TAG_STRING = "(?:#{OPEN_TAG_STRING}|#{Grammar::CLOSE_TAG_STRING}|#{Grammar::COMMENT_STRING}|" \
                       "#{Grammar::PROCESSING_INSTRUCTION_STRING}|#{Grammar::DECLARATION_STRING}|" \
                       "#{Grammar::CDATA_STRING})"
     # Compile-time ANCHORED: matches only at the start offset handed to
