@@ -8,6 +8,33 @@ class Hwaro::Services::DevHTTPServer
 end
 
 describe Hwaro::Services::DevHTTPServer do
+  it "reads headers across small socket buffers and keeps the next request intact" do
+    listener = TCPServer.new("127.0.0.1", 0)
+    begin
+      TCPSocket.open("127.0.0.1", listener.local_address.port) do |client|
+        client.read_timeout = 5.seconds
+        client << "GET /first HTTP/1.1\r\nHost: x\r\nX-Pad: #{"x" * 10_000}\r\n\r\n"
+        client << "GET /second HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        client.flush
+        socket = listener.accept
+        no_delay = false
+        server = Hwaro::Services::DevHTTPServer.new do |ctx|
+          no_delay = socket.tcp_nodelay?
+          length = ctx.request.headers["X-Pad"]?.try(&.bytesize) || 0
+          ctx.response.print("#{ctx.request.path} #{length}")
+        end
+        server.network_handle_client_for_test(socket)
+        replies = client.gets_to_end
+        replies.should contain("/first 10000")
+        replies.should end_with("/second 0")
+        socket.buffer_size.should be < IO::DEFAULT_BUFFER_SIZE
+        no_delay.should be_true
+      end
+    ensure
+      listener.close
+    end
+  end
+
   # The stdlib raises HTTP::Server::ClientError from `Response#close` (outside
   # its own rescue) when the peer resets after the request was read; it used to
   # escape into the fiber serving the connection as an "Unhandled exception in

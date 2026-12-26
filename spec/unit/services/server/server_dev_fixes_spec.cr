@@ -418,6 +418,31 @@ describe Hwaro::Services::NotFoundHandler do
 end
 
 describe Hwaro::Services::LiveReloadInjectHandler do
+  it "preserves large UTF-8 pages and their lengths when inserting before the last closing body" do
+    Dir.mktmpdir do |dir|
+      reload = Hwaro::Services::LiveReloadHandler.new
+      injector = Hwaro::Services::LiveReloadInjectHandler.new(dir, reload, "/a&b/")
+      prefix = "<body><!-- </body> -->" + ("한글🙂" * 5000)
+      suffix = "</body>\n<!-- 끝 -->\n"
+      tag = %(<script data-hwaro-revision="#{reload.current_revision}" data-hwaro-base-path="/a&amp;b">)
+      script = Hwaro::Services::LiveReloadInjectHandler::LIVE_RELOAD_SCRIPT.sub("<script>", tag)
+      expected = prefix + script + suffix
+      File.write(File.join(dir, "index.html"), prefix + suffix)
+      File.write(File.join(dir, "404.html"), prefix + suffix)
+
+      {injector, Hwaro::Services::NotFoundHandler.new(dir, injector)}.each do |handler|
+        {"GET", "HEAD"}.each do |method|
+          context, response, io = build_context(method, "/index.html")
+          handler.call(context)
+          response.close
+          headers, _, body = io.to_s.partition("\r\n\r\n")
+          headers.should contain("Content-Length: #{expected.bytesize}")
+          body.should eq(method == "HEAD" ? "" : expected)
+        end
+      end
+    end
+  end
+
   {
     "/index.html"     => "index.html",
     "/encoded%2Ehtml" => "encoded.html",

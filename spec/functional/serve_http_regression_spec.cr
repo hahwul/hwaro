@@ -415,6 +415,26 @@ describe "hwaro serve HTTP behaviour" do
     end
   end
 
+  {true, false}.each do |live|
+    it "preserves custom HTML headers at the response buffer boundary with live reload #{live}" do
+      headers = {"Content-Type" => "application/x-preview"}
+      with_dev_server(headers: headers, live_reload: live) do |port, dir|
+        path = File.join(dir, "index.html")
+        initial = dev_client(port, &.get("/"))
+        extra = initial.body.bytesize - File.size(path)
+        initial.headers["Content-Type"].should eq("application/x-preview")
+
+        {IO::DEFAULT_BUFFER_SIZE - 1, IO::DEFAULT_BUFFER_SIZE}.each do |size|
+          File.write(path, "x" * (size - extra).to_i)
+          response = dev_client(port, &.get("/"))
+          response.body.bytesize.should eq(size)
+          expected = size < IO::DEFAULT_BUFFER_SIZE ? "application/x-preview" : "text/html; charset=utf-8"
+          response.headers["Content-Type"].should eq(expected)
+        end
+      end
+    end
+  end
+
   it "still refuses CORS for a non-loopback origin" do
     with_dev_server do |port, _|
       response = dev_client(port) do |client|

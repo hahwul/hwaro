@@ -744,7 +744,10 @@ module Hwaro
         # the real 404 body; it is still appended last as the fallthrough.
         lr_handler = live_reload ? LiveReloadHandler.new : nil
         @live_reload_handler = lr_handler
-        inject_handler = lr_handler ? LiveReloadInjectHandler.new(output_dir, lr_handler, base_path) : nil
+        # CustomHeadersHandler can still override headers after a small
+        # response. Keep the usual HTTP buffering in that case.
+        stream_html = headers.empty?
+        inject_handler = lr_handler ? LiveReloadInjectHandler.new(output_dir, lr_handler, base_path, stream_html: stream_html) : nil
         not_found = NotFoundHandler.new(output_dir, inject_handler)
 
         # FIRST among the routing handlers, above BasePathHandler: the hard
@@ -767,7 +770,7 @@ module Hwaro
         # A no-op unless [og.auto_image] lazy_generate is enabled.
         handlers << OgLazyImageHandler.new(@builder, output_dir)
         handlers << HeadBodyHandler.new
-        handlers << DevStaticFileHandler.new(output_dir, revalidate: custom_cache_control)
+        handlers << DevStaticFileHandler.new(output_dir, revalidate: custom_cache_control, stream_html: stream_html)
         handlers << not_found
         handlers
       end

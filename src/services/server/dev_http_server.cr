@@ -45,6 +45,13 @@ module Hwaro
 
       property max_connections : Int32 = MAX_CONNECTIONS
 
+      # Skip a second 32 KiB write buffer once both length and headers are
+      # final. Crystal resets sync on the next request on the same socket.
+      def self.stream_body(response : HTTP::Server::Response) : Nil
+        output = response.output
+        output.sync = true if output.is_a?(HTTP::Server::Response::Output)
+      end
+
       protected def dispatch(io)
         if @connections.add(1) >= max_connections
           @connections.sub(1)
@@ -73,6 +80,12 @@ module Hwaro
         end
 
         if io.is_a?(Socket)
+          # Each socket holds both a read and a write buffer for its lifetime.
+          # Headers can span reads and HTTP responses have their own buffering.
+          io.buffer_size = 4096
+          # Headers and a larger body can now leave in separate writes.
+          # Don't wait for a delayed ACK between them on keep-alive TCP.
+          io.tcp_nodelay = true if io.is_a?(TCPSocket)
           io.read_timeout = IDLE_TIMEOUT
           io.write_timeout = IDLE_TIMEOUT
         end
