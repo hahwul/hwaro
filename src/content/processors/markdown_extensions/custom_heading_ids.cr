@@ -82,17 +82,25 @@ module Hwaro
         # delimiters, fence content, and engine marker lines pass through
         # verbatim.
         private def process_lines_fence_aware(content : String, &) : String
-          String.build do |io|
-            tracker = FenceTracker.new
-            lines = content.lines(chomp: false)
-            lines.each_with_index do |line, i|
-              if tracker.fence_line?(line) || engine_marker_line?(line)
-                io << line
-              else
-                io << yield(line, lines[i + 1]?)
+          tracker = FenceTracker.new
+          lines = content.lines(chomp: false)
+          output = nil
+          copied = offset = 0
+          lines.each_with_index do |line, i|
+            unless tracker.fence_line?(line) || engine_marker_line?(line)
+              replacement = yield(line, lines[i + 1]?)
+              unless replacement.same?(line)
+                io = output ||= String::Builder.new(content.bytesize)
+                io.write(content.to_slice[copied...offset])
+                io << replacement
+                copied = offset + line.bytesize
               end
             end
+            offset += line.bytesize
           end
+          return content unless io = output
+          io.write(content.to_slice[copied..])
+          io.to_s
         end
 
         # Quote-aware attrs (a `>` inside a quoted value must not end the

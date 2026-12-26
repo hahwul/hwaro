@@ -255,13 +255,68 @@ module Hwaro
           table
         end
 
+        private def single_code_span?(text : String) : Bool
+          text.bytesize > 2 && text.starts_with?('`') && text.byte_index('`', 1) == text.bytesize - 1
+        end
+
+        private def write_code(io : IO, body : Bytes) : Nil
+          if body.first? == ' '.ord && body.last? == ' '.ord && body.any? { |byte| byte != ' '.ord }
+            body = body[1, body.size - 2]
+          end
+          io << "<code>"
+          HTML.escape(body, io)
+          io << "</code>"
+        end
+
+        # A single emphasis or extension delimiter cannot open AND close a
+        # span. Any possible escape, link, tag, entity or placeholder still
+        # takes the full grammar, as do two or more such delimiters.
+        private def text_and_code_only?(text : String) : Bool
+          delimiter = false
+          text.to_slice.each do |byte|
+            next unless MARKERS[byte]
+            case byte
+            when '`'.ord
+              next
+            when '*'.ord, '_'.ord, '~'.ord, '+'.ord, '='.ord, '^'.ord, '$'.ord
+              return false if delimiter
+              delimiter = true
+            else
+              return false
+            end
+          end
+          true
+        end
+
+        # Stream typical descriptions containing code directly into the
+        # table. Use the same run matcher as the placeholder-based renderer.
+        def render_to(io : IO, text : String, flags : Flags) : Nil
+          if single_code_span?(text)
+            write_code(io, text.to_slice[1, text.bytesize - 2])
+          elsif text_and_code_only?(text)
+            copied = 0
+            if text.includes?('`')
+              Utils::CodeSpans.each(text) do |start, ticks, finish|
+                HTML.escape(text.to_slice[copied...start], io)
+                write_code(io, text.to_slice[(start + ticks)...(finish - ticks)])
+                copied = finish
+              end
+            end
+            HTML.escape(text.to_slice[copied..], io)
+          else
+            io << render_markup(text, flags)
+          end
+        end
+
         def render(text : String, *, flags : Flags = Flags.new) : String
-          if text.bytesize > 2 && text.starts_with?('`') && text.byte_index('`', 1) == text.bytesize - 1
-            body = text.byte_slice(1, text.bytesize - 2)
-            return "<code>#{HTML.escape(strip_code_span_padding(body))}</code>"
+          if single_code_span?(text)
+            return String.build { |io| write_code(io, text.to_slice[1, text.bytesize - 2]) }
           end
           return HTML.escape(text) unless text.to_slice.any? { |byte| MARKERS[byte] }
+          render_markup(text, flags)
+        end
 
+        private def render_markup(text : String, flags : Flags) : String
           placeholders = [] of String
           if text.includes?("<!--HWARO-SHORTCODE-PLACEHOLDER-")
             text = text.gsub(SHORTCODE_PLACEHOLDER_RE) do |comment|

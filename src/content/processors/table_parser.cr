@@ -71,18 +71,22 @@ module Hwaro
             end
 
             # Only the hook needs the individual sections as strings.
-            String.build do |io|
-              io << "<table>\n"
-              write_header(io, effective)
-              write_body(io, effective, fill)
-              io << "</table>"
-            end
+            String.build { |io| write_html(io, effective, fill) }
+          end
+
+          def write_html(io : IO, flags : InlineMarkdown::Flags, fill : Bool) : Nil
+            io << "<table>\n"
+            write_header(io, flags)
+            write_body(io, flags, fill)
+            io << "</table>"
           end
 
           private def write_header(io, flags)
             io << "<thead>\n<tr>\n"
             @headers.each_with_index do |header, i|
-              io << "<th" << alignment_attr(i) << '>' << InlineMarkdown.render(header.strip, flags: flags) << "</th>\n"
+              io << "<th" << alignment_attr(i) << '>'
+              InlineMarkdown.render_to(io, header.strip, flags)
+              io << "</th>\n"
             end
             io << "</tr>\n</thead>\n"
           end
@@ -93,7 +97,9 @@ module Hwaro
             @rows.each do |row|
               io << "<tr>\n"
               row.each_with_index do |cell, i|
-                io << "<td" << alignment_attr(i) << '>' << InlineMarkdown.render(cell.strip, flags: flags) << "</td>\n"
+                io << "<td" << alignment_attr(i) << '>'
+                InlineMarkdown.render_to(io, cell.strip, flags)
+                io << "</td>\n"
               end
               if fill
                 (row.size...@headers.size).each do |i|
@@ -140,8 +146,9 @@ module Hwaro
           # `trust` below marks every tag in a table as hwaro's own, so in
           # safe mode a cell must not carry the author's.
           effective = effective.copy_with(raw_html: false) if trusted
-          lines = content.split("\n")
-          result = [] of String
+          lines = split_lines(content)
+          size = Math.min(content.bytesize, 1_048_576)
+          result = String::Builder.new(size + size // 2)
           i = 0
           # Track fenced code blocks via the shared FenceTracker so verbatim
           # pipe-table syntax shown inside ``` / ~~~ fences (common in docs)
@@ -151,7 +158,8 @@ module Hwaro
           fillable = MAX_FILLED_CELLS
 
           while i < lines.size
-            if tracker.fence_line?(lines[i])
+            result << '\n' if i > 0
+            if tracker.fence_line?(lines[i]) || !table_row?(lines[i])
               result << lines[i]
               i += 1
               next
@@ -180,7 +188,7 @@ module Hwaro
                 if table
                   fillable -= table.missing_cells
                   MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted).each_line(chomp: true) do |html_line|
-                    result << "#{quote}#{html_line}"
+                    result << quote << html_line << '\n'
                   end
                   # A `<table>` starts a type-6 HTML block that runs until a
                   # blank line; the bare marker is a blank line inside the
@@ -194,21 +202,26 @@ module Hwaro
             end
 
             # Check if this could be the start of a table
-            if table_row?(lines[i]) && i + 1 < lines.size && lines[i + 1].includes?('-')
+            if i + 1 < lines.size && lines[i + 1].includes?('-')
               # Try to parse the table
               table, consumed = parse_table(lines, i)
               if table
                 fillable -= table.missing_cells
-                html = MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted)
-                # A table inside a list item is indented by the item's content
-                # column. The HTML block must carry the same indent, or it
-                # ends the item (and the list), orphaning what follows. (A
-                # 4+ indent outside a list is indented code, never reaching
-                # here, so this is at most a list item's own indent.)
-                if indent = lines[i][/\A[ \t]+/]?
-                  html = html.split('\n').map { |html_line| html_line.empty? ? html_line : "#{indent}#{html_line}" }.join('\n')
+                indent = lines[i][/\A[ \t]+/]?
+                if !indent && !trusted && !hooks.try(&.table?)
+                  table.write_html(result, effective, fillable >= 0)
+                else
+                  html = MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted)
+                  # A table inside a list item is indented by the item's content
+                  # column. The HTML block must carry the same indent, or it
+                  # ends the item (and the list), orphaning what follows. (A
+                  # 4+ indent outside a list is indented code, never reaching
+                  # here, so this is at most a list item's own indent.)
+                  if indent
+                    html = html.split('\n').map { |html_line| html_line.empty? ? html_line : "#{indent}#{html_line}" }.join('\n')
+                  end
+                  result << html
                 end
-                result << html
                 i += consumed
                 # As in the quoted branch: a blank line ends the `<table>`
                 # HTML block, or the next line (a heading, a quote, text) is
@@ -216,7 +229,7 @@ module Hwaro
                 # and a blank there would make a tight list loose. Inside a
                 # `<div>` the author's own lines are HTML either way.
                 if i < lines.size && !lines[i].blank? && !(indent && (tracker.html_block_line? || ended_by_item?(lines, i, indent)))
-                  result << ""
+                  result << '\n'
                 end
                 next
               end
@@ -226,7 +239,20 @@ module Hwaro
             i += 1
           end
 
-          result.join("\n")
+          result.to_s
+        end
+
+        # Match split('\n') exactly, including CR bytes and a trailing empty
+        # line. Slice#index finds LF without decoding every UTF-8 character.
+        private def split_lines(content : String) : Array(String)
+          lines = Array(String).new(Math.min(content.bytesize // 48, 4096))
+          start = 0
+          bytes = content.to_slice
+          while stop = bytes.index('\n'.ord.to_u8, start)
+            lines << content.byte_slice(start, stop - start)
+            start = stop + 1
+          end
+          lines << content.byte_slice(start..)
         end
 
         # Whether a list marker further left ends a table indented by `indent`,
@@ -256,6 +282,7 @@ module Hwaro
         BLOCKQUOTE_PREFIX_RE = /\A {0,3}> ?/
 
         private def blockquote_prefix(line : String) : String?
+          return unless line.starts_with?('>') || line.starts_with?(' ')
           BLOCKQUOTE_PREFIX_RE.match(line).try(&.[0])
         end
 
@@ -304,8 +331,10 @@ module Hwaro
           # Each cell must be GFM's delimiter cell: `:?-+:?` (one or more
           # hyphens, optional leading/trailing colon for alignment).
           cells.all? do |cell|
-            cell = cell.strip
-            cell.matches?(/^:?-+:?$/)
+            bytes = cell.strip.to_slice
+            first = bytes.first? == ':'.ord ? 1 : 0
+            limit = bytes.last? == ':'.ord ? bytes.size - 1 : bytes.size
+            first < limit && bytes[first...limit].all? { |byte| byte == '-'.ord }
           end
         end
 

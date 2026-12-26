@@ -297,7 +297,7 @@ module Hwaro
               end
             end
 
-            if content.includes?('<') && (raw = RAW_HTML_CODE_OPEN_RE.match(content))
+            if (content.starts_with?('<') || content.starts_with?(' ')) && (raw = RAW_HTML_CODE_OPEN_RE.match(content))
               @in_raw_html_code = !RAW_HTML_CODE_CLOSE_RE.matches?(content)
               @raw_html_code_bq_depth = depth
               # The opener sits at column 0-3, so it is in a list item only
@@ -375,13 +375,13 @@ module Hwaro
             holder = list_item_at(depth, column)
             @line_container_column, @line_container_item = holder ? {holder[1], holder[2]} : {0, nil}
           end
-          opened_html = !blank && !in_html &&
-                        open_html_block(content, depth, column, container_column, paragraph_open && depth == @paragraph_depth && column >= @paragraph_column) &&
+          stripped = content.lstrip
+          opened_html = !blank && !in_html && stripped.starts_with?('<') &&
+                        open_html_block(stripped, depth, column, container_column, paragraph_open && depth == @paragraph_depth && column >= @paragraph_column) &&
                         @track_html_blocks
 
           @html_block_line = in_html_block || opened_html
-          stripped = content.lstrip
-          heading = !blank && ATX_HEADING_RE.matches?(content)
+          heading = stripped.starts_with?('#') && ATX_HEADING_RE.matches?(content)
           # On a marker line the fence opens in the item's text (`- ```sh`),
           # if the parser starts the item (`2. ```` cannot interrupt a paragraph).
           fence_text = if marker_item
@@ -578,10 +578,8 @@ module Hwaro
         # most 3 columns into its container (deeper is paragraph text or
         # code), and a lone tag (type 7) only where it does not continue an
         # open paragraph. Returns whether the line is an HTML block line.
-        private def open_html_block(content : String, depth : Int32, column : Int32, container_column : Int32, in_paragraph : Bool) : Bool
-          return false unless content.includes?('<')
+        private def open_html_block(stripped : String, depth : Int32, column : Int32, container_column : Int32, in_paragraph : Bool) : Bool
           return false if column - container_column >= 4
-          stripped = content.lstrip
           # A shortcode placeholder followed by text is paragraph text in
           # MarkdownEngine::Blocks (see PLACEHOLDER_PROSE).
           return false if InlineMarkdown::SHORTCODE_PLACEHOLDER_LEADS_TEXT_RE.matches?(stripped)
