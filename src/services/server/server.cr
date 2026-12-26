@@ -24,6 +24,7 @@ require "../../config/options/build_options"
 require "../../utils/command_runner"
 require "../../utils/dev_marker"
 require "../../utils/hwaro_dir"
+require "../watch_signal"
 require "./dev_path"
 require "./live_reload_handler"
 
@@ -498,7 +499,7 @@ module Hwaro
           # signals completion. `receive?` on a closed channel returns
           # `nil` without blocking.
           deferred_done.receive?
-          watch_for_changes(watch_options)
+          watch_for_changes(watch_options, wake_on_save: true)
         rescue error
           # `watch_for_changes` rescues every iteration of its poll loop, but
           # its one-time setup (`initial_watch_mtimes`, a full stat sweep of

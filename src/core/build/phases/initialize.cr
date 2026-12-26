@@ -186,6 +186,8 @@ module Hwaro::Core::Build::Phases::Initialize
         # templates' reads (Builder#record_taxonomy_render_reads) before a
         # warm build may keep the term pages they render.
         config_hash = "#{config_hash}-taxonomy-reads:1"
+        # Rebuild pages cached by the previous Markdown engine or the trial.
+        config_hash = "#{config_hash}-markdown:2"
         # Refresh cached glossary heading IDs, popover markup, and calls
         # restored inside author-written HTML attributes.
         config_hash = "#{config_hash}-glossary-render:3"
@@ -197,7 +199,7 @@ module Hwaro::Core::Build::Phases::Initialize
         config_hash = "#{config_hash}-privacy-tunnels:1" if config.privacy.enabled
         # Rebuild once when the protected-source policy changes, even when
         # the source and Hwaro::VERSION have not moved.
-        config_hash = "#{config_hash}-security-policy:3"
+        config_hash = "#{config_hash}-security-policy:4"
         # Refresh cached feed self links and sitemap indexes when the output
         # filename needs URL encoding. Other sites keep their warm cache.
         filenames = [config.feeds.filename, config.sitemap.filename]

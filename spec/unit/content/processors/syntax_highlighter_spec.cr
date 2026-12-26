@@ -3,7 +3,7 @@ require "../../../../src/content/processors/syntax_highlighter"
 
 describe Hwaro::Content::Processors::SyntaxHighlighter do
   describe ".render" do
-    it "matches Markd for prose, heading boundaries and inline markup" do
+    it "matches the general parser for prose, heading boundaries and inline markup" do
       inputs = [
         "", "\n\n", "Hello", "Hello  \n\nWorld", "한글 café\n\n第二段",
         "## Heading\nBody\n### Next\n\nText", "# \n\n###### Final\n", "### Header ###",
@@ -16,8 +16,9 @@ describe Hwaro::Content::Processors::SyntaxHighlighter do
       ]
       inputs.each do |input|
         [false, true].each do |safe|
-          options = Markd::Options.new(safe: safe)
-          expected = Markd::HTMLRenderer.new(options).render(Markd::Parser.parse(input, options))
+          options = Hwaro::Content::MarkdownEngine::Options.new(safe: safe)
+          expected = Hwaro::Content::MarkdownEngine::Html.new(options).render(input)
+          Hwaro::Content::MarkdownEngine.to_html(input, options).should eq(expected)
           Hwaro::Content::Processors::SyntaxHighlighter.render(input, safe: safe).should eq(expected)
         end
       end
@@ -78,10 +79,9 @@ end
 describe Hwaro::Content::Processors::HighlightingRenderer do
   it "adds hljs class to code blocks when highlighting enabled" do
     content = "```javascript\nconsole.log('hi')\n```"
-    options = Markd::Options.new
-    document = Markd::Parser.parse(content, options)
+    options = Hwaro::Content::MarkdownEngine::Options.new
     renderer = Hwaro::Content::Processors::HighlightingRenderer.new(options, true)
-    html = renderer.render(document)
+    html = renderer.render(content)
 
     html.should contain("language-javascript")
     html.should contain("hljs")
@@ -89,10 +89,9 @@ describe Hwaro::Content::Processors::HighlightingRenderer do
 
   it "adds language class without hljs when highlighting disabled" do
     content = "```python\nprint('hi')\n```"
-    options = Markd::Options.new
-    document = Markd::Parser.parse(content, options)
+    options = Hwaro::Content::MarkdownEngine::Options.new
     renderer = Hwaro::Content::Processors::HighlightingRenderer.new(options, false)
-    html = renderer.render(document)
+    html = renderer.render(content)
 
     html.should contain("language-python")
     html.should_not contain("hljs")
@@ -100,10 +99,9 @@ describe Hwaro::Content::Processors::HighlightingRenderer do
 
   it "escapes special characters in language names" do
     content = "```a<b>c\ncode\n```"
-    options = Markd::Options.new
-    document = Markd::Parser.parse(content, options)
+    options = Hwaro::Content::MarkdownEngine::Options.new
     renderer = Hwaro::Content::Processors::HighlightingRenderer.new(options, true)
-    html = renderer.render(document)
+    html = renderer.render(content)
 
     html.should_not contain("language-a<b>c")
     html.should contain("&lt;")
@@ -111,10 +109,9 @@ describe Hwaro::Content::Processors::HighlightingRenderer do
 
   it "wraps a named code block with a filename label" do
     content = "```crystal {name=\"main.cr\"}\nputs 1\n```"
-    options = Markd::Options.new
-    document = Markd::Parser.parse(content, options)
+    options = Hwaro::Content::MarkdownEngine::Options.new
     renderer = Hwaro::Content::Processors::HighlightingRenderer.new(options, true)
-    html = renderer.render(document)
+    html = renderer.render(content)
 
     html.should contain(%(<div class="code-block"><div class="code-filename">main.cr</div>))
     html.should contain("language-crystal")
@@ -125,10 +122,9 @@ describe Hwaro::Content::Processors::HighlightingRenderer do
 
   it "HTML-escapes the filename label" do
     content = "```crystal {name=x<b>y}\nputs 1\n```"
-    options = Markd::Options.new
-    document = Markd::Parser.parse(content, options)
+    options = Hwaro::Content::MarkdownEngine::Options.new
     renderer = Hwaro::Content::Processors::HighlightingRenderer.new(options, true)
-    html = renderer.render(document)
+    html = renderer.render(content)
 
     html.should contain("x&lt;b&gt;y")
     html.should_not contain("<div class=\"code-filename\">x<b>")
@@ -136,10 +132,9 @@ describe Hwaro::Content::Processors::HighlightingRenderer do
 
   it "renders unnamed code blocks without a wrapper" do
     content = "```crystal\nputs 1\n```"
-    options = Markd::Options.new
-    document = Markd::Parser.parse(content, options)
+    options = Hwaro::Content::MarkdownEngine::Options.new
     renderer = Hwaro::Content::Processors::HighlightingRenderer.new(options, true)
-    html = renderer.render(document)
+    html = renderer.render(content)
 
     html.should_not contain("code-block")
     html.should_not contain("code-filename")

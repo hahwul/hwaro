@@ -15,7 +15,7 @@
 #                scaffolds, importers/exporters, content tools, defaults
 # - assets/    : asset pipeline and the Sass compiler (sass/)
 # - utils/     : Logger, PathUtils, TextUtils, FileSafe, minifiers, ...
-# - ext/       : vendored patches for markd/crinja/toml/tartrazine, stb_image bindings
+# - ext/       : vendored patches for crinja/toml/tartrazine, stb_image bindings
 
 require "option_parser"
 require "yaml"
@@ -56,20 +56,7 @@ require "./ext/crinja_comparison_tests"
 require "./ext/crinja_test_argument_fix"
 require "./ext/crinja_autoescape"
 require "http/server"
-require "markd"
-require "./ext/markd_entity_fix"
-require "./ext/markd_inline_perf"
-require "./ext/markd_list_fix"
-require "./ext/markd_line_offset_fix"
-require "./ext/markd_thematic_break_fix"
-require "./ext/markd_regex_stack_fix"
-require "./ext/markd_closing_fence_fix"
-require "./ext/markd_link_label_fix"
-require "./ext/markd_smart_quote_fix"
-require "./ext/markd_uri_fix"
-require "./ext/markd_unsafe_image_fix"
-require "./ext/markd_image_alt_html_fix"
-require "./ext/markd_shortcode_placeholder_line"
+require "./content/markdown_engine"
 require "toml"
 require "./ext/toml_nesting_limit_fix"
 require "./ext/toml_datetime_fix"

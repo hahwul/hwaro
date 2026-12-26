@@ -1,6 +1,5 @@
 # Monkey-patch for the vendored toml shard's parser — kept here so we don't
-# fork the library, mirroring ext/markd_entity_fix.cr and
-# ext/crinja_resolve_fix.cr.
+# fork the library, mirroring ext/crinja_resolve_fix.cr.
 #
 # `TOML::Parser#parse_value` (toml 0.8.1, src/toml/parser.cr:103) and
 # `#parse_array` (:275) / `#parse_inline_table` (:319) are mutually recursive
@@ -38,7 +37,7 @@
 
 require "toml"
 
-# Like markd_list_fix.cr this REPLACES the upstream method wholesale (no
+# This replaces the upstream method wholesale (no
 # `previous_def`), so a shard bump changing `parse_value` would be silently
 # reverted by the copy below. The toml shard ships no VERSION constant, so the
 # pin is read from its shard.yml at compile time; `read_file?` keeps a build

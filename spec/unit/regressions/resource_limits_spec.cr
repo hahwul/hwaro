@@ -72,7 +72,9 @@ describe "resource limits on untrusted input" do
       end
       html("`` a ` b `` ` c").should eq("<p><code>a ` b</code> ` c</p>\n")
       html("\\`` a ` b").should eq("<p>`<code>a</code> b</p>\n")
-      html("x <?a\nb?> <?c?> <?d <![CDATA[e]]> <![CDATA[f").should eq("<p>x &lt;?a\nb?&gt; <?c?> &lt;?d <![CDATA[e]]> &lt;![CDATA[f</p>\n")
+      # CommonMark allows a processing instruction to cross a soft break.
+      # The first ?> closes it. Subsequent unmatched openers stay literal.
+      html("x <?a\nb?> <?c?> <?d <![CDATA[e]]> <![CDATA[f").should eq("<p>x <?a\nb?> <?c?> &lt;?d <![CDATA[e]]> &lt;![CDATA[f</p>\n")
     end
 
     it "searches for the end of code spans, comments and TeX once per page" do

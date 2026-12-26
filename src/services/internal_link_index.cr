@@ -11,7 +11,7 @@ module Hwaro
     # The build rewrites `href="@/posts/hello.md"` by looking `posts/hello.md`
     # up in its content-path → page map (`InternalLinkResolver.resolve` over
     # `build_pages_by_path`, through `InternalLinkResolver.page_for`). That
-    # lookup is exact apart from percent-decoding: Markd encodes a
+    # lookup is exact apart from percent-decoding: the parser encodes a
     # destination, so `@/my%20post.md` is tried as `my post.md` first, then
     # as written. It is case-sensitive, does no `./` or `../` normalization,
     # no guessing of an extension or an `_index.md`, and the map only holds

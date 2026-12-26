@@ -36,9 +36,9 @@ module Hwaro
         end
 
         # --- Task list classes (GFM markup, opt-in) ---
-        # preprocess_task_lists runs before Markd, when the <li> doesn't
+        # preprocess_task_lists runs before the parser, when the <li> doesn't
         # exist yet — so the GFM classes are added here, on the rendered
-        # HTML. Matches both list shapes markd emits: tight
+        # HTML. Matches both list shapes the parser emits: tight
         # (`<li><input …`) and loose (`<li>\n<p><input …`). Code blocks
         # are immune (their `<input` is entity-escaped).
         TASK_LIST_ITEM_RE = /<li>(\n?(?:<p>)?)<input type="checkbox"( checked)? disabled>/
@@ -58,7 +58,7 @@ module Hwaro
         # contains a task-list <li>. A linear byte scan with a stack of
         # open list tags — a regex can't pair nested lists correctly
         # (mixed lists, task item not first, task lists nested in plain
-        # lists). markd's list tags carry at most `start="N"`, no quoted
+        # lists). The parser's list tags carry at most `start="N"`, no quoted
         # '>' to worry about.
         private def mark_containing_lists(html : String) : String
           slice = html.to_slice

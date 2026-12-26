@@ -5,7 +5,7 @@ weight = 8
 toc = true
 +++
 
-Hwaro supports optional markdown extensions beyond standard CommonMark. Each extension can be toggled in `config.toml` (see the table below for defaults).
+Hwaro’s built-in Markdown engine follows CommonMark 0.31.2. Hwaro also supports optional extensions for features such as footnotes and task lists. Each extension can be toggled in `config.toml` (see the table below for defaults).
 
 ## Configuration
 
@@ -402,7 +402,9 @@ into an existing `rel` attribute without duplicating, so a
 render-link hook's explicit choices win. The policy applies to every
 absolute http(s) link, including ones pointing at your own domain.
 Raw HTML anchors are covered regardless of attribute-name case or whether
-their attributes use single or double quotes.
+their attributes use single quotes, double quotes, or valid unquoted values.
+Attribute-like text inside a quoted value (such as a link title) does not
+affect the policy.
 
 ## Multi-line Footnotes and Definitions
 

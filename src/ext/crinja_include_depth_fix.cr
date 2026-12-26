@@ -1,6 +1,5 @@
 # Monkey-patch for Crinja's `{% include %}` tag — kept here so we don't fork
-# the vendored library, mirroring ext/crinja_resolve_fix.cr and
-# ext/markd_entity_fix.cr.
+# the vendored library, mirroring ext/crinja_resolve_fix.cr.
 #
 # Upstream `Crinja::Tag::Include#interpret` (crinja 0.9.0,
 # src/lib/tag/include.cr:43-49) goes straight from `env.get_template` to

@@ -34,11 +34,6 @@
     rev = "v0.5.0";
     sha256 = "0cfgrwnv7f7pldmfkf73x9avx4rhvk3s1i02mbpn12ww4qs9987i";
   };
-  "markd" = {
-    url = "https://github.com/icyleaf/markd.git";
-    rev = "v0.5.0";
-    sha256 = "1a677z57kwjq6lp4ws7br1ga8jgpgi8990glhd1r8756bdyd8mg0";
-  };
   "sixteen" = {
     url = "https://github.com/ralsina/sixteen.git";
     rev = "v0.7.0";

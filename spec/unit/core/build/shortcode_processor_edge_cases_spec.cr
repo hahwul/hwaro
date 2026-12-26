@@ -40,7 +40,7 @@ describe Hwaro::Core::Build::ShortcodeProcessor do
     result.scan("<b>x</b>").size.should eq(30_000)
   end
 
-  # Scaling, not a wall-clock constant (see markd_regex_stack_fix_spec):
+  # Scaling, not a wall-clock constant (see content/markdown_engine/regex_stack_spec):
   # linear work grows ~4x on a 4x input, a UTF-8 check of the whole text
   # per tag ~16x.
   describe "pre-filters on large input" do

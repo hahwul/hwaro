@@ -79,6 +79,18 @@ describe Hwaro::Content::Processors::TableParser do
   end
 
   describe ".process" do
+    it "preserves surrounding CRLF and renders mixed code spans like standalone cells" do
+      cells = ["Use ` one ` or ``t`wo``", "값 `  ` and `a_b`", "`한글 & <x>`", "`open", "a_b", "`1` *two*"]
+      source = "Before\r\n\r\n| text |\r\n| --- |\r\n" +
+               cells.join { |cell| "| #{cell} |\r\n" } + "\r\nAfter\r\n"
+      html = Hwaro::Content::Processors::TableParser.process(source)
+      html.should start_with("Before\r\n\r\n<table>")
+      cells.each do |cell|
+        html.should contain("<td>#{Hwaro::Content::Processors::InlineMarkdown.render(cell)}</td>")
+      end
+      html.should end_with("</table>\n\r\nAfter\r\n")
+    end
+
     it "returns content unchanged when no table is present" do
       content = "# Hello\n\nSome paragraph text."
       result = Hwaro::Content::Processors::TableParser.process(content)
