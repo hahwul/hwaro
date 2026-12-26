@@ -34,7 +34,13 @@ module Hwaro
           # of the serve session while the HTTP server keeps running.
           begin
             current_mtimes = scan_mtimes(last_mtimes)
-            next if current_mtimes.same?(last_mtimes) || current_mtimes == last_mtimes
+            next if current_mtimes.same?(last_mtimes)
+            if current_mtimes == last_mtimes
+              # A directory can change order without changing any stamps.
+              # Follow its new order so the next poll can reuse this hash.
+              last_mtimes = current_mtimes
+              next
+            end
 
             changeset = detect_changes(last_mtimes, current_mtimes)
             unless changeset.empty?

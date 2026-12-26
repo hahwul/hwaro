@@ -42,6 +42,7 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
   end
 
   getter applied = [] of Hwaro::Services::ChangeSet
+  getter last_baseline : Snapshot?
 
   def initialize(@snapshots : Array(Snapshot?))
     super()
@@ -60,7 +61,8 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
     raise Finished.new if @snapshots.empty?
   end
 
-  private def scan_mtimes(_prev : Snapshot? = nil) : Snapshot
+  private def scan_mtimes(prev : Snapshot? = nil) : Snapshot
+    @last_baseline = prev
     @snapshots.shift || raise IO::Error.new("scripted watcher scan failure")
   end
 
@@ -70,6 +72,19 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
 end
 
 describe "serve: watcher snapshots" do
+  it "adopts a reordered walk for the next poll without rebuilding" do
+    one = WatchBatchSpecServer.snapshot("content/one.md", 1_i64)
+    two = WatchBatchSpecServer.snapshot("content/two.md", 2_i64)
+    before = one.merge(two)
+    reordered = two.merge(one)
+    server = WatchBatchSpecServer.new([before, reordered, reordered] of WatchBatchSpecServer::Snapshot?)
+
+    server.run_watch
+
+    server.applied.should be_empty
+    server.last_baseline.should be(reordered)
+  end
+
   it "reuses an unchanged walk and preserves the baseline across edits and removals" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
