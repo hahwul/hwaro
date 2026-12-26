@@ -9,8 +9,15 @@ module Hwaro::Content::MarkdownEngine::Prose
   end
 
   def self.render(content : String, & : String -> String?) : String?
-    content.each_byte { |byte| return if PLAIN_UNSAFE[byte] }
-    return unless content.valid_encoding?
+    # The delimiter scan also proves ASCII input is valid UTF-8. Keep the
+    # full encoding check for any document with a high bit set.
+    bytes = content.to_slice
+    mask = 0_u8
+    bytes.each do |byte|
+      return if PLAIN_UNSAFE[byte]
+      mask |= byte
+    end
+    return if mask >= 128 && !content.valid_encoding?
 
     size = Math.min(content.bytesize, 1_048_576)
     output = String::Builder.new(size + size // 16 + 64)
@@ -18,8 +25,8 @@ module Hwaro::Content::MarkdownEngine::Prose
     trimmed = false
     start = 0
     while start < content.bytesize
-      stop = content.byte_index('\n', start) || content.bytesize
-      line = content.to_slice[start...stop]
+      stop = bytes.index('\n'.ord.to_u8, start) || bytes.size
+      line = bytes[start...stop]
       if line.empty? || line[0] == '#'.ord
         output << "</p>\n" if paragraph
         paragraph = false

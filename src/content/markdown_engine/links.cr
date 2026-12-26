@@ -12,6 +12,15 @@ module Hwaro::Content::MarkdownEngine
     @valid = true
     @tables = {} of UInt8 => Array(Int32)
 
+    def clear
+      @references.clear
+      start("")
+    end
+
+    def oversized?
+      @references.size > 256
+    end
+
     def start(text : String, valid = text.valid_encoding?)
       @tables.clear
       @text = text

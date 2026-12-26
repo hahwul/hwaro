@@ -26,27 +26,51 @@ module Hwaro::Content::MarkdownEngine
     @comment_end = 0
     @unicode_spaces : Bool?
 
-    def initialize(@links : Links, @smart : Bool)
+    @smart = false
+    getter? oversized = false
+
+    def initialize(@links : Links)
       @delimiters = Delimiters.new(@tokens)
     end
 
-    def render(text : String, sink)
-      @text = text.strip
+    def clear
+      @text = ""
+      clear_tokens
+    end
+
+    private def clear_tokens
+      @tokens.clear
+      @targets.clear
+      @brackets.clear
+      @ticks.clear
+      @delimiters.clear
+    end
+
+    def render(node : Block, source : String, sink, @smart : Bool)
+      # Many list items and headings are plain spans inside a more complex
+      # document. Let the sink escape them straight from the source. Leave
+      # Unicode edges, whitespace trimming and smart punctuation to scan.
+      if !@smart && !node.value && node.first >= 0
+        bytes = source.to_slice[node.first...node.limit]
+        return if bytes.empty?
+        if printable?(bytes.first) && printable?(bytes.last) && bytes.none? { |b| TRIGGER[b] }
+          sink.text(bytes)
+          return
+        end
+      end
+      @text = node.text(source).strip
       @valid = @text.valid_encoding?
       @pos = @instruction_end = @comment_end = 0
       @last_bracket = @active_after = -1
       @last_tag = @last_cdata = -1
       @unicode_spaces = nil
-      @tokens.clear
-      @delimiters.clear
-      @brackets.clear
-      @targets.clear
-      @ticks.clear
+      clear_tokens
       @links.start(@text, @valid)
       while @pos < @text.bytesize
         scan
       end
       @delimiters.finish
+      @oversized = true if @tokens.size > 256 || @delimiters.oversized?
       @tokens.each do |token|
         @delimiters.emit(token.closes, false, sink) if token.closes >= 0
         case token.kind
@@ -69,6 +93,10 @@ module Hwaro::Content::MarkdownEngine
         end
         @delimiters.emit(token.opens, true, sink) if token.opens >= 0
       end
+    end
+
+    private def printable?(b)
+      0x21 <= b <= 0x7e
     end
 
     private def scan

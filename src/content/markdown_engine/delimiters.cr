@@ -36,6 +36,10 @@ module Hwaro::Content::MarkdownEngine
       @runs.size
     end
 
+    def oversized?
+      @pairs.size > 256
+    end
+
     private def punctuation?(c)
       if c.ascii?
         !c.ascii_alphanumeric? && '!' <= c <= '~'

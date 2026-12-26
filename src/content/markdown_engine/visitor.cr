@@ -1,12 +1,46 @@
 require "./blocks"
 require "./inline"
 
+class Fiber
+  property hwaro_markdown_workspace : Hwaro::Content::MarkdownEngine::Workspace?
+end
+
 module Hwaro::Content::MarkdownEngine
+  # Reuse one small parser per render fiber. A renderer may invoke Markdown
+  # recursively (e.g. a hook using markdownify). Take the workspace out of
+  # the slot for the entire call and only return it after a successful walk.
+  class Workspace
+    getter document = Blocks.new
+    getter inline : Inline
+
+    def initialize
+      @inline = Inline.new(@document.links)
+    end
+
+    def recycle? : Bool
+      # Keep small, typical articles cheap without pinning large block,
+      # reference or token buffers on a long-lived preview fiber.
+      return false if @document.source.bytesize > 16_384 || @document.entries.size > 128
+      return false if @document.links.oversized? || @inline.oversized?
+      @inline.clear
+      @document.clear
+      true
+    end
+  end
+
+  def self.render(source : String, sink, smart = false) : Nil
+    fiber = Fiber.current
+    workspace = fiber.hwaro_markdown_workspace || Workspace.new
+    fiber.hwaro_markdown_workspace = nil
+    workspace.document.parse(source)
+    visit(workspace.document, workspace.inline, sink, smart)
+    fiber.hwaro_markdown_workspace = workspace if workspace.recycle?
+  end
+
   # Compile the walk for each sink. Paragraph tokens can be discarded
   # immediately because all definitions and list boundaries are known.
-  def self.visit(document : Blocks, sink, smart = false)
+  private def self.visit(document : Blocks, inline : Inline, sink, smart)
     entries = document.entries
-    inline = Inline.new(document.links, smart)
     i = 1
     while i < entries.size
       node = entries[i]
@@ -15,7 +49,7 @@ module Hwaro::Content::MarkdownEngine
         parent = entries[node.parent]
         tight = parent.kind.item? && entries[parent.parent].tight
         sink.start_text(node, tight)
-        inline.render(node.text(document.source), sink)
+        inline.render(node, document.source, sink, smart)
         sink.end_text(node, tight)
       when .code?
         sink.fence(node, document.source)

@@ -4,6 +4,49 @@ require "../../../../src/content/markdown_engine"
 private alias Native = Hwaro::Content::MarkdownEngine
 
 describe Hwaro::Content::MarkdownEngine do
+  it "isolates nested renders while walking the outer document's links" do
+    targets = [] of String
+    Native.each_target("[before][id] and [after][id]\n\n[id]: /outer", false) do |value, _|
+      targets << value
+      Native.to_html("[id]\n\n[id]: /inner").should eq(%(<p><a href="/inner">id</a></p>\n))
+    end
+    targets.should eq(["/outer", "/outer"])
+    Native.to_html("[id]").should eq("<p>[id]</p>\n")
+  end
+
+  it "discards interrupted walks and clears small workspaces before reuse" do
+    expect_raises(Exception, "stop visiting") do
+      Native.each_target("[id]\n\n[id]: /old", false) { |_, _| raise "stop visiting" }
+    end
+    Fiber.current.hwaro_markdown_workspace.should be_nil
+    Native.to_html("[id]").should eq("<p>[id]</p>\n")
+    workspace = Fiber.current.hwaro_markdown_workspace.not_nil!
+    Native.to_html("1. **one**\n2. two").should eq("<ol>\n<li><strong>one</strong></li>\n<li>two</li>\n</ol>\n")
+    Fiber.current.hwaro_markdown_workspace.should be(workspace)
+    workspace.document.source.should be_empty
+    workspace.document.entries.size.should eq(1)
+  end
+
+  it "does not retain large sources, block lists or dense inline buffers" do
+    ["*" + "x" * 17_000 + "*", "- item\n" * 128, "*a* " * 512, "*" * 1024 + "x" + "*" * 1024].each do |text|
+      Native.to_html(text)
+      Fiber.current.hwaro_markdown_workspace.should be_nil
+    end
+  end
+
+  it "checks the whole prose input for invalid bytes even after an ASCII prefix" do
+    prefix = "A paragraph\n\n" * 200
+    Native::Prose.render(prefix + "text\xff") { nil }.should be_nil
+    Native::Prose.render(prefix + "text한글") { nil }.should eq("<p>A paragraph</p>\n" * 200 + "<p>text한글</p>\n")
+  end
+
+  it "escapes plain spans and preserves Unicode trimming and smart punctuation" do
+    source = "# a > b\n\n- 첫 항목\n- \u00a0word\u00a0\n- a -- b"
+    html = "<h1>a &gt; b</h1>\n<ul>\n<li>첫 항목</li>\n<li>word</li>\n<li>a -- b</li>\n</ul>\n"
+    Native.to_html(source).should eq(html)
+    Native.to_html(source, Native::Options.new(smart: true)).should eq(html.sub("--", "–"))
+  end
+
   it "retains an underline after consuming a reference-only paragraph" do
     Native.to_html("[foo]: /url\n===\n[foo]").should eq(%(<p>===\n<a href="/url">foo</a></p>\n))
   end

@@ -22,7 +22,7 @@ module Hwaro::Content::MarkdownEngine
     end
 
     def render(source : String) : String
-      MarkdownEngine.visit(Blocks.new(source), self, @options.smart)
+      MarkdownEngine.render(source, self, @options.smart)
       @output_io.to_s
     end
 

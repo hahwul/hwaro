@@ -10,10 +10,11 @@ module Hwaro::Content::MarkdownEngine
         return html
       end
     end
-    Html.new(options, Math.min(source.bytesize, 1_048_576) + 64).render(source)
+    size = Math.min(source.bytesize, 1_048_576)
+    Html.new(options, size + size // 4 + 64).render(source)
   end
 
   def self.each_target(source : String, safe : Bool, &block : String, Bool -> Nil)
-    visit(Blocks.new(source), Targets.new(safe, block))
+    render(source, Targets.new(safe, block))
   end
 end

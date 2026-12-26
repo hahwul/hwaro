@@ -35,6 +35,15 @@ covers the grammar expressions derived from Markd.
    the HTML sink with highlighting, safe HTML handling and hooks. Each render
    owns its mutable state. No parsed tree survives in the site cache.
 
+Each fiber can reuse a cleared parser for small documents. The visitor
+removes the parser from its slot before parsing, so a nested hook gets a
+separate parser. It returns the parser only after a successful walk,
+dropping source text, references and inline tokens first. A document over
+16 KiB, 128 block entries or 256 references, or a leaf over 256 tokens or
+delimiter pairs, disqualifies the parser from reuse. These limits affect
+retention only. Plain leaves inside a longer document can send their
+source bytes directly to the sink, which still handles HTML escaping.
+
 Keep grammar decisions in the parser and output policy in the appropriate
 sink. When changing syntax, check the behavior in code, raw HTML, escaped
 text, tables and nested containers. Add a focused example under

@@ -33,6 +33,22 @@ module Hwaro::Content::MarkdownEngine
     def initialize(@kind, @parent)
     end
 
+    # Drop all document-specific state before this slot can be reused.
+    def clear
+      @finish = @indent = @limit = 0
+      @first = @last_child = -1
+      @blank = false
+      @tight = true
+      @number = 1
+      @marker = 0_u8
+      @info = ""
+      @value = nil
+    end
+
+    def start(@kind : Kind, @parent : Int32)
+      self
+    end
+
     def text(source : String) : String
       @value || (@first < 0 ? "" : source.byte_slice(@first, @limit - @first))
     end
@@ -57,7 +73,8 @@ module Hwaro::Content::MarkdownEngine
   class Blocks
     getter entries = [Block.new(Kind::Document, -1)]
     getter links = Links.new
-    getter source : String
+    getter source = ""
+    @free = [] of Block
     @open = [0]
     @line = Bytes.empty
     @start = 0
@@ -73,14 +90,29 @@ module Hwaro::Content::MarkdownEngine
     MAX_OPEN_PER_LINE = 200
     private PLACEHOLDER_PROSE = /\A(?:<!--HWARO-SHORTCODE-PLACEHOLDER-\d+-->[ \t]*)++[^ \t\r\n]/
 
-    def initialize(input : String)
+    def clear
+      @source = ""
+      @line = Bytes.empty
+      @buffer = nil
+      @start = 0
+      @links.clear
+      while @entries.size > 1
+        node = @entries.pop
+        node.clear
+        @free << node
+      end
+      @entries.first.clear
+    end
+
+    def parse(input : String)
       # Normalize once so offsets in a borrowed multiline span always refer
       # to the same string, including documents with mixed line endings.
       input = input.gsub("\r\n", "\n").gsub('\r', '\n') if input.includes?('\r')
       @source = input.includes?('\0') ? input.gsub('\0', '\uFFFD') : input
+      bytes = @source.to_slice
       while @start < @source.bytesize
-        stop = @source.byte_index('\n', @start) || @source.bytesize
-        @line = @source.to_slice[@start...stop]
+        stop = bytes.index('\n'.ord.to_u8, @start) || bytes.size
+        @line = bytes[@start...stop]
         step
         break if stop == @source.bytesize
         @start = stop + 1
@@ -95,7 +127,7 @@ module Hwaro::Content::MarkdownEngine
 
     private def open(kind : Kind)
       close if tip.kind.paragraph? || (tip.kind.list? && !kind.item?)
-      node = Block.new(kind, @open.last)
+      node = @free.pop?.try(&.start(kind, @open.last)) || Block.new(kind, @open.last)
       tip.last_child = @entries.size
       @open << @entries.size
       @entries << node
