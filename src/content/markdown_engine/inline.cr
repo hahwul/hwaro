@@ -1,0 +1,261 @@
+require "./links"
+require "./delimiters"
+
+module Hwaro::Content::MarkdownEngine
+  class Inline
+    private record Bracket, token : Int32, start : Int32, bottom : Int32, image : Bool
+
+    private TRIGGER = begin
+      table = StaticArray(Bool, 256).new(false)
+      "\n`[]\\!<&*_'\"".each_byte { |b| table[b] = true }
+      table
+    end
+
+    @text = ""
+    @pos = 0
+    @valid = true
+    @tokens = [] of Token
+    @brackets = [] of Bracket
+    @targets = [] of Link
+    @last_bracket = -1
+    @active_after = -1
+    @ticks = {} of Int32 => Int32
+    @last_tag = -1
+    @last_cdata = -1
+    @instruction_end = 0
+    @line_end = 0
+    @unicode_spaces : Bool?
+
+    def initialize(@links : Links, @smart : Bool)
+      @delimiters = Delimiters.new(@tokens)
+    end
+
+    def render(text : String, sink)
+      @text = text.strip
+      @valid = @text.valid_encoding?
+      @pos = @instruction_end = @line_end = 0
+      @last_bracket = @active_after = -1
+      @last_tag = @last_cdata = -1
+      @unicode_spaces = nil
+      @tokens.clear
+      @delimiters.clear
+      @brackets.clear
+      @targets.clear
+      @ticks.clear
+      @links.start(@text, @valid)
+      while @pos < @text.bytesize
+        scan
+      end
+      @delimiters.finish
+      @tokens.each do |token|
+        @delimiters.emit(token.closes, false, sink) if token.closes >= 0
+        case token.kind
+        when .text?
+          if value = token.value
+            sink.text(value.to_slice)
+          elsif token.size > 0
+            sink.text(@text.to_slice[token.start, token.size])
+          end
+        when .soft?, .hard?
+          sink.break_line(token.kind.hard?)
+        when .code?
+          sink.inline_code(token.value || "")
+        when .raw?
+          sink.raw_inline(@text.byte_slice(token.start, token.size))
+        when .link_open?, .link_close?
+          sink.inline_link(@targets[token.index], token.kind.link_open?)
+        when .image_open?, .image_close?
+          sink.inline_image(@targets[token.index], token.kind.image_open?)
+        end
+        @delimiters.emit(token.opens, true, sink) if token.opens >= 0
+      end
+    end
+
+    private def scan
+      start = @pos
+      marker = @text.byte_at(start).unsafe_chr
+      @pos += 1
+      case marker
+      when '\n'
+        line_break
+      when '\\'
+        b = @text.byte_at?(@pos)
+        if b == '\n'.ord
+          @pos += 1
+          @tokens << Token.new(:hard)
+        elsif b && Lexical::ESCAPABLE_BYTES.includes?(b)
+          @tokens << Token.new(:text, @pos, 1)
+          @pos += 1
+        else
+          @tokens << Token.new(:text, start, 1)
+        end
+      when '`'
+        code_span(start)
+      when '*', '_'
+        while @text.byte_at?(@pos) == marker.ord
+          @pos += 1
+        end
+        @delimiters.push(@text, start, marker, @pos - start)
+      when '"', '\''
+        if @smart
+          @delimiters.push(@text, start, marker, 1)
+        else
+          @tokens << Token.new(:text, start, 1)
+        end
+      when '[', '!'
+        if marker == '[' || @text.byte_at?(@pos) == '['.ord
+          @pos += 1 if marker == '!'
+          @last_bracket = @pos - 1
+          @brackets << Bracket.new(@tokens.size, @last_bracket, @delimiters.size, marker == '!')
+        end
+        @tokens << Token.new(:text, start, @pos - start)
+      when ']'
+        close_bracket(start)
+      when '<'
+        @tokens << Token.new(:text, start, 1) unless angle(start)
+      when '&'
+        if match = Lexical.match_at(Entities::INLINE, @text, start, @valid)
+          @pos = match.byte_end(0)
+          @tokens << Token.new(:text, value: Entities.decode(match[0]))
+        else
+          @tokens << Token.new(:text, start, 1)
+        end
+      else
+        bytes = @text.to_slice
+        while @pos < bytes.size && !TRIGGER[bytes[@pos]]
+          @pos += 1
+        end
+        size = @pos - start
+        value = smart_text(@text.byte_slice(start, size)) if @smart
+        @tokens << Token.new(:text, start, size, value)
+      end
+    end
+
+    private def line_break
+      hard = false
+      if (last = @tokens.last?) && last.kind.text?
+        if value = last.value
+          hard = value.ends_with?("  ")
+          @tokens[-1] = last.copy_with(value: value.rstrip(' ')) if value.ends_with?(' ')
+        else
+          size = last.size
+          while size > 0 && @text.byte_at(last.start + size - 1) == ' '.ord
+            size -= 1
+          end
+          hard = last.size - size >= 2
+          @tokens[-1] = last.copy_with(size: size)
+        end
+      end
+      @tokens << Token.new(hard ? TokenKind::Hard : TokenKind::Soft)
+      while @text.byte_at?(@pos) == ' '.ord
+        @pos += 1
+      end
+    end
+
+    private def close_bracket(start)
+      if (opener = @brackets.pop?) && (opener.image || opener.start > @active_after) &&
+         (match = @links.resolve(opener.start, @pos, @last_bracket > opener.start))
+        target, @pos = match
+        @delimiters.resolve(opener.bottom)
+        @tokens[opener.token] = Token.new(opener.image ? TokenKind::ImageOpen : TokenKind::LinkOpen, index: @targets.size)
+        @tokens << Token.new(opener.image ? TokenKind::ImageClose : TokenKind::LinkClose, index: @targets.size)
+        @targets << target
+        @active_after = start unless opener.image
+      else
+        @tokens << Token.new(:text, start, 1)
+      end
+    end
+
+    private def code_span(start)
+      @pos = end_ticks(start)
+      count = @pos - start
+      # Index the last occurrence of each run length once. Unmatched runs
+      # then cost O(1) instead of scanning to the end of the leaf each time.
+      if @ticks.empty?
+        @ticks[count] = start
+        i = @pos
+        while tick = @text.byte_index('`', i)
+          i = end_ticks(tick)
+          @ticks[i - tick] = tick
+        end
+      end
+      if (@ticks[count]? || -1) >= @pos
+        i = @pos
+        while tick = @text.byte_index('`', i)
+          i = end_ticks(tick)
+          next unless i - tick == count
+          body = @text.byte_slice(@pos, tick - @pos).gsub(/[\n\r]/, ' ')
+          if body.starts_with?(' ') && body.ends_with?(' ') && body.matches?(/[^ ]/)
+            body = body.byte_slice(1, body.bytesize - 2)
+          end
+          @tokens << Token.new(:code, value: body)
+          @pos = i
+          return
+        end
+      end
+      @tokens << Token.new(:text, start, count)
+    end
+
+    private def end_ticks(i)
+      while @text.byte_at?(i) == '`'.ord
+        i += 1
+      end
+      i
+    end
+
+    private def angle(start) : Bool
+      @last_tag = @text.to_slice.rindex('>'.ord.to_u8) || -2 if @last_tag == -1
+      return false if start >= @last_tag
+      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @valid)
+      if match = email || Lexical.match_at(Lexical::AUTO_LINK, @text, start, @valid)
+        @pos = match.byte_end(0)
+        value = @text.byte_slice(start + 1, @pos - start - 2)
+        @tokens << Token.new(:link_open, index: @targets.size)
+        @tokens << Token.new(:text, start + 1, value.bytesize)
+        @tokens << Token.new(:link_close, index: @targets.size)
+        @targets << Link.new(Entities.normalize_uri(email ? "mailto:#{value}" : value))
+        return true
+      end
+      # A missing instruction or CDATA terminator must cost one failed
+      # search across the entire leaf, even with many opening markers.
+      if @text.byte_at?(@pos) == '?'.ord
+        @line_end = @text.byte_index('\n', start) || @text.bytesize if start >= @line_end
+        @instruction_end = @text.byte_index("?>", start + 2) || Int32::MAX if start + 2 > @instruction_end
+        return false if @instruction_end >= @line_end
+      elsif @text.byte_at?(@pos) == '!'.ord && @text.byte_at?(@pos + 1) == '['.ord
+        if @last_cdata == -1
+          @last_cdata = @text.bytesize - 3
+          while @last_cdata >= 0 && @text.to_slice[@last_cdata, 3] != "]]>".to_slice
+            @last_cdata -= 1
+          end
+          @last_cdata = -2 if @last_cdata < 0
+        end
+        return false if @last_cdata <= start
+      end
+      length = Lexical.html_tag_length(@text, start, @valid) do
+        @unicode_spaces = Lexical.non_ascii_space?(@text) if @unicode_spaces.nil?
+        !!@unicode_spaces
+      end
+      return false unless length
+      @tokens << Token.new(:raw, start, length)
+      @pos = start + length
+      true
+    end
+
+    private def smart_text(value)
+      value = value.gsub("...", "…") if value.includes?("...")
+      return value unless value.includes?("--")
+      value.gsub(/--+/) do |run|
+        n = run.bytesize
+        en = if n % 3 == 0
+               0
+             elsif n.even?
+               n // 2
+             else
+               n % 3 == 2 ? 1 : 2
+             end
+        "—" * ((n - en * 2) // 3) + "–" * en
+      end
+    end
+  end
+end

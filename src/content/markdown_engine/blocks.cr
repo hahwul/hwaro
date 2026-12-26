@@ -1,0 +1,505 @@
+require "./links"
+
+module Hwaro::Content::MarkdownEngine
+  enum Kind
+    Document
+    Quote
+    List
+    Item
+    Paragraph
+    Heading
+    Code
+    Raw
+    Rule
+  end
+
+  # Preorder index. A subtree occupies [index, finish), so walking or
+  # skipping it never requires recursion or a chain of sibling objects.
+  class Block
+    property kind : Kind
+    getter parent : Int32
+    property finish = 0
+    property last_child = -1
+    property blank = false
+    property tight = true
+    property marker = 0_u8
+    property number = 1
+    property indent = 0
+    property info = ""
+    property first = -1
+    property limit = 0
+    property value : String?
+
+    def initialize(@kind, @parent)
+    end
+
+    def text(source : String) : String
+      @value || (@first < 0 ? "" : source.byte_slice(@first, @limit - @first))
+    end
+
+    # Only complete blank lines are removed. Keep trailing spaces on the
+    # last content line, even for an unterminated raw block.
+    def trimmed_text(source : String) : String
+      value = text(source)
+      i = limit = value.bytesize
+      while i > 0
+        i -= 1
+        case value.byte_at(i)
+        when '\n'.ord then limit = i
+        when ' '.ord  then next
+        else               break
+        end
+      end
+      limit == value.bytesize ? value : value.byte_slice(0, limit)
+    end
+  end
+
+  class Blocks
+    getter entries = [Block.new(Kind::Document, -1)]
+    getter links = Links.new
+    getter source : String
+    @open = [0]
+    @line = Bytes.empty
+    @start = 0
+    @pos = 0
+    @column = 0
+    @nonspace = 0
+    @indent = 0
+    @tab = false
+    @blank = false
+    @opened = 0
+    @buffer : String::Builder?
+
+    private MAX_OPEN_PER_LINE = 200
+    private PLACEHOLDER_PROSE = /\A(?:<!--HWARO-SHORTCODE-PLACEHOLDER-\d+-->[ \t]*)++[^ \t\r\n]/
+
+    def initialize(input : String)
+      @source = input.includes?('\0') ? input.gsub('\0', '\uFFFD') : input
+      while @start < @source.bytesize
+        stop = @source.byte_index('\n', @start) || @source.bytesize
+        limit = stop
+        limit -= 1 if stop < @source.bytesize && limit > @start && @source.byte_at(limit - 1) == '\r'.ord
+        @line = @source.to_slice[@start...limit]
+        step
+        break if stop == @source.bytesize
+        @start = stop + 1
+      end
+      close_to(1)
+      @entries.first.finish = @entries.size
+    end
+
+    private def tip
+      @entries[@open.last]
+    end
+
+    private def open(kind : Kind)
+      close if tip.kind.paragraph? || (tip.kind.list? && !kind.item?)
+      node = Block.new(kind, @open.last)
+      tip.last_child = @entries.size
+      @open << @entries.size
+      @entries << node
+      node
+    end
+
+    private def close_to(depth)
+      while @open.size > depth
+        close
+      end
+    end
+
+    private def close
+      index = @open.pop
+      node = @entries[index]
+      node.finish = @entries.size
+      case node.kind
+      when .paragraph?
+        finish_text(node)
+        if strip_definitions(node)
+          @entries.pop
+          tip.last_child = node.last_child
+          # The removed paragraph may follow another subtree.
+          previous = index - 1
+          if previous > @open.last
+            while @entries[previous].parent != @open.last
+              previous = @entries[previous].parent
+            end
+            tip.last_child = previous
+          end
+        end
+      when .code?, .raw?
+        finish_text(node)
+      when .list?, .item?
+        node.blank ||= node.last_child >= 0 && @entries[node.last_child].blank
+        node.tight = tight_list?(index, node.finish) if node.kind.list?
+      end
+    end
+
+    private def tight_list?(index, limit)
+      i = index + 1
+      while i < limit
+        item = @entries[i]
+        return false if item.blank && item.finish < limit
+        i += 1
+        while i < item.finish
+          child = @entries[i]
+          return false if child.blank && child.finish < limit
+          i = child.finish
+        end
+      end
+      true
+    end
+
+    private def strip_definitions(node)
+      return false unless node.value.try(&.starts_with?('[')) ||
+                          (node.first >= 0 && @source.byte_at?(node.first) == '['.ord)
+      original = node.text(@source)
+      rest = @links.definitions(original + "\n")
+      return false if rest.bytesize > original.bytesize
+      node.value = rest.chomp
+      rest.each_char.all?(&.ascii_whitespace?)
+    end
+
+    # Consecutive unmodified lines borrow a span. Allocate one builder only
+    # for leaves with gaps such as stripped quote prefixes or expanded tabs.
+    private def append_line
+      node = tip
+      first = @start + @pos
+      last = @start + @line.size
+      if !@buffer && !@tab && (node.first < 0 || first == node.limit + 1)
+        node.first = first if node.first < 0
+        node.limit = last
+        return
+      end
+      buf = @buffer ||= String::Builder.new.tap do |io|
+        if node.first >= 0
+          io.write(@source.to_slice[node.first...node.limit])
+          io << '\n'
+        end
+      end
+      if @tab
+        @pos += 1
+        (4 - @column % 4).times { buf << ' ' }
+      end
+      buf.write(@line[@pos..])
+      buf << '\n'
+    end
+
+    private def finish_text(node)
+      if buf = @buffer
+        node.value = buf.to_s.rchop('\n')
+        @buffer = nil
+      end
+    end
+
+    private def whitespace?(b)
+      b == ' '.ord || b == '\t'.ord
+    end
+
+    private def scan_indent
+      @nonspace = @pos
+      col = @column
+      while b = @line[@nonspace]?
+        case b
+        when ' '.ord  then col += 1
+        when '\t'.ord then col += 4 - col % 4
+        else               break
+        end
+        @nonspace += 1
+      end
+      @blank = @nonspace == @line.size || @line[@nonspace]? == '\r'.ord
+      @indent = col - @column
+    end
+
+    private def skip_indent
+      @pos = @nonspace
+      @tab = false
+    end
+
+    private def advance(columns : Int32)
+      while columns > 0 && (b = @line[@pos]?)
+        width = b == '\t'.ord ? 4 - @column % 4 : 1
+        @tab = columns < width
+        @pos += 1 unless @tab
+        @column += Math.min(columns, width)
+        columns -= width
+      end
+    end
+
+    private def quote?
+      @indent < 4 && @line[@nonspace]? == '>'.ord
+    end
+
+    private def consume_quote
+      skip_indent
+      advance(1)
+      advance(1) if whitespace?(@line[@pos]?)
+    end
+
+    private def continued?(node : Block)
+      case node.kind
+      when .quote?
+        return false unless quote?
+        consume_quote
+      when .item?
+        if @blank
+          return false if node.last_child < 0
+          skip_indent
+        elsif @indent >= node.indent
+          advance(node.indent)
+        else
+          return false
+        end
+      when .paragraph?
+        return !@blank
+      when .raw?
+        return !@blank || node.number < 5
+      when .code?
+        if node.marker != 0
+          advance(Math.min(@indent, node.indent))
+        elsif @indent >= 4
+          advance(4)
+        elsif @blank
+          skip_indent
+        else
+          return false
+        end
+      end
+      true
+    end
+
+    private def closing_fence?(node)
+      return false if @indent >= 4 || node.marker == 0 || @line[@nonspace]? != node.marker
+      i = @nonspace
+      while @line[i]? == node.marker
+        i += 1
+      end
+      i - @nonspace >= node.number && @line[i..].all? { |b| whitespace?(b) }
+    end
+
+    private def step
+      @pos = @column = @opened = 0
+      @tab = @blank = false
+      depth = 1
+      while depth < @open.size
+        scan_indent
+        node = @entries[@open[depth]]
+        if node.kind.code? && closing_fence?(node)
+          close
+          return
+        end
+        break unless continued?(node)
+        depth += 1
+      end
+      container = @entries[@open[depth - 1]]
+      unless container.kind.code? || container.kind.raw?
+        loop do
+          scan_indent
+          action = start_block(container, depth)
+          case action
+          when :done
+            return
+          when :container
+            container = tip
+            depth = @open.size
+          when :leaf
+            container = tip
+            depth = @open.size
+            break
+          else
+            skip_indent
+            break
+          end
+        end
+      end
+
+      # Lazy continuation across a missing quote or list prefix.
+      if depth < @open.size && !@blank && tip.kind.paragraph?
+        append_line
+        return
+      end
+      close_to(depth)
+      if @blank && container.last_child >= 0
+        @entries[container.last_child].blank = true
+      end
+      blank = @blank && !container.kind.quote? &&
+              !(container.kind.code? && container.marker != 0) &&
+              !(container.kind.item? && @opened > 0 && container.last_child < 0)
+      @open.each { |i| @entries[i].blank = blank }
+      case container.kind
+      when .paragraph?, .code?
+        append_line
+      when .raw?
+        append_line
+        if (closer = Grammar::HTML_BLOCK_CLOSE[container.number]?) && closer.matches?(String.new(@line[@pos..]))
+          close
+        end
+      else
+        if !@blank && @pos < @line.size
+          open(Kind::Paragraph)
+          append_line
+        end
+      end
+    end
+
+    private def start_block(container, depth)
+      return :none if @blank
+      if @indent >= 4
+        return :none if tip.kind.paragraph?
+        close_to(depth)
+        advance(4)
+        open(Kind::Code)
+        return :leaf
+      end
+      b = @line[@nonspace]
+      case b
+      when '>'.ord
+        return :none if @opened >= MAX_OPEN_PER_LINE
+        @opened += 1
+        close_to(depth)
+        consume_quote
+        open(Kind::Quote)
+        return :container
+      when '`'.ord, '~'.ord
+        i = @nonspace
+        while @line[i]? == b
+          i += 1
+        end
+        count = i - @nonspace
+        return :none if count < 3 || (b == '`'.ord && @line[i..].includes?(b))
+        close_to(depth)
+        node = open(Kind::Code)
+        node.marker = b
+        node.number = count
+        node.indent = @indent
+        node.info = Entities.unescape(String.new(@line[i..]).strip) if i < @line.size
+        return :done
+      when '#'.ord
+        i = @nonspace
+        while @line[i]? == b
+          i += 1
+        end
+        level = i - @nonspace
+        return :none if level > 6 || (i < @line.size && !whitespace?(@line[i]))
+        close_to(depth)
+        node = open(Kind::Heading)
+        node.number = level
+        while whitespace?(@line[i]?)
+          i += 1
+        end
+        stop = @line.size
+        while stop > i && whitespace?(@line[stop - 1])
+          stop -= 1
+        end
+        while stop > i && @line[stop - 1] == '#'.ord
+          stop -= 1
+        end
+        # A closing run must be separated from the heading text.
+        node.first = @start + i
+        node.limit = @start + (stop == i || whitespace?(@line[stop - 1]) ? stop : @line.size)
+        close
+        return :done
+      when '<'.ord
+        line = String.new(@line[@nonspace..])
+        return :none if line.starts_with?("<!--HWARO-SHORTCODE-PLACEHOLDER-") && PLACEHOLDER_PROSE.matches?(line)
+        Lexical::HTML_BLOCK_OPEN.each_with_index do |re, i|
+          if i == 6
+            next if container.kind.paragraph? || !Lexical.html_block_open?(line)
+          else
+            next unless re.matches?(line)
+          end
+          close_to(depth)
+          open(Kind::Raw).number = i
+          return :leaf
+        end
+      when '='.ord, '-'.ord
+        if container.kind.paragraph? && !@entries[container.parent].kind.quote? && underline?(b)
+          finish_text(container)
+          unless strip_definitions(container)
+            container.kind = Kind::Heading
+            container.number = b == '='.ord ? 1 : 2
+            close
+            return :done
+          end
+          # No title remains. Restart this leaf at the underline, which
+          # can still be ordinary text or a thematic break.
+          container.value = nil
+          container.first = -1
+        end
+      end
+
+      if b.in?('*'.ord, '_'.ord, '-'.ord) && thematic?(b)
+        close_to(depth)
+        open(Kind::Rule)
+        close
+        return :done
+      end
+      if b.in?('*'.ord, '-'.ord, '+'.ord) || b.unsafe_chr.ascii_number?
+        return :container if list_item?(container, depth)
+      end
+      :none
+    end
+
+    private def underline?(b)
+      i = @nonspace
+      while @line[i]? == b
+        i += 1
+      end
+      @line[i..].all? { |byte| whitespace?(byte) }
+    end
+
+    private def thematic?(marker)
+      count = 0
+      @line[@nonspace..].each do |b|
+        if b == marker
+          count += 1
+        elsif !whitespace?(b)
+          return false
+        end
+      end
+      count >= 3
+    end
+
+    private def list_item?(container, depth)
+      return false if @opened >= MAX_OPEN_PER_LINE
+      i = @nonspace
+      number = 1
+      if @line[i].unsafe_chr.ascii_number?
+        number = 0
+        while (digit = @line[i]?) && digit.unsafe_chr.ascii_number?
+          return false if i - @nonspace == 9
+          number = number * 10 + digit - '0'.ord
+          i += 1
+        end
+        return false if container.kind.paragraph? && number != 1
+        return false unless @line[i]? == '.'.ord || @line[i]? == ')'.ord
+      end
+      marker = @line[i]
+      i += 1
+      return false if i < @line.size && !whitespace?(@line[i])
+      return false if container.kind.paragraph? && @line[i..].all?(&.unsafe_chr.ascii_whitespace?)
+      @opened += 1
+      close_to(depth)
+      size = i - @nonspace
+      skip_indent
+      advance(size)
+      col = @column
+      while @column - col < 5 && whitespace?(@line[@pos]?)
+        advance(1)
+      end
+      padding = @column - col
+      if padding == 0 || padding >= 5 || @pos == @line.size
+        padding = 1
+        @column = col
+        @pos = i
+        advance(1) if whitespace?(@line[@pos]?)
+      end
+      unless tip.kind.list? && tip.marker == marker
+        list = open(Kind::List)
+        list.marker = marker
+        list.number = number
+      end
+      open(Kind::Item).indent = @indent + size + padding
+      true
+    end
+  end
+end
