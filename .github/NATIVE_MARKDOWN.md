@@ -126,9 +126,11 @@ without a TOC, templates or a body cache. Public prose already uses a shortcut
 in the baseline page processor. The page allocation target applies to docs and
 harsh. Compile the candidate with `-Dtrace_markdown` for stage attribution
 only. The [comparison script](../scripts/compare_markdown_perf.py) alternates
-process order, checks page counts and input/output sizes, and enforces the
-requested median savings for each corpus. Use the separate correctness checks
-for byte equivalence.
+process order and enforces the requested median savings for each corpus.
+Every process hashes the ordered, length-prefixed Markdown and HTML pairs
+during warmup, outside the timed runs. A difference in content, even one
+that preserves total byte counts, fails the comparison. The site checks
+also compare published files directly.
 
 ## Results on Linux x86-64
 

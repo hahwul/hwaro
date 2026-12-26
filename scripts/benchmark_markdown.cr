@@ -8,6 +8,7 @@
 # Add -Dtrace_markdown at compile time for attribution. The extra timers perturb
 # small documents. Use the uninstrumented build for comparisons between engines.
 require "../src/hwaro"
+require "digest/sha256"
 
 class MarkdownMeter
   getter calls = 0
@@ -72,6 +73,14 @@ TOTAL = MarkdownMeter.new("markdown")
   end
 {% end %}
 
+def render_markdown(source, bare, config)
+  if bare
+    Hwaro::Content::MarkdownEngine.to_html(source)
+  else
+    Hwaro::Processor::Markdown.render(source, markdown_config: config, collect_toc: false).first
+  end
+end
+
 # The bare mode exercises the standalone parser even for prose. The page
 # mode also includes extension passes, heading IDs and highlighting.
 bare = ARGV.first? == "--bare"
@@ -89,23 +98,25 @@ ARGV.each do |root|
   end
   abort "No Markdown files in #{root}" if bodies.empty?
   input_bytes = bodies.sum(&.bytesize.to_i64)
-  warmup = nil
-  8.times do |run|
+  # Hash the actual inputs and outputs once outside the timer. Frame each
+  # pair by its lengths so bytes moving between pages can't cancel out.
+  digest = Digest::SHA256.new
+  warmup = bodies.sum do |source|
+    html = render_markdown(source, bare, config)
+    digest.update("#{source.bytesize}/#{html.bytesize}\n")
+    digest.update(source)
+    digest.update(html)
+    html.bytesize.to_i64
+  end
+  fingerprint = digest.final.hexstring
+  1.upto(7) do |run|
     meters.each(&.reset)
     GC.collect
     output_bytes = TOTAL.measure do
-      bodies.sum do |source|
-        if bare
-          Hwaro::Content::MarkdownEngine.to_html(source).bytesize.to_i64
-        else
-          Hwaro::Processor::Markdown.render(source, markdown_config: config, collect_toc: false).first.bytesize.to_i64
-        end
-      end
+      bodies.sum { |source| render_markdown(source, bare, config).bytesize.to_i64 }
     end
-    warmup ||= output_bytes
     abort "Output size changed for #{root}" unless output_bytes == warmup
-    next if run == 0
     puts({profile: bare ? "bare" : "page", root: root, run: run, pages: bodies.size, input_bytes: input_bytes,
-          output_bytes: output_bytes, samples: meters.map(&.sample)}.to_json)
+          output_bytes: output_bytes, sha256: fingerprint, samples: meters.map(&.sample)}.to_json)
   end
 end

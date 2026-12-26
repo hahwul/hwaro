@@ -27,8 +27,10 @@ def measure(binary, roots, profile):
         sample = row["samples"][0]
         if sample["stage"] != "markdown" or sample["calls"] != 1:
             raise ValueError(f"{binary}: missing render total for {root}")
-        sizes = (row["pages"], row["input_bytes"], row["output_bytes"])
-        rows[root].append((sizes, sample["ns"] / 1e6, sample["allocated_bytes"] / 2**20))
+        if not row.get("sha256"):
+            raise ValueError(f"{binary}: rebuild with the current benchmark_markdown.cr")
+        corpus = (row["pages"], row["input_bytes"], row["output_bytes"], row["sha256"])
+        rows[root].append((corpus, sample["ns"] / 1e6, sample["allocated_bytes"] / 2**20))
     for root, passes in rows.items():
         if len(passes) != 7:
             raise ValueError(f"{binary}: expected seven measured passes for {root}")
@@ -62,10 +64,10 @@ def main():
 
     passed = True
     for root, (before, after) in samples.items():
-        totals = {sizes for sizes, _, _ in before + after}
-        if len(totals) != 1:
-            raise ValueError(f"{root}: page count or input/output sizes differ")
-        pages, _, _ = totals.pop()
+        corpora = {corpus for corpus, _, _ in before + after}
+        if len(corpora) != 1:
+            raise ValueError(f"{root}: Markdown inputs or rendered HTML differ")
+        pages, _, _, _ = corpora.pop()
         print(f"{args.profile} {root}  {pages} files  {len(before)} samples per binary")
         for column, (unit, limit) in enumerate(zip(("ms", "MiB allocated"), limits), 1):
             first, second = (sorted(row[column] for row in run) for run in (before, after))
