@@ -1,6 +1,15 @@
 require "./visitor"
 
 module Hwaro::Content::MarkdownEngine
+  # Most info strings are just a language. Avoid building an array of
+  # every word, and reuse the original string for a single ASCII name.
+  def self.fence_language(info : String) : String?
+    return if info.empty?
+    return info unless info.to_slice.any? { |b| b >= 128 || b.unsafe_chr.ascii_whitespace? }
+    info.split { |word| return word.presence }
+    nil
+  end
+
   record Options, safe : Bool = false, smart : Bool = false do
     def safe?
       safe
@@ -119,16 +128,21 @@ module Hwaro::Content::MarkdownEngine
     end
 
     def fence(node, source)
-      value = node.marker == 0 ? node.trimmed_text(source) : node.text(source)
-      value += "\n" if node.first >= 0 || node.value
+      # A contiguous fenced body normally already has its final LF.
+      if node.marker != 0 && !node.value && node.first >= 0 && source.byte_at?(node.limit) == '\n'.ord
+        value = source.byte_slice(node.first, node.limit - node.first + 1)
+      else
+        value = node.marker == 0 ? node.trimmed_text(source) : node.text(source)
+        value += "\n" if node.first >= 0 || node.value
+      end
       code_block(Element.new(value, node.info), true)
     end
 
     def code_block(node : Element, entering : Bool)
-      lang = code_block_language(node.fence_language.split)
+      lang = MarkdownEngine.fence_language(node.fence_language)
       newline
       literal("<pre>")
-      tag("code", lang ? {"class" => "language-#{escape(lang)}"} : nil) do
+      code_tag(lang.try { |name| escape(name) }) do
         code_block_body(node, lang)
       end
       literal("</pre>")
@@ -139,12 +153,22 @@ module Hwaro::Content::MarkdownEngine
       output(node.text)
     end
 
-    def code_block_language(languages)
-      languages.try(&.first?).try(&.presence)
+    # A code tag has at most one attribute. Its language has already
+    # been escaped according to the renderer's HTML policy.
+    private def code_tag(language : String?, highlight = false, &)
+      if language
+        @output_io << %(<code class="language-) << language
+        @output_io << " hljs" if highlight
+        literal(%(">))
+      else
+        literal("<code>")
+      end
+      yield
+      literal("</code>")
     end
 
-    def inline_code(value)
-      tag("code") { output(value) }
+    def inline_code(value : Bytes)
+      tag("code") { text(value) }
     end
 
     def break_line(hard)

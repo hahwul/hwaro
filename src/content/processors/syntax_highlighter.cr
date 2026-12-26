@@ -324,7 +324,7 @@ module Hwaro
           stripped = info.strip
           return {nil, nil} if stripped.empty?
 
-          legacy_lang = stripped.split.first?
+          legacy_lang = MarkdownEngine.fence_language(stripped)
           return {legacy_lang, nil} unless stripped.ends_with?('}')
 
           brace_index = stripped.index('{')
@@ -399,7 +399,7 @@ module Hwaro
 
           return {legacy_lang, nil} if recognized == 0
 
-          lang = stripped[0, brace_index].strip.split.first?.try(&.presence)
+          lang = MarkdownEngine.fence_language(stripped[0, brace_index].strip)
           {lang, Options.new(linenos: linenos, linenostart: linenostart, hl_lines: hl_lines, name: name, hide_lines: hide_lines, copy: copy)}
         end
 
@@ -702,15 +702,13 @@ module Hwaro
         # mode; client mode keeps this exact byte-for-byte legacy body no
         # matter what options were parsed (see `code_block`, which is what
         # adds the `data-*` attributes for the client-side case).
-        def code_block_body(node : MarkdownEngine::Element, lang : String?)
-          highlight_lang, opts = resolve_options(node)
-
+        private def write_fence_body(node : MarkdownEngine::Element, lang : String?, opts : FenceOptions::Options?)
           if opts
             linenos = effective_linenos(opts)
             active = linenos || !opts.hl_lines.empty? || !opts.hide_lines.empty?
 
             if active && @highlight_enabled && @server_mode
-              body = highlight_lang && (highlighted = ServerHighlighter.highlight(node.text, highlight_lang)) ? highlighted : escape(node.text)
+              body = lang && (highlighted = ServerHighlighter.highlight(node.text, lang)) ? highlighted : escape(node.text)
               return literal(LineWrapper.wrap(body, linenos, opts.linenostart, opts))
             end
           end
@@ -721,30 +719,15 @@ module Hwaro
               return literal(highlighted)
             end
           end
-          super
+          code_block_body(node, lang)
         end
 
         # Override code_block to add highlighting-specific attributes
         def code_block(node : MarkdownEngine::Element, entering : Bool)
-          languages = node.fence_language.split
-          code_tag_attrs = nil
           pre_tag_attrs = nil
-
-          resolved_lang, opts = resolve_options(node)
-          # When a fence-options block is present, the language for the class
-          # must come from FenceOptions' stripped parse — not the raw split,
-          # which for the no-space (`python{linenos=true}`) and no-language
-          # (`{linenos=true}`) forms would leak the `{...}` into the class.
-          lang = opts ? resolved_lang : code_block_language(languages)
-
-          if @highlight_enabled && lang
-            # Add classes for highlight.js
-            code_tag_attrs ||= {} of String => String
-            code_tag_attrs["class"] = "language-#{HTML.escape(lang)} hljs"
-          elsif lang
-            code_tag_attrs ||= {} of String => String
-            code_tag_attrs["class"] = "language-#{HTML.escape(lang)}"
-          end
+          # Parse once for the tag and the body, including option-only
+          # fences and languages immediately followed by a brace.
+          lang, opts = resolve_options(node)
 
           if opts
             linenos = effective_linenos(opts)
@@ -788,35 +771,20 @@ module Hwaro
           newline
           literal(%(<div class="code-block"><div class="code-filename">#{HTML.escape(label)}</div>)) if label
           tag("pre", pre_tag_attrs) do
-            tag("code", code_tag_attrs) do
-              code_block_body(node, lang)
+            code_tag(lang.try { |name| HTML.escape(name) }, @highlight_enabled) do
+              write_fence_body(node, lang, opts)
             end
           end
           literal("</div>") if label
           newline
         end
 
-        # Resolves the language + fence-options for `node`, collapsing every
-        # "nothing is active" case into `opts = nil` so both `code_block`
-        # and `code_block_body` reduce to a single on/off branch:
-        #
-        # - highlighting disabled entirely
-        # - `mermaid` (ALWAYS legacy — `postprocess_mermaid`'s regex matches
-        #   the plain `<pre><code class="language-mermaid...">` shape, not a
-        #   line-wrapped body)
-        # - no recognized `{...}` block AND the global `line_numbers`
-        #   default is off
-        #
-        # The returned language differs from `code_block`'s own
-        # `code_block_language` computation only when an options block is
-        # present (it strips the `{...}` suffix); the `<code>` tag's class
-        # attribute always uses the unmodified original computation.
+        # Inactive options retain the original info token in the class.
         private def resolve_options(node : MarkdownEngine::Element) : {String?, FenceOptions::Options?}
+          return {MarkdownEngine.fence_language(node.fence_language), nil} unless @highlight_enabled
           info = node.fence_language.presence
           lang, opts = FenceOptions.parse(info)
-
-          return {lang, nil} unless @highlight_enabled
-          return {lang, nil} if lang.try(&.downcase) == "mermaid"
+          return {MarkdownEngine.fence_language(node.fence_language), nil} if lang.try(&.downcase) == "mermaid"
           return {lang, opts} if opts
 
           # Malformed/unrecognized `{…}` leaves opts=nil (legacy path). Docs
@@ -849,6 +817,33 @@ module Hwaro
         private def effective_copy(opts : FenceOptions::Options?) : Bool
           explicit = opts.try(&.copy)
           explicit.nil? ? SyntaxHighlighter.default_copy? : explicit
+        end
+      end
+
+      # Without raw HTML, hooks or a TOC, every heading comes from the
+      # parser. Capture just its inline HTML for the normal slug algorithm
+      # instead of rescanning and rewriting the whole finished page.
+      private class HeadingRenderer < HighlightingRenderer
+        @outer : String::Builder?
+        @ids : Set(String)?
+        @counters : Hash(String, Int32)?
+
+        def heading(node : MarkdownEngine::Element, entering : Bool)
+          if entering
+            newline
+            @outer = @output_io
+            @output_io = String::Builder.new
+          else
+            inner = @output_io.to_s
+            @output_io = @outer || raise "Unbalanced Markdown heading"
+            @outer = nil
+            title = Hwaro::Processor::Markdown.heading_text(inner)
+            ids = @ids ||= Set(String).new
+            counters = @counters ||= Hash(String, Int32).new(0)
+            id = HeadingIds.assign(title, nil, ids, counters)
+            @output_io << "<h" << node.level << %( id=") << id << %(">) << inner
+            super(node, false)
+          end
         end
       end
 
@@ -1127,6 +1122,10 @@ module Hwaro
           options = MarkdownEngine::Options.new(safe: safe, smart: smart)
           renderer = if hooks
                        HookedRenderer.new(options, highlight, @@server_mode, hooks, heading_labels, capacity)
+                     elsif assign_ids && !content.includes?('<')
+                       # Extension markers, custom IDs and shortcode labels
+                       # all contain '<' by this stage.
+                       return {HeadingRenderer.new(options, highlight, @@server_mode, capacity).render(content), true}
                      else
                        HighlightingRenderer.new(options, highlight, @@server_mode, capacity)
                      end

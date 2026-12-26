@@ -2,21 +2,20 @@ module Hwaro::Content::MarkdownEngine::Prose
   # Prose and simple ATX headings need no syntax tree. Exclude every
   # inline delimiter and HTML escape before copying any source bytes.
   # Leave ambiguous block boundaries and hard breaks to the general parser.
-  private PLAIN_UNSAFE = begin
-    table = StaticArray(Bool, 256).new(false)
-    "\0\r\t\x60[]\\!<>&*_'\"".each_byte { |byte| table[byte] = true }
-    table
+  private PLAIN_UNSAFE = "\r\t\x60[]\\!<>&*_'\""
+
+  private lib LibString
+    fun strcspn(text : UInt8*, reject : UInt8*) : LibC::SizeT
   end
 
   def self.render(content : String, & : String -> String?) : String?
-    # The delimiter scan also proves ASCII input is valid UTF-8. Keep the
-    # full encoding check for any document with a high bit set.
+    # Only pass a full, NUL-terminated Crystal String to libc. An interior
+    # NUL also shortens the prefix and takes the normal parser path.
+    return if LibString.strcspn(content, PLAIN_UNSAFE) != content.bytesize
+    # Separate the branch-free ASCII check so LLVM can vectorize it.
     bytes = content.to_slice
     mask = 0_u8
-    bytes.each do |byte|
-      return if PLAIN_UNSAFE[byte]
-      mask |= byte
-    end
+    bytes.each { |byte| mask |= byte }
     return if mask >= 128 && !content.valid_encoding?
 
     size = Math.min(content.bytesize, 1_048_576)

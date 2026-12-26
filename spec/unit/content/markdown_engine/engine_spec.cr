@@ -40,6 +40,13 @@ describe Hwaro::Content::MarkdownEngine do
     Native::Prose.render(prefix + "text한글") { nil }.should eq("<p>A paragraph</p>\n" * 200 + "<p>text한글</p>\n")
   end
 
+  it "leaves embedded NULs, inline syntax and HTML escaping to the full parser" do
+    "\0\r\t`[]\\!<>&*_'\"".each_char do |marker|
+      Native::Prose.render("Text 한글#{marker}more") { nil }.should be_nil
+    end
+    Native.to_html("Before\0after & more").should eq("<p>Before�after &amp; more</p>\n")
+  end
+
   it "escapes plain spans and preserves Unicode trimming and smart punctuation" do
     source = "# a > b\n\n- 첫 항목\n- \u00a0word\u00a0\n- a -- b"
     html = "<h1>a &gt; b</h1>\n<ul>\n<li>첫 항목</li>\n<li>word</li>\n<li>a -- b</li>\n</ul>\n"
