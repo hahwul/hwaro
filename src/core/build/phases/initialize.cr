@@ -199,7 +199,7 @@ module Hwaro::Core::Build::Phases::Initialize
         config_hash = "#{config_hash}-privacy-tunnels:1" if config.privacy.enabled
         # Rebuild once when the protected-source policy changes, even when
         # the source and Hwaro::VERSION have not moved.
-        config_hash = "#{config_hash}-security-policy:3"
+        config_hash = "#{config_hash}-security-policy:4"
         # Refresh cached feed self links and sitemap indexes when the output
         # filename needs URL encoding. Other sites keep their warm cache.
         filenames = [config.feeds.filename, config.sitemap.filename]
