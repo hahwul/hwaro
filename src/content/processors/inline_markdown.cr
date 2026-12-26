@@ -247,7 +247,21 @@ module Hwaro
         # preprocess wraps the still-raw span afterwards.
         #
         # `flags` also controls the F10 opt-in inline markup (ins/mark/sub/sup).
+        # Most cells are prose or a single code span. Keep the full
+        # restricted grammar for mixed markup and all placeholder tokens.
+        private MARKERS = begin
+          table = StaticArray(Bool, 256).new(false)
+          "\\`*_[~+=^$<&\0".each_byte { |byte| table[byte] = true }
+          table
+        end
+
         def render(text : String, *, flags : Flags = Flags.new) : String
+          if text.bytesize > 2 && text.starts_with?('`') && text.byte_index('`', 1) == text.bytesize - 1
+            body = text.byte_slice(1, text.bytesize - 2)
+            return "<code>#{HTML.escape(strip_code_span_padding(body))}</code>"
+          end
+          return HTML.escape(text) unless text.to_slice.any? { |byte| MARKERS[byte] }
+
           placeholders = [] of String
           if text.includes?("<!--HWARO-SHORTCODE-PLACEHOLDER-")
             text = text.gsub(SHORTCODE_PLACEHOLDER_RE) do |comment|

@@ -64,54 +64,50 @@ module Hwaro
           def to_html(math : Bool = false, flags : InlineMarkdown::Flags? = nil, hooks : RenderHooks::HookRenderContext? = nil, fill : Bool = true) : String
             effective = flags || InlineMarkdown::Flags.new(math: math)
 
-            header_html = String.build do |str|
-              str << "<thead>\n<tr>\n"
-
-              @headers.each_with_index do |header, i|
-                alignment = @alignments[i]? || Alignment::Left
-                align_attr = alignment_attr(alignment)
-                str << "<th#{align_attr}>#{render_inline_markdown(header.strip, effective)}</th>\n"
-              end
-
-              str << "</tr>\n</thead>\n"
-            end
-
-            body_html = if @rows.present?
-                          String.build do |str|
-                            str << "<tbody>\n"
-                            @rows.each do |row|
-                              str << "<tr>\n"
-                              row.each_with_index do |cell, i|
-                                alignment = @alignments[i]? || Alignment::Left
-                                align_attr = alignment_attr(alignment)
-                                str << "<td#{align_attr}>#{render_inline_markdown(cell.strip, effective)}</td>\n"
-                              end
-                              # Fill missing cells if row has fewer columns than headers
-                              if fill && row.size < @headers.size
-                                (@headers.size - row.size).times do |j|
-                                  alignment = @alignments[row.size + j]? || Alignment::Left
-                                  align_attr = alignment_attr(alignment)
-                                  str << "<td#{align_attr}></td>\n"
-                                end
-                              end
-                              str << "</tr>\n"
-                            end
-                            str << "</tbody>\n"
-                          end
-                        else
-                          ""
-                        end
-
-            html = "<table>\n#{header_html}#{body_html}</table>"
-
             if hooks && hooks.table?
-              return hooks.render_table(html: html, header_html: header_html, body_html: body_html)
+              header = String.build { |io| write_header(io, effective) }
+              body = String.build { |io| write_body(io, effective, fill) }
+              html = "<table>\n#{header}#{body}</table>"
+              return hooks.render_table(html: html, header_html: header, body_html: body)
             end
-            html
+
+            # Only the hook needs the individual sections as strings.
+            String.build do |io|
+              io << "<table>\n"
+              write_header(io, effective)
+              write_body(io, effective, fill)
+              io << "</table>"
+            end
           end
 
-          private def alignment_attr(alignment : Alignment) : String
-            case alignment
+          private def write_header(io, flags)
+            io << "<thead>\n<tr>\n"
+            @headers.each_with_index do |header, i|
+              io << "<th" << alignment_attr(i) << '>' << InlineMarkdown.render(header.strip, flags: flags) << "</th>\n"
+            end
+            io << "</tr>\n</thead>\n"
+          end
+
+          private def write_body(io, flags, fill)
+            return if @rows.empty?
+            io << "<tbody>\n"
+            @rows.each do |row|
+              io << "<tr>\n"
+              row.each_with_index do |cell, i|
+                io << "<td" << alignment_attr(i) << '>' << InlineMarkdown.render(cell.strip, flags: flags) << "</td>\n"
+              end
+              if fill
+                (row.size...@headers.size).each do |i|
+                  io << "<td" << alignment_attr(i) << "></td>\n"
+                end
+              end
+              io << "</tr>\n"
+            end
+            io << "</tbody>\n"
+          end
+
+          private def alignment_attr(i : Int32) : String
+            case @alignments[i]?
             when Alignment::Center
               " style=\"text-align: center;\""
             when Alignment::Right
@@ -119,10 +115,6 @@ module Hwaro
             else
               ""
             end
-          end
-
-          private def render_inline_markdown(text : String, flags : InlineMarkdown::Flags) : String
-            InlineMarkdown.render(text, flags: flags)
           end
         end
 
@@ -203,7 +195,7 @@ module Hwaro
             end
 
             # Check if this could be the start of a table
-            if table_row?(lines[i]) && i + 1 < lines.size && separator_row?(lines[i + 1])
+            if table_row?(lines[i]) && i + 1 < lines.size && lines[i + 1].includes?('-')
               # Try to parse the table
               table, consumed = parse_table(lines, i)
               if table
@@ -296,28 +288,20 @@ module Hwaro
         TABLE_SEPARATOR_CHECK = /^[^\S\n]*+(?:> ?)?[^\S\n]*+\|?[^\S\n]*+:?-++:?\s*+\|/m
 
         def has_table?(content : String) : Bool
-          TABLE_SEPARATOR_CHECK.matches?(content)
+          content.includes?('|') && TABLE_SEPARATOR_CHECK.matches?(content)
         end
 
         # Check if a line looks like a table row (contains pipe characters)
         def table_row?(line : String) : Bool
-          stripped = line.strip
-          return false if stripped.empty?
-
-          # Must contain at least one pipe
-          stripped.includes?("|")
+          line.includes?('|')
         end
 
-        # Check if a line is a separator row (contains dashes and optional colons)
         def separator_row?(line : String) : Bool
-          stripped = line.strip
-          return false if stripped.empty?
-          return false unless stripped.includes?("|")
+          table_row?(line) && line.includes?('-') && separator_cells?(split_row(line))
+        end
 
-          # Remove leading/trailing pipes and split
-          cells = split_row(stripped)
+        private def separator_cells?(cells : Array(String)) : Bool
           return false if cells.empty?
-
           # Each cell must be GFM's delimiter cell: `:?-+:?` (one or more
           # hyphens, optional leading/trailing colon for alignment).
           cells.all? do |cell|
@@ -361,72 +345,45 @@ module Hwaro
           end
 
           cells = [] of String
-          current = String::Builder.new
-          len = bytes.size
-          spans = Utils::CodeSpans.new(bytes)
-          i = 0
-
-          while i < len
-            byte = bytes[i]
-            if byte == 0x5C_u8 && i + 1 < len && bytes[i + 1] == 0x7C_u8 # '\' '|'
-              # Escaped pipe - include literal pipe
-              current << '|'
-              i += 2
-            elsif byte == 0x5C_u8
-              # Up to the backslash of a `\|`, or past the backtick of a
-              # `` \` ``, which opens no code span.
-              taken = backslashes_size(bytes, i)
-              current.write(bytes[i, taken])
-              i += taken
-            elsif byte == 0x60_u8 # '`'
-              # Inline code span: keep an interior `|` from splitting the cell.
-              # An opening run of N backticks is closed by the next run of
-              # exactly N; with no closer the backtick is literal and scanning
-              # resumes from the next character. `\|` is still unescaped to a
-              # bare pipe inside the span (GFM tables collapse it before the
-              # code span is rendered — see the spec's `b `\|` az` example).
-              run_len = spans.run(i)
-              close = spans.closer(i + run_len, run_len)
-              if close
-                end_index = close + run_len
-                k = i
-                while k < end_index
-                  if bytes[k] == 0x5C_u8 && k + 1 < end_index && bytes[k + 1] == 0x7C_u8
-                    current << '|'
-                    k += 2
-                  else
-                    span_start = k
-                    k += 1
-                    while k < end_index && bytes[k] != 0x5C_u8
-                      k += 1
-                    end
-                    current.write(bytes[span_start, k - span_start])
-                  end
-                end
-                i = end_index
-              else
-                run_len.times { current << '`' }
-                i += run_len
+          first = i = 0
+          spans = nil
+          # Track byte ranges until the cell boundary is known. Escaped
+          # pipes also collapse inside code spans, so one substitution on
+          # the finished cell covers both cases.
+          while i < bytes.size
+            case bytes[i]
+            when '\\'.ord
+              i += bytes[i + 1]? == '|'.ord ? 2 : backslashes_size(bytes, i)
+            when '`'.ord
+              scanner = spans ||= Utils::CodeSpans.new(bytes)
+              ticks = scanner.run(i)
+              i += ticks
+              if close = scanner.closer(i, ticks)
+                i = close + ticks
               end
-            elsif byte == 0x7C_u8 # '|'
-              cells << current.to_s
-              current = String::Builder.new
+            when '|'.ord
+              cells << cell_text(bytes[first...i])
               i += 1
+              first = i
             else
-              # Copy verbatim up to the next byte the scanner cares about.
-              span_start = i
               i += 1
-              while i < len
-                b = bytes[i]
-                break if b == 0x5C_u8 || b == 0x60_u8 || b == 0x7C_u8
-                i += 1
-              end
-              current.write(bytes[span_start, i - span_start])
             end
           end
-          cells << current.to_s
-
+          cells << cell_text(bytes[first..])
           cells
+        end
+
+        private def cell_text(bytes : Bytes) : String
+          first = 0
+          last = bytes.size
+          while first < last && bytes[first] == ' '.ord
+            first += 1
+          end
+          while last > first && bytes[last - 1] == ' '.ord
+            last -= 1
+          end
+          text = String.new(bytes[first...last])
+          text.includes?('\\') ? text.gsub("\\|", "|") : text
         end
 
         # Size of the backslashes at `start` to copy as they are: without the
@@ -468,14 +425,14 @@ module Hwaro
           return {nil, 0} if start_index + 1 >= lines.size
 
           separator_line = lines[start_index + 1]
-          return {nil, 0} unless separator_row?(separator_line)
+          return {nil, 0} unless table_row?(separator_line)
+          separator_cells = split_row(separator_line)
+          return {nil, 0} unless separator_cells?(separator_cells)
 
           # Parse headers
           headers = split_row(header_line)
           return {nil, 0} if headers.empty?
 
-          # Parse alignments from separator
-          separator_cells = split_row(separator_line)
           # GFM: a delimiter row whose cell count differs from the header's
           # does not form a table.
           return {nil, 0} unless separator_cells.size == headers.size
@@ -489,10 +446,11 @@ module Hwaro
             line = lines[i]
             break unless table_row?(line)
             # Also break if we hit another separator (new table)
-            break if separator_row?(line) && i > start_index + 2
+            row = split_row(line)
+            break if i > start_index + 2 && line.includes?('-') && separator_cells?(row)
 
             # GFM: excess cells beyond the header's count are ignored.
-            rows << split_row(line).first(headers.size)
+            rows << (row.size > headers.size ? row.first(headers.size) : row)
             i += 1
           end
 
