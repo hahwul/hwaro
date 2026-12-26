@@ -1107,41 +1107,73 @@ module Hwaro
           end
         end
 
-        # A document of single-line prose blocks and ATX headings needs
-        # no syntax tree. Exclude every inline delimiter and HTML escape
-        # before writing any source bytes directly. Leave all ambiguous
-        # block boundaries, including paragraph continuations, to Markd.
+        # Prose and simple ATX headings need no syntax tree. Exclude every
+        # inline delimiter and HTML escape before copying any source bytes.
+        # Leave ambiguous block boundaries and hard breaks to Markd.
         private PLAIN_UNSAFE = begin
           table = StaticArray(Bool, 256).new(false)
           "\0\r\t\x60[]\\!<>&*_'\"".each_byte { |byte| table[byte] = true }
           table
         end
 
-        private def plain_blocks(content : String) : String?
+        private def plain_blocks(content : String, assign_ids : Bool) : String?
           content.each_byte { |byte| return if PLAIN_UNSAFE[byte] }
           return unless content.valid_encoding?
 
-          output = String::Builder.new(Math.min(content.bytesize, 1_048_576) + 64)
+          size = Math.min(content.bytesize, 1_048_576)
+          output = String::Builder.new(size + size // 16 + 64)
           paragraph = false
-          content.each_line do |line|
-            if line.empty?
+          trimmed = false
+          used_ids = nil
+          counters = nil
+          start = 0
+          while start < content.bytesize
+            stop = content.byte_index('\n', start) || content.bytesize
+            line = content.to_slice[start...stop]
+            if line.empty? || line[0] == '#'.ord
+              output << "</p>\n" if paragraph
               paragraph = false
-            elsif line.starts_with?('#')
-              level = 1
-              while line.byte_at?(level) == '#'.ord
-                level += 1
+              unless line.empty?
+                level = 1
+                while line[level]? == '#'.ord
+                  level += 1
+                end
+                return unless level <= 6 && line[level]? == ' '.ord
+                title = String.new(line[level + 1..]).strip
+                return if title.includes?('#')
+                output << "<h" << level
+                if assign_ids
+                  # There is no inline markup or author ID on this path.
+                  # Emit the final tag now instead of scanning and copying
+                  # the entire HTML document to insert the same ID later.
+                  used_ids ||= Set(String).new
+                  counters ||= Hash(String, Int32).new(0)
+                  id = HeadingIds.assign(title, nil, used_ids, counters)
+                  output << %( id=") << id << '"'
+                end
+                output << '>' << title << "</h" << level << ">\n"
               end
-              return unless level <= 6 && line.byte_at?(level) == ' '.ord
-              title = line.byte_slice(level + 1).strip
-              return if title.includes?('#')
-              output << "<h" << level << '>' << title << "</h" << level << ">\n"
-              paragraph = false
             else
-              return if paragraph || !line[0].letter?
-              output << "<p>" << line.rstrip << "</p>\n"
+              return unless Char::Reader.new(content, start).current_char.letter?
+              # Markd handles trailing spaces differently on an interior
+              # line (two spaces make a hard break) and at a block end.
+              return if paragraph && trimmed
+              output << (paragraph ? "\n" : "<p>")
               paragraph = true
+              last = line.last
+              if last >= 128 || last.unsafe_chr.ascii_whitespace?
+                text = String.new(line).rstrip
+                trimmed = text.bytesize != line.size
+                output << text
+              else
+                trimmed = false
+                output.write(line)
+              end
             end
+            break if stop == content.bytesize
+            start = stop + 1
           end
+          output << "</p>\n" if paragraph
           output.to_s
         end
 
@@ -1157,11 +1189,18 @@ module Hwaro
         #   byte-identical to the pre-hooks code path.
         def render(content : String, highlight : Bool = true, safe : Bool = false, *, smart : Bool = false,
                    hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, heading_labels : Hash(String, String)? = nil) : String
+          render_document(content, highlight, safe, smart, hooks, heading_labels, assign_ids: false)[0]
+        end
+
+        # The second result tells Markdown whether the heading pass is complete.
+        def render_document(content : String, highlight : Bool, safe : Bool, smart : Bool,
+                            hooks : Content::Processors::RenderHooks::HookRenderContext?, heading_labels : Hash(String, String)?,
+                            *, assign_ids : Bool) : {String, Bool}
           # GFM tables are NOT converted here (markd has no table support):
           # Markdown#render runs TableParser before the extension passes.
           unless hooks || smart
-            if html = plain_blocks(content)
-              return html
+            if html = plain_blocks(content, assign_ids)
+              return {html, assign_ids}
             end
           end
           options = Markd::Options.new(safe: safe, smart: smart)
@@ -1175,7 +1214,7 @@ module Hwaro
                      else
                        HighlightingRenderer.new(options, highlight, @@server_mode, capacity)
                      end
-          renderer.render(document)
+          {renderer.render(document), false}
         end
       end
     end

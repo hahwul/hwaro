@@ -34,7 +34,13 @@ module Hwaro
           # of the serve session while the HTTP server keeps running.
           begin
             current_mtimes = scan_mtimes(last_mtimes)
-            next if current_mtimes == last_mtimes
+            next if current_mtimes.same?(last_mtimes)
+            if current_mtimes == last_mtimes
+              # A directory can change order without changing any stamps.
+              # Follow its new order so the next poll can reuse this hash.
+              last_mtimes = current_mtimes
+              next
+            end
 
             changeset = detect_changes(last_mtimes, current_mtimes)
             unless changeset.empty?
@@ -91,7 +97,7 @@ module Hwaro
         MAX_DEBOUNCE_ITERATIONS.times do
           sleep DEBOUNCE_INTERVAL
           new_mtimes = scan_mtimes(current_mtimes)
-          return current_mtimes if new_mtimes == current_mtimes
+          return current_mtimes if new_mtimes.same?(current_mtimes) || new_mtimes == current_mtimes
           current_mtimes.each_key { |path| removed << path unless new_mtimes.has_key?(path) }
           current_mtimes = new_mtimes
         end
@@ -623,7 +629,7 @@ module Hwaro
       MISSING_DEPENDENCY = FileStamp.new(Time::UNIX_EPOCH, -1_i64, nil, nil, explicit_only: true)
 
       private def scan_mtimes(prev : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
-        mtimes = {} of String => FileStamp
+        snapshot = WatchSnapshot.new(prev)
         # Read before any stat, as Cache.stable_mtime? requires.
         now_ms = Time.utc.to_unix_ms
         racy = Set(String).new
@@ -641,7 +647,7 @@ module Hwaro
             render_dependency = linked_asset_watch_path?(file) || data_sources.includes?(file) ||
                                 (og_sources.includes?(file) && extra_watch_root?(file))
             digest = watch_digest(file, info, prev, now_ms, racy, target, render_dependency)
-            mtimes[file] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target)
+            snapshot[file] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target)
           end
         end
 
@@ -651,6 +657,8 @@ module Hwaro
         project_root = File.realpath(Dir.current) unless dependencies.empty?
         output_dir : String? = nil
         dependencies.each do |path|
+          # Only the current walk can say whether a dependency was covered.
+          mtimes = snapshot.materialize
           next if mtimes.has_key?(path) || Server.watcher_ignored?(path, explicit: true)
           next if Utils::PathUtils.absolute?(path) || Utils::PathUtils.escapes_parent?(path)
           begin
@@ -674,8 +682,9 @@ module Hwaro
 
         # There are at most two config files. Hash their bytes each poll so
         # same-size edits with identical mtimes still force a rebuild.
-        mtimes.merge!(config_stamps)
+        config_stamps.each { |path, stamp| snapshot[path] = stamp }
 
+        mtimes = snapshot.finish
         @racy_watch_paths = racy
         mtimes
       end

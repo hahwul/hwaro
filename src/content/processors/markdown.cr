@@ -74,7 +74,7 @@ module Hwaro
           # Use SyntaxHighlighter for rendering with highlighting support.
           # Tables were already converted above.
           smart = markdown_config.try(&.smart_punctuation) || false
-          html = SyntaxHighlighter.render(processed, highlight, safe, smart: smart, hooks: hooks, heading_labels: heading_labels)
+          html, headings_done = SyntaxHighlighter.render_document(processed, highlight, safe, smart, hooks, heading_labels, assign_ids: !collect_toc)
           # Safe mode: drop the marks that kept extension markup alive.
           html = MarkdownExtensions.untrust(html) if safe
 
@@ -84,7 +84,7 @@ module Hwaro
           end
 
           # ByteScan, not String#includes? — two whole-document probes per page.
-          has_headers = Utils::ByteScan.includes?(html, "<h")
+          has_headers = !headings_done && Utils::ByteScan.includes?(html, "<h")
           has_images = lazy_loading && Utils::ByteScan.includes?(html, "<img")
 
           # Optimization: If no headers and no images (or lazy loading disabled), don't parse XML
