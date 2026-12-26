@@ -87,17 +87,17 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def line_end? : Bool
-      while take(' ')
+      while take(' ') || take('\t')
       end
       take('\n') || current.nil?
     end
 
     private def spaces : Bool
       start = @pos
-      while take(' ')
+      while take(' ') || take('\t')
       end
       if take('\n')
-        while take(' ')
+        while take(' ') || take('\t')
         end
       end
       @pos != start
@@ -111,7 +111,7 @@ module Hwaro::Content::MarkdownEngine
       return unless current == '['.ord
       start = @pos
       raw = bracketed(']', {'['.ord.to_u8}) || return
-      if raw.size > 999 || (raw.ends_with?('\\') && !raw.ends_with?("\\\\"))
+      if raw.size > 999
         @pos = start
         return
       end
@@ -122,7 +122,7 @@ module Hwaro::Content::MarkdownEngine
       case current
       when '"'.ord  then bracketed('"', {0_u8})
       when '\''.ord then bracketed('\'', {0_u8})
-      when '('.ord  then bracketed(')', {0_u8})
+      when '('.ord  then bracketed(')', {'('.ord.to_u8, 0_u8})
       end
     end
 
@@ -168,11 +168,11 @@ module Hwaro::Content::MarkdownEngine
           break if depth == 0
           depth -= 1
         else
-          break if b.unsafe_chr.ascii_whitespace?
+          break if b <= 0x20 || b == 0x7f
         end
         @pos += 1
       end
-      @text.byte_slice(first, @pos - first)
+      @text.byte_slice(first, @pos - first) if depth == 0
     end
   end
 end

@@ -1,11 +1,8 @@
 # The markup expressions follow Markd 0.5.0 (MIT, see LICENSE.markd).
-# Keep the compatibility grammar independent of the external parser.
 module Hwaro::Content::MarkdownEngine
   module Grammar
     ESCAPABLE_STRING    = %Q([!"#$%&'()*+,./:;<=>?@[\\\\\\]^_`{|}~-])
     ESCAPED_CHAR_STRING = %Q(\\\\) + ESCAPABLE_STRING
-
-    NUMERIC_HTML_ENTITY = /^&#(?:[Xx][0-9a-fA-F]{1,6}|[0-9]{1,7});/
 
     TAG_NAME_STRING             = %Q([A-Za-z][A-Za-z0-9-]*)
     ATTRIBUTE_NAME_STRING       = %Q([a-zA-Z_:][a-zA-Z0-9:._-]*)
@@ -18,15 +15,13 @@ module Hwaro::Content::MarkdownEngine
     OPEN_TAG                    = "<" + TAG_NAME_STRING + ATTRIBUTE + "*" + "\\s*/?>"
     CLOSE_TAG                   = "</" + TAG_NAME_STRING + "\\s*[>]"
 
-    OPEN_TAG_STRING               = "<#{TAG_NAME_STRING}#{ATTRIBUTE}*" + "\\s*/?>"
-    CLOSE_TAG_STRING              = "</#{TAG_NAME_STRING}\\s*[>]"
     # A comment ends at the first -->. CommonMark also recognizes the
     # empty <!--> and <!---> forms. Runs of hyphens in the body are legal.
     COMMENT_STRING                = "<!--(?:>|->|(?:[^-]++|-(?!->))*+-->)"
     PROCESSING_INSTRUCTION_STRING = "<\\?[\\s\\S]*?\\?>"
     DECLARATION_STRING            = "<![A-Z]+" + "\\s+[^>]*>"
     CDATA_STRING                  = "<!\\[CDATA\\[[\\s\\S]*?\\]\\]>"
-    HTML_TAG_STRING               = "(?:#{OPEN_TAG_STRING}|#{CLOSE_TAG_STRING}|#{COMMENT_STRING}|#{PROCESSING_INSTRUCTION_STRING}|#{DECLARATION_STRING}|#{CDATA_STRING})"
+    HTML_TAG_STRING               = "(?:#{OPEN_TAG}|#{CLOSE_TAG}|#{COMMENT_STRING}|#{PROCESSING_INSTRUCTION_STRING}|#{DECLARATION_STRING}|#{CDATA_STRING})"
     HTML_TAG                      = /^#{HTML_TAG_STRING}/i
 
     HTML_BLOCK_OPEN = [

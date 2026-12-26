@@ -3,9 +3,9 @@
 #
 #   crystal build scripts/benchmark_markdown.cr --release --no-debug -o /tmp/md-bench
 #   CRYSTAL_WORKERS=1 /tmp/md-bench docs/content
-#   HWARO_MARKDOWN_ENGINE=native CRYSTAL_WORKERS=1 /tmp/md-bench docs/content
+#   CRYSTAL_WORKERS=1 /tmp/md-bench --bare docs/content
 #
-# Add -Dtrace_markd at compile time for attribution. The extra timers perturb
+# Add -Dtrace_markdown at compile time for attribution. The extra timers perturb
 # small documents. Use the uninstrumented build for comparisons between engines.
 require "../src/hwaro"
 
@@ -40,12 +40,11 @@ end
 
 TOTAL = MarkdownMeter.new("markdown")
 
-{% if flag?(:trace_markd) %}
-  TABLES      = MarkdownMeter.new("tables")
-  PRE         = MarkdownMeter.new("preprocess")
-  PARSE       = MarkdownMeter.new("markd_parse")
-  HTML_RENDER = MarkdownMeter.new("markd_render")
-  POST        = MarkdownMeter.new("postprocess")
+{% if flag?(:trace_markdown) %}
+  TABLES = MarkdownMeter.new("tables")
+  PRE    = MarkdownMeter.new("preprocess")
+  CORE   = MarkdownMeter.new("parse_and_render")
+  POST   = MarkdownMeter.new("postprocess")
 
   module Hwaro::Content::Processors
     module TableParser
@@ -66,27 +65,24 @@ TOTAL = MarkdownMeter.new("markdown")
     end
 
     class HighlightingRenderer
-      def render(document : Markd::Node)
-        HTML_RENDER.measure { super(document) }
+      def render(source : String) : String
+        CORE.measure { super(source) }
       end
     end
   end
-
-  module Markd::Parser
-    def self.parse(source : String, options = Options.new)
-      PARSE.measure { previous_def(source, options) }
-    end
-  end
 {% end %}
 
+# The bare mode exercises the standalone parser even for prose. The page
+# mode also includes extension passes, heading IDs and highlighting.
+bare = ARGV.first? == "--bare"
+ARGV.shift if bare
 abort "Pass one or more Markdown content directories" if ARGV.empty?
 meters = [TOTAL]
-{% if flag?(:trace_markd) %}
-  meters.concat([TABLES, PRE, PARSE, HTML_RENDER, POST])
+{% if flag?(:trace_markdown) %}
+  meters.concat([TABLES, PRE, CORE, POST])
 {% end %}
 
 config = Hwaro::Models::MarkdownConfig.new
-engine = Hwaro::Content::MarkdownBackend.native? ? "native" : "markd"
 ARGV.each do |root|
   bodies = Dir.cd(root) do
     Dir.glob("**/*.md").sort.map { |path| Hwaro::Processor::Markdown.parse(File.read(path))[:content] }
@@ -99,18 +95,17 @@ ARGV.each do |root|
     GC.collect
     output_bytes = TOTAL.measure do
       bodies.sum do |source|
-        Hwaro::Processor::Markdown.render(source, markdown_config: config, collect_toc: false).first.bytesize.to_i64
+        if bare
+          Hwaro::Content::MarkdownEngine.to_html(source).bytesize.to_i64
+        else
+          Hwaro::Processor::Markdown.render(source, markdown_config: config, collect_toc: false).first.bytesize.to_i64
+        end
       end
     end
     warmup ||= output_bytes
     abort "Output size changed for #{root}" unless output_bytes == warmup
-    {% if flag?(:trace_markd) %}
-      if engine == "native" && (PARSE.calls > 0 || HTML_RENDER.calls > 0)
-        abort "Native rendering called Markd for #{root}"
-      end
-    {% end %}
     next if run == 0
-    puts({engine: engine, root: root, run: run, pages: bodies.size, input_bytes: input_bytes,
+    puts({profile: bare ? "bare" : "page", root: root, run: run, pages: bodies.size, input_bytes: input_bytes,
           output_bytes: output_bytes, samples: meters.map(&.sample)}.to_json)
   end
 end

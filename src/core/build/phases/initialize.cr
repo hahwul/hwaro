@@ -1,5 +1,4 @@
 require "uri"
-require "../../../content/markdown_backend"
 require "../../../utils/dev_marker"
 require "../../../utils/hwaro_dir"
 require "../../../utils/output_ownership"
@@ -16,8 +15,6 @@ require "../../../utils/source_root"
 
 module Hwaro::Core::Build::Phases::Initialize
   private def execute_initialize_phase(ctx : Lifecycle::BuildContext, profiler : Profiler) : Lifecycle::HookResult
-    # Validate the trial engine before any hook or output cleanup.
-    markdown_suffix = Content::MarkdownBackend.cache_suffix
     profiler.start_phase("Initialize")
     result = @lifecycle.run_phase(Lifecycle::Phase::Initialize, ctx) do
       # After the pre hooks, which may create a link, and before the output
@@ -189,8 +186,8 @@ module Hwaro::Core::Build::Phases::Initialize
         # templates' reads (Builder#record_taxonomy_render_reads) before a
         # warm build may keep the term pages they render.
         config_hash = "#{config_hash}-taxonomy-reads:1"
-        # Switching renderers must invalidate even a completely warm site.
-        config_hash += markdown_suffix unless markdown_suffix.empty?
+        # Rebuild pages cached by the previous Markdown engine or the trial.
+        config_hash = "#{config_hash}-markdown:2"
         # Refresh cached glossary heading IDs, popover markup, and calls
         # restored inside author-written HTML attributes.
         config_hash = "#{config_hash}-glossary-render:3"

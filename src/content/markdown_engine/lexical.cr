@@ -1,13 +1,12 @@
-# Bounded matchers shared by both engines. No parser state is shared.
+# Bounded matchers for inline and block parsing.
 require "./grammar"
 
 module Hwaro::Content::MarkdownEngine
   module Lexical
     # Possessive repetition bounds stack use on long attribute lists.
-    OPEN_TAG_STRING = "<#{Grammar::TAG_NAME_STRING}#{Grammar::ATTRIBUTE}*+\\s*/?>"
-    OPEN_TAG        = OPEN_TAG_STRING
+    OPEN_TAG = "<#{Grammar::TAG_NAME_STRING}#{Grammar::ATTRIBUTE}*+\\s*/?>"
 
-    HTML_TAG_STRING = "(?:#{OPEN_TAG_STRING}|#{Grammar::CLOSE_TAG_STRING}|#{Grammar::COMMENT_STRING}|" \
+    HTML_TAG_STRING = "(?:#{OPEN_TAG}|#{Grammar::CLOSE_TAG}|#{Grammar::COMMENT_STRING}|" \
                       "#{Grammar::PROCESSING_INSTRUCTION_STRING}|#{Grammar::DECLARATION_STRING}|" \
                       "#{Grammar::CDATA_STRING})"
     # Compile-time ANCHORED: matches only at the start offset handed to
@@ -24,10 +23,10 @@ module Hwaro::Content::MarkdownEngine
     HTML_TAG = Regex.new(NO_START_OPT + HTML_TAG_STRING, Regex::Options::IGNORE_CASE | Regex::Options::ANCHORED)
 
     LINK_DESTINATION_BRACES = Regex.new(
-      NO_START_OPT + "(?:[<](?:[^<>\\t\\n\\\\\\x00]|" + Grammar::ESCAPED_CHAR_STRING + ")*+[>])",
+      NO_START_OPT + "<(?:[^<>\\r\\n\\\\\\x00]|\\\\[^\\r\\n\\x00])*+>",
       Regex::Options::ANCHORED)
 
-    # Rule::CodeBlock::CODE_FENCE with the backtick run possessive: a shorter
+    # Code fence with the backtick run possessive: a shorter
     # run leaves a backtick in front of the `(?!.*`)` lookahead, so giving
     # backticks back can never produce a match — it only rescanned the rest of
     # the line once per backtick (quadratic in a long run that opens no fence).
@@ -44,7 +43,7 @@ module Hwaro::Content::MarkdownEngine
       Regex.new(NO_START_OPT + regex.source.lchop('^'), regex.options | Regex::Options::ANCHORED)
     end
 
-    # Rule::EMAIL_AUTO_LINK with its domain-label loop possessive: every
+    # Email autolink with its domain-label loop possessive: every
     # iteration starts with `.`, and giving one back (or shortening its label)
     # leaves a `.` or an alphanumeric where the closing `>` must be, so
     # backtracking can never produce a match.
@@ -53,11 +52,11 @@ module Hwaro::Content::MarkdownEngine
                      "(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*+)>",
       Regex::Options::ANCHORED)
 
-    # Upstream's own tag regexes, for the fallback below.
-    UPSTREAM_HTML_TAG = anchored(Grammar::HTML_TAG)
+    # Allow backtracking only in the Unicode whitespace fallback below.
+    FALLBACK_HTML_TAG = anchored(Grammar::HTML_TAG)
 
     # A whitespace character outside ASCII. Crystal compiles regexes with
-    # PCRE2 UCP, so markd's `\s` also matches U+00A0, U+3000, U+2000–U+200A,
+    # PCRE2 UCP, so `\s` also matches U+00A0, U+3000, U+2000–U+200A,
     # U+202F, U+205F, U+1680, U+0085, U+2028 and U+2029 — and an unquoted
     # attribute value may contain those characters too.
     NON_ASCII_SPACE = /(?=[^\x00-\x7F])\s/
@@ -76,15 +75,15 @@ module Hwaro::Content::MarkdownEngine
       regex.match_at_byte_index(text, pos, options)
     end
 
-    # Byte length of the HTML tag at `pos`, exactly as Rule::HTML_TAG reads it.
+    # Byte length of the HTML tag at `pos`, exactly as Grammar::HTML_TAG reads it.
     #
-    # The possessive fast path takes the greedy path upstream tries first, so
-    # when it matches, upstream matches the same text. It can only miss a tag
-    # upstream finds by backtracking an unquoted value to end before a
+    # The possessive fast path takes the greedy path the grammar tries first, so
+    # when it matches, the grammar matches the same text. It can only miss a tag
+    # the grammar finds by backtracking an unquoted value to end before a
     # NON-ASCII `\s` character (the only whitespace a value can contain), so
-    # just then upstream's regex decides. `ucp` is whether the text contains
+    # just then the fallback regex decides. `ucp` is whether the text contains
     # such a character (callers cache it per paragraph). A fallback that still
-    # exhausts the JIT stack reads as "no tag", where upstream crashed.
+    # exhausts the JIT stack leaves the input as ordinary text.
     def self.html_tag_length(text : String, pos : Int32) : Int32?
       html_tag_length(text, pos, text.valid_encoding?) { non_ascii_space?(text) }
     end
@@ -97,14 +96,14 @@ module Hwaro::Content::MarkdownEngine
       end
       return unless yield
       begin
-        match_at(UPSTREAM_HTML_TAG, text, pos, valid).try { |upstream| upstream.byte_end(0) - pos }
+        match_at(FALLBACK_HTML_TAG, text, pos, valid).try { |match| match.byte_end(0) - pos }
       rescue Regex::Error
         nil
       end
     end
 
     # Whether `line` opens a type-7 HTML block, exactly as the last
-    # Rule::HTML_BLOCK_OPEN pattern decides (same fast path and fallback).
+    # Grammar::HTML_BLOCK_OPEN pattern decides (same fast path and fallback).
     def self.html_block_open?(line : String) : Bool
       return true if line.matches?(HTML_BLOCK_OPEN.last)
       return false unless non_ascii_space?(line)
@@ -115,13 +114,11 @@ module Hwaro::Content::MarkdownEngine
       end
     end
 
-    # CommonMark's escapable ASCII punctuation (Rule::ESCAPABLE_STRING).
+    # CommonMark's escapable ASCII punctuation (Grammar::ESCAPABLE_STRING).
     ESCAPABLE_BYTES = Set(UInt8).new(%q(!"#$%&'()*+,./:;<=>?@[\]^_`{|}~-).bytes)
 
-    # Byte length of the bracketed construct starting at `pos` — exactly the
-    # match the upstream `open (ESC | body)* close` regex produces, including
-    # its backtracking — or nil when there is none. `stops` are the bytes the
-    # body cannot contain besides `close` (NUL for titles, `[` for labels).
+    # Byte length including both delimiters, or nil if a forbidden byte or
+    # the end of the paragraph occurs before an unescaped closer.
     def self.bracketed_length(text : String, pos : Int32, close : UInt8, stops : Tuple) : Int32?
       bracketed_length(bracketed_table(text, close, stops), pos)
     end
@@ -138,13 +135,7 @@ module Hwaro::Content::MarkdownEngine
     # a paragraph, and a line of thousands of unclosed titles costs one pass
     # instead of one pass per title.
     #
-    # The regex's search order at each position is: a `\X` escape pair (X
-    # escapable), then a single body byte (a `\` is always one), and only
-    # when no further iteration succeeds, the closer. So the result at `p`
-    # depends only on the results at `p + 1` and `p + 2`, and one backward
-    # pass computes all of them with no recursion and no stack. A `close` or
-    # `stops` byte NOT preceded by `\` is where every parse stops: the loop
-    # cannot step over it, so the result there is the closer or nothing.
+    # Each escape consumes both bytes, even if no later closer exists.
     def self.bracketed_table(text : String, close : UInt8, stops : Tuple) : Array(Int32)
       bytes = text.to_slice
       size = bytes.size
@@ -152,19 +143,12 @@ module Hwaro::Content::MarkdownEngine
       p = size - 1
       while p >= 0
         byte = bytes[p]
-        special = byte == close || stops.includes?(byte)
-        if special && (p == 0 || bytes[p - 1] != '\\'.ord || byte == 0_u8)
-          table[p] = byte == close ? p + 1 : -1
-        else
-          result = -1
-          if byte == '\\'.ord
-            result = table[p + 2] if p + 1 < size && ESCAPABLE_BYTES.includes?(bytes[p + 1])
-            result = table[p + 1] if result < 0
-          elsif !special
-            result = table[p + 1]
-          end
-          result = p + 1 if result < 0 && byte == close
-          table[p] = result
+        if byte == close
+          table[p] = p + 1
+        elsif byte == '\\'.ord && p + 1 < size && ESCAPABLE_BYTES.includes?(bytes[p + 1])
+          table[p] = table[p + 2]
+        elsif !stops.includes?(byte)
+          table[p] = table[p + 1]
         end
         p -= 1
       end

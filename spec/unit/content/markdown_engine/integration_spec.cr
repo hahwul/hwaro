@@ -24,15 +24,15 @@ describe "Markdown renderer integration" do
     html.should contain("<td>&lt;b&gt;x&lt;/b&gt;</td>")
   end
 
-  it "uses the same highlighting and safe shortcode handling for both renderers" do
+  it "applies highlighting and preserves shortcode placeholders in safe mode" do
     source = "# a\n\n<!--HWARO-SHORTCODE-PLACEHOLDER-8-->\n\n```crystal\nputs 42\n```\n\n<div>raw</div>"
     {false, true}.each do |safe|
       {false, true}.each do |highlight|
-        legacy = Markd::Options.new(safe: safe)
-        stock = Hwaro::Content::Processors::HighlightingRenderer.new(legacy, highlight)
         options = Hwaro::Content::MarkdownEngine::Options.new(safe: safe)
-        native = Hwaro::Content::Processors::NativeRenderer.new(options, highlight)
-        native.render(source).should eq(stock.render(Markd::Parser.parse(source, legacy)))
+        html = Hwaro::Content::Processors::HighlightingRenderer.new(options, highlight).render(source)
+        html.should contain("<!--HWARO-SHORTCODE-PLACEHOLDER-8-->")
+        html.should contain(highlight ? "language-crystal hljs" : "language-crystal")
+        html.should contain(safe ? "<!-- raw HTML omitted -->" : "<div>raw</div>")
       end
     end
   end

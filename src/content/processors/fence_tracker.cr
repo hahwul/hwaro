@@ -6,6 +6,7 @@
 # stops the walkers drifting from each other — and from Markd's block
 # parser, which is what actually decides how the page renders.
 
+require "../markdown_engine/blocks"
 require "./inline_markdown"
 
 module Hwaro
@@ -366,7 +367,7 @@ module Hwaro
             @prev_blank = false
             return true
           end
-          if marker_item && (start = item_text) && content.byte_at?(start) === '>' && @list_items.size <= Hwaro::MarkdListFix::MAX_PER_LINE
+          if marker_item && (start = item_text) && content.byte_at?(start) === '>' && @list_items.size <= MarkdownEngine::Blocks::MAX_OPEN_PER_LINE
             return quote_in_item?(line, content, depth, marker_item, start)
           end
           container_column = marker_item || list_content_column(depth, column)
@@ -496,7 +497,7 @@ module Hwaro
         # plus the number of markers consumed. Byte scan: every byte that
         # can form a marker is ASCII, and ordinary lines exit on the first
         # byte — this runs several times per line across the walkers.
-        private def strip_blockquote_markers(line : String, max_depth : Int32 = Hwaro::MarkdListFix::MAX_PER_LINE) : {String, Int32}
+        private def strip_blockquote_markers(line : String, max_depth : Int32 = MarkdownEngine::Blocks::MAX_OPEN_PER_LINE) : {String, Int32}
           slice = line.to_slice
           pos = 0
           depth = 0
@@ -704,7 +705,7 @@ module Hwaro
           @item_is_code = false
           opened = 0
           loop do
-            if (opened += 1) > Hwaro::MarkdListFix::MAX_PER_LINE
+            if (opened += 1) > MarkdownEngine::Blocks::MAX_OPEN_PER_LINE
               @item_text = offset
               break
             end

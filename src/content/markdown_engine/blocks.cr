@@ -70,16 +70,17 @@ module Hwaro::Content::MarkdownEngine
     @opened = 0
     @buffer : String::Builder?
 
-    private MAX_OPEN_PER_LINE = 200
+    MAX_OPEN_PER_LINE = 200
     private PLACEHOLDER_PROSE = /\A(?:<!--HWARO-SHORTCODE-PLACEHOLDER-\d+-->[ \t]*)++[^ \t\r\n]/
 
     def initialize(input : String)
+      # Normalize once so offsets in a borrowed multiline span always refer
+      # to the same string, including documents with mixed line endings.
+      input = input.gsub("\r\n", "\n").gsub('\r', '\n') if input.includes?('\r')
       @source = input.includes?('\0') ? input.gsub('\0', '\uFFFD') : input
       while @start < @source.bytesize
         stop = @source.byte_index('\n', @start) || @source.bytesize
-        limit = stop
-        limit -= 1 if stop < @source.bytesize && limit > @start && @source.byte_at(limit - 1) == '\r'.ord
-        @line = @source.to_slice[@start...limit]
+        @line = @source.to_slice[@start...stop]
         step
         break if stop == @source.bytesize
         @start = stop + 1
@@ -206,7 +207,7 @@ module Hwaro::Content::MarkdownEngine
         end
         @nonspace += 1
       end
-      @blank = @nonspace == @line.size || @line[@nonspace]? == '\r'.ord
+      @blank = @nonspace == @line.size
       @indent = col - @column
     end
 

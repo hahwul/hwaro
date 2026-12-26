@@ -14,8 +14,7 @@
 #   - Include CSS/JS in templates using highlight_css and highlight_js helpers
 #   - Code blocks will be rendered with language-* classes
 
-require "markd"
-require "../markdown_backend"
+require "../markdown_engine"
 require "tartrazine"
 require "../../ext/tartrazine_mt_fix"
 require "../../ext/tartrazine_bygroups_none_fix"
@@ -587,9 +586,12 @@ module Hwaro
         end
       end
 
-      # Keep safe-mode handling and highlighting identical for both sinks.
-      # The node and options types are resolved at compile time.
-      module HighlightingOutput(N)
+      # The page renderer preserves trusted extensions and adds code highlighting.
+      class HighlightingRenderer < MarkdownEngine::Html
+        def initialize(options : MarkdownEngine::Options, @highlight_enabled : Bool = true, @server_mode : Bool = false, capacity : Int32 = 64)
+          super(options, capacity)
+        end
+
         # Safe mode replaces every raw-HTML node with an omission comment —
         # including the `<!--HWARO-SHORTCODE-PLACEHOLDER-N-->` comments the
         # shortcode pass leaves for its (trusted, template-rendered) output,
@@ -597,9 +599,9 @@ module Hwaro
         # placeholders; everything else in the node is still omitted.
         #
         # Extension markup (tables, `<del>`, footnotes, math, …) is raw HTML
-        # to markd too: a node that STARTS with hwaro-marked markup (see
+        # to the parser too. A node that starts with hwaro-marked markup (see
         # `MarkdownExtensions.trust`) is kept, minus any author raw HTML in it.
-        def html_block(node : N, entering : Bool)
+        def html_block(node : MarkdownEngine::Element, entering : Bool)
           return super unless @options.safe?
           if kept = keep_trusted(node.text)
             newline
@@ -613,9 +615,9 @@ module Hwaro
           newline
         end
 
-        # `inline_html` (ext/markd_image_alt_html_fix.cr) escapes what lands
+        # `inline_html` escapes what lands
         # in an image's alt attribute.
-        def html_inline(node : N, entering : Bool)
+        def html_inline(node : MarkdownEngine::Element, entering : Bool)
           return super unless @options.safe?
           if kept = keep_trusted(node.text)
             return inline_html(kept)
@@ -700,7 +702,7 @@ module Hwaro
         # mode; client mode keeps this exact byte-for-byte legacy body no
         # matter what options were parsed (see `code_block`, which is what
         # adds the `data-*` attributes for the client-side case).
-        def code_block_body(node : N, lang : String?)
+        def code_block_body(node : MarkdownEngine::Element, lang : String?)
           highlight_lang, opts = resolve_options(node)
 
           if opts
@@ -723,9 +725,9 @@ module Hwaro
         end
 
         # Override code_block to add highlighting-specific attributes
-        def code_block(node : N, entering : Bool)
-          languages = node.fence_language ? node.fence_language.split : nil
-          code_tag_attrs = code_attributes(node)
+        def code_block(node : MarkdownEngine::Element, entering : Bool)
+          languages = node.fence_language.split
+          code_tag_attrs = nil
           pre_tag_attrs = nil
 
           resolved_lang, opts = resolve_options(node)
@@ -809,7 +811,7 @@ module Hwaro
         # `code_block_language` computation only when an options block is
         # present (it strips the `{...}` suffix); the `<code>` tag's class
         # attribute always uses the unmodified original computation.
-        private def resolve_options(node : N) : {String?, FenceOptions::Options?}
+        private def resolve_options(node : MarkdownEngine::Element) : {String?, FenceOptions::Options?}
           info = node.fence_language.presence
           lang, opts = FenceOptions.parse(info)
 
@@ -850,53 +852,31 @@ module Hwaro
         end
       end
 
-      # Renderer used only when at least one `templates/hooks/render-*`
-      # template is configured (`RenderHooks.registry` is non-nil). Every
-      # override starts with `return super unless @hooks.<hook>?`, so an
-      # element the registry has no hook for renders exactly as
-      # `HighlightingRenderer` would — this class adds no branches to the
-      # stock class itself.
-      #
-      # Link/Image/Heading are containers (Markd's walker visits them
-      # twice: entering, then leaving with their children already
-      # rendered in between); the hook needs the children's rendered HTML
-      # as a single string, so `push_capture`/`pop_capture` temporarily
-      # swap `@output_io`/`@last_output` (the same buffer
-      # `Markd::Renderer#literal`/`#output` write to) for a scratch
-      # buffer, nesting correctly via `@capture_stack` for e.g. a link
-      # inside a heading, or an image inside a link.
-      module HookCapture
-        # Assign the inherited renderer state on the concrete class. Crystal
-        # otherwise infers a second nilable ivar on the mixin.
-        macro included
-          private def enter_alt
-            @disable_tag += 1
-          end
+      # A hook consumes its element's rendered children. Capture the inner
+      # HTML while visiting them, nesting for images in links and headings.
+      class HookedRenderer < HighlightingRenderer
+        @used_heading_ids = Set(String).new
+        @heading_id_counters = Hash(String, Int32).new(0)
+        @capture_stack = [] of {String::Builder, String}
 
-          private def leave_alt
-            @disable_tag -= 1
-          end
-
-          @capture_stack = [] of {String::Builder, String}
-
-          private def push_capture : Nil
-            @capture_stack << {@output_io, @last_output}
-            @output_io = String::Builder.new
-            @last_output = "\n"
-          end
-
-          private def pop_capture : String
-            inner = @output_io.to_s
-            frame = @capture_stack.pop
-            @output_io = frame[0]
-            @last_output = frame[1]
-            inner
-          end
+        def initialize(options : MarkdownEngine::Options, highlight_enabled : Bool, server_mode : Bool,
+                       @hooks : Content::Processors::RenderHooks::HookRenderContext, @heading_labels : Hash(String, String)? = nil, capacity : Int32 = 64)
+          super(options, highlight_enabled, server_mode, capacity)
         end
-      end
 
-      module HookOutput(N)
-        def link(node : N, entering : Bool)
+        private def push_capture : Nil
+          @capture_stack << {@output_io, @last_output}
+          @output_io = String::Builder.new
+          @last_output = "\n"
+        end
+
+        private def pop_capture : String
+          inner = @output_io.to_s
+          @output_io, @last_output = @capture_stack.pop
+          inner
+        end
+
+        def link(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.link?
           return super if @disable_tag > 0
 
@@ -904,35 +884,35 @@ module Hwaro
             push_capture
           else
             text = pop_capture
-            destination, title = link_fields(node)
+            destination, title = {node.destination, node.title}
             dest_out = (@options.safe? && potentially_unsafe(destination)) ? "" : escape(destination)
             literal(@hooks.render_link(destination: dest_out, title: escape(title), text: text))
           end
         end
 
-        # Mirrors Markd::HTMLRenderer#image's `@disable_tag` protocol
+        # Mirrors MarkdownEngine::Html#image's `@disable_tag` protocol
         # exactly (see the module doc above): a link or another image
         # nested inside this image's alt text never gets its own tag, and
         # neither does a nested hook — it just contributes plain text to
         # this image's `alt`, same as stock.
-        def image(node : N, entering : Bool)
+        def image(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.image?
 
           if entering
             push_capture if @disable_tag == 0
-            enter_alt
+            @disable_tag += 1
           else
-            leave_alt
+            @disable_tag -= 1
             if @disable_tag == 0
               alt = pop_capture
-              destination, title = link_fields(node)
+              destination, title = {node.destination, node.title}
               dest_out = (@options.safe? && potentially_unsafe(destination)) ? "" : escape(destination)
               literal(@hooks.render_image(destination: dest_out, alt: alt, title: escape(title)))
             end
           end
         end
 
-        def heading(node : N, entering : Bool)
+        def heading(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.heading?
           return super if @disable_tag > 0
 
@@ -967,7 +947,7 @@ module Hwaro
 
             title_text = Hwaro::Processor::Markdown.heading_text(inner, @heading_labels)
             id = HeadingIds.assign(title_text, custom_id, @used_heading_ids, @heading_id_counters)
-            level = heading_level(node)
+            level = node.level
             literal(@hooks.render_heading(level: level, text: inner, id: id))
             newline
           end
@@ -979,7 +959,7 @@ module Hwaro
         # apart.
         ADMONITION_START_RE = /\A\s*<p>\[!(#{MarkdownExtensions::ADMONITION_TYPES.join('|')})\]/i
 
-        def block_quote(node : N, entering : Bool)
+        def block_quote(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.blockquote?
           return super if @disable_tag > 0
 
@@ -1004,7 +984,7 @@ module Hwaro
 
         # CodeBlock is a leaf — the walker yields exactly one (entering:
         # true) event for it, matching `HighlightingRenderer#code_block`.
-        def code_block(node : N, entering : Bool)
+        def code_block(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.codeblock?
           return super if @disable_tag > 0
 
@@ -1054,78 +1034,6 @@ module Hwaro
             copy: copy_active ? "true" : "",
           ))
           newline
-        end
-      end
-
-      class HighlightingRenderer < Markd::HTMLRenderer
-        include HighlightingOutput(Markd::Node)
-
-        @highlight_enabled : Bool
-        @server_mode : Bool
-
-        def initialize(options : Markd::Options, @highlight_enabled : Bool = true, @server_mode : Bool = false, capacity : Int32 = 64)
-          super(options, capacity)
-        end
-
-        private def code_attributes(node)
-          attrs(node)
-        end
-      end
-
-      class HookedRenderer < HighlightingRenderer
-        include HookOutput(Markd::Node)
-
-        include HookCapture
-        @used_heading_ids = Set(String).new
-        @heading_id_counters = Hash(String, Int32).new(0)
-
-        def initialize(options : Markd::Options, highlight_enabled : Bool, server_mode : Bool,
-                       @hooks : Content::Processors::RenderHooks::HookRenderContext, @heading_labels : Hash(String, String)? = nil, capacity : Int32 = 64)
-          super(options, highlight_enabled, server_mode, capacity)
-        end
-
-        private def link_fields(node)
-          {node.data["destination"].as(String), node.data["title"].as(String)}
-        end
-
-        private def heading_level(node)
-          node.data["level"].as(Int32)
-        end
-      end
-
-      class NativeRenderer < MarkdownEngine::Html
-        include HighlightingOutput(MarkdownEngine::Element)
-
-        @highlight_enabled : Bool
-        @server_mode : Bool
-
-        def initialize(options : MarkdownEngine::Options, @highlight_enabled : Bool = true, @server_mode : Bool = false, capacity : Int32 = 64)
-          super(options, capacity)
-        end
-
-        private def code_attributes(node)
-          nil
-        end
-      end
-
-      class NativeHookedRenderer < NativeRenderer
-        include HookOutput(MarkdownEngine::Element)
-
-        include HookCapture
-        @used_heading_ids = Set(String).new
-        @heading_id_counters = Hash(String, Int32).new(0)
-
-        def initialize(options : MarkdownEngine::Options, highlight_enabled : Bool, server_mode : Bool,
-                       @hooks : Content::Processors::RenderHooks::HookRenderContext, @heading_labels : Hash(String, String)? = nil, capacity : Int32 = 64)
-          super(options, highlight_enabled, server_mode, capacity)
-        end
-
-        private def link_fields(node)
-          {node.destination, node.title}
-        end
-
-        private def heading_level(node)
-          node.level
         end
       end
 
@@ -1180,7 +1088,7 @@ module Hwaro
 
         # Prose and simple ATX headings need no syntax tree. Exclude every
         # inline delimiter and HTML escape before copying any source bytes.
-        # Leave ambiguous block boundaries and hard breaks to Markd.
+        # Leave ambiguous block boundaries and hard breaks to the general parser.
         private PLAIN_UNSAFE = begin
           table = StaticArray(Bool, 256).new(false)
           "\0\r\t\x60[]\\!<>&*_'\"".each_byte { |byte| table[byte] = true }
@@ -1226,7 +1134,7 @@ module Hwaro
               end
             else
               return unless Char::Reader.new(content, start).current_char.letter?
-              # Markd handles trailing spaces differently on an interior
+              # The general parser handles trailing spaces differently on an interior
               # line (two spaces make a hard break) and at a block end.
               return if paragraph && trimmed
               output << (paragraph ? "\n" : "<p>")
@@ -1252,7 +1160,7 @@ module Hwaro
         # @param content - markdown content to render
         # @param highlight - whether to enable syntax highlighting for code blocks
         # @param safe - if true, raw HTML will not be passed through (replaced by comments)
-        # @param smart - if true, markd's smart punctuation rewrites straight
+        # @param smart - if true, smart punctuation rewrites straight
         #   quotes/dashes/ellipses in Text nodes (code spans, raw HTML, and the
         #   \x00 placeholders the extension passes leave are untouched)
         # @param hooks - render-hook context (nil when no `templates/hooks/render-*`
@@ -1267,8 +1175,6 @@ module Hwaro
         def render_document(content : String, highlight : Bool, safe : Bool, smart : Bool,
                             hooks : Content::Processors::RenderHooks::HookRenderContext?, heading_labels : Hash(String, String)?,
                             *, assign_ids : Bool) : {String, Bool}
-          # Validate before the plain path, including for library callers.
-          native_backend = MarkdownBackend.native?
           # Markdown#render runs TableParser before the extension passes.
           unless hooks || smart
             if html = plain_blocks(content, assign_ids)
@@ -1279,24 +1185,13 @@ module Hwaro
           # inputs that may mostly consist of omitted markup.
           size = Math.min(content.bytesize, 1_048_576)
           capacity = size + size // 4 + 64
-          if native_backend
-            native_options = MarkdownEngine::Options.new(safe: safe, smart: smart)
-            native = if hooks
-                       NativeHookedRenderer.new(native_options, highlight, @@server_mode, hooks, heading_labels, capacity)
-                     else
-                       NativeRenderer.new(native_options, highlight, @@server_mode, capacity)
-                     end
-            return {native.render(content), false}
-          end
-
-          options = Markd::Options.new(safe: safe, smart: smart)
-          document = Markd::Parser.parse(content, options)
+          options = MarkdownEngine::Options.new(safe: safe, smart: smart)
           renderer = if hooks
                        HookedRenderer.new(options, highlight, @@server_mode, hooks, heading_labels, capacity)
                      else
                        HighlightingRenderer.new(options, highlight, @@server_mode, capacity)
                      end
-          {renderer.render(document), false}
+          {renderer.render(content), false}
         end
       end
     end

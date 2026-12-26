@@ -1,6 +1,5 @@
 require "crinja"
-require "markd"
-require "../../markdown_backend"
+require "../../markdown_engine"
 require "../../../utils/text_utils"
 
 module Hwaro
@@ -21,7 +20,7 @@ module Hwaro
             # Markdownify filter. Honors the site's [markdown] safe and
             # smart_punctuation settings (published once per build via
             # Processor::Markdown.filter_markdown_config); with no site
-            # config — library/spec contexts — it keeps markd's bare
+            # config — library/spec contexts — it keeps the bare
             # defaults. The full extension pipeline (tables, heading ids,
             # highlighting) is deliberately NOT applied here: routing it
             # would change bytes for every existing `| markdownify` call.
@@ -32,13 +31,8 @@ module Hwaro
               smart = cfg.try(&.smart_punctuation) || false
               # A nested shortcode in a block body survives safe mode.
               keep = safe && text.includes?("<!--HWARO-SHORTCODE-PLACEHOLDER-")
-              html = if MarkdownBackend.native?
-                       native = MarkdownEngine::Options.new(safe: safe, smart: smart)
-                       keep ? NativeRenderer.new(native, false).render(text) : MarkdownEngine.to_html(text, native)
-                     else
-                       options = Markd::Options.new(safe: safe, smart: smart)
-                       keep ? HighlightingRenderer.new(options, false).render(Markd::Parser.parse(text, options)) : Markd.to_html(text, options)
-                     end
+              options = MarkdownEngine::Options.new(safe: safe, smart: smart)
+              html = keep ? HighlightingRenderer.new(options, false).render(text) : MarkdownEngine.to_html(text, options)
               # HTML hwaro renders: safe under autoescape, and marked as
               # `content` is (0.x returned a String, so `| e` escapes it).
               Crinja::Markup.active?(env) ? Crinja::SafeString.new(html, false, true) : html

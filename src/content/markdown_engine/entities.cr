@@ -7,9 +7,9 @@ module Hwaro::Content::MarkdownEngine
   # accepts prefixes, so only use it for the Windows-1252 numeric remapping.
   module Entities
     extend self
-    PATTERN = /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#[Xx][0-9a-fA-F]{1,6}|#[0-9]{1,7});/
-    INLINE  = Regex.new(Lexical::NO_START_OPT + PATTERN.source, Regex::Options::ANCHORED)
-    ESCAPED = Regex.new(Grammar::ESCAPED_CHAR_STRING)
+    PATTERN           = /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#[Xx][0-9a-fA-F]{1,6}|#[0-9]{1,7});/
+    INLINE            = Regex.new(Lexical::NO_START_OPT + PATTERN.source, Regex::Options::ANCHORED)
+    ESCAPED_OR_ENTITY = Regex.new(Grammar::ESCAPED_CHAR_STRING + "|" + PATTERN.source)
 
     def decode(entity : String) : String
       body = entity.to_slice[1, entity.bytesize - 2]
@@ -23,10 +23,11 @@ module Hwaro::Content::MarkdownEngine
       HTML::SINGLE_CHAR_ENTITIES[body]?.try(&.to_s) || HTML::DOUBLE_CHAR_ENTITIES[body]? || entity
     end
 
-    # Link titles, destinations and fence info strings share this order.
+    # Consume each escape or entity once. A literal \& is never the start
+    # of an entity and a decoded backslash cannot escape the next byte.
     def unescape(value : String) : String
-      value = value.gsub(PATTERN) { |m| decode(m) } if value.includes?('&')
-      value.includes?('\\') ? value.gsub(ESCAPED, &.byte_slice(1)) : value
+      return value unless value.includes?('&') || value.includes?('\\')
+      value.gsub(ESCAPED_OR_ENTITY) { |m| m.starts_with?('&') ? decode(m) : m.byte_slice(1) }
     end
 
     private URI_PLAIN = begin
