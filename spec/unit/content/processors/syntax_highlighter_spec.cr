@@ -8,6 +8,8 @@ describe Hwaro::Content::Processors::SyntaxHighlighter do
         "", "\n\n", "Hello", "Hello  \n\nWorld", "한글 café\n\n第二段",
         "## Heading\nBody\n### Next\n\nText", "# \n\n###### Final\n", "### Header ###",
         "####### Too many", "#No space", "Body\ncontinued", "Title\n===",
+        "First line\nSecond line\nThird\n# Heading\nLast", "한글\n第二段\nCafé\n",
+        "Soft \nbreak", "Hard  \nbreak", "한글　\n다음", "Final  \n# Next",
         "First\n\n    Code", "A\tB", "### A\r\n\r\nB", "A\0B",
         "Body <script>bad</script>", "A &amp; B", "A > B", "A \"quote\"",
         "Some *markup*", "[link](https://example.org)", "A\\*B", "1. list",

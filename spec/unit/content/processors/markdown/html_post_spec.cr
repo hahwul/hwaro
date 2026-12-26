@@ -12,6 +12,18 @@ describe Hwaro::Content::Processors::Markdown do
       omitted.should be_empty
     end
 
+    it "assigns the same IDs for plain blocks with and without a TOC" do
+      renderer = Hwaro::Content::Processors::Markdown.new
+      source = "# 한글\nFirst line\nSecond line\n## 한글\n### 한글-1\n## \n# Café\n# Cafe\u0301"
+      [source, "#{source}\n## *Markup*", "#{source}\n\nBody\n---"].each do |input|
+        expected, headers = renderer.render_with_anchors(input, lazy_loading: true)
+        headers.should_not be_empty
+        html, omitted = renderer.render_with_anchors(input, lazy_loading: true, collect_toc: false)
+        html.should eq(expected)
+        omitted.should be_empty
+      end
+    end
+
     it "preserves untouched spans between generated and duplicate IDs" do
       source = %(<h2 id="x">한글</h2>\n<h2 id="x-1">A</h2>\n<h2>新</h2>\n<!-- <h2>hidden</h2> -->\n<h2 id="x">B</h2>\n)
       html, toc = Hwaro::Processor::Markdown.render(source)
