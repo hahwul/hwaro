@@ -1086,76 +1086,6 @@ module Hwaro
           end
         end
 
-        # Prose and simple ATX headings need no syntax tree. Exclude every
-        # inline delimiter and HTML escape before copying any source bytes.
-        # Leave ambiguous block boundaries and hard breaks to the general parser.
-        private PLAIN_UNSAFE = begin
-          table = StaticArray(Bool, 256).new(false)
-          "\0\r\t\x60[]\\!<>&*_'\"".each_byte { |byte| table[byte] = true }
-          table
-        end
-
-        private def plain_blocks(content : String, assign_ids : Bool) : String?
-          content.each_byte { |byte| return if PLAIN_UNSAFE[byte] }
-          return unless content.valid_encoding?
-
-          size = Math.min(content.bytesize, 1_048_576)
-          output = String::Builder.new(size + size // 16 + 64)
-          paragraph = false
-          trimmed = false
-          used_ids = nil
-          counters = nil
-          start = 0
-          while start < content.bytesize
-            stop = content.byte_index('\n', start) || content.bytesize
-            line = content.to_slice[start...stop]
-            if line.empty? || line[0] == '#'.ord
-              output << "</p>\n" if paragraph
-              paragraph = false
-              unless line.empty?
-                level = 1
-                while line[level]? == '#'.ord
-                  level += 1
-                end
-                return unless level <= 6 && line[level]? == ' '.ord
-                title = String.new(line[level + 1..]).strip
-                return if title.includes?('#')
-                output << "<h" << level
-                if assign_ids
-                  # There is no inline markup or author ID on this path.
-                  # Emit the final tag now instead of scanning and copying
-                  # the entire HTML document to insert the same ID later.
-                  used_ids ||= Set(String).new
-                  counters ||= Hash(String, Int32).new(0)
-                  id = HeadingIds.assign(title, nil, used_ids, counters)
-                  output << %( id=") << id << '"'
-                end
-                output << '>' << title << "</h" << level << ">\n"
-              end
-            else
-              return unless Char::Reader.new(content, start).current_char.letter?
-              # The general parser handles trailing spaces differently on an interior
-              # line (two spaces make a hard break) and at a block end.
-              return if paragraph && trimmed
-              output << (paragraph ? "\n" : "<p>")
-              paragraph = true
-              last = line.last
-              if last >= 128 || last.unsafe_chr.ascii_whitespace?
-                text = String.new(line).rstrip
-                trimmed = text.bytesize != line.size
-                output << text
-              else
-                trimmed = false
-                output.write(line)
-              end
-            end
-            break if stop == content.bytesize
-            start = stop + 1
-          end
-          output << "</p>\n" if paragraph
-          output.to_s
-        end
-
         # Render markdown to HTML with syntax highlighting enabled
         # @param content - markdown content to render
         # @param highlight - whether to enable syntax highlighting for code blocks
@@ -1177,9 +1107,18 @@ module Hwaro
                             *, assign_ids : Bool) : {String, Bool}
           # Markdown#render runs TableParser before the extension passes.
           unless hooks || smart
-            if html = plain_blocks(content, assign_ids)
-              return {html, assign_ids}
+            # The parser can write the final heading tags in one pass when
+            # there is no inline markup and no author-provided ID.
+            used_ids = nil
+            counters = nil
+            html = MarkdownEngine::Prose.render(content) do |title|
+              if assign_ids
+                used_ids ||= Set(String).new
+                counters ||= Hash(String, Int32).new(0)
+                HeadingIds.assign(title, nil, used_ids, counters)
+              end
             end
+            return {html, assign_ids} if html
           end
           # Allow for paragraph tags and cap the hint for very large
           # inputs that may mostly consist of omitted markup.

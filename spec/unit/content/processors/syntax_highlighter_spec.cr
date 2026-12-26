@@ -17,7 +17,8 @@ describe Hwaro::Content::Processors::SyntaxHighlighter do
       inputs.each do |input|
         [false, true].each do |safe|
           options = Hwaro::Content::MarkdownEngine::Options.new(safe: safe)
-          expected = Hwaro::Content::MarkdownEngine.to_html(input, options)
+          expected = Hwaro::Content::MarkdownEngine::Html.new(options).render(input)
+          Hwaro::Content::MarkdownEngine.to_html(input, options).should eq(expected)
           Hwaro::Content::Processors::SyntaxHighlighter.render(input, safe: safe).should eq(expected)
         end
       end
