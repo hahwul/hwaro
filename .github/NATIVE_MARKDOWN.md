@@ -154,6 +154,119 @@ and 300 ms debounce. It never relies on the event for the changed paths.
 The 500 ms poll covers missed events, directory limits and unsupported
 platforms.
 
+## Follow-up measurements
+
+These compare this revision with the [initial draft](https://github.com/hahwul/hwaro/commit/2a165550ae50ac200e862bfc46ec81550aca404f)
+and with `1982bb2d` on Linux x86-64, Crystal 1.22.0, `--release --no-debug`.
+The three binaries used the same driver and input checkout. Each pair of
+processes alternated order. Every warmup fingerprint matched. The full
+output checks matched 336 of 336 comparisons against each revision,
+including incremental builds and deployment. For the draft comparison,
+35,854 inputs including generated edge cases also produced identical
+length-prefixed HTML under all four safe and smart settings.
+
+### Parser and page processing
+
+The primary comparison used six pairs of processes per profile and
+seven timed iterations each, pinned to the same CPU with `taskset -c 2`.
+Columns show the median time and cumulative allocation for one full pass.
+These are paired comparisons, so the current timing appears twice.
+
+| Input | Draft → current (ms) | Markd → current (ms) | Draft → current (MiB) | Markd (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Bare docs, 168 files | 16.72 → 15.99 | 33.12 → 15.29 | 11.81 → 8.06 | 37.03 |
+| Bare harsh, 3,008 files | 18.08 → 9.41 | 34.82 → 9.56 | 24.67 → 5.42 | 54.48 |
+| Bare public, 3,000 files | 9.52 → 6.94 | 41.42 → 6.94 | 10.78 → 10.78 | 95.47 |
+| Page docs | 74.29 → 72.92 | 108.41 → 69.30 | 34.93 → 33.77 | 75.87 |
+| Page harsh | 31.04 → 23.13 | 50.93 → 22.34 | 26.89 → 12.66 | 58.22 |
+| Page public | 14.09 → 11.57 | 18.85 → 11.15 | 13.16 → 13.16 | 13.16 |
+
+The standalone parser saved 53.8–83.2% of median time and 78.2–90.0% of
+allocated bytes versus Markd. Timing varied with host load. In the first
+pinned comparison against the draft, p95 for bare docs and harsh rose
+from 19.99 to 89.04 ms and 20.17 to 57.18 ms. A second standalone run
+without CPU pinning used `--pairs 12` for 84 samples per binary. It showed
+the same direction for all three medians. The tail increases did not
+repeat.
+
+| Input | Draft median / p95 (ms) | Current median / p95 (ms) | Median time saved |
+| --- | ---: | ---: | ---: |
+| Docs | 17.30 / 24.60 | 15.50 / 18.30 | 10.4% |
+| Harsh | 19.30 / 25.58 | 10.37 / 11.93 | 46.2% |
+| Public | 10.77 / 12.73 | 8.23 / 10.07 | 23.6% |
+
+### Site builds
+
+These medians compare against the draft. Both CLI binaries and sites
+were on tmpfs (`TMPDIR=/dev/shm`) to reduce storage differences.
+For each configuration, `just verify-perf` ran 20 pairs, then another
+20 pairs with the binary arguments reversed. Every manifest matched,
+including 618 published files for harsh and 1,003 for public, and each
+warm build had the expected number of cache hits.
+
+| Site | Workers | Cache | Draft → current (ms) | Time change | Median peak RSS (MiB) |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Harsh, 608 pages | 1 | Cold | 111.26 → 112.38 | +1.0% | 60.54 → 60.44 |
+| Harsh, 608 pages | 1 | Warm | 46.75 → 46.49 | −0.6% | 32.34 → 32.27 |
+| Harsh, 608 pages | 4 | Cold | 104.85 → 99.47 | −5.1% | 60.55 → 60.53 |
+| Harsh, 608 pages | 4 | Warm | 46.42 → 45.97 | −1.0% | 32.31 → 32.38 |
+| Public, 1,000 pages | 1 | Cold | 105.41 → 104.89 | −0.5% | 59.83 → 59.91 |
+| Public, 1,000 pages | 1 | Warm | 67.21 → 70.28 | +4.6% | 41.18 → 41.26 |
+| Public, 1,000 pages | 4 | Cold | 104.33 → 110.94 | +6.3% | 59.91 → 59.91 |
+| Public, 1,000 pages | 4 | Warm | 61.41 → 64.38 | +4.8% | 41.29 → 41.25 |
+
+The public-site regressions need further investigation. Warm builds
+skip body rendering. In an earlier 15-pair run with sites on tmpfs and
+executables on the workspace filesystem, the single-worker warm public
+build took 19.6% longer and median peak RSS increased by 1.97 MiB.
+Moving byte-identical executables to tmpfs narrowed the RSS gap across
+the short-page builds to 0.10 MiB or less. Linux `/proc/PID/smaps` also
+showed that file-backed mappings varied by executable location on a
+small preview site. Lower parser allocation did not consistently reduce
+whole-process peak memory.
+
+In a separate run against the Markd version on `1982bb2d`, the executables
+were on tmpfs and the projects and output were on the workspace filesystem.
+There were ten pairs per configuration. For short pages, build medians
+ranged from 12.5% faster to 13.7% slower. The four-worker cold builds
+took 187.39 → 163.91 ms for harsh and 143.62 → 131.15 ms for public.
+The single-worker cold builds took 160.28 → 182.25 ms for harsh and
+128.20 → 132.07 ms for public.
+
+Long articles used `--shape harsh --count 100 --body-copies 20 --modes plain`.
+All 118 output files matched. Relative to Markd, these builds improved in
+both time and peak memory.
+
+| Workers | Median wall time (ms) | Median peak RSS (MiB) |
+| ---: | ---: | ---: |
+| 1 | 126.77 → 108.56 | 60.00 → 51.42 |
+| 4 | 116.38 → 97.18 | 59.92 → 51.67 |
+
+### Preview on Linux
+
+Two runs of `scripts/benchmark_serve.py` compared the draft and this
+revision. The second reversed their launch order. All 120 response
+bodies matched. The medians include the polling delay and render time.
+
+| Run | Median draft → current (ms) | p95 draft → current (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| Draft started first | 576.15 → 331.19 | 799.34 → 338.87 | 23.30 → 25.21 |
+| Current started first | 576.13 → 333.12 | 800.52 → 336.42 | 23.29 → 25.54 |
+
+A separate 100-edit test with browser script injection enabled compared
+each page through its closing `main` tag and confirmed that both servers
+recovered after invalid TOML was repaired. That test issued each edit as
+soon as both pages were ready, which tends to maximize the polling delay
+on the older server. The varied intervals above are more representative.
+
+On the 600-page preview site described below, 30 pairs of launches
+with four workers took 117.69 → 118.44 ms to readiness. Median peak RSS
+rose from 29.60 to 32.61 MiB. Median anonymous RSS after the first request
+rose from 16.24 to 17.82 MiB. Repeating 30 pairs with the same binaries
+on tmpfs gave 123.91 → 121.99 ms and 29.53 → 30.95 MiB median peak RSS.
+The faster save response does come with a measured memory cost in these
+preview runs.
+
 ## First draft on Linux x86-64
 
 These are local measurements of `2a165550` against `1982bb2d` using Crystal 1.22.0 with
