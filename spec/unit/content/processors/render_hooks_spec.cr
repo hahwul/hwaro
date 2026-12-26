@@ -413,7 +413,7 @@ describe "HookedRenderer (via SyntaxHighlighter.render with in-memory contexts)"
       html.should contain("<td>1</td>")
     end
 
-    it "collapses blank lines in the hook output (markd html-block safety)" do
+    it "collapses blank lines in the hook output (HTML block boundaries)" do
       hooks = make_hooks(table: "<div>\n\n{{ html }}\n\n\n</div>")
       html = SyntaxHighlighter.render(TableParser.process(TABLE_MD, hooks: hooks), hooks: hooks)
       html.should_not match(/\n[ \t]*\n/)

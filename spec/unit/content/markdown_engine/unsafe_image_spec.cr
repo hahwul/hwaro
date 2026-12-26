@@ -1,6 +1,6 @@
 require "../../../spec_helper"
 
-# under safe mode an image with an unsafe
+# In safe mode an image with an unsafe
 # destination closed its alt attribute early, so the alt text became
 # attributes (`![x onerror=alert(1)//](javascript:x)` => a live onerror).
 

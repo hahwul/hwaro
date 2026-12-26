@@ -1,6 +1,6 @@
 require "../../../spec_helper"
 
-# a full reference link whose label is one
+# A full reference link whose label is one
 # character (`[text][1]`) fell through to a shortcut link on `[1]`.
 
 describe "Native Markdown full reference link labels" do

@@ -1,7 +1,7 @@
 # Shared inline-markdown renderer.
 #
 # Used by table cells (`table_parser.cr`), definition lists, and footnote bodies
-# (`markdown_extensions.cr`) — places where Markd's block parser doesn't run but
+# (`markdown_extensions.cr`) — places where the block parser doesn't run but
 # we still want `**bold**`/`*em*`/`` `code` ``/`[link](url)`/`![alt](url)`/`~~del~~`.
 # Keeping the renderer in one module prevents the implementations from drifting
 # apart (e.g. one supporting strikethrough, another not).
@@ -20,8 +20,8 @@ module Hwaro
         extend self
 
         # Schemes that must be blocked in `<a href="…">` / `<img src="…">` even
-        # when Markd's `safe` option is off. `data:` is allowed only for image
-        # MIME types (matching Markd's own `UNSAFE_DATA_PROTOCOL`).
+        # when the renderer's `safe` option is off. `data:` is allowed only for image
+        # MIME types (matching MarkdownEngine::Grammar::UNSAFE_DATA_PROTOCOL).
         UNSAFE_PROTOCOL_RE      = /^\s*(javascript|vbscript|file|data):/i
         UNSAFE_DATA_PROTOCOL_RE = /^\s*data:image\/(?:png|gif|jpeg|webp)/i
 
@@ -45,7 +45,7 @@ module Hwaro
         # whitespace on the inside must NOT open/close emphasis, so literal
         # `2 * 3 and 4 * 5` (arithmetic in a table cell or footnote) is left
         # alone instead of becoming `2 <em> 3 and 4 </em> 5`. This approximates
-        # CommonMark's left/right-flanking rule that the body markd uses.
+        # CommonMark's left/right-flanking rule that the main parser uses.
         INLINE_BOLD_ASTERISK_RE   = /\*\*(?=\S)(.+?)(?<=\S)\*\*/
         INLINE_BOLD_UNDERSCORE_RE = /__(?=\S)(.+?)(?<=\S)__/
         # The italic delimiter must be a LONE `*`/`_` (not part of a `**`/`__`
@@ -55,7 +55,7 @@ module Hwaro
         INLINE_ITALIC_ASTERISK_RE   = /(?<!\*)\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)/
         INLINE_ITALIC_UNDERSCORE_RE = /(?<![a-zA-Z0-9_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![a-zA-Z0-9_])/
         # A `~~` right after an unescaped backslash is literal (`\~~not\~~`):
-        # rewriting it would leave `\<del>`, which Markd escapes into visible
+        # rewriting it would leave `\<del>`, which the parser escapes into visible
         # `&lt;del&gt;` text. `\\~~x~~` (escaped backslash) still strikes.
         INLINE_STRIKETHROUGH_RE = /(?<!(?<!\\)\\)~~(?=\S)(.+?)(?<=\S)(?<!(?<!\\)\\)~~/
 
@@ -163,7 +163,7 @@ module Hwaro
         # false except math defaults false too) renders identically.
         #
         # `raw_html` lets the author's inline HTML tags through as markup, as
-        # Markd does in a paragraph. Off by default: only a caller that knows
+        # the parser does in a paragraph. Off by default: only a caller that knows
         # safe mode is off may set it (see `ESCAPED_HTML_TAG_RE`).
         record Flags, math : Bool = false, ins : Bool = false, mark : Bool = false, sub : Bool = false, sup : Bool = false,
           raw_html : Bool = false
@@ -209,11 +209,11 @@ module Hwaro
         SHORTCODE_PLACEHOLDER_RE = /<!--HWARO-SHORTCODE-PLACEHOLDER-\d+-->/
         # A line that opens with placeholders and then carries text: the
         # shortcode was called inline there, so the line is paragraph text,
-        # not a raw HTML block (`ext/markd_shortcode_placeholder_line.cr`) or
+        # not a raw HTML block or
         # an engine marker line (`MarkdownExtensions.engine_marker_line?`). A
         # line of placeholders alone stays a block. Anything else after them
         # is text, `<` included: hwaro's own passes turn `~~x~~` and `$x$` on
-        # that line into `<del>`/`<span>` before Markd reads it, and inline
+        # that line into `<del>`/`<span>` before the parser reads it, and inline
         # HTML there is inline, as it is with the call mid-line.
         # Possessive, so a second placeholder never counts as the "text".
         SHORTCODE_PLACEHOLDER_LEADS_TEXT_RE = /\A(?:<!--HWARO-SHORTCODE-PLACEHOLDER-\d+-->[ \t]*)++[^ \t\r\n]/
@@ -227,7 +227,7 @@ module Hwaro
         # An entity or numeric character reference as `HTML.escape` left it.
         ESCAPED_ENTITY_RE = /&amp;(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/
         # An inline HTML open or close tag as `HTML.escape` left it: the
-        # grammar of `MarkdownExtensions::HTML_TAG_RE` (Markd's OPEN_TAG and
+        # grammar of `MarkdownExtensions::HTML_TAG_RE` (the parser's OPEN_TAG and
         # CLOSE_TAG) with `<`, `>`, `"`, `'` and `&` in their escaped spelling,
         # so what is a tag in a paragraph is a tag here and `1 < 2`, `<3` or
         # `<a b=>` stay text. Comments, processing instructions, declarations
@@ -417,7 +417,7 @@ module Hwaro
           unless code_spans.empty?
             # Tokens inside code spans restore ESCAPED, so a backticked
             # placeholder displays literally instead of being substituted —
-            # the same thing Markd's own code-span escaping guarantees for
+            # the same thing the parser's code-span escaping guarantees for
             # paragraph text.
             result = result.gsub(CODESPAN_TOKEN_RE) do
               if content = code_spans[$1.to_i]?
@@ -431,7 +431,7 @@ module Hwaro
           # Remaining tokens sit in element-content positions: restore the
           # raw comment so the post-Markdown replacement pass resolves it
           # (consistent with paragraph text, where the comment also rides
-          # through Markd verbatim).
+          # through the parser verbatim).
           unless placeholders.empty?
             result = result.gsub(SCPH_TOKEN_RE) { placeholders[$1.to_i]? || $0 }
           end
@@ -580,7 +580,7 @@ module Hwaro
         # CommonMark strips ONE leading and ONE trailing space from a code
         # span when both are present and the content isn't all spaces — that's
         # what makes `` `tick` `` render as `` `tick` `` rather than
-        # `` ` tick ` ``. Markd already does this on the paragraph path; doing
+        # `` ` tick ` ``. The parser already does this on the paragraph path; doing
         # it here keeps the two paths agreeing.
         private def strip_code_span_padding(content : String) : String
           return content unless content.starts_with?(' ') && content.ends_with?(' ')

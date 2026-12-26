@@ -6,13 +6,13 @@ require "./markdown_extensions"
 # Internal Link Resolver
 #
 # Resolves Zola-style internal links (`@/path.md`) in rendered HTML.
-# After markd converts `[text](@/path.md)` to `<a href="@/path.md">`,
+# After the parser converts `[text](@/path.md)` to `<a href="@/path.md">`,
 # this module scans the HTML for `href="@/..."` patterns and replaces
 # them with the target page's calculated output URL.
 #
-# This post-processing approach catches links from both Markd and
+# This post-processing approach catches links from both the parser and
 # TableParser output in one pass, and avoids false positives in code
-# blocks (where `@/` would be entity-encoded by markd).
+# blocks (where `@/` would be entity-encoded by the parser).
 
 module Hwaro
   module Content
@@ -110,11 +110,11 @@ module Hwaro
           value.starts_with?("//") || value.matches?(SCHEME_PREFIX_REGEX)
         end
 
-        # The page an `@/` path names. Markd percent-encodes a destination
+        # The page an `@/` path names. The parser percent-encodes a destination
         # (`@/my note.md` arrives as `@/my%20note.md`), so the decoded path is
-        # tried first: `%20` means a space, as it does to Markd. A literal
+        # tried first: `%20` means a space, as it does to the parser. A literal
         # `%` file name is still reached when nothing decodes to it (or as
-        # `%25`). A path captured from rendered HTML carries Markd's `&amp;`
+        # `%25`). A path captured from rendered HTML carries the parser's `&amp;`
         # for a `&` (`@/odd/a&amp;b.md`), so that spelling is tried first.
         #
         # A non-ASCII path that misses verbatim is retried NFC-folded on both
@@ -224,7 +224,7 @@ module Hwaro
               page_url = page.url.starts_with?("/") ? page.url : "/#{page.url}"
               url = HTML.escape("#{base_path}#{page_url}")
               # `query`/`anchor` are usually captured out of already-rendered
-              # HTML, where Markd has escaped `&` to `&amp;` — blindly
+              # HTML, where the parser has escaped `&` to `&amp;` — blindly
               # re-escaping produced `&amp;amp;`, a literal `&amp;` in the
               # link target. Collapse ONLY `&amp;` before escaping (not a full
               # HTML.unescape: that decodes semicolon-less legacy entities, so

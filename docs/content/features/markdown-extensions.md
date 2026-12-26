@@ -5,7 +5,7 @@ weight = 8
 toc = true
 +++
 
-Hwaro supports optional markdown extensions beyond standard CommonMark. Each extension can be toggled in `config.toml` (see the table below for defaults).
+Hwaro’s built-in Markdown engine follows CommonMark 0.31.2. Hwaro also supports optional extensions for features such as footnotes and task lists. Each extension can be toggled in `config.toml` (see the table below for defaults).
 
 ## Configuration
 

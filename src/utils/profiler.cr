@@ -174,7 +174,7 @@ module Hwaro
     end
 
     # Record per-page Markdown rendering profiling data.
-    # This captures the dominant cost inside the Render phase (Markd + extensions + TOC + shortcode prep).
+    # This captures the dominant cost inside the Render phase (Markdown + extensions + TOC + shortcode prep).
     def record_markdown(path : String, bytes : Int64, time_ms : Float64)
       return unless @enabled
       @markdown_mutex.synchronize do

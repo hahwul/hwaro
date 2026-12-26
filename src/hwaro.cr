@@ -15,7 +15,7 @@
 #                scaffolds, importers/exporters, content tools, defaults
 # - assets/    : asset pipeline and the Sass compiler (sass/)
 # - utils/     : Logger, PathUtils, TextUtils, FileSafe, minifiers, ...
-# - ext/       : vendored patches for markd/crinja/toml/tartrazine, stb_image bindings
+# - ext/       : vendored patches for crinja/toml/tartrazine, stb_image bindings
 
 require "option_parser"
 require "yaml"

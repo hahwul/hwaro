@@ -9,14 +9,14 @@
 # raises: it's regex-driven with explicit fallbacks, no `to_i`/indexing that
 # could throw.
 #
-# Because the block can appear inside markdown that Markd will still parse
+# Because the block can appear inside a larger Markdown construct
 # (a heading line, an image's trailing text), it can't be resolved directly
-# in `preprocess` — Markd would see raw `{...}` text and pass it through
+# in `preprocess` — the parser would see raw `{...}` text and pass it through
 # untouched, or (worse) mangle it. So — mirroring the existing `{#id}` /
 # `<!--HID:...-->` mechanism — a block that parses successfully is replaced
 # by a `<!--HATTR:HEXPAYLOAD-->` comment (hex-encoded so the payload can
 # freely contain `-->`-hostile bytes without breaking the HTML comment),
-# which survives Markd's render untouched and is resolved into real
+# which survives rendering untouched and is resolved into real
 # attributes by `postprocess_attributes` in `markdown_extensions.cr`.
 require "html"
 
@@ -102,7 +102,7 @@ module Hwaro
         end
 
         # Hex-encodes `block_inner` (the RAW, still-unparsed `{...}` contents)
-        # so it can ride through Markd's render inside an HTML comment
+        # so it can ride through rendering inside an HTML comment
         # without needing its own comment-safe escaping — hex is immune to
         # `-->`/`<`/`&` entirely.
         def encode(block_inner : String) : String

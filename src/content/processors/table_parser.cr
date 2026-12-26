@@ -1,14 +1,13 @@
 # Markdown Table Parser
 #
 # This module parses markdown tables and converts them to HTML.
-# Since markd doesn't support GFM tables, this provides table support
-# by preprocessing markdown content before passing to markd.
+# GFM table processing runs before the core block parser.
 #
 # Supported features:
 # - Basic pipe-delimited tables
 # - Column alignment (left, center, right)
 # - Inline formatting within cells (rendered via InlineMarkdown, which
-#   HTML-escapes cell text — markd does not reparse the generated HTML —
+#   HTML-escapes cell text — the parser does not reparse the generated HTML —
 #   and, with `Flags#raw_html`, lets inline HTML tags through)
 #
 # Table syntax:
@@ -125,7 +124,7 @@ module Hwaro
         MAX_FILLED_CELLS = 200_000_i64
 
         # Process markdown content and convert tables to HTML
-        # Tables are converted to HTML placeholders, then markd processes the rest,
+        # Tables are converted to HTML placeholders, then the parser processes the rest,
         # and placeholders are replaced with actual HTML tables.
         # `math: true` keeps `$…$` spans in cells untransformed for the later
         # math pass. `flags` (when given) takes precedence over `math` and

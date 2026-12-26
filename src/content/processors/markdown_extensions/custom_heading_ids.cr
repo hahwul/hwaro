@@ -10,7 +10,7 @@ module Hwaro
       module MarkdownExtensions
         # --- Custom Heading IDs ---
         # `## My Heading {#custom-id}` → `## My Heading <!--HID:custom-id-->`
-        # The marker survives Markd rendering and is converted to an `id="..."`
+        # The marker survives rendering and is converted to an `id="..."`
         # attribute in `postprocess_heading_ids`.
         # Restricting the id charset to `[\w][\w:-]*` keeps it valid as an
         # HTML id without further escaping (no quote, `<` or `&` can occur
@@ -19,7 +19,7 @@ module Hwaro
         # like `1-create-a-project` for `## 1. Create a project`, so a
         # translated heading has to be able to pin that same anchor (#792).
         # CommonMark allows up to 3 leading spaces before an ATX heading, which
-        # we capture and preserve so Markd still recognises the line as a heading.
+        # we capture and preserve so the parser still recognises the line as a heading.
         # `\r?` before `$`: CRLF content otherwise never matches and the id is
         # silently dropped.
         HEADING_ID_RE = /^((?: {0,3}>[ \t]?)*+ {0,3})(\#{1,6})[ \t]+(.+?)[ \t]*\{\#([\w][\w:-]*)\}[ \t]*\r?$/

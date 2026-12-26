@@ -78,7 +78,7 @@ module Hwaro
                 # runs until the next blank line, so without one the FIRST line
                 # after the container (`- item`, `## Heading`, a paragraph) was
                 # swallowed into that block and emitted as raw, unparsed
-                # markdown. Markd drops the trailing blank from the block's
+                # markdown. The parser drops the trailing blank from the block's
                 # literal, so a container followed by a blank line renders
                 # byte-identically.
                 io << "\n" << indent << "</div>\n\n"

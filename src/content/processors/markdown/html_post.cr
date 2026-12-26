@@ -56,7 +56,7 @@ module Hwaro
         # commented-out section shows up in the VISIBLE table of contents and
         # links to an anchor the reader can never reach, and the comment body
         # gets an `id=` and a 🔗 anchor injected into it. Headings inside fenced
-        # code blocks and code spans are already immune — markd entity-escapes
+        # code blocks and code spans are already immune — the parser entity-escapes
         # `<` there, so `&lt;h2&gt;` never matches and `&lt;!--` never opens a
         # span here either.
         #

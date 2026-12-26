@@ -12,14 +12,14 @@ module Hwaro
         # Site-wide policy for absolute http(s) links (Zola parity):
         # target="_blank" (+ rel="noopener", Zola's pairing), rel="nofollow",
         # rel="noreferrer". Applied as an HTML pass because <a> tags come
-        # from four producers (markd, InlineMarkdown table cells/definitions,
+        # from four producers (the renderer, InlineMarkdown table cells/definitions,
         # footnote sections, render-link hooks) — only postprocess sees them
         # all. Merge semantics, not override: an anchor that already carries
         # target= keeps it, and rel tokens are deduped into an existing
         # rel="…" — so a render-link hook's explicit choices win. Applies to
         # every absolute http(s) href, including ones pointing at the site's
         # own domain (documented; matches Zola). Code blocks are immune:
-        # markd entity-escapes `<a` inside them.
+        # the parser entity-escapes `<a` inside them.
         EXTERNAL_ANCHOR_RE = /<a\s(#{Utils::TextUtils::HTML_TAG_ATTRS})>/i
         EXTERNAL_HREF_RE   = /(?<![\w-])href\s*=\s*(?:"https?:\/\/|'https?:\/\/)/i
         EXISTING_TARGET_RE = /(?<![\w-])target\s*=/i

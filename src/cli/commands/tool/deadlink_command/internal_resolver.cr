@@ -28,7 +28,7 @@ module Hwaro
 
             links.each do |link|
               # `@/` page links resolve exactly as the build resolves them:
-              # the content path (percent-decoded first, as Markd encodes
+              # the content path (percent-decoded first, as the parser encodes
               # destinations, then as written) looked up among
               # the pages a default build publishes. `@/` images are plain
               # files under content/ and take the path route below.

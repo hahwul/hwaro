@@ -1,6 +1,6 @@
 require "../../../spec_helper"
 
-# Regression coverage for ext/markd_thematic_break_fix.cr — upstream markd
+# The old parser
 # matched thematic breaks with nested quantifiers
 # (`(?:\*[ \t]*){3,}|...`), so PCRE2 recursed once per marker character and
 # blew its JIT stack past roughly 44_000 of them on one line:

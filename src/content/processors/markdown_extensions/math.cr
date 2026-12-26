@@ -29,7 +29,7 @@ module Hwaro
         # CommonMark "type 6" HTML-block start condition (common block tags,
         # including the <table>/<dl>/<div> markup hwaro itself generates).
         # A line opening one of these starts a raw-HTML block that runs to
-        # the next blank line — Markd performs NO inline parsing there, so
+        # the next blank line — the parser performs NO inline parsing there, so
         # backslash escapes ship verbatim instead of collapsing.
         HTML_BLOCK_START_RE = /^ {0,3}<\/?(?:address|article|aside|blockquote|caption|center|col|colgroup|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|menu|nav|ol|p|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)(?:[\s>\/]|\r?$)/i
 
@@ -46,10 +46,10 @@ module Hwaro
         # div becomes an HTML block inside the blockquote).
         BARE_MATH_LINE_RE     = /\A\x00MATH\d+\x00\z/
         BLOCKQUOTE_MARKERS_RE = /\A(?:>[ \t]?)++/
-        # Markd-active characters inside a math body rendered in normal
+        # Markdown punctuation inside a math body rendered in normal
         # inline context (see the branch comments in expand_math). Beyond
         # emphasis/code/link chars, `-`, `.`, and both quotes are included
-        # so markd's opt-in smart punctuation can't rewrite `--`/`...`/
+        # so the renderer's opt-in smart punctuation can't rewrite `--`/`...`/
         # quotes inside formulas; when smart is off the backslash escapes
         # collapse to the same characters, so output is byte-identical.
         MATH_BODY_MARKD_ACTIVE_RE = /[\\`*_\[\]\-."']/
@@ -158,7 +158,7 @@ module Hwaro
         # sees them) stashed out, then put back as written — for passes that
         # run before `preprocess` (wikilinks) and must not touch formulas.
         # The block also gets the spans' sources, for `restore_math` on any
-        # piece it lifts out (a placeholder must never reach Markd).
+        # piece it lifts out (a placeholder must never reach the parser).
         def protect_math(content : String, & : String, Array(String) -> String) : String
           stashed, store = stash_math(content)
           return yield(content, [] of String) if store.empty?
@@ -224,7 +224,7 @@ module Hwaro
         # Display math emits single-backslash `\[…\]` in a `<div>` when the
         # div actually lands in HTML-block position — on a line of its own,
         # or inside a raw HTML block. Mid-paragraph `$$…$$` gets a `<span>`
-        # instead: there the tags are *inline* raw HTML, Markd inline-parses
+        # instead: there the tags are *inline* raw HTML, the parser inline-parses
         # the content between them (collapsing `\[` to `[`, reading `*`/`_`
         # as emphasis), and a div can't legally sit inside the paragraph
         # anyway. KaTeX/MathJax auto-render keys display style off the
@@ -236,7 +236,7 @@ module Hwaro
         #   backslash — `\\(` in the markdown source collapses to `\(` in
         #   the HTML.
         # - Inside a raw HTML block (a <td>/<dd> hwaro generated, or
-        #   author-written block HTML) Markd does no inline parsing and
+        #   author-written block HTML) the parser does no inline parsing and
         #   backslashes ship verbatim, so a single backslash is correct.
         #
         # Walk line by line to track the HTML-block state (a type-6 block
@@ -315,14 +315,14 @@ module Hwaro
                             elsif raw_context
                               "<span class=\"math math-inline\">\\(#{escaped}\\)</span>"
                             else
-                              # Normal inline context: the body still flows through Markd's
+                              # Normal inline context: the body still flows through the parser's
                               # CommonMark inline parser, which would (a) read `*`/`_` as
                               # emphasis and pair them across math spans, (b) start code
                               # spans on backticks, (c) form links on `[`/`]`, and (d)
                               # CONSUME a backslash before any ASCII punctuation — stripping
                               # the LaTeX escapes in e.g. `$\{x\}$` or `$a \& b$`. Backslash-
                               # escape each of those active chars (backslash itself FIRST, so
-                              # `\{` survives as `\{` rather than being eaten) so Markd ships
+                              # `\{` survives as `\{` rather than being eaten) so the parser ships
                               # the formula body verbatim to KaTeX/MathJax. (`~` is left
                               # alone: GFM strikethrough is handled by hwaro's own
                               # preprocessor, which already skips math spans.)
