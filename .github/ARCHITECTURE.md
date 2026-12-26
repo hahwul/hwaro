@@ -5,7 +5,7 @@ pipeline is wired, and — most useful — **which files to touch to add X**.
 `AGENTS.md` carries the rules; this file carries the geography.
 
 The [native Markdown design](NATIVE_MARKDOWN.md) covers parser boundaries,
-compatibility tests, performance targets and rollout. The map below describes
+compatibility tests, performance targets and measurements. The map below describes
 the current implementation.
 
 ## Layout
