@@ -1,5 +1,6 @@
 require "crinja"
 require "markd"
+require "../../markdown_backend"
 require "../../../utils/text_utils"
 
 module Hwaro
@@ -25,21 +26,18 @@ module Hwaro
             # highlighting) is deliberately NOT applied here: routing it
             # would change bytes for every existing `| markdownify` call.
             env.filters["markdownify"] = Crinja.filter do
-              html = if cfg = Hwaro::Processor::Markdown.filter_markdown_config
-                       text = target.to_s
-                       options = Markd::Options.new(safe: cfg.safe, smart: cfg.smart_punctuation)
-                       if cfg.safe && text.includes?("<!--HWARO-SHORTCODE-PLACEHOLDER-")
-                         # A block body (`{% alert %}A {{ youtube(...) }}{% end %}`)
-                         # carries its nested shortcodes as placeholder comments,
-                         # which plain Markd safe mode erased. Keep them, as the
-                         # page body's renderer does; documented "shortcode output
-                         # is kept".
-                         HighlightingRenderer.new(options, false).render(Markd::Parser.parse(text, options))
-                       else
-                         Markd.to_html(text, options)
-                       end
+              cfg = Hwaro::Processor::Markdown.filter_markdown_config
+              text = target.to_s
+              safe = cfg.try(&.safe) || false
+              smart = cfg.try(&.smart_punctuation) || false
+              # A nested shortcode in a block body survives safe mode.
+              keep = safe && text.includes?("<!--HWARO-SHORTCODE-PLACEHOLDER-")
+              html = if MarkdownBackend.native?
+                       native = MarkdownEngine::Options.new(safe: safe, smart: smart)
+                       keep ? NativeRenderer.new(native, false).render(text) : MarkdownEngine.to_html(text, native)
                      else
-                       Markd.to_html(target.to_s)
+                       options = Markd::Options.new(safe: safe, smart: smart)
+                       keep ? HighlightingRenderer.new(options, false).render(Markd::Parser.parse(text, options)) : Markd.to_html(text, options)
                      end
               # HTML hwaro renders: safe under autoescape, and marked as
               # `content` is (0.x returned a String, so `| e` escapes it).

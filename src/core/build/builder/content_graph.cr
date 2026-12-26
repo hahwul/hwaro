@@ -65,7 +65,7 @@ module Hwaro::Core::Build
        without_incoming: without_incoming.to_a.sort!}
     end
 
-    private def graph_link_targets(source : Models::Page, markdown : Models::MarkdownConfig, & : String -> Models::Page?) : Set(Models::Page)
+    private def graph_link_targets(source : Models::Page, markdown : Models::MarkdownConfig, &resolve : String -> Models::Page?) : Set(Models::Page)
       raw = source.raw_content
       # Keep the build's lightweight scanner for simple links. Only graph
       # needs the parser to distinguish images, reference uses and autolinks.
@@ -87,6 +87,21 @@ module Hwaro::Core::Build
       end
 
       targets = Set(Models::Page).new
+      if Content::MarkdownBackend.native?
+        Content::MarkdownEngine.each_target(raw, markdown.safe) do |value, html|
+          if html
+            each_graph_href(value) do |href|
+              target = resolve.call(href)
+              targets << target if target
+            end
+          else
+            target = resolve.call(value)
+            targets << target if target
+          end
+          nil
+        end
+        return targets
+      end
       walker = Markd::Parser.parse(raw).walker
       while step = walker.next
         node, entering = step

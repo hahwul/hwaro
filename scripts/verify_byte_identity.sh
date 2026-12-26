@@ -109,14 +109,20 @@ normalize_tree() {
   find "$dir" \( -path '*/.hwaro/*' -o -name '.hwaro_cache.json' \) -type f -print0 2>/dev/null |
     xargs -0 -r perl -pi -e 's/\.(base|cand)(?=\/|\b)/.X/g' 2>/dev/null || true
   # The build cache records source mtimes (which `cp -R` rewrites per copy)
-  # and lists entries in render-completion order; canonicalise it.
+  # and lists entries in render-completion order. A native trial against
+  # main also has one intentional engine revision in the cache key. Check
+  # invalidation separately in spec/functional/markdown_backend_spec.cr.
   find "$dir" -name '.hwaro_cache.json' -type f -print0 2>/dev/null |
     xargs -0 -r -n 1 python3 -c '
-import json, sys
+import json, os, sys
 p = sys.argv[1]
 d = json.load(open(p))
 for e in d.get("entries", []):
     e["mtime"] = "T"
+if os.environ.get("HWARO_MARKDOWN_ENGINE") == "native":
+    for e in [d.get("metadata", {})] + d.get("entries", []):
+        if "config_hash" in e:
+            e["config_hash"] = e["config_hash"].replace("-markdown:native-1", "", 1)
 d["entries"] = sorted(d.get("entries", []), key=lambda e: e.get("path", ""))
 json.dump(d, open(p, "w"), sort_keys=True, indent=1)
 ' 2>/dev/null || true

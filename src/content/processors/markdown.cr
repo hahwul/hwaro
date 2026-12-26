@@ -166,6 +166,9 @@ module Hwaro
                              hooks : Content::Processors::RenderHooks::HookRenderContext? = nil, hooks_key : String? = nil) : String
         key = String.build do |io|
           io << (safe ? '1' : '0') << (emoji ? '1' : '0') << (lazy_loading ? '1' : '0') << ':'
+          unless (suffix = Content::MarkdownBackend.cache_suffix).empty?
+            io << suffix << ':'
+          end
           io << Content::Processors::SyntaxHighlighter.body_fingerprint << ':'
           io << (markdown_config.try(&.cache_fingerprint) || "-") << ':'
           io << Digest::MD5.hexdigest(content)

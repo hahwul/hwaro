@@ -142,7 +142,7 @@ module Hwaro
                           else
                             stripped.split(/\s/, 2).first
                           end
-            Markd::Utils.decode_entities_string(destination)
+            Content::MarkdownBackend.native? ? Content::MarkdownEngine::Entities.unescape(destination) : Markd::Utils.decode_entities_string(destination)
           end
 
           private def internal_link_path(target : String) : String
