@@ -69,6 +69,52 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
   end
 end
 
+describe "serve: watcher snapshots" do
+  it "reuses an unchanged walk and preserves the baseline across edits and removals" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        Dir.mkdir("content")
+        File.write("content/page.md", "one")
+        File.write("config.toml", %(title = "a"))
+        server = Hwaro::Services::Server.new
+        before = server.watch_spec_scan
+        server.watch_spec_scan(before).same?(before).should be_true
+
+        # Config is scanned last, after the unchanged content prefix.
+        File.write("config.toml", %(title = "b"))
+        edited = server.watch_spec_scan(before)
+        server.watch_spec_detect(before, edited).config_changed.should be_true
+        edited["content/page.md"].should eq(before["content/page.md"])
+
+        File.delete("config.toml")
+        shorter = server.watch_spec_scan(edited)
+        shorter.keys.should eq(["content/page.md"])
+        edited.has_key?("config.toml").should be_true
+        File.delete("content/page.md")
+        server.watch_spec_scan(shorter).should be_empty
+        shorter.size.should eq(1)
+      end
+    end
+  end
+
+  it "accepts reordered walks and detects a replacement at the same file count" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        Dir.mkdir("content")
+        File.write("content/one.md", "one")
+        File.write("content/two.md", "two")
+        server = Hwaro::Services::Server.new
+        before = server.watch_spec_scan.to_a.reverse.to_h
+        server.watch_spec_scan(before).should eq(before)
+        File.rename("content/one.md", "content/new.md")
+        changes = server.watch_spec_detect(before, server.watch_spec_scan(before))
+        changes.added_files.should eq(["content/new.md"])
+        changes.removed_files.should eq(["content/one.md"])
+      end
+    end
+  end
+end
+
 describe "serve: debounced watcher batches" do
   it "reports a tracked file removed after a brief replacement" do
     path = "content/page.md"

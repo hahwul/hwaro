@@ -57,6 +57,50 @@ module Hwaro
       # sources are absent from the recursive scan, even within a watch root.
       record FileStamp, mtime : Time, size : Int64, digest : String?, target : String?, explicit_only : Bool = false
 
+      # Directory order is usually stable across polls. Compare the incoming
+      # entries in order and copy the matching prefix only on a difference
+      # (including a reorder or a shorter walk). Never edit the baseline:
+      # debounce and recovery from a failed scan still need it.
+      private class WatchSnapshot
+        alias Stamps = Hash(String, FileStamp)
+
+        @matched = 0
+        @current : Stamps?
+        @cursor : Iterator({String, FileStamp})?
+
+        def initialize(@previous : Stamps?)
+          @cursor = @previous.try(&.each)
+        end
+
+        def []=(path : String, stamp : FileStamp) : Nil
+          if !@current && @cursor.try(&.next) == {path, stamp}
+            @matched += 1
+            return
+          end
+          materialize[path] = stamp
+        end
+
+        def materialize : Stamps
+          @current ||= begin
+            previous = @previous
+            stamps = Stamps.new(initial_capacity: previous.try(&.size))
+            if previous && @matched > 0
+              previous.each do |path, stamp|
+                break if stamps.size == @matched
+                stamps[path] = stamp
+              end
+            end
+            stamps
+          end
+        end
+
+        def finish : Stamps
+          previous = @previous
+          return previous if previous && !@current && @matched == previous.size
+          materialize
+        end
+      end
+
       @builder : Core::Build::Builder
       @live_reload_handler : LiveReloadHandler?
       # True after a watch rebuild raised. A failed rebuild can leave the
