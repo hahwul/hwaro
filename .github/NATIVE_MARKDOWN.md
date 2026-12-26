@@ -1,9 +1,9 @@
 # Markdown in Hwaro
 
 [MarkdownEngine](../src/content/markdown_engine.cr) is Hwaro's Markdown
-parser and HTML renderer. The standalone engine uses the Crystal standard
-library. Site builds, preview, template filters and tools need no parser
-shard or engine selector. Markd 0.5.0 and the thirteen parser patches
+parser and HTML renderer. The standalone engine uses Crystal and the
+platform C library. Site builds, preview, template filters and tools need
+no parser shard or engine selector. Markd 0.5.0 and the thirteen parser patches
 were removed together. The [MIT notice](../src/content/markdown_engine/LICENSE.markd)
 covers the grammar expressions derived from Markd.
 
@@ -12,11 +12,14 @@ covers the grammar expressions derived from Markd.
 1. [The page processor](../src/content/processors/markdown.cr) prepares
    tables and configured extensions. Front matter, shortcodes, templates
    and filesystem access stay outside the parser. Table cells, footnotes
-   and definition lists keep their restricted inline renderer.
+   and definition lists keep their restricted inline renderer. Plain cells
+   and code spans can write escaped bytes straight into the table buffer.
 2. [Prose](../src/content/markdown_engine/prose.cr) recognizes simple
    paragraphs and ATX headings. It checks for syntax, escaping, ambiguous
-   line boundaries and UTF-8 validity before copying text. A page can supply
-   a heading ID callback. Smart punctuation and render hooks bypass this
+   line boundaries and UTF-8 validity before copying text. The delimiter
+   check passes a full Crystal string to `strcspn`. An embedded NUL
+   shortens the prefix and sends the input to the general parser. A page
+   can supply a heading ID callback. Smart punctuation and render hooks bypass this
    path. Ambiguous input falls through to the general parser.
 3. [Blocks](../src/content/markdown_engine/blocks.cr) records a preorder
    index with parent and subtree end offsets. Consecutive unmodified lines
@@ -32,8 +35,12 @@ covers the grammar expressions derived from Markd.
    iteratively and delivers inline events to an HTML renderer or a link
    collector. The content graph ignores links inside image descriptions.
    [Page rendering](../src/content/processors/syntax_highlighter.cr) extends
-   the HTML sink with highlighting, safe HTML handling and hooks. Each render
-   owns its mutable state. No parsed tree survives in the site cache.
+   the HTML sink with highlighting, safe HTML handling and hooks. When no
+   TOC or hooks are requested and the preprocessed source contains no `<`,
+   the renderer assigns heading IDs from the inline HTML as it goes. The
+   other paths keep the final HTML scan for custom IDs, raw headings and
+   shortcode labels. Each render owns its mutable state. No parsed tree
+   survives in the site cache.
 
 Each fiber can reuse a cleared parser for small documents. The visitor
 removes the parser from its slot before parsing, so a nested hook gets a
@@ -73,8 +80,12 @@ HTML entities produce valid Unicode. Link labels cannot cross block boundaries.
 Tabs separate link components, and escapes and entities are consumed once.
 The persistent cache revision `markdown:2` invalidates old page output once.
 The [migration test](../spec/functional/markdown_cache_migration_spec.cr)
-checks hits across restarts. The byte comparison normalizes this revision
-in cache metadata and entries while comparing the published files unchanged.
+checks hits across restarts. A separate [policy test](../spec/functional/security_policy_cache_spec.cr)
+covers the change from `security-policy:3` to `security-policy:4`. Sites that
+enable the external-link policy now merge tokens into unquoted `rel` values
+and ignore attribute names inside quoted values. The comparison normalizes
+the two revisions only in cache metadata and entries. It compares published
+files byte for byte.
 
 ## Reproducing the measurements
 
@@ -154,9 +165,34 @@ and 300 ms debounce. It never relies on the event for the changed paths.
 The 500 ms poll covers missed events, directory limits and unsupported
 platforms.
 
-## Follow-up measurements
+## Markdown rendering experiments
 
-These compare this revision with the [initial draft](https://github.com/hahwul/hwaro/commit/2a165550ae50ac200e862bfc46ec81550aca404f)
+The previous revision is [`4232f7c4`](https://github.com/hahwul/hwaro/commit/4232f7c4b50d5f6900ff855535a697f475560957).
+To compare against it, build the same benchmark driver in both worktrees
+and run the two profiles above against the same input directories.
+
+### C library experiment
+
+The experiment varied the delimiter check in the standalone renderer
+on Linux x86-64 and kept the code-span changes fixed. Each column is the
+median time in milliseconds for a full corpus, with 56 samples per variant.
+The inputs and length-prefixed output streams matched under all four
+combinations of safe mode and smart punctuation.
+
+| Input | Crystal byte loop | libc `strcspn` | C with SSSE3 |
+| --- | ---: | ---: | ---: |
+| Documentation | 14.77 | 14.54 | 15.65 |
+| Mixed Markdown | 9.99 | 9.45 | 10.09 |
+| Prose | 6.91 | 5.28 | 5.05 |
+
+The C prototype processed 16 bytes at a time using two shuffle tables.
+It saved another 0.23 ms on prose but took longer on docs and mixed input.
+The production implementation uses `strcspn` with a separate high-bit
+check in Crystal. It requires no architecture-specific build flags.
+
+## Measurements at `4232f7c4`
+
+These compare `4232f7c4` with the [initial draft](https://github.com/hahwul/hwaro/commit/2a165550ae50ac200e862bfc46ec81550aca404f)
 and with `1982bb2d` on Linux x86-64, Crystal 1.22.0, `--release --no-debug`.
 The three binaries used the same driver and input checkout. Each pair of
 processes alternated order. Every warmup fingerprint matched. The full
