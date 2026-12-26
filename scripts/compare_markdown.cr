@@ -4,6 +4,7 @@
 require "digest/sha256"
 require "json"
 require "../src/content/markdown_engine"
+require "../spec/support/commonmark_examples"
 
 SPEC_SHA256 = "257c41ad946f7a1414a499aca402a1aa8fdac3678532266611348c1cf54f4b80"
 
@@ -28,7 +29,7 @@ source.scan(/^`{32} example\n(.*?)^\.\n(.*?)^`{32}$/m) do |example|
   end
 end
 abort "Expected 652 examples, found #{examples.size}" unless examples.size == 652
-fixture = File.join(__DIR__, "../spec/unit/content/markdown_engine/fixtures/commonmark-0.31.2.jsonl")
-abort "Offline fixture differs from spec.txt" unless File.read_lines(fixture).map { |line| Tuple(String, String).from_json(line) } == examples
+offline = CommonMarkExamples::JSONL.lines.map { |line| Tuple(String, String).from_json(line) }
+abort "Offline examples differ from spec.txt" unless offline == examples
 puts "CommonMark 0.31.2   #{examples.size} examples × LF/CRLF/CR, #{failures} differences"
 exit 1 unless failures == 0

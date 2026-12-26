@@ -43,11 +43,11 @@ spec if extension ordering, hooks, IDs or TOC entries can change.
 
 ## Compatibility
 
-`just test` runs all 652 [CommonMark 0.31.2 examples](../spec/unit/content/markdown_engine/fixtures/README.md)
+`just test` runs all 652 [CommonMark 0.31.2 examples](../spec/support/COMMONMARK.md)
 offline with LF, CRLF and CR. The standalone HTML is compared byte for byte.
 The site processor adds IDs, highlighting and optional extensions. Use the
 [upstream source](https://github.com/commonmark/commonmark-spec/blob/0.31.2/spec.txt)
-to verify both the fixture and the parser independently.
+to verify both the offline examples and the parser independently.
 
 ```sh
 crystal run scripts/compare_markdown.cr -- /path/to/spec.txt

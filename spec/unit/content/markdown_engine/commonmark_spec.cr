@@ -1,13 +1,13 @@
 require "../../../spec_helper"
 require "json"
+require "../../../support/commonmark_examples"
 
 describe "CommonMark 0.31.2" do
-  # Each line number is the official example number. The processor adds
+  # Count in specification order to report the official example number. The processor adds
   # heading IDs and extensions, so compare the standalone HTML sink here.
   it "matches every example byte for byte with LF, CRLF and CR" do
-    path = File.join(__DIR__, "fixtures/commonmark-0.31.2.jsonl")
     count = 0
-    File.each_line(path) do |line|
+    CommonMarkExamples::JSONL.each_line do |line|
       count += 1
       source, expected = Tuple(String, String).from_json(line)
       {"\n", "\r\n", "\r"}.each do |ending|
