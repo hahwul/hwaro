@@ -1,8 +1,51 @@
 # Native Markdown in Hwaro
 
-**Proposed design.** Baseline [1982bb2d](https://github.com/hahwul/hwaro/commit/1982bb2d57481f4c74df67aff5b0133fac6cd797).
-The only executable added with this proposal is a developer benchmark. The engine
-selector, types and paths below describe future work.
+**Opt-in trial.** Baseline [1982bb2d](https://github.com/hahwul/hwaro/commit/1982bb2d57481f4c74df67aff5b0133fac6cd797).
+The [selector](../src/content/markdown_backend.cr) defaults to `markd`.
+Set `HWARO_MARKDOWN_ENGINE=native` before starting a build, server or tool.
+Restart the process to switch back. The persistent build cache and the body
+memo include the trial engine revision. The default keeps its previous keys.
+
+### Implemented
+
+The [standalone engine](../src/content/markdown_engine.cr) needs only Crystal's
+standard library. `Blocks` indexes containers and leaves. `Links` resolves
+definitions across blocks. `Inline` and `Delimiters` record events for one
+leaf at a time. The HTML renderer and the content graph consume the same
+walk. Neither sink invokes Markd. Each page uses one backend throughout.
+The existing page renderer shares code highlighting, hook capture, trusted
+markup handling and heading behavior between both backends. `markdownify`,
+graph traversal and deadlink destination decoding also honor the selector.
+
+Both backends still use Hwaro's extension pipeline. Table cells are scanned
+by byte range and rendered with the restricted inline rules. The table hook
+still receives the header, body and complete table separately. Direct table
+events, typed extensions and removal of the Markd shard remain future work.
+The sections below describe the design and the gates for switching defaults.
+
+### Checking compatibility
+
+Run `crystal run scripts/compare_markdown.cr -- /path/to/spec.txt` with the
+[CommonMark 0.31.2 source](https://github.com/commonmark/commonmark-spec/blob/0.31.2/spec.txt).
+The script verifies the checksum and compares all 652 examples under the four
+safe and smart punctuation combinations. The two renderers agree. Both keep
+the historical bytes for examples 171 (textarea), 354 (currency symbols),
+540 (case folding), 625 and 626 (HTML comments). The script pins each of
+these outputs and checks the 2,125 names in the legacy entity table.
+
+Two known differences outside those examples need review before rollout.
+
+* The old table contains 133 invalid UTF-8 surrogate pairs. Native rendering
+  uses the corresponding Unicode characters, for example `&Afr;` becomes 𝔄.
+* An unmatched `[` stays in its block. In `[\n\n](/url)` the legacy parser
+  moves the bracket across paragraphs and creates an empty anchor. Native
+  rendering preserves both paragraphs as literal text. The same boundary
+  applies to list items, headings and blockquotes.
+
+With the trial selected, `scripts/verify_byte_identity.sh` normalizes the
+engine revision in the two cache manifests. The [switching test](../spec/functional/markdown_backend_spec.cr)
+checks actual cache hits across process restarts in both directions. Published
+HTML, feeds, graph results and other site output retain their usual comparisons.
 
 ## Decision
 
@@ -32,7 +75,7 @@ public plugin ABI, page-level syntax switch or incremental edit parser in v1.
 ## Baseline and goals
 
 Measured on Linux x86-64, Crystal 1.22.0 release, one worker. These are
-**current engine** medians across three processes with one warmup and seven
+**baseline** medians across three processes with one warmup and seven
 measured passes each. Time and allocation totals use the normal benchmark build.
 Percentages are median per-pass shares from a separate instrumented build.
 
@@ -75,7 +118,61 @@ Group by root and stage. Use `ns` and `allocated_bytes` from `markdown`
 for totals. Divide the traced stage by the same run's traced `markdown` sample
 before taking the median. Traced stages are subsets and omit some work,
 including heading reconciliation. Output length is only a sanity check.
-Use byte comparisons for equivalence.
+Use byte comparisons for equivalence. Run the same command with
+`HWARO_MARKDOWN_ENGINE=native` to select the trial. A traced trial aborts on
+any call to Markd's parser or page renderer.
+
+### Trial measurements
+
+Linux x86-64, Crystal 1.22.0, `--release --no-debug`, one worker. Each
+configuration ran six fresh processes in rotating order, including the
+reverse order, for 42 measured passes per corpus. All three read the same
+content snapshot including the updated CLI pages. The columns show median
+time, p95 time and median cumulative allocation per corpus. These are separate
+measurements from the original profiling run above.
+
+| Corpus | Main at `1982bb2d` | Trial branch with Markd | Trial branch with native |
+| --- | ---: | ---: | ---: |
+| Docs, 168 pages | 144.02 / 357.58 ms, 75.88 MiB | 100.79 / 129.02 ms, 57.74 MiB | 85.89 / 208.15 ms, 34.89 MiB |
+| Harsh, 3,008 pages | 58.55 / 78.81 ms, 58.22 MiB | 59.08 / 136.08 ms, 55.87 MiB | 34.64 / 58.46 ms, 26.89 MiB |
+| Public, 3,000 pages | 24.39 / 40.05 ms, 13.16 MiB | 16.72 / 24.25 ms, 13.16 MiB | 15.74 / 21.08 ms, 13.16 MiB |
+
+The two trial columns share the table and definition list improvements.
+On docs, switching the parser alone saved 14.8% of median time and 39.6% of
+allocated bytes. The public corpus uses the plain path in both configurations.
+Its timing difference is a measure of run-to-run variation. A separate trace
+over 22,232 native page renders recorded zero Markd parser or renderer calls.
+
+Whole-site measurements compare main with native using `just verify-perf`
+with `--modes cold warm --workers 1 4 --runs 15`. The harsh corpus used
+`--count 600` plus eight section pages. Public used `--count 1000`.
+Additional four-worker harsh runs brought the total to 30 cold and 60 warm
+pairs. Every pair produced matching output files and the expected cache hits.
+Each timing cell gives median and p95 wall time. RSS is the median of each
+process's peak resident memory.
+
+| Site | Workers | Cache | Main (ms) | Native (ms) | Peak RSS, main → native (MiB) |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Harsh | 1 | Cold | 368.94 / 785.95 | 332.91 / 689.43 | 62.68 → 61.51 |
+| Harsh | 1 | Warm | 62.18 / 128.34 | 52.25 / 80.31 | 34.65 → 33.04 |
+| Harsh | 4 | Cold | 333.98 / 485.41 | 340.11 / 610.17 | 62.73 → 61.40 |
+| Harsh | 4 | Warm | 56.28 / 76.52 | 55.64 / 91.21 | 34.81 → 33.01 |
+| Public | 1 | Cold | 410.39 / 720.46 | 372.66 / 635.45 | 62.16 → 60.81 |
+| Public | 1 | Warm | 74.00 / 142.33 | 70.43 / 102.75 | 43.62 → 41.97 |
+| Public | 4 | Cold | 262.10 / 365.83 | 248.99 / 350.33 | 62.02 → 60.60 |
+| Public | 4 | Warm | 79.68 / 115.30 | 73.16 / 109.71 | 43.70 → 42.01 |
+
+In a separate 600-page site with mixed prose, tables, references and lists,
+15 paired four-worker `serve` launches reached readiness in a median
+207.33 → 179.69 ms. Median peak RSS was 32.40 → 30.48 MiB. Both servers
+served matching page bodies through 100 alternating short and long edits
+and recovered after invalid TOML was corrected. Peak memory during editing
+varied between runs.
+
+Keep Markd as the default. The four-worker harsh cold median rose by 1.8%
+and the p95 increased for both cache states. Timing ranges were wide on this
+host. Recheck the tail on an isolated runner and review the two compatibility
+differences above before rollout.
 
 ## Contract at the boundary
 

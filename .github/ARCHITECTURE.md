@@ -4,7 +4,7 @@ A working map for people and coding agents: what lives where, how the build
 pipeline is wired, and — most useful — **which files to touch to add X**.
 `AGENTS.md` carries the rules; this file carries the geography.
 
-The [native Markdown proposal](NATIVE_MARKDOWN.md) covers parser boundaries,
+The [native Markdown design](NATIVE_MARKDOWN.md) covers parser boundaries,
 compatibility tests, performance targets and rollout. The map below describes
 the current implementation.
 
@@ -22,6 +22,8 @@ src/
   models/                 Page, Section, Site, Toc, Deployment, GitInfo, Config
     config/               one file per config.toml section family (class + loader)
   content/
+    markdown_backend.cr   process-wide trial selector and cache revision
+    markdown_engine/      native block index, inline resolution, HTML and link visitors
     processors/           Markdown processor, XML minifier, template engine, syntax highlighting,
                           image resizing, pure-Crystal WebP encoder
       markdown/           Markdown processor parts (front matter, taxonomy fields, html post)
