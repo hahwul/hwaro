@@ -117,6 +117,8 @@ just verify-perf --baseline "$out/old-cli" --candidate "$out/new-cli" \
   --shape public --count 1000 --workers 1 4 --runs 45 --modes cold warm
 just verify-perf --baseline "$out/old-cli" --candidate "$out/new-cli" \
   --shape harsh --count 100 --body-copies 20 --workers 1 4 --runs 30 --modes plain
+python3 scripts/benchmark_serve.py --baseline "$out/old-cli" \
+  --candidate "$out/new-cli" --edits 60
 ```
 
 The [driver](../scripts/benchmark_markdown.cr) reads the corpus and strips
@@ -132,9 +134,29 @@ during warmup, outside the timed runs. A difference in content, even one
 that preserves total byte counts, fails the comparison. The site checks
 also compare published files directly.
 
-## Results on Linux x86-64
+For a comparison with the first draft, use `2a165550` as the base revision
+and copy the current benchmark driver into that checkout unchanged. Both
+versions already use the native parser. Recompile both drivers so they
+record the same warmup fingerprints.
 
-These are local measurements against `1982bb2d` using Crystal 1.22.0 with
+The [preview benchmark](../scripts/benchmark_serve.py) alternates short and
+long articles across direct writes and atomic replacements. It varies the
+pause between edits from 0 to 450 ms in 50 ms increments so the baseline
+poll does not always start with a fresh timeout. It polls local HTTP every
+10 ms until the new marker arrives and compares the entire response body.
+Browser script injection is off. The two servers run with `--cache` and
+four workers each.
+
+On Linux, [WatchSignal](../src/services/watch_signal.cr) uses one descriptor
+to receive save notifications from up to 1,024 directories. The server
+waits 25 ms to coalesce writes, then runs the existing snapshot comparison
+and 300 ms debounce. It never relies on the event for the changed paths.
+The 500 ms poll covers missed events, directory limits and unsupported
+platforms.
+
+## First draft on Linux x86-64
+
+These are local measurements of `2a165550` against `1982bb2d` using Crystal 1.22.0 with
 `--release --no-debug`. Performance depends on the corpus and machine.
 One worker rendered each corpus in six pairs of fresh processes. Each
 process performed a warmup and seven timed passes. Time is the median
