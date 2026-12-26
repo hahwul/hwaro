@@ -484,6 +484,8 @@ A save that also touches `static/` alongside `templates/` or `content/` still ta
 
 The watcher groups rapid saves into a single batch and rebuilds from the final file state. A temporary file created and deleted within the same batch does not trigger a rebuild.
 
+On Linux, saving a file in a watched directory can trigger an early scan. The server still checks for changes every 500 ms when notifications are unavailable or missed. On all platforms, it waits for changes to settle for 300 ms before rebuilding.
+
 The watcher skips `.git`, `.obsidian`, `.idea` and `.vscode` directories during scans. It still watches files under `static/.well-known/`. If `static/` is a symlink, switching it to a different directory of the project refreshes files even when their sizes and modification times match. A `content/` or `static/` that leads outside the project stops the build.
 
 Changes to `[build] drafts`, `cache`, and `parallel` take effect on the next rebuild, with explicit CLI flags still taking precedence. Changes to `[serve]` settings such as `allowed_hosts`, `headers`, and `fast` require a server restart.

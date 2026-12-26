@@ -21,12 +21,26 @@ module Hwaro
         baseline || scan_mtimes
       end
 
-      private def watch_for_changes(build_options : Config::Options::BuildOptions)
+      private def watch_for_changes(build_options : Config::Options::BuildOptions, *, wake_on_save : Bool = false)
         # Watched roots are shown in the serve receipt's "watch" row.
         last_mtimes = initial_watch_mtimes
+        signal = WatchSignal.open?(last_mtimes.each_key, POLL_INTERVAL) if wake_on_save
 
         loop do
-          sleep POLL_INTERVAL
+          # A directory notification is just a hint to scan earlier. Even
+          # if a watch goes stale or the event queue overflows, the timeout
+          # still runs the same full scan, diff and debounce as polling.
+          if signal
+            begin
+              # Coalesce wakeups from bursts of writes to ignored files.
+              sleep 25.milliseconds if signal.wait
+            rescue IO::Error
+              signal.close
+              signal = nil
+            end
+          else
+            sleep POLL_INTERVAL
+          end
 
           # The scan/diff/debounce steps run outside the build rescue below;
           # an exception there (filesystem churn, permission flips, …) would
@@ -51,6 +65,11 @@ module Hwaro
             last_mtimes = current_mtimes
             next if changeset.empty?
 
+            if wake_on_save && (!changeset.added_files.empty? || !changeset.removed_files.empty?)
+              signal.try(&.close)
+              signal = WatchSignal.open?(last_mtimes.each_key, POLL_INTERVAL)
+            end
+
             begin
               # apply_changeset updates @rebuild_failed after successful
               # rebuilds and rebuilds that report failure via false.
@@ -68,6 +87,8 @@ module Hwaro
             Logger.debug "[Watch] Backtrace: #{ex.backtrace?.try(&.first(5).join("\n    ")) || "unavailable"}"
           end
         end
+      ensure
+        signal.try(&.close)
       end
 
       # Diff the settled scan against the pre-batch snapshot so temporary
