@@ -2,6 +2,7 @@
 
     python3 scripts/benchmark_serve.py --baseline /tmp/old --candidate /tmp/new
     python3 scripts/benchmark_serve.py --baseline /tmp/old --candidate /tmp/new --pages 3000 --layout list
+    python3 scripts/benchmark_serve.py --baseline /tmp/old --candidate /tmp/new --pages 3000 --layout complex --live-reload --keep-alive
 
 Use release binaries on the same machine. Both servers run on loopback with
 the cache on. Pass --live-reload to include script injection and ignore only
@@ -31,16 +32,36 @@ def write_site(root, pages, layout, live_reload):
     page.parent.mkdir(parents=True)
     page.write_text("**Ready**\n", encoding="utf-8")
     for i in range(pages - 1):
-        body = f'+++\ntitle = "Trial {i}"\n+++\n## 제목 {i}\n\n'
+        body = f'+++\ntitle = "Trial {i}"\n'
+        if layout == "complex" and i % 4 == 0:
+            body += 'tags = ["crystal", "build"]\n[extra]\nsubtitle = "Example"\n'
+        body += f'+++\n## 제목 {i}\n\n'
         body += "*em* **strong** and `inline code`. See [this][a].\n\n> 한글\n\n- 1\n- 2\n\n" * 4
         body += "| Name | Age |\n|-|-|\n| `α` | 1 |\n\n[a]: https://example.org\n"
         (page.parent / f"p{i}.md").write_text(body, encoding="utf-8")
     (root / "config.toml").write_text('title = "Preview"\n', encoding="utf-8")
     (root / "templates").mkdir()
+    if layout == "complex":
+        (root / "templates/base.html").write_text(
+            '<!DOCTYPE html><html lang="ko"><head><title>{{ page.title }} | {{ site.title }}</title></head>'
+            '<body>{% include "header.html" %}<main>{% block article %}{% endblock %}</main>'
+            '<footer>{{ site.pages | length }} · {{ get_page(path="/p1").title }}</footer></body></html>',
+            encoding="utf-8")
+        (root / "templates/header.html").write_text(
+            '{% set home = get_page(path="p0.md") %}<nav><a href="{{ home.url }}">{{ home.title }}</a>'
+            '{% for tag in home.tags %}<span>{{ tag }}</span>{% endfor %}</nav>', encoding="utf-8")
+        (root / "templates/page.html").write_text(
+            '{% extends "base.html" %}{% block article %}<article data-url="{{ page.url }}">'
+            '<h1>{{ page.title }}</h1>{% if page.extra.subtitle %}{{ page.extra.subtitle }}{% endif %}'
+            '{% for tag in page.tags %}<a>{{ tag }}</a>{% endfor %}'
+            '{{ page.word_count }} {{ page.reading_time }} {{ content | safe }}</article>{% endblock %}',
+            encoding="utf-8")
+        return page
     header = {
         "local": "",
         "list": "{{ site.pages | length }}",
         "lookup": "{{ site.pages | length }} {{ get_page(path='p0.md').title }}",
+        "dynamic": "{{ site.pages | length }} {{ get_page(path=page.path).title }}",
     }[layout]
     template = header + "<main>{{ content | safe }}</main>"
     if live_reload:
@@ -205,8 +226,8 @@ def main():
     parser.add_argument("--edits", type=int, default=60)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--pages", type=int, default=1, help="total pages, including the edited post")
-    parser.add_argument("--layout", choices=("local", "list", "lookup"), default="local",
-                        help="render the post alone, count site.pages or also call get_page")
+    parser.add_argument("--layout", choices=("local", "list", "lookup", "dynamic", "complex"), default="local",
+                        help="post alone, page count, literal or dynamic get_page, or inherited layout with a partial")
     parser.add_argument("--live-reload", action="store_true")
     parser.add_argument("--keep-alive", action="store_true")
     args = parser.parse_args()
@@ -214,6 +235,8 @@ def main():
         parser.error("edits, workers and pages must be positive")
     if args.layout == "lookup" and args.pages < 2:
         parser.error("lookup requires a second page (--pages 2 or more)")
+    if args.layout == "complex" and args.pages < 3:
+        parser.error("complex requires two lookup targets (--pages 3 or more)")
     with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)
         options = (args.workers, args.live_reload, args.keep_alive, args.pages, args.layout)
