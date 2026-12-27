@@ -1,5 +1,5 @@
 # Ameba configuration for hwaro.
-# Run `bin/ameba` after `shards install` to lint locally.
+# Run `just check` to check formatting and lint with the locked Ameba version.
 
 Documentation:
   Enabled: false
