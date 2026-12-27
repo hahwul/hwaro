@@ -585,6 +585,9 @@ module Hwaro::Core::Build::Phases::Render
     # take precedence because they were set first; merge! only adds keys
     # that don't already exist when we reverse the direction below.
     gv = global_vars || build_global_vars(site)
+    if @lookup_only_targets && (lookup = gv["__pages_by_path__"]?.try(&.raw).as?(Models::PageIndex::Lookup))
+      vars["__pages_by_path__"] = Crinja::Value.new(lookup.for_page(page, cached_page_val))
+    end
     gv.each { |k, v| vars.put_if_absent(k, v) }
     if (by_lang = gv["__search_tags__"]?.try(&.raw)).is_a?(Hash) && (own = by_lang[page_language]?)
       vars["search_tags"] = own.as(Crinja::Value)

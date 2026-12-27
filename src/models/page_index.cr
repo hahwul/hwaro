@@ -67,6 +67,37 @@ module Hwaro::Models
       end
     end
 
+    # A lookup-only render can convert other pages on demand. Share the
+    # resolved slots for this pass, including concurrent workers, but never
+    # retain a page just because it read its own value through get_page.
+    class Lookup
+      include Crinja::Object
+
+      @resolved = {} of Int32 => Crinja::Value
+      @mutex = Mutex.new
+      protected setter current : {Page, Crinja::Value}?
+
+      def initialize(@index : PageIndex, @pages : Array(Page), &@fetch : Page -> Crinja::Value)
+      end
+
+      def for_page(page : Page, value : Crinja::Value) : Lookup
+        # Shallow copy: workers share the same cache and its lock. The
+        # active page belongs only to this template's variables.
+        scoped = dup
+        scoped.current = {page, value}
+        scoped
+      end
+
+      def resolve(target : String) : Crinja::Value?
+        i = @index.resolve(target) || return
+        page = @pages[i]
+        if (current = @current) && page.same?(current[0])
+          return current[1]
+        end
+        @mutex.synchronize { @resolved[i] ||= @fetch.call(page) }
+      end
+    end
+
     # A render takes a fresh snapshot of the values, but shares the route
     # table until paths, URLs or membership change. Neither is mutated by
     # later edits, so concurrent readers always see one consistent pass.

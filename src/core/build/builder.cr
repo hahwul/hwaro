@@ -271,8 +271,8 @@ module Hwaro
 
         @page_collections : PageCollections = PageCollections::Indexed
         @compact_page_index : Bool = false
-        # A local layout can still look up a fixed set of other pages.
-        @literal_page_targets : Array(String)? = nil
+        # When there is no listing, prewarm literal targets and resolve the rest on demand.
+        @lookup_only_targets : Array(String)? = nil
         # Read-only model values for pages with no terms. Keep distinct
         # objects whenever template identity tests could distinguish them.
         @empty_page_terms : Crinja::Dictionary? = nil

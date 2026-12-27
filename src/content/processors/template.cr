@@ -214,7 +214,10 @@ module Hwaro
           @env.functions["get_page"] = Crinja.function({path: ""}) do
             path_arg = arguments["path"].to_s
             pages_map = env.resolve("__pages_by_path__")
-            if index = pages_map.raw.as?(Models::PageIndex::Values)
+            case index = pages_map.raw
+            when Models::PageIndex::Lookup
+              return index.resolve(path_arg) || Crinja::Value.new(nil)
+            when Models::PageIndex::Values
               return index.resolve(path_arg) || Crinja::Value.new(nil)
             end
             # Explicit dictionaries (including caller-supplied contexts).

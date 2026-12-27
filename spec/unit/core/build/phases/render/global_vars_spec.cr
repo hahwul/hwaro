@@ -250,7 +250,37 @@ describe "Render global vars: literal page targets" do
       File.write("templates/nav.html", %({{ get_page(path=page.path).title }}|))
       builder.run_rerender(options).should be_true
       File.read("public/p16/index.html").should eq("Post 16|Post 16")
-      builder.test_cached_page_count.should eq(18)
+      builder.test_cached_page_count.should eq(0)
+    end
+  end
+
+  it "resolves computed paths for other pages, including edits, unlisted targets and misses" do
+    build_site(
+      %(title = "T"),
+      content_files: {
+        "reader.md" => "+++\ntitle = \"Reader\"\n[extra]\ntarget = \"/other\"\n+++\n",
+        "other.md"  => "+++\ntitle = \"Before\"\nunlisted = true\n+++\n",
+      },
+      template_files: {
+        "page.html" => <<-HTML
+          {{ site.pages | length }}|{{ get_page(page.path).title }}|{% if page.extra.target %}{{ get_page(path=page.extra.target).title }}{% endif %}
+          HTML
+      },
+      cache: true, parallel: true,
+    ) do |_, builder|
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      File.read("public/reader/index.html").should eq("1|Reader|Before")
+      File.read("public/other/index.html").should eq("1|Before|")
+      builder.test_cached_page_count.should eq(0)
+      File.write("content/other.md", "+++\ntitle = \"After\"\n+++\n")
+      builder.run_incremental(["content/other.md"], options).should be_true
+      File.read("public/reader/index.html").should eq("2|Reader|After")
+      builder.test_cached_page_count.should eq(0)
+      File.write("content/other.md", "+++\ntitle = \"Moved\"\nslug = \"third\"\n+++\n")
+      builder.run_incremental(["content/other.md"], options).should be_true
+      File.read("public/reader/index.html").should eq("2|Reader|")
+      File.read("public/third/index.html").should eq("2|Moved|")
+      builder.test_cached_page_count.should eq(0)
     end
   end
 end

@@ -934,8 +934,8 @@ module Hwaro::Core::Build::Phases::Initialize
                       templates.each_value.all? { |src| only_template_calls?(src, templates) }
     @compact_page_index = known_templates && @page_collections.indexed? &&
                           templates.each_value.none?(&.includes?("__pages_by_path__"))
-    @literal_page_targets = @compact_page_index ? literal_page_targets(templates) : nil
-    @page_collections = Builder::PageCollections::Local if @literal_page_targets
+    @lookup_only_targets = @compact_page_index ? lookup_only_targets(templates) : nil
+    @page_collections = Builder::PageCollections::Local if @lookup_only_targets
     @empty_page_terms = if known_templates && templates.each_value.none?(&.includes?("sameas"))
                           {
                             Crinja::Value.new("tags")    => Crinja::Value.new([] of Crinja::Value),
@@ -1115,44 +1115,36 @@ module Hwaro::Core::Build::Phases::Initialize
   PAGE_INDEX_READ = /\b(?:get_page|get_menu|__pages_by_path__|__menus__|__menus_v__)\b/
   PAGE_LIST_READ  = /\b(?:get_section|__all_pages__|__all_sections__|__sections_by_key__|__sections_by_key_by_lang__|subsections|paginator)\b/
 
-  # A navigation bar often reads one or two named pages and a count. Keep
-  # only those values when nothing can iterate the listings. Check the tokens
-  # Crinja will actually read, including escaped string literals. A function
-  # alias, computed argument or any wider use of `site` needs the full index.
-  private def literal_page_targets(templates : Hash(String, String)) : Array(String)?
+  # A layout can use get_page without iterating any listing. Only a
+  # direct count may read site.pages. Literal paths are prewarming hints,
+  # never a restriction on which targets the template can resolve.
+  private def lookup_only_targets(templates : Hash(String, String)) : Array(String)?
     targets = Set(String).new
+    lookup = false
     templates.each do |name, source|
       features = @template_var_features[name]
       return if name.starts_with?("shortcodes/") || !features.reuse_page_value || features.needs_section_pages
       return if source.matches?(PAGE_LIST_READ) || source.matches?(/\b(?:get_menu|__menus__|__menus_v__)\b/)
+      if source.includes?("get_page")
+        lookup = true
+        targets.concat(get_page_targets(source))
+      end
+      next unless source.includes?("site")
       lexer = Crinja::Parser::TemplateLexer.new(Content::Processors::Template.engine.env.config, source)
       loop do
         token = lexer.next_token
         break if token.kind.eof?
-        next unless token.kind.identifier?
-        case token.value
-        when "site"
-          return unless lexer.next_token.kind.point?
-          field = lexer.next_token
-          return unless field.kind.identifier?
-          next if LOCAL_SITE_FIELDS.includes?(field.value)
-          return unless field.value == "pages" && lexer.next_token.kind.pipe?
-          filter = lexer.next_token
-          return unless filter.kind.identifier? && filter.value == "length"
-        when "get_page"
-          return unless lexer.next_token.kind.left_paren?
-          arg = lexer.next_token
-          if arg.kind.identifier? && arg.value == "path"
-            return unless lexer.next_token.kind.kw_assign?
-            arg = lexer.next_token
-          end
-          return unless arg.kind.string?
-          targets << arg.value
-          return unless lexer.next_token.kind.right_paren?
-        end
+        next unless token.kind.identifier? && token.value == "site"
+        return unless lexer.next_token.kind.point?
+        field = lexer.next_token
+        return unless field.kind.identifier?
+        next if LOCAL_SITE_FIELDS.includes?(field.value)
+        return unless field.value == "pages" && lexer.next_token.kind.pipe?
+        filter = lexer.next_token
+        return unless filter.kind.identifier? && filter.value == "length"
       end
     end
-    targets.to_a unless targets.empty?
+    targets.to_a if lookup
   rescue
     nil
   end

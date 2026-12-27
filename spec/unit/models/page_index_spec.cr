@@ -37,4 +37,32 @@ describe Hwaro::Models::PageIndex do
     before.resolve("a.md").try(&.to_s).should eq("before")
     before.dictionary.keys.map(&.to_s).should eq(["a.md", "/a/", "/a"])
   end
+
+  it "shares one conversion across workers without sharing their active page" do
+    a = Hwaro::Models::Page.new("a.md")
+    b = Hwaro::Models::Page.new("b.md")
+    b.url = "/b/"
+    pages = [a, b]
+    index = Hwaro::Models::PageIndex.new(pages)
+    calls = Atomic(Int32).new(0)
+    lookup = Hwaro::Models::PageIndex::Lookup.new(index, pages) do |page|
+      calls.add(1)
+      Fiber.yield
+      Crinja::Value.new(page.path)
+    end
+    results = Channel(String).new
+    16.times do |i|
+      spawn do
+        view = lookup.for_page(a, Crinja::Value.new("local-#{i}"))
+        current = view.resolve("a.md")
+        other = view.resolve(i.even? ? "b.md" : "/b")
+        results.send("#{current}:#{other}")
+      end
+    end
+    Array.new(16) { results.receive }.sort.should eq(Array.new(16) { |i| "local-#{i}:b.md" }.sort)
+    calls.get.should eq(1)
+    lookup.resolve("missing.md").should be_nil
+    lookup.resolve("a.md").try(&.to_s).should eq("a.md")
+    calls.get.should eq(2)
+  end
 end

@@ -88,14 +88,16 @@ module Hwaro::Core::Build::Phases::Render
                       Models::PageIndex::Values.new(page_index_for(site), values)
                     end
     vars["__all_pages__"] = Crinja::Value.new(all_pages_array)
-    targets = @literal_page_targets if compact_index && collections.local?
+    targets = @lookup_only_targets if compact_index && collections.local?
     vars["__pages_by_path__"] = if targets
                                   index = page_index_for(site)
-                                  lookup = Crinja::Dictionary.new(initial_capacity: targets.size)
+                                  # Keep only stable targets between edits. A computed path
+                                  # can visit a different page on every single keystroke.
                                   targets.each do |target|
-                                    key = target.ascii_only? ? target : target.unicode_normalize(:nfc)
-                                    value = index.resolve(key).try { |i| cached_page_crinja_value(site.pages[i], default_lang) }
-                                    lookup[Crinja::Value.new(key)] = value || Crinja::Value.new(nil)
+                                    index.resolve(target).try { |i| cached_page_crinja_value(site.pages[i], default_lang) }
+                                  end
+                                  lookup = Models::PageIndex::Lookup.new(index, site.pages) do |p|
+                                    cached_page_crinja_value(p, default_lang, store: false)
                                   end
                                   Crinja::Value.new(lookup)
                                 elsif compact_index && pages_by_path
