@@ -2,11 +2,10 @@
 #
 # This processor handles:
 # - TOML, YAML, and JSON front matter parsing
-# - Markdown to HTML conversion using Markd
+# - Markdown to HTML conversion using MarkdownEngine
 # - Table of Contents generation with header IDs
 # - Syntax highlighting support via HighlightingRenderer
 
-require "markd"
 require "yaml"
 require "toml"
 require "json"

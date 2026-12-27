@@ -68,6 +68,20 @@ module Hwaro::Core::Build::Phases::Render
     File.join("content", page.path)
   end
 
+  # Only a content-only pass reparses the same set of source paths in
+  # place. Recheck each owner before reusing both lookup tables. A prior
+  # case-fold warning also needs a fresh pass, even on a case-sensitive FS.
+  private def refresh_output_claims(pages : Array(Models::Page)) : Nil
+    winners = @output_url_winners
+    if @unique_page_claims && winners && winners.size == pages.size &&
+       pages.all? { |p| p.render && !p.output_suppressed && p.aliases.empty? && winners[p.url]? == p.path }
+      warn_static_dir_case(@page_output_files)
+      record_markdown_source_directories(@page_output_files)
+      return
+    end
+    @output_url_winners = compute_output_url_winners(pages)
+  end
+
   # Claim a deterministic owner (page.path) for every output URL. Two passes,
   # both in source-path order so a collision resolves identically on every
   # build: real page URLs claim first — a page's own content always beats a
@@ -78,6 +92,7 @@ module Hwaro::Core::Build::Phases::Render
   # collision resolved (or introduced) during a serve session doesn't leave
   # a stale winner suppressing writes until restart.
   private def compute_output_url_winners(all_pages : Array(Models::Page)) : Hash(String, String)
+    @unique_page_claims = false
     writers = output_writers(all_pages)
     winners = Hash(String, String).new(initial_capacity: writers.size)
     @suppressed_aliases.clear
@@ -225,6 +240,8 @@ module Hwaro::Core::Build::Phases::Render
     end
 
     record_markdown_source_directories(by_file)
+    @unique_page_claims = suppressed.empty? && folds_case.nil? && writers.size == all_pages.size &&
+                          writers.all?(&.aliases.empty?)
     winners
   end
 

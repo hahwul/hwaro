@@ -1,10 +1,10 @@
 # Obsidian-style `[[wikilinks]]` and `![[embeds]]` (`[markdown] wikilinks`).
 #
 # The rewrite runs on the page's Markdown after shortcode expansion and
-# before Markd: a resolved link becomes an ordinary `[text](@/path.md#slug)`
+# before the parser: a resolved link becomes an ordinary `[text](@/path.md#slug)`
 # link and an image embed an ordinary `![alt](url)` image, so the `@/`
 # resolver, render hooks, `base_path`, the external-link policy and the
-# `[links]` checks all apply unchanged. Nothing is rewritten where Markd
+# `[links]` checks all apply unchanged. Nothing is rewritten where the parser
 # would not parse a link either: fenced or indented code and raw HTML blocks
 # (FenceTracker), code spans, HTML comments (which also covers shortcode
 # placeholders), HTML tags, backslash escapes, and math when `[markdown]
@@ -30,7 +30,7 @@ module Hwaro
         # Tokens kept verbatim, matched over one paragraph-sized chunk: a
         # code span (which may cross a line break) and an HTML comment, both
         # matched up to their opener only (see `transform`), an HTML
-        # tag (Markd's grammar, so attribute values are never rewritten), an
+        # tag (the parser's grammar, so attribute values are never rewritten), an
         # autolink (`<https://x/[[y]]>`) and a backslash escape (`\[[x]]`
         # stays literal).
         VERBATIM_TOKENS = [
@@ -385,7 +385,7 @@ module Hwaro
           inline ? text : escape_text(text)
         end
 
-        # The text of a missing-link `<span>`, which Markd still reads for
+        # The text of a missing-link `<span>`, which the parser still reads for
         # emphasis, code spans and backslash escapes between the tags (a
         # trailing `\` would swallow the `<` of `</span>`): HTML-escaped,
         # with those Markdown characters backslash-escaped.
@@ -455,7 +455,7 @@ module Hwaro
         # break but not a block.
         # Code/comment matches pass through; every other match is replaced
         # by the block's result (nil keeps it). The block also learns whether
-        # the match sits where InlineMarkdown, not Markd, renders it: a table
+        # the match sits where InlineMarkdown, not the parser, renders it: a table
         # row, a footnote body, or a chunk holding a `: definition` line
         # (assumed to be a definition list).
         private def walk(content : String, re : Regex, & : Regex::MatchData, Bool -> String?) : String

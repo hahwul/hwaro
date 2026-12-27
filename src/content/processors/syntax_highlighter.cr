@@ -14,7 +14,7 @@
 #   - Include CSS/JS in templates using highlight_css and highlight_js helpers
 #   - Code blocks will be rendered with language-* classes
 
-require "markd"
+require "../markdown_engine"
 require "tartrazine"
 require "../../ext/tartrazine_mt_fix"
 require "../../ext/tartrazine_bygroups_none_fix"
@@ -324,7 +324,7 @@ module Hwaro
           stripped = info.strip
           return {nil, nil} if stripped.empty?
 
-          legacy_lang = stripped.split.first?
+          legacy_lang = MarkdownEngine.fence_language(stripped)
           return {legacy_lang, nil} unless stripped.ends_with?('}')
 
           brace_index = stripped.index('{')
@@ -399,7 +399,7 @@ module Hwaro
 
           return {legacy_lang, nil} if recognized == 0
 
-          lang = stripped[0, brace_index].strip.split.first?.try(&.presence)
+          lang = MarkdownEngine.fence_language(stripped[0, brace_index].strip)
           {lang, Options.new(linenos: linenos, linenostart: linenostart, hl_lines: hl_lines, name: name, hide_lines: hide_lines, copy: copy)}
         end
 
@@ -586,13 +586,9 @@ module Hwaro
         end
       end
 
-      # Custom HTML renderer that adds syntax highlighting support
-      # Extends Markd's HTMLRenderer to customize code block output
-      class HighlightingRenderer < Markd::HTMLRenderer
-        @highlight_enabled : Bool
-        @server_mode : Bool
-
-        def initialize(options : Markd::Options, @highlight_enabled : Bool = true, @server_mode : Bool = false, capacity : Int32 = 64)
+      # The page renderer preserves trusted extensions and adds code highlighting.
+      class HighlightingRenderer < MarkdownEngine::Html
+        def initialize(options : MarkdownEngine::Options, @highlight_enabled : Bool = true, @server_mode : Bool = false, capacity : Int32 = 64)
           super(options, capacity)
         end
 
@@ -603,9 +599,9 @@ module Hwaro
         # placeholders; everything else in the node is still omitted.
         #
         # Extension markup (tables, `<del>`, footnotes, math, …) is raw HTML
-        # to markd too: a node that STARTS with hwaro-marked markup (see
+        # to the parser too. A node that starts with hwaro-marked markup (see
         # `MarkdownExtensions.trust`) is kept, minus any author raw HTML in it.
-        def html_block(node : Markd::Node, entering : Bool)
+        def html_block(node : MarkdownEngine::Element, entering : Bool)
           return super unless @options.safe?
           if kept = keep_trusted(node.text)
             newline
@@ -619,9 +615,9 @@ module Hwaro
           newline
         end
 
-        # `inline_html` (ext/markd_image_alt_html_fix.cr) escapes what lands
+        # `inline_html` escapes what lands
         # in an image's alt attribute.
-        def html_inline(node : Markd::Node, entering : Bool)
+        def html_inline(node : MarkdownEngine::Element, entering : Bool)
           return super unless @options.safe?
           if kept = keep_trusted(node.text)
             return inline_html(kept)
@@ -630,10 +626,10 @@ module Hwaro
           inline_html(keep_shortcode_placeholders(node.text))
         end
 
-        TRUSTED_OPEN_RE    = Regex.new("<(#{Markd::Rule::TAG_NAME_STRING}) #{MarkdownExtensions::TRUSTED_MARK}#{Markd::Rule::ATTRIBUTE}*\\s*/?>")
+        TRUSTED_OPEN_RE    = Regex.new("<(#{MarkdownEngine::Grammar::TAG_NAME_STRING}) #{MarkdownExtensions::TRUSTED_MARK}#{MarkdownEngine::Grammar::ATTRIBUTE}*\\s*/?>")
         TRUSTED_COMMENT_RE = Regex.new("<!--HWARO-#{MarkdownExtensions::TRUSTED_MARK}.*?-->")
-        CLOSE_TAG_RE       = Regex.new("</(#{Markd::Rule::TAG_NAME_STRING})\\s*>")
-        RAW_HTML_RE        = Regex.new(Markd::Rule::HTML_TAG_STRING, Regex::Options::IGNORE_CASE)
+        CLOSE_TAG_RE       = Regex.new("</(#{MarkdownEngine::Grammar::TAG_NAME_STRING})\\s*>")
+        RAW_HTML_RE        = Regex.new(MarkdownEngine::Grammar::HTML_TAG_STRING, Regex::Options::IGNORE_CASE)
 
         # Open marked elements by name, so a plain close tag is kept only
         # when it balances one (it can then close nothing of the template's).
@@ -706,15 +702,13 @@ module Hwaro
         # mode; client mode keeps this exact byte-for-byte legacy body no
         # matter what options were parsed (see `code_block`, which is what
         # adds the `data-*` attributes for the client-side case).
-        def code_block_body(node : Markd::Node, lang : String?)
-          highlight_lang, opts = resolve_options(node)
-
+        private def write_fence_body(node : MarkdownEngine::Element, lang : String?, opts : FenceOptions::Options?)
           if opts
             linenos = effective_linenos(opts)
             active = linenos || !opts.hl_lines.empty? || !opts.hide_lines.empty?
 
             if active && @highlight_enabled && @server_mode
-              body = highlight_lang && (highlighted = ServerHighlighter.highlight(node.text, highlight_lang)) ? highlighted : escape(node.text)
+              body = lang && (highlighted = ServerHighlighter.highlight(node.text, lang)) ? highlighted : escape(node.text)
               return literal(LineWrapper.wrap(body, linenos, opts.linenostart, opts))
             end
           end
@@ -725,30 +719,15 @@ module Hwaro
               return literal(highlighted)
             end
           end
-          super
+          code_block_body(node, lang)
         end
 
         # Override code_block to add highlighting-specific attributes
-        def code_block(node : Markd::Node, entering : Bool)
-          languages = node.fence_language ? node.fence_language.split : nil
-          code_tag_attrs = attrs(node)
+        def code_block(node : MarkdownEngine::Element, entering : Bool)
           pre_tag_attrs = nil
-
-          resolved_lang, opts = resolve_options(node)
-          # When a fence-options block is present, the language for the class
-          # must come from FenceOptions' stripped parse — not the raw split,
-          # which for the no-space (`python{linenos=true}`) and no-language
-          # (`{linenos=true}`) forms would leak the `{...}` into the class.
-          lang = opts ? resolved_lang : code_block_language(languages)
-
-          if @highlight_enabled && lang
-            # Add classes for highlight.js
-            code_tag_attrs ||= {} of String => String
-            code_tag_attrs["class"] = "language-#{HTML.escape(lang)} hljs"
-          elsif lang
-            code_tag_attrs ||= {} of String => String
-            code_tag_attrs["class"] = "language-#{HTML.escape(lang)}"
-          end
+          # Parse once for the tag and the body, including option-only
+          # fences and languages immediately followed by a brace.
+          lang, opts = resolve_options(node)
 
           if opts
             linenos = effective_linenos(opts)
@@ -792,35 +771,20 @@ module Hwaro
           newline
           literal(%(<div class="code-block"><div class="code-filename">#{HTML.escape(label)}</div>)) if label
           tag("pre", pre_tag_attrs) do
-            tag("code", code_tag_attrs) do
-              code_block_body(node, lang)
+            code_tag(lang.try { |name| HTML.escape(name) }, @highlight_enabled) do
+              write_fence_body(node, lang, opts)
             end
           end
           literal("</div>") if label
           newline
         end
 
-        # Resolves the language + fence-options for `node`, collapsing every
-        # "nothing is active" case into `opts = nil` so both `code_block`
-        # and `code_block_body` reduce to a single on/off branch:
-        #
-        # - highlighting disabled entirely
-        # - `mermaid` (ALWAYS legacy — `postprocess_mermaid`'s regex matches
-        #   the plain `<pre><code class="language-mermaid...">` shape, not a
-        #   line-wrapped body)
-        # - no recognized `{...}` block AND the global `line_numbers`
-        #   default is off
-        #
-        # The returned language differs from `code_block`'s own
-        # `code_block_language` computation only when an options block is
-        # present (it strips the `{...}` suffix); the `<code>` tag's class
-        # attribute always uses the unmodified original computation.
-        private def resolve_options(node : Markd::Node) : {String?, FenceOptions::Options?}
+        # Inactive options retain the original info token in the class.
+        private def resolve_options(node : MarkdownEngine::Element) : {String?, FenceOptions::Options?}
+          return {MarkdownEngine.fence_language(node.fence_language), nil} unless @highlight_enabled
           info = node.fence_language.presence
           lang, opts = FenceOptions.parse(info)
-
-          return {lang, nil} unless @highlight_enabled
-          return {lang, nil} if lang.try(&.downcase) == "mermaid"
+          return {MarkdownEngine.fence_language(node.fence_language), nil} if lang.try(&.downcase) == "mermaid"
           return {lang, opts} if opts
 
           # Malformed/unrecognized `{…}` leaves opts=nil (legacy path). Docs
@@ -856,27 +820,41 @@ module Hwaro
         end
       end
 
-      # Renderer used only when at least one `templates/hooks/render-*`
-      # template is configured (`RenderHooks.registry` is non-nil). Every
-      # override starts with `return super unless @hooks.<hook>?`, so an
-      # element the registry has no hook for renders exactly as
-      # `HighlightingRenderer` would — this class adds no branches to the
-      # stock class itself.
-      #
-      # Link/Image/Heading are containers (Markd's walker visits them
-      # twice: entering, then leaving with their children already
-      # rendered in between); the hook needs the children's rendered HTML
-      # as a single string, so `push_capture`/`pop_capture` temporarily
-      # swap `@output_io`/`@last_output` (the same buffer
-      # `Markd::Renderer#literal`/`#output` write to) for a scratch
-      # buffer, nesting correctly via `@capture_stack` for e.g. a link
-      # inside a heading, or an image inside a link.
+      # Without raw HTML, hooks or a TOC, every heading comes from the
+      # parser. Capture just its inline HTML for the normal slug algorithm
+      # instead of rescanning and rewriting the whole finished page.
+      private class HeadingRenderer < HighlightingRenderer
+        @outer : String::Builder?
+        @ids : Set(String)?
+        @counters : Hash(String, Int32)?
+
+        def heading(node : MarkdownEngine::Element, entering : Bool)
+          if entering
+            newline
+            @outer = @output_io
+            @output_io = String::Builder.new
+          else
+            inner = @output_io.to_s
+            @output_io = @outer || raise "Unbalanced Markdown heading"
+            @outer = nil
+            title = Hwaro::Processor::Markdown.heading_text(inner)
+            ids = @ids ||= Set(String).new
+            counters = @counters ||= Hash(String, Int32).new(0)
+            id = HeadingIds.assign(title, nil, ids, counters)
+            @output_io << "<h" << node.level << %( id=") << id << %(">) << inner
+            super(node, false)
+          end
+        end
+      end
+
+      # A hook consumes its element's rendered children. Capture the inner
+      # HTML while visiting them, nesting for images in links and headings.
       class HookedRenderer < HighlightingRenderer
-        @capture_stack = [] of {String::Builder, String}
         @used_heading_ids = Set(String).new
         @heading_id_counters = Hash(String, Int32).new(0)
+        @capture_stack = [] of {String::Builder, String}
 
-        def initialize(options : Markd::Options, highlight_enabled : Bool, server_mode : Bool,
+        def initialize(options : MarkdownEngine::Options, highlight_enabled : Bool, server_mode : Bool,
                        @hooks : Content::Processors::RenderHooks::HookRenderContext, @heading_labels : Hash(String, String)? = nil, capacity : Int32 = 64)
           super(options, highlight_enabled, server_mode, capacity)
         end
@@ -889,13 +867,11 @@ module Hwaro
 
         private def pop_capture : String
           inner = @output_io.to_s
-          frame = @capture_stack.pop
-          @output_io = frame[0]
-          @last_output = frame[1]
+          @output_io, @last_output = @capture_stack.pop
           inner
         end
 
-        def link(node : Markd::Node, entering : Bool)
+        def link(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.link?
           return super if @disable_tag > 0
 
@@ -903,19 +879,18 @@ module Hwaro
             push_capture
           else
             text = pop_capture
-            destination = node.data["destination"].as(String)
-            title = node.data["title"].as(String)
+            destination, title = {node.destination, node.title}
             dest_out = (@options.safe? && potentially_unsafe(destination)) ? "" : escape(destination)
             literal(@hooks.render_link(destination: dest_out, title: escape(title), text: text))
           end
         end
 
-        # Mirrors Markd::HTMLRenderer#image's `@disable_tag` protocol
+        # Mirrors MarkdownEngine::Html#image's `@disable_tag` protocol
         # exactly (see the module doc above): a link or another image
         # nested inside this image's alt text never gets its own tag, and
         # neither does a nested hook — it just contributes plain text to
         # this image's `alt`, same as stock.
-        def image(node : Markd::Node, entering : Bool)
+        def image(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.image?
 
           if entering
@@ -925,15 +900,14 @@ module Hwaro
             @disable_tag -= 1
             if @disable_tag == 0
               alt = pop_capture
-              destination = node.data["destination"].as(String)
-              title = node.data["title"].as(String)
+              destination, title = {node.destination, node.title}
               dest_out = (@options.safe? && potentially_unsafe(destination)) ? "" : escape(destination)
               literal(@hooks.render_image(destination: dest_out, alt: alt, title: escape(title)))
             end
           end
         end
 
-        def heading(node : Markd::Node, entering : Bool)
+        def heading(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.heading?
           return super if @disable_tag > 0
 
@@ -968,7 +942,7 @@ module Hwaro
 
             title_text = Hwaro::Processor::Markdown.heading_text(inner, @heading_labels)
             id = HeadingIds.assign(title_text, custom_id, @used_heading_ids, @heading_id_counters)
-            level = node.data["level"].as(Int32)
+            level = node.level
             literal(@hooks.render_heading(level: level, text: inner, id: id))
             newline
           end
@@ -980,7 +954,7 @@ module Hwaro
         # apart.
         ADMONITION_START_RE = /\A\s*<p>\[!(#{MarkdownExtensions::ADMONITION_TYPES.join('|')})\]/i
 
-        def block_quote(node : Markd::Node, entering : Bool)
+        def block_quote(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.blockquote?
           return super if @disable_tag > 0
 
@@ -1005,7 +979,7 @@ module Hwaro
 
         # CodeBlock is a leaf — the walker yields exactly one (entering:
         # true) event for it, matching `HighlightingRenderer#code_block`.
-        def code_block(node : Markd::Node, entering : Bool)
+        def code_block(node : MarkdownEngine::Element, entering : Bool)
           return super unless @hooks.codeblock?
           return super if @disable_tag > 0
 
@@ -1107,81 +1081,11 @@ module Hwaro
           end
         end
 
-        # Prose and simple ATX headings need no syntax tree. Exclude every
-        # inline delimiter and HTML escape before copying any source bytes.
-        # Leave ambiguous block boundaries and hard breaks to Markd.
-        private PLAIN_UNSAFE = begin
-          table = StaticArray(Bool, 256).new(false)
-          "\0\r\t\x60[]\\!<>&*_'\"".each_byte { |byte| table[byte] = true }
-          table
-        end
-
-        private def plain_blocks(content : String, assign_ids : Bool) : String?
-          content.each_byte { |byte| return if PLAIN_UNSAFE[byte] }
-          return unless content.valid_encoding?
-
-          size = Math.min(content.bytesize, 1_048_576)
-          output = String::Builder.new(size + size // 16 + 64)
-          paragraph = false
-          trimmed = false
-          used_ids = nil
-          counters = nil
-          start = 0
-          while start < content.bytesize
-            stop = content.byte_index('\n', start) || content.bytesize
-            line = content.to_slice[start...stop]
-            if line.empty? || line[0] == '#'.ord
-              output << "</p>\n" if paragraph
-              paragraph = false
-              unless line.empty?
-                level = 1
-                while line[level]? == '#'.ord
-                  level += 1
-                end
-                return unless level <= 6 && line[level]? == ' '.ord
-                title = String.new(line[level + 1..]).strip
-                return if title.includes?('#')
-                output << "<h" << level
-                if assign_ids
-                  # There is no inline markup or author ID on this path.
-                  # Emit the final tag now instead of scanning and copying
-                  # the entire HTML document to insert the same ID later.
-                  used_ids ||= Set(String).new
-                  counters ||= Hash(String, Int32).new(0)
-                  id = HeadingIds.assign(title, nil, used_ids, counters)
-                  output << %( id=") << id << '"'
-                end
-                output << '>' << title << "</h" << level << ">\n"
-              end
-            else
-              return unless Char::Reader.new(content, start).current_char.letter?
-              # Markd handles trailing spaces differently on an interior
-              # line (two spaces make a hard break) and at a block end.
-              return if paragraph && trimmed
-              output << (paragraph ? "\n" : "<p>")
-              paragraph = true
-              last = line.last
-              if last >= 128 || last.unsafe_chr.ascii_whitespace?
-                text = String.new(line).rstrip
-                trimmed = text.bytesize != line.size
-                output << text
-              else
-                trimmed = false
-                output.write(line)
-              end
-            end
-            break if stop == content.bytesize
-            start = stop + 1
-          end
-          output << "</p>\n" if paragraph
-          output.to_s
-        end
-
         # Render markdown to HTML with syntax highlighting enabled
         # @param content - markdown content to render
         # @param highlight - whether to enable syntax highlighting for code blocks
         # @param safe - if true, raw HTML will not be passed through (replaced by comments)
-        # @param smart - if true, markd's smart punctuation rewrites straight
+        # @param smart - if true, smart punctuation rewrites straight
         #   quotes/dashes/ellipses in Text nodes (code spans, raw HTML, and the
         #   \x00 placeholders the extension passes leave are untouched)
         # @param hooks - render-hook context (nil when no `templates/hooks/render-*`
@@ -1196,25 +1100,36 @@ module Hwaro
         def render_document(content : String, highlight : Bool, safe : Bool, smart : Bool,
                             hooks : Content::Processors::RenderHooks::HookRenderContext?, heading_labels : Hash(String, String)?,
                             *, assign_ids : Bool) : {String, Bool}
-          # GFM tables are NOT converted here (markd has no table support):
           # Markdown#render runs TableParser before the extension passes.
           unless hooks || smart
-            if html = plain_blocks(content, assign_ids)
-              return {html, assign_ids}
+            # The parser can write the final heading tags in one pass when
+            # there is no inline markup and no author-provided ID.
+            used_ids = nil
+            counters = nil
+            html = MarkdownEngine::Prose.render(content) do |title|
+              if assign_ids
+                used_ids ||= Set(String).new
+                counters ||= Hash(String, Int32).new(0)
+                HeadingIds.assign(title, nil, used_ids, counters)
+              end
             end
+            return {html, assign_ids} if html
           end
-          options = Markd::Options.new(safe: safe, smart: smart)
-          document = Markd::Parser.parse(content, options)
           # Allow for paragraph tags and cap the hint for very large
           # inputs that may mostly consist of omitted markup.
           size = Math.min(content.bytesize, 1_048_576)
           capacity = size + size // 4 + 64
+          options = MarkdownEngine::Options.new(safe: safe, smart: smart)
           renderer = if hooks
                        HookedRenderer.new(options, highlight, @@server_mode, hooks, heading_labels, capacity)
+                     elsif assign_ids && !content.includes?('<')
+                       # Extension markers, custom IDs and shortcode labels
+                       # all contain '<' by this stage.
+                       return {HeadingRenderer.new(options, highlight, @@server_mode, capacity).render(content), true}
                      else
                        HighlightingRenderer.new(options, highlight, @@server_mode, capacity)
                      end
-          {renderer.render(document), false}
+          {renderer.render(content), false}
         end
       end
     end

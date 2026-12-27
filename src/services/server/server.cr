@@ -24,6 +24,7 @@ require "../../config/options/build_options"
 require "../../utils/command_runner"
 require "../../utils/dev_marker"
 require "../../utils/hwaro_dir"
+require "../watch_signal"
 require "./dev_path"
 require "./live_reload_handler"
 
@@ -67,13 +68,40 @@ module Hwaro
         @matched = 0
         @current : Stamps?
         @cursor : Iterator({String, FileStamp})?
+        @upcoming : {String, FileStamp}?
 
         def initialize(@previous : Stamps?)
           @cursor = @previous.try(&.each)
+          advance
+        end
+
+        private def advance : Nil
+          @upcoming = @cursor.try(&.next).as?(Tuple(String, FileStamp))
+        end
+
+        # Reuse the exact path string on a stable walk, including after a
+        # stamp changed. Directories and ignored children do not advance the
+        # cursor. A different directory, name or order falls back to join.
+        def child_path(dir : String, name : String) : String
+          if path = @upcoming.try(&.[0])
+            return path if path.bytesize == dir.bytesize + 1 + name.bytesize &&
+                           path.byte_at(dir.bytesize) == File::SEPARATOR.ord &&
+                           path.starts_with?(dir) && path.ends_with?(name)
+          end
+          File.join(dir, name)
+        end
+
+        def previous_stamp(path : String) : FileStamp?
+          if entry = @upcoming
+            return entry[1] if entry[0].same?(path)
+          end
+          @previous.try(&.[path]?)
         end
 
         def []=(path : String, stamp : FileStamp) : Nil
-          if !@current && @cursor.try(&.next) == {path, stamp}
+          entry = @upcoming
+          advance
+          if !@current && entry == {path, stamp}
             @matched += 1
             return
           end
@@ -498,7 +526,7 @@ module Hwaro
           # signals completion. `receive?` on a closed channel returns
           # `nil` without blocking.
           deferred_done.receive?
-          watch_for_changes(watch_options)
+          watch_for_changes(watch_options, wake_on_save: true)
         rescue error
           # `watch_for_changes` rescues every iteration of its poll loop, but
           # its one-time setup (`initial_watch_mtimes`, a full stat sweep of
@@ -743,7 +771,10 @@ module Hwaro
         # the real 404 body; it is still appended last as the fallthrough.
         lr_handler = live_reload ? LiveReloadHandler.new : nil
         @live_reload_handler = lr_handler
-        inject_handler = lr_handler ? LiveReloadInjectHandler.new(output_dir, lr_handler, base_path) : nil
+        # CustomHeadersHandler can still override headers after a small
+        # response. Keep the usual HTTP buffering in that case.
+        stream_html = headers.empty?
+        inject_handler = lr_handler ? LiveReloadInjectHandler.new(output_dir, lr_handler, base_path, stream_html: stream_html) : nil
         not_found = NotFoundHandler.new(output_dir, inject_handler)
 
         # FIRST among the routing handlers, above BasePathHandler: the hard
@@ -766,7 +797,7 @@ module Hwaro
         # A no-op unless [og.auto_image] lazy_generate is enabled.
         handlers << OgLazyImageHandler.new(@builder, output_dir)
         handlers << HeadBodyHandler.new
-        handlers << DevStaticFileHandler.new(output_dir, revalidate: custom_cache_control)
+        handlers << DevStaticFileHandler.new(output_dir, revalidate: custom_cache_control, stream_html: stream_html)
         handlers << not_found
         handlers
       end

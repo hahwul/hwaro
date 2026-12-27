@@ -1,6 +1,7 @@
 """Compare two Hwaro release binaries on deterministic, isolated sites.
 
     just verify-perf --baseline /tmp/main --candidate /tmp/new --workers 1 2 4
+    just verify-perf --baseline /tmp/main --candidate /tmp/new --count 100 --body-copies 20
 
 Requires Python 3.9+ on Linux or macOS and Crystal for corpus generation.
 Build both binaries with the same compiler and flags. Run on an idle host.
@@ -96,6 +97,13 @@ def compare(args, root, writer):
     stamp = int(time.time()) + (86400 if args.source_stamps == "racy" else -60)
     pages = 0
     for path in (source / "content").rglob("*.md"):
+        if args.body_copies > 1 and path.name != "_index.md":
+            # Increase Markdown work without changing page count, metadata,
+            # links between files or the number of output files.
+            head, end, body = path.read_bytes().partition(b"\n+++\n")
+            if not end or not body:
+                raise ValueError(f"missing generated front matter or body in {path}")
+            path.write_bytes(head + end + b"\n\n".join([body] * args.body_copies))
         os.utime(path, (stamp, stamp))
         pages += 1
     if not pages:
@@ -106,6 +114,8 @@ def compare(args, root, writer):
     for workers in args.workers:
         for mode in args.modes:
             label = f"{args.shape} {pages} pages  workers={workers}  {mode}"
+            if args.body_copies > 1:
+                label += f"  body copies={args.body_copies}"
             if args.source_stamps == "racy":
                 label += " (racy stamps)"
             if args.jobs:
@@ -146,7 +156,8 @@ def run_case(args, source, binaries, pages, workers, mode, label, expected, writ
                 if run:
                     samples[key].append(stats)
                     if writer:
-                        writer.writerow([args.shape, pages, workers, args.jobs or "auto",
+                        shape = args.shape if args.body_copies == 1 else f"{args.shape}-x{args.body_copies}"
+                        writer.writerow([shape, pages, workers, args.jobs or "auto",
                                          mode, args.stream, run, key,
                                          len(files), *(round(x, 3) for x in stats), args.source_stamps])
     return samples, len(files)
@@ -173,6 +184,8 @@ def main():
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--shape", choices=("public", "harsh"), default="public")
     parser.add_argument("--count", type=positive, default=1000)
+    parser.add_argument("--body-copies", type=positive, default=1,
+                        help="repeat each generated article body without duplicating front matter")
     parser.add_argument("--runs", type=positive, default=5)
     parser.add_argument("--workers", nargs="+", type=positive, default=[1, 4],
                         help="CRYSTAL_WORKERS values for the runtime")

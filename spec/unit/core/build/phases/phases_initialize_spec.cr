@@ -597,6 +597,35 @@ describe Hwaro::Core::Build::Phases::Initialize do
       end
     end
 
+    it "only shrinks neighbors used for presence, title and URL throughout the closure" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("templates")
+          File.write("templates/nav.html", %({% if page.lower %}{{ page.lower.title }}{% endif %}{{ page . higher . url }}))
+          File.write("templates/post.html", %({{ page.title }}{% include "nav.html" %}{{ page.permalink }}))
+          File.write("templates/alias.html", %({% set prev = page.lower %}{{ prev.date }}))
+          File.write("templates/filter.html", %({{ page.higher | tojson }}))
+          File.write("templates/extra.html", %({% include "nav.html" %}{{ page.lower.extra.icon }}))
+          File.write("templates/key.html", %({{ page.higher["path"] }}))
+          File.write("templates/whole.html", %({{ page.permalink }}{{ page | tojson }}))
+          File.write("templates/indirect.html", %({{ page['higher'].url }}))
+
+          builder = Hwaro::Core::Build::Builder.new
+          builder.test_load_templates
+          features = builder.test_template_var_features
+          features["post"].navigation_fields.try(&.sort).should eq(%w[higher lower permalink title])
+          features["post"].neighbor_links_only.should be_true
+          %w[alias filter extra key].each do |name|
+            features[name].neighbor_links_only.should be_false
+          end
+          %w[whole indirect].each do |name|
+            features[name].reuse_page_value.should be_false
+            features[name].navigation_fields.should be_nil
+          end
+        end
+      end
+    end
+
     it "keeps the section.pages copy for a template whose shortcode prints a `section` read" do
       # A template-invoked shortcode's output is compiled with the template,
       # so a raw `{{ section.pages }}` it prints reads `section` although no

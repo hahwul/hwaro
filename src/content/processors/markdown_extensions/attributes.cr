@@ -29,7 +29,7 @@ module Hwaro
         # tempered gap stops at the next image or marker, so back-to-back
         # attributed images each bind their own block, and the no-hook case
         # (marker glued to the tag) keeps an empty group 3. It also stops at a
-        # closing block tag Markd wraps the image in (`</p>`, `</li>`, table
+        # closing block tag the parser wraps the image in (`</p>`, `</li>`, table
         # cells, `</hN>`, …): an image's own marker is always in the same block,
         # so the gap never legitimately crosses one — this prevents a plain
         # (marker-less) image from reaching forward and absorbing a *later*

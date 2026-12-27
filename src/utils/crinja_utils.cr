@@ -29,7 +29,7 @@ module Hwaro
       end
 
       # A TEXT value that is usually already escaped for an HTML attribute or
-      # text node (markd's escaper: `& < > "` but NOT `'`), but not always —
+      # text node (the parser's escaper: `& < > "` but NOT `'`), but not always —
       # a raw-HTML heading's TOC title/id or an image alt holding inline HTML
       # carries raw `"`/`<`/`&`. Under autoescape it is marked safe, so first
       # normalise it to fully escaped text in one pass: a character reference

@@ -33,7 +33,7 @@ module Hwaro
         # suffix).
         def assign(title_text : String, existing_id : String?, used_ids : Set(String), id_counters : Hash(String, Int32)) : String
           # The heading text reaches us entity-escaped (`&` → `&amp;` by
-          # Markd); unescape before slugifying so "Tom & Jerry" gets the id
+          # the parser); unescape before slugifying so "Tom & Jerry" gets the id
           # "tom-jerry", not "tom-amp-jerry".
           id = existing_id || begin
             slug = Utils::TextUtils.slugify(HTML.unescape(title_text))

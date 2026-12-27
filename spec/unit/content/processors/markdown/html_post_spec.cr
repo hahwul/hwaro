@@ -2,6 +2,17 @@ require "../../../../spec_helper"
 
 describe Hwaro::Content::Processors::Markdown do
   describe "heading passes" do
+    it "keeps inline heading IDs in sync with the TOC for mixed Markdown" do
+      source = "## 한글 *제목*\n\n## 한글 제목\n\n[Link][ref] and `code`\n---\n\n#\n\n#\n\n[ref]: /guide"
+      renderer = Hwaro::Content::Processors::Markdown.new
+      expected, headers = renderer.render(source)
+      headers.size.should eq(5)
+      html, omitted = renderer.render(source, collect_toc: false)
+      html.should eq(expected)
+      html.should contain(%(id="한글-제목-1"))
+      omitted.should be_empty
+    end
+
     it "keeps heading IDs and anchors identical without a table of contents" do
       source = %(## 한글 *link*\n\n## 한글 link\n\n<h2 id="x"><b>A</b></h2>\n<h2 id="x">B</h2>\n)
       renderer = Hwaro::Content::Processors::Markdown.new

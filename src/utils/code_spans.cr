@@ -16,7 +16,7 @@ module Hwaro
       end
 
       @stop = -1
-      @last_runs = {} of Int32 => Int32
+      @last_runs : Hash(Int32, Int32)?
 
       def initialize(@bytes : Bytes, @limit : Limit = Limit::Text)
       end
@@ -72,8 +72,15 @@ module Hwaro
       # Where the run starts that closes the `ticks` backticks ending at `pos`.
       # `pos` may only grow from one call to the next.
       def closer(pos : Int32, ticks : Int32) : Int32?
-        read_up_to_stop(pos) if pos > @stop
-        return if (@last_runs[ticks]? || -1) < pos
+        # In an unrestricted span the very next run often closes it. Only
+        # index the remaining runs on a mismatch or for bounded searches.
+        if @limit.text? && pos > @stop
+          return unless first = @bytes.index('`'.ord.to_u8, pos)
+          return first if run(first) == ticks
+        end
+        runs = @last_runs ||= {} of Int32 => Int32
+        read_up_to_stop(pos, runs) if pos > @stop
+        return if (runs[ticks]? || -1) < pos
         while pos < @stop
           size = run(pos)
           return pos if size == ticks
@@ -83,11 +90,11 @@ module Hwaro
 
       # Finds where spans opened at `pos` must end, and the last run of each
       # length before that.
-      private def read_up_to_stop(pos : Int32) : Nil
-        @last_runs.clear
+      private def read_up_to_stop(pos : Int32, runs : Hash(Int32, Int32)) : Nil
+        runs.clear
         while pos < @bytes.size && !stop?(pos)
           size = run(pos)
-          @last_runs[size] = pos if size > 0
+          runs[size] = pos if size > 0
           pos += Math.max(size, 1)
         end
         @stop = pos

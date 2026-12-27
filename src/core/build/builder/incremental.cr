@@ -167,7 +167,7 @@ module Hwaro
           # suppressing (or racing) writes for the rest of the serve session.
           all_pages = (site.pages + site.sections).as(Array(Models::Page))
           previously_suppressed = all_pages.select(&.output_suppressed)
-          @output_url_winners = compute_output_url_winners(all_pages)
+          refresh_output_claims(all_pages)
 
           # --- 2. Incrementally update relationships ---
           # Identify pages that should be excluded (draft/expired/future)
@@ -328,7 +328,7 @@ module Hwaro
           render_list = pages_to_render.to_a
 
           # --- 4. Re-render the affected pages ---
-          global_vars = build_global_vars(site, options.cache_busting)
+          global_vars = build_render_globals(site, options.cache_busting)
           # Refresh the stash render_global_vars_or_build serves — taxonomy
           # pages regenerated below (and any later 404 rebuild) would
           # otherwise render against the site snapshot of the last FULL
@@ -1309,6 +1309,8 @@ module Hwaro
           old_templates = @templates
           old_shadowed = @shadowed_template_hashes
           @templates = nil
+          @render_global_vars = nil
+          @page_collections = PageCollections::Indexed
           @cache_manager.clear_runtime
           templates = load_templates
           @templates = templates
@@ -1418,7 +1420,7 @@ module Hwaro
             Logger.info "  #{pages_to_render.size} of #{renderable_pages.size} pages affected."
           end
 
-          global_vars = build_global_vars(site, options.cache_busting)
+          global_vars = build_render_globals(site, options.cache_busting)
           # Refresh the stash render_global_vars_or_build serves — the 404
           # page and taxonomy regeneration below would otherwise render
           # against the site snapshot of the last FULL build.
@@ -1462,7 +1464,7 @@ module Hwaro
               @section_pages_url_index_cache.clear
             end
             aggregate_site_authors(site)
-            global_vars = build_global_vars(site, options.cache_busting)
+            global_vars = build_render_globals(site, options.cache_busting)
             @render_global_vars = global_vars
           end
 
@@ -1727,9 +1729,9 @@ module Hwaro
           @cache_manager.clear("page_crinja_value", "section_pages_crinja", "section_assets_crinja",
             "series_crinja", "ancestors_crinja", "related_posts_crinja", reset_stats: false)
 
-          global_vars = build_global_vars(site, options.cache_busting)
+          global_vars = build_render_globals(site, options.cache_busting)
           if rerender_image_summaries((site.pages + site.sections).as(Array(Models::Page)), site, templates, highlight, global_vars)
-            global_vars = build_global_vars(site, options.cache_busting)
+            global_vars = build_render_globals(site, options.cache_busting)
           end
           # Keep the 404/taxonomy stash in sync (see run_incremental).
           @render_global_vars = global_vars

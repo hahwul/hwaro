@@ -13,7 +13,7 @@ module Hwaro
         ADMONITION_TYPES = {"NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"}
 
         # Captures a blockquote whose first paragraph starts with `[!TYPE]`.
-        # Non-void tags that markd's inline renderer can open on a title line.
+        # Non-void tags that the parser's inline renderer can open on a title line.
         # Balanced when every opener on the line is closed on the line: a
         # `<strong>`/`<a>`/`<code>`… opened here and closed on a later line
         # of the same paragraph means the author wrapped one inline element
@@ -140,7 +140,7 @@ module Hwaro
 
         private def render_admonition(type : String, fold : String, title_line : String, rest : String) : String
           # Two or more trailing spaces on the marker line become a hard
-          # break in markd (`[!NOTE]  ` → `[!NOTE]<br />\n`), and the break
+          # break in the parser (`[!NOTE]  ` → `[!NOTE]<br />\n`), and the break
           # tag sits before the newline group 2 stops at — so it landed in
           # the title and a bare marker lost its "Note" heading to an empty
           # `<br />`. It is line-end residue, never title text.
@@ -156,7 +156,7 @@ module Hwaro
           custom_title = title_line.strip
           type_lower = type.downcase
           # The custom title is already inline-rendered (and escaped) by
-          # markd — it was part of the paragraph — so it is emitted as-is.
+          # the parser — it was part of the paragraph — so it is emitted as-is.
           type_title = custom_title.empty? ? type.capitalize : custom_title
 
           body = if rest.lstrip.starts_with?("</p>")

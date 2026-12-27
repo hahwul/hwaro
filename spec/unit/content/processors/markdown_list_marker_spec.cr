@@ -1,6 +1,6 @@
 require "../../../spec_helper"
 
-# Regression coverage for ext/markd_list_fix.cr — upstream markd converted the
+# The old parser converted the
 # leading digit run of a line to Int32 before checking whether it could be a
 # list marker, so a sentence starting with a number above Int32::MAX
 # ("12345678901.50 USD in revenue this year.") raised

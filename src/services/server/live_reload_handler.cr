@@ -489,8 +489,11 @@ module Hwaro
         </script>
         JS
 
-      def initialize(@public_dir : String, @live_reload : LiveReloadHandler? = nil, base_path : String = "")
-        @base_path = base_path.rstrip("/")
+      private SCRIPT_TAIL = LIVE_RELOAD_SCRIPT.to_slice["<script>".bytesize..]
+
+      def initialize(@public_dir : String, @live_reload : LiveReloadHandler? = nil, base_path : String = "", *, @stream_html : Bool = false)
+        path = base_path.rstrip("/")
+        @tag_end = path.empty? ? ">" : %( data-hwaro-base-path="#{HTML.escape(path)}">)
       end
 
       def current_revision : String?
@@ -562,21 +565,32 @@ module Hwaro
         # the read can cause an extra reload, but cannot label old HTML with
         # the already-published revision.
         revision = current_revision
-        unless File.file?(resolved)
+        info = File.info?(resolved)
+        unless info && info.file?
           call_next(context)
           return
         end
 
-        html = File.read(resolved)
-        injected = inject_script(html, revision)
-
         context.response.content_type = "text/html; charset=utf-8"
-        # Set the length explicitly so HEAD matches GET byte-for-byte and so
-        # pages larger than the response output buffer get a Content-Length
-        # instead of chunked framing.
-        context.response.content_length = injected.bytesize
-        return if method == "HEAD"
-        context.response.print(injected)
+        respond(context, info.size, revision) { File.read(resolved) }
+      end
+
+      # HEAD needs only the file size. For GET a rebuild may have replaced
+      # the file since stat, so derive the length from the very bytes we send.
+      def respond(context, file_size : Int64, revision : String?, & : -> String) : Nil
+        tag = script_tag(revision)
+        extra = tag.bytesize + SCRIPT_TAIL.size
+        if context.request.method == "HEAD"
+          context.response.content_length = file_size + extra
+          return
+        end
+        html = yield
+        length = html.bytesize.to_i64 + extra
+        context.response.content_length = length
+        # A single write of this size used to commit the headers immediately,
+        # even at exactly the output buffer boundary.
+        DevHTTPServer.stream_body(context.response) if @stream_html || length >= IO::DEFAULT_BUFFER_SIZE
+        write_injected(context.response, html, tag)
       end
 
       private def html_path?(path : String) : Bool
@@ -596,23 +610,34 @@ module Hwaro
       end
 
       def inject_script(html : String, revision : String? = nil) : String
-        tag = String.build do |io|
-          io << "<script"
-          io << %( data-hwaro-revision="#{revision}") if revision
-          io << %( data-hwaro-base-path="#{HTML.escape(@base_path)}") unless @base_path.empty?
-          io << '>'
+        tag = script_tag(revision)
+        String.build(html.bytesize + tag.bytesize + SCRIPT_TAIL.size) do |io|
+          write_injected(io, html, tag)
         end
-        script = LIVE_RELOAD_SCRIPT.sub("<script>", tag)
-        # Use rindex to find the LAST </body> tag (the real one, not one in content)
-        if idx = html.rindex("</body>")
-          String.build(html.bytesize + script.bytesize) do |io|
-            io << html[0, idx]
-            io << script
-            io << html[idx, html.size - idx]
+      end
+
+      private def script_tag(revision : String?) : String
+        revision ? %(<script data-hwaro-revision="#{revision}"#{@tag_end}) : "<script#{@tag_end}"
+      end
+
+      # Look for the last literal </body> in byte offsets. Both slices
+      # borrow the original page, including any multibyte text.
+      private def write_injected(io : IO, html : String, tag : String) : Nil
+        bytes = html.to_slice
+        closing = "</body>".to_slice
+        offset = bytes.size - closing.size
+        split = bytes.size
+        while offset >= 0 && (idx = bytes.rindex('<'.ord.to_u8, offset))
+          if bytes[idx, closing.size] == closing
+            split = idx
+            break
           end
-        else
-          html + script
+          offset = idx - 1
         end
+        io.write(bytes[0, split])
+        io << tag
+        io.write(SCRIPT_TAIL)
+        io.write(bytes[split..])
       end
     end
   end

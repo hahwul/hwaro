@@ -4,103 +4,38 @@
 # next to the phase's tuning constants. Parts only reopen the module: no
 # requires, no load-time statements (scripts/check_no_toplevel_effects.sh).
 module Hwaro::Core::Build::Phases::Render
-  # Build template variables hash for Crinja
-  private def build_template_variables(
-    page : Models::Page,
-    site : Models::Site,
-    content : String,
-    section_list : String,
-    toc : String,
-    toc_headers : Array(Models::TocHeader) = [] of Models::TocHeader,
-    pagination : String = "",
-    page_url_override : String? = nil,
-    paginator : Content::Pagination::PaginatedPage? = nil,
-    global_vars : Hash(String, Crinja::Value)? = nil,
-    pagination_seo_links : String = "",
-    features : Builder::TemplateVarFeatures? = nil,
-    listing_env : Crinja? = nil,
-  ) : Hash(String, Crinja::Value)
-    config = site.config
-    # Values hwaro renders to HTML are safe under `[templates] autoescape`.
-    ae = config.templates.autoescape
-
-    # Build page-specific vars into a fresh hash, then merge global_vars
-    # at the end.  This is cheaper than global_vars.dup (which copies ~25
-    # entries including heavy __all_pages__) because page vars are the
-    # smaller set (~50 entries) and we only iterate global_vars once via
-    # merge! rather than duplicating it per page.
-    #
-    # Sized up front for the usual 59–72 entries (page vars + ~30 globals):
-    # growing from empty reallocates the table four times on the way there,
-    # and the last table is a large object that takes the GC's global lock
-    # (see src/ext/crinja_render_perf.cr). Larger sets grow once more.
-    vars = Hash(String, Crinja::Value).new(initial_capacity: 64)
-
-    effective_url = page_url_override || page.url
-
-    default_lang = config.default_language
-    # Reuse cached Crinja values for dates and collections
-    # Not for generated taxonomy pages: `/tags/x/` and `/ko/tags/x/` share
-    # one path but not their term `_index.md` values (`extra`), and nothing
-    # else reads them through the cache.
-    cached_page_val = page.generated ? build_page_crinja_value(page, default_lang) : cached_page_crinja_value(page, default_lang)
-    cached_raw = cached_page_val.raw.as(Hash)
-    date_crinja = cached_raw["date"].as(Crinja::Value)
-
-    # Page variables (flat for convenience)
-    vars["page_title"] = Crinja::Value.new(page.title)
-    vars["page_description"] = Crinja::Value.new(page.description || config.description || "")
-    vars["page_url"] = Crinja::Value.new(effective_url)
-    vars["page_section"] = Crinja::Value.new(page.section)
-    vars["page_date"] = date_crinja
-    vars["page_image"] = Crinja::Value.new(page.image || config.og.default_image || "")
-    # Source path, for resize_image's bundle-relative lookup (internal).
-    vars["__page_path__"] = Crinja::Value.new(page.path)
-    vars["taxonomy_name"] = Crinja::Value.new(page.taxonomy_name || "")
-    vars["taxonomy_term"] = Crinja::Value.new(page.taxonomy_term || "")
-    # A term page's authored `_index.md` body ("" without one); see
-    # Content::Taxonomies.match_term_metadata.
-    vars["term_content"] = Utils::CrinjaUtils.html_value(page.content, ae) if page.generated && page.taxonomy_term
-    page_language = page.language || default_lang
-    vars["page_language"] = Crinja::Value.new(page_language)
-
-    # `lang_prefix` is `""` for the default language and `"/<code>"`
-    # for every other configured language, so multilingual scaffold
-    # templates can write links as `{{ base_url }}{{ lang_prefix }}/posts/`
-    # and have them resolve correctly per locale (gh#524).
-    lang_prefix = page_language != default_lang && config.multilingual? ? "/#{page_language}" : ""
-    vars["lang_prefix"] = Crinja::Value.new(lang_prefix)
-
-    # Versioned docs: `page_version` (the version NAME, read by get_menu to
-    # pick the version-scoped menu set) and the global `versions` list,
-    # whose root URLs carry this page's language prefix. Both exist only
-    # when `[[versions.list]]` is configured.
-    versions_enabled = config.versions.enabled?
-    if versions_enabled
-      vars["page_version"] = Crinja::Value.new(page.version.try(&.name))
-      vars["versions"] = Content::Versions.versions_value(config, lang_prefix)
+  private def neighbor_value(page : Models::Page?, default_lang : String, link_only : Bool = false) : Crinja::Value
+    return Crinja::Value.new(nil) unless page
+    if link_only && @page_collections.local?
+      return Crinja::Value.new({
+        Crinja::Value.new("title") => Crinja::Value.new(page.title),
+        Crinja::Value.new("url")   => Crinja::Value.new(page.url),
+      })
     end
+    cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
+  end
 
-    # Generate permalink only if not already set
-    page.generate_permalink(config.base_url) unless page.permalink
-    # A later pager (`/blog/page/2/`) is its own URL: its permalink follows
-    # `page.url` (effective_url), not page 1's stored one.
-    permalink = if effective_url == page.url
-                  page.permalink || ""
-                else
-                  "#{config.base_url.rstrip('/')}#{Utils::PathUtils.root_relative(effective_url)}"
-                end
+  # A direct reader cannot iterate or serialize the current page. Copy
+  # only the fields in its template closure, preserving absent keys. The
+  # neighbors retain the complete listing shape unless only used as links.
+  private def navigation_page_object(fields : Array(String), links_only : Bool, page : Models::Page, default_lang : String,
+                                     cached_raw : Crinja::Dictionary, permalink : String) : Crinja::Dictionary
+    object = Crinja::Dictionary.new(initial_capacity: fields.size)
+    fields.each do |field|
+      value = case field
+              when "permalink" then Crinja::Value.new(permalink)
+              when "lower"     then neighbor_value(page.lower, default_lang, links_only)
+              when "higher"    then neighbor_value(page.higher, default_lang, links_only)
+              else                  cached_raw[field]?
+              end
+      object[Crinja::Value.new(field)] = value if value
+    end
+    object
+  end
 
-    tags_crinja = cached_raw["tags"].as(Crinja::Value)
-    authors_crinja = cached_raw["authors"].as(Crinja::Value)
-    assets_crinja = cached_raw["assets"].as(Crinja::Value)
-    extra_crinja = cached_raw["extra"].as(Crinja::Value)
-    translations_crinja = cached_raw["translations"].as(Crinja::Value)
-    vars["page_translations"] = translations_crinja
-
-    # Reuse cached Crinja::Value for lower/higher pages
-    lower_obj = page.lower.try { |l| cached_page_crinja_value(l, default_lang) }
-    higher_obj = page.higher.try { |h| cached_page_crinja_value(h, default_lang) }
+  private def full_page_object(page : Models::Page, config : Models::Config, cached_raw : Crinja::Dictionary,
+                               effective_url : String, permalink : String) : Crinja::Dictionary
+    default_lang = config.default_language
 
     # Build ancestors array (cached per section+language — MEMBER pages in
     # the same section AND language share ancestors). The language is part of
@@ -143,7 +78,7 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("description")  => Crinja::Value.new(page.description || ""),
       Crinja::Value.new("url")          => Crinja::Value.new(effective_url),
       Crinja::Value.new("section")      => Crinja::Value.new(page.section),
-      Crinja::Value.new("date")         => date_crinja,
+      Crinja::Value.new("date")         => cached_raw["date"],
       Crinja::Value.new("updated")      => cached_raw["updated"].as(Crinja::Value),
       Crinja::Value.new("image")        => Crinja::Value.new(page.image || ""),
       Crinja::Value.new("draft")        => Crinja::Value.new(page.draft),
@@ -154,15 +89,15 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("generated")    => Crinja::Value.new(page.generated),
       Crinja::Value.new("synthesized")  => Crinja::Value.new(page.synthesized?),
       Crinja::Value.new("in_sitemap")   => Crinja::Value.new(page.in_sitemap),
-      Crinja::Value.new("language")     => Crinja::Value.new(page_language),
-      Crinja::Value.new("translations") => translations_crinja,
+      Crinja::Value.new("language")     => Crinja::Value.new(page.language || default_lang),
+      Crinja::Value.new("translations") => cached_raw["translations"],
       # New properties
-      Crinja::Value.new("authors")           => authors_crinja,
-      Crinja::Value.new("tags")              => tags_crinja,
+      Crinja::Value.new("authors")           => cached_raw["authors"],
+      Crinja::Value.new("tags")              => cached_raw["tags"],
       Crinja::Value.new("taxonomies")        => cached_raw["taxonomies"].as(Crinja::Value),
-      Crinja::Value.new("assets")            => assets_crinja,
-      Crinja::Value.new("extra")             => extra_crinja,
-      Crinja::Value.new("summary")           => summary_crinja(page, ae),
+      Crinja::Value.new("assets")            => cached_raw["assets"],
+      Crinja::Value.new("extra")             => cached_raw["extra"],
+      Crinja::Value.new("summary")           => summary_crinja(page, config.templates.autoescape),
       Crinja::Value.new("summary_truncated") => Crinja::Value.new(page.summary_truncated),
       Crinja::Value.new("word_count")        => Crinja::Value.new(page.word_count),
       Crinja::Value.new("reading_time")      => Crinja::Value.new(page.reading_time),
@@ -171,8 +106,8 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("git")               => cached_raw["git"].as(Crinja::Value),
       Crinja::Value.new("source_url")        => cached_raw["source_url"].as(Crinja::Value),
       Crinja::Value.new("in_search_index")   => Crinja::Value.new(page.in_search_index),
-      Crinja::Value.new("lower")             => lower_obj || Crinja::Value.new(nil),
-      Crinja::Value.new("higher")            => higher_obj || Crinja::Value.new(nil),
+      Crinja::Value.new("lower")             => neighbor_value(page.lower, default_lang),
+      Crinja::Value.new("higher")            => neighbor_value(page.higher, default_lang),
       Crinja::Value.new("ancestors")         => Crinja::Value.new(ancestors_array),
       Crinja::Value.new("series")            => Crinja::Value.new(page.series || ""),
       Crinja::Value.new("series_index")      => Crinja::Value.new(page.series_index),
@@ -244,15 +179,130 @@ module Hwaro::Core::Build::Phases::Render
     if config.backlinks
       page_obj[Crinja::Value.new("backlinks")] = Crinja::Value.new(page.backlinks.map { |bp| cached_page_crinja_value(bp, default_lang) })
     end
-    if versions_enabled
+    if config.versions.enabled?
       page_obj[Crinja::Value.new("version")] = cached_raw["version"].as(Crinja::Value)
       page_obj[Crinja::Value.new("version_links")] = cached_raw["version_links"].as(Crinja::Value)
     end
     page_obj[Crinja::Value.new("unlisted")] = Crinja::Value.new(true) if page.unlisted
     cached_raw["translation_key"]?.try { |key| page_obj[Crinja::Value.new("translation_key")] = key.as(Crinja::Value) }
+    page_obj
+  end
+
+  # Build template variables hash for Crinja
+  private def build_template_variables(
+    page : Models::Page,
+    site : Models::Site,
+    content : String,
+    section_list : String,
+    toc : String,
+    toc_headers : Array(Models::TocHeader) = [] of Models::TocHeader,
+    pagination : String = "",
+    page_url_override : String? = nil,
+    paginator : Content::Pagination::PaginatedPage? = nil,
+    global_vars : Hash(String, Crinja::Value)? = nil,
+    pagination_seo_links : String = "",
+    features : Builder::TemplateVarFeatures? = nil,
+    listing_env : Crinja? = nil,
+  ) : Hash(String, Crinja::Value)
+    config = site.config
+    # Values hwaro renders to HTML are safe under `[templates] autoescape`.
+    ae = config.templates.autoescape
+
+    # Build page-specific vars into a fresh hash, then merge global_vars
+    # at the end.  This is cheaper than global_vars.dup (which copies ~25
+    # entries including heavy __all_pages__) because page vars are the
+    # smaller set (~50 entries) and we only iterate global_vars once via
+    # merge! rather than duplicating it per page.
+    #
+    # Sized up front for the usual 59–72 entries (page vars + ~30 globals):
+    # growing from empty reallocates the table four times on the way there,
+    # and the last table is a large object that takes the GC's global lock
+    # (see src/ext/crinja_render_perf.cr). Larger sets grow once more.
+    vars = Hash(String, Crinja::Value).new(initial_capacity: 64)
+
+    effective_url = page_url_override || page.url
+
+    default_lang = config.default_language
+    # Reuse cached Crinja values for dates and collections
+    # Not for generated taxonomy pages: `/tags/x/` and `/ko/tags/x/` share
+    # one path but not their term `_index.md` values (`extra`), and nothing
+    # else reads them through the cache.
+    # Without a site list, a value used only to render its own page should
+    # die with this render. Reuse any entries already shared by a section.
+    cached_page_val = if page.generated
+                        build_page_crinja_value(page, default_lang)
+                      else
+                        cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
+                      end
+    cached_raw = cached_page_val.raw.as(Crinja::Dictionary)
+    date_crinja = cached_raw["date"].as(Crinja::Value)
+
+    # Page variables (flat for convenience)
+    vars["page_title"] = Crinja::Value.new(page.title)
+    vars["page_description"] = Crinja::Value.new(page.description || config.description || "")
+    vars["page_url"] = Crinja::Value.new(effective_url)
+    vars["page_section"] = Crinja::Value.new(page.section)
+    vars["page_date"] = date_crinja
+    vars["page_image"] = Crinja::Value.new(page.image || config.og.default_image || "")
+    # Source path, for resize_image's bundle-relative lookup (internal).
+    vars["__page_path__"] = Crinja::Value.new(page.path)
+    vars["taxonomy_name"] = Crinja::Value.new(page.taxonomy_name || "")
+    vars["taxonomy_term"] = Crinja::Value.new(page.taxonomy_term || "")
+    # A term page's authored `_index.md` body ("" without one); see
+    # Content::Taxonomies.match_term_metadata.
+    vars["term_content"] = Utils::CrinjaUtils.html_value(page.content, ae) if page.generated && page.taxonomy_term
+    page_language = page.language || default_lang
+    vars["page_language"] = Crinja::Value.new(page_language)
+
+    # `lang_prefix` is `""` for the default language and `"/<code>"`
+    # for every other configured language, so multilingual scaffold
+    # templates can write links as `{{ base_url }}{{ lang_prefix }}/posts/`
+    # and have them resolve correctly per locale (gh#524).
+    lang_prefix = page_language != default_lang && config.multilingual? ? "/#{page_language}" : ""
+    vars["lang_prefix"] = Crinja::Value.new(lang_prefix)
+
+    # Versioned docs: `page_version` (the version NAME, read by get_menu to
+    # pick the version-scoped menu set) and the global `versions` list,
+    # whose root URLs carry this page's language prefix. Both exist only
+    # when `[[versions.list]]` is configured.
+    versions_enabled = config.versions.enabled?
+    if versions_enabled
+      vars["page_version"] = Crinja::Value.new(page.version.try(&.name))
+      vars["versions"] = Content::Versions.versions_value(config, lang_prefix)
+    end
+
+    # Generate permalink only if not already set
+    page.generate_permalink(config.base_url) unless page.permalink
+    # A later pager (`/blog/page/2/`) is its own URL: its permalink follows
+    # `page.url` (effective_url), not page 1's stored one.
+    permalink = if effective_url == page.url
+                  page.permalink || ""
+                else
+                  "#{config.base_url.rstrip('/')}#{Utils::PathUtils.root_relative(effective_url)}"
+                end
+
+    tags_crinja = cached_raw["tags"].as(Crinja::Value)
+    authors_crinja = cached_raw["authors"].as(Crinja::Value)
+    assets_crinja = cached_raw["assets"].as(Crinja::Value)
+    translations_crinja = cached_raw["translations"].as(Crinja::Value)
+    vars["page_translations"] = translations_crinja
+
+    # The cached list value already holds the shared leaf fields. Do not
+    # extend it in place: get_page and listing loops see that same object.
+    # Later pagers and reading views need their own URL.
+    local_only = @page_collections.local? && !features.nil?
+    page_obj = if features && features.reuse_page_value && effective_url == page.url && ae == template_autoescape?
+                 if fields = features.navigation_fields
+                   navigation_page_object(fields, features.neighbor_links_only, page, default_lang, cached_raw, permalink)
+                 else
+                   cached_raw
+                 end
+               else
+                 full_page_object(page, config, cached_raw, effective_url, permalink)
+               end
     vars["page"] = Crinja::Value.new(page_obj)
     # Flat variables for new properties
-    vars["page_summary"] = page_obj["summary"]
+    vars["page_summary"] = page_obj["summary"]? || cached_raw["summary"]
     vars["page_word_count"] = Crinja::Value.new(page.word_count)
     vars["page_reading_time"] = Crinja::Value.new(page.reading_time)
     vars["page_permalink"] = Crinja::Value.new(permalink)
@@ -352,7 +402,9 @@ module Hwaro::Core::Build::Phases::Render
       end
     end
 
-    if in_section
+    # Even a one-page section has a paginator. Its entries are shared
+    # with section.pages, and local layouts read neither collection.
+    if in_section && !local_only
       if paginator
         # Paginated: convert paginator's page subset
         default_lang = config.default_language
@@ -561,6 +613,9 @@ module Hwaro::Core::Build::Phases::Render
     # take precedence because they were set first; merge! only adds keys
     # that don't already exist when we reverse the direction below.
     gv = global_vars || build_global_vars(site)
+    if @lookup_only_targets && (lookup = gv["__pages_by_path__"]?.try(&.raw).as?(Models::PageIndex::Lookup))
+      vars["__pages_by_path__"] = Crinja::Value.new(lookup.for_page(page, cached_page_val))
+    end
     gv.each { |k, v| vars.put_if_absent(k, v) }
     if (by_lang = gv["__search_tags__"]?.try(&.raw)).is_a?(Hash) && (own = by_lang[page_language]?)
       vars["search_tags"] = own.as(Crinja::Value)

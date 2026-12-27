@@ -8,14 +8,14 @@ module Hwaro::Core::Build::Phases::Render
   # Avoids repeated conversion of the same Page across build_global_vars,
   # section page lists, and paginator rendering.  The cached value contains
   # a superset of fields needed by all consumers.
-  private def cached_page_crinja_value(p : Models::Page, default_language : String) : Crinja::Value
+  private def cached_page_crinja_value(p : Models::Page, default_language : String, *, store : Bool = true) : Crinja::Value
     if @crinja_caches_frozen
       if cached = @page_crinja_value_cache[p.path]?
         @cache_manager.record_hit("page_crinja_value")
         return cached
       end
-      # Rare by construction (prewarm covers every page the fan-out reads):
-      # compute without caching — writing here would race other readers.
+      # Page-local values can intentionally miss. Writing here would race
+      # other readers, even on an unexpected miss for a shared page.
       @cache_manager.record_miss("page_crinja_value")
       return build_page_crinja_value(p, default_language)
     end
@@ -27,14 +27,21 @@ module Hwaro::Core::Build::Phases::Render
       end
       @cache_manager.record_miss("page_crinja_value")
       val = build_page_crinja_value(p, default_language)
-      @page_crinja_value_cache[p.path] = val
+      @page_crinja_value_cache[p.path] = val if store
       val
     end
   end
 
   private def build_page_crinja_value(p : Models::Page, default_language : String) : Crinja::Value
-    tags = Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) })
-    authors = Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) })
+    if p.tags.empty? && p.authors.empty? && p.taxonomies.empty? && (empty_terms = @empty_page_terms)
+      tags = empty_terms["tags"]
+      authors = empty_terms["authors"]
+      taxonomies = Crinja::Value.new(empty_terms)
+    else
+      tags = Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) })
+      authors = Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) })
+      taxonomies = taxonomies_crinja_for(p, tags, authors)
+    end
     translations = p.translations.map do |t|
       Crinja::Value.new({
         Crinja::Value.new("code")       => Crinja::Value.new(t.code),
@@ -81,7 +88,7 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("series")          => Crinja::Value.new(p.series || ""),
       Crinja::Value.new("tags")            => tags,
       Crinja::Value.new("authors")         => authors,
-      Crinja::Value.new("taxonomies")      => taxonomies_crinja_for(p, tags, authors),
+      Crinja::Value.new("taxonomies")      => taxonomies,
       Crinja::Value.new("assets")          => Crinja::Value.new(p.assets.map { |a| Crinja::Value.new(a) }),
       Crinja::Value.new("extra")           => Crinja::Value.new(
         p.extra.each_with_object({} of Crinja::Value => Crinja::Value) { |(k, v), h|
@@ -137,10 +144,9 @@ module Hwaro::Core::Build::Phases::Render
     end
   end
 
-  # Fill every Crinja value cache the render fan-out can read, so the frozen
-  # (mutex-free) fast paths never miss on a default build. build_global_vars
-  # already converted every site page, taxonomy term page, and per-section
-  # page list; this covers the remainder: the rendered pages themselves
+  # Prewarm shared Crinja values before the frozen (mutex-free) fan-out.
+  # build_global_vars already converted the needed site, taxonomy and
+  # section page lists. This covers the remaining shared rendered pages
   # (section objects are pages_to_build entries but not site.pages entries),
   # per-section ancestors and assets, series lists, and related posts.
   #
@@ -153,7 +159,7 @@ module Hwaro::Core::Build::Phases::Render
     default_lang = site.config.default_language
 
     pages.each do |page|
-      cached_page_crinja_value(page, default_lang)
+      cached_page_crinja_value(page, default_lang) unless @page_collections.local?
 
       # Member pages sharing {section, language} have identical ancestors,
       # so one cache entry serves them all. Section-index pages must NOT
@@ -176,7 +182,7 @@ module Hwaro::Core::Build::Phases::Render
         # A regular page without a section index has no section context
         # in build_template_variables, even if it has many siblings.
         if page.is_a?(Models::Section) || (section_page = site.section_for(page.section, page.language))
-          unless @section_pages_url_index_cache.has_key?({page.section, page.language})
+          unless @page_collections.local? || @section_pages_url_index_cache.has_key?({page.section, page.language})
             cached_section_pages_with_index(page.section, page.language, site)
           end
           if section_page && !@section_assets_crinja_cache.has_key?(page.section)

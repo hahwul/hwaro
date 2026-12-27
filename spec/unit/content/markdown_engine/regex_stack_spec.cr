@@ -1,10 +1,29 @@
-require "../../spec_helper"
+require "../../../spec_helper"
 
-# ext/markd_regex_stack_fix.cr — markd regexes that repeat a group over a
-# whole line raised `JIT stack limit reached` on long input, and
-# `Inline#match` copied the rest of the paragraph on every call.
+# Compare the bounded scanners with simple backtracking expressions on
+# short strings. These reference patterns follow the original MIT grammar
+# (see src/content/markdown_engine/LICENSE.markd).
+private alias Fix = Hwaro::Content::MarkdownEngine::Lexical
+private alias Grammar = Hwaro::Content::MarkdownEngine::Grammar
 
-private alias Fix = Hwaro::MarkdRegexStackFix
+private module ReferenceGrammar
+  LINK_TITLE              = /^(?:"(?:\\[^\x00]|[^"\\\x00])*"|'(?:\\[^\x00]|[^'\\\x00])*'|\((?:\\[^\x00]|[^()\\\x00])*\))/
+  LINK_LABEL              = /^\[(?:\\[\s\S]|[^\\\[\]])*\]/
+  LINK_DESTINATION_BRACES = /^<(?:\\[^\r\n\x00]|[^<>\\\r\n\x00])*>/
+  EMAIL_AUTO_LINK         = /^<([a-zA-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)>/
+  CODE_FENCE              = /^`{3,}(?!.*`)|^~{3,}/
+end
+
+class Hwaro::Content::MarkdownEngine::Links
+  def test_one_definition(text)
+    start(text)
+    definition ? @pos : 0
+  end
+
+  def test_references
+    @references
+  end
+end
 
 # Deterministic random strings over the characters that steer each pattern.
 private def random_strings(seed : Int32, alphabet : Array(String), count = 4000, max = 14) : Array(String)
@@ -12,99 +31,92 @@ private def random_strings(seed : Int32, alphabet : Array(String), count = 4000,
   Array.new(count) { String.build { |io| rng.rand(max + 1).times { io << alphabet.sample(rng) } } }
 end
 
-private def upstream_length(regex : Regex, text : String) : Int32?
+private def reference_length(regex : Regex, text : String) : Int32?
   text.match(regex).try(&.[0].bytesize)
 end
 
 private def render_within(markdown : String, seconds : Float64) : String
   started = Time.instant
-  html = Markd.to_html(markdown)
+  html = Hwaro::Content::MarkdownEngine.to_html(markdown)
   (Time.instant - started).total_seconds.should be < seconds
   html
 end
 
-describe Hwaro::MarkdRegexStackFix do
-  it "preserves line boundaries when a block grows after its first read" do
-    node = Markd::Node.new(Markd::Node::Type::Paragraph)
-    node.hwaro_append_line("하나")
-    node.text.should eq("하나\n")
-    node.hwaro_append_line("two")
-    node.text.should eq("하나\ntwo\n")
-    node.hwaro_append_line("")
-    node.text.should eq("하나\ntwo\n\n")
-    node.text = ""
-    node.hwaro_append_line("new")
-    node.text.should eq("new\n")
+describe Hwaro::Content::MarkdownEngine::Lexical do
+  it "preserves line boundaries as paragraphs grow across stripped prefixes" do
+    Hwaro::Content::MarkdownEngine.to_html("> 하나\ntwo\n> three\n\nnew").should eq(
+      "<blockquote>\n<p>하나\ntwo\nthree</p>\n</blockquote>\n<p>new</p>\n")
   end
 
-  describe "equivalence with the upstream regexes (short input)" do
+  describe "equivalence with the reference regexes (short input)" do
     title_alphabet = ["\\", ")", "(", "\"", "'", "a", " ", "\\)", "\\\"", "\\'", "\\\\", "\u0000", "\n", "é", "\u00A0", "\u3000", "\u2003", "\u202F", "\u0085", "\u2028", "\u1680", "\u205F"]
 
-    it "scans link titles exactly like Rule::LINK_TITLE" do
+    it "scans link titles exactly like the reference LINK_TITLE" do
       {'"' => '"', '\'' => '\'', '(' => ')'}.each do |open, close|
         random_strings(open.ord, title_alphabet).each do |body|
           text = "#{open}#{body}"
-          expected = upstream_length(Markd::Rule::LINK_TITLE, text)
-          Fix.bracketed_length(text, 0, close.ord.to_u8, {0_u8}).should eq(expected), "title #{text.inspect}"
+          expected = reference_length(ReferenceGrammar::LINK_TITLE, text)
+          stops = open == '(' ? {'('.ord.to_u8, 0_u8} : {0_u8}
+          Fix.bracketed_length(text, 0, close.ord.to_u8, stops).should eq(expected), "title #{text.inspect}"
         end
       end
     end
 
-    it "scans link labels exactly like Rule::LINK_LABEL" do
+    it "scans link labels exactly like the reference LINK_LABEL" do
       label_alphabet = ["\\", "[", "]", "a", " ", "\\]", "\\[", "\\\\", "\\a", "\u0000", "\n", "é"]
       random_strings(7, label_alphabet).each do |body|
         text = "[#{body}"
-        expected = upstream_length(Markd::Rule::LINK_LABEL, text)
+        expected = reference_length(ReferenceGrammar::LINK_LABEL, text)
         Fix.bracketed_length(text, 0, ']'.ord.to_u8, {'['.ord.to_u8}).should eq(expected), "label #{text.inspect}"
       end
     end
 
-    it "matches HTML tags exactly like Rule::HTML_TAG" do
+    it "matches HTML tags exactly like the reference HTML_TAG" do
       tag_alphabet = ["<", ">", "/", "a", "b", "=", "\"", "'", " ", "-", "!", "--", "x=", "=\"v\"", "='v'", "=v", "\n", "`", "\u00A0", "\u3000", "\u2003", "\u202F", "\u0085", "\u2028", "\u1680", "\u205F"]
       random_strings(11, tag_alphabet).each do |body|
         ["<a#{body}", "<!--#{body}", "</a#{body}", "<#{body}"].each do |text|
-          Fix.html_tag_length(text, 0).should eq(upstream_length(Markd::Rule::HTML_TAG, text)), "tag #{text.inspect}"
+          Fix.html_tag_length(text, 0).should eq(reference_length(Grammar::HTML_TAG, text)), "tag #{text.inspect}"
         end
       end
     end
 
-    it "matches the type-7 HTML block opener exactly like upstream" do
+    it "matches the type-7 HTML block opener exactly like reference" do
       block_alphabet = ["<", ">", "/", "a", "=", "\"", " ", "x=", "=\"v\"", "=v", "\t", "-", "\u00A0", "\u3000", "\u2003", "\u202F", "\u0085", "\u2028", "\u1680", "\u205F"]
       random_strings(13, block_alphabet).each do |body|
         ["<a#{body}", "</a#{body}"].each do |text|
-          Fix.html_block_open?(text).should eq(!!text.match(Markd::Rule::HTML_BLOCK_OPEN.last)), "block #{text.inspect}"
+          Fix.html_block_open?(text).should eq(!!text.match(Grammar::HTML_BLOCK_OPEN.last)), "block #{text.inspect}"
         end
       end
     end
 
-    it "matches braced destinations exactly like Rule::LINK_DESTINATION_BRACES" do
+    it "matches braced destinations exactly like the reference LINK_DESTINATION_BRACES" do
       dest_alphabet = ["<", ">", "\\", "\\>", "\\<", "\\a", "a", " ", "\t", "\n", "\u0000"]
       random_strings(17, dest_alphabet).each do |body|
         text = "<#{body}"
         ours = Fix::LINK_DESTINATION_BRACES.match_at_byte_index(text, 0).try(&.[0].bytesize)
-        ours.should eq(upstream_length(Markd::Rule::LINK_DESTINATION_BRACES, text)), "dest #{text.inspect}"
+        ours.should eq(reference_length(ReferenceGrammar::LINK_DESTINATION_BRACES, text)), "dest #{text.inspect}"
       end
     end
 
-    # PCRE2 runs markd's regexes with UCP, so `\s` also matches U+00A0,
+    # PCRE2 runs the tag regexes with UCP, so `\s` also matches U+00A0,
     # U+3000, U+2000–U+200A, … — characters an unquoted attribute value may
     # also contain. Upstream backtracks the value to end before one so it can
     # start the next attribute; a possessive loop alone cannot.
-    it "keeps upstream's reading of attributes separated by Unicode spaces" do
+    it "keeps reference's reading of attributes separated by Unicode spaces" do
       ["<span title=a\u00A0class=b>", "<a b=x\u3000c='>'>", "<img src=a.png\u3000alt=x>", "<a href=/p\u2003title=\"t\">"].each do |tag|
-        Fix.html_tag_length(tag, 0).should eq(upstream_length(Markd::Rule::HTML_TAG, tag))
-        Fix.html_block_open?(tag).should eq(!!tag.match(Markd::Rule::HTML_BLOCK_OPEN.last))
+        Fix.html_tag_length(tag, 0).should eq(reference_length(Grammar::HTML_TAG, tag))
+        Fix.html_block_open?(tag).should eq(!!tag.match(Grammar::HTML_BLOCK_OPEN.last))
       end
-      Markd.to_html("x <span title=a\u00A0class=b>y</span>\n").should contain("<span title=a\u00A0class=b>")
-      Markd.to_html("<img src=a.png\u3000alt=x>\n").should eq("<img src=a.png\u3000alt=x>\n")
+      Hwaro::Content::MarkdownEngine.to_html("x <span title=a\u00A0class=b>y</span>\n").should contain("<span title=a\u00A0class=b>")
+      Hwaro::Content::MarkdownEngine.to_html("<img src=a.png\u3000alt=x>\n").should eq("<img src=a.png\u3000alt=x>\n")
     end
 
-    it "matches email autolinks exactly like Rule::EMAIL_AUTO_LINK" do
+    it "matches email autolinks exactly like the reference EMAIL_AUTO_LINK" do
       email_alphabet = ["a", "b", "1", "-", ".", "@", ">", "_", "+", "<", " "]
       random_strings(19, email_alphabet).each do |body|
         text = "<#{body}"
         ours = Fix::EMAIL_AUTO_LINK.match_at_byte_index(text, 0).try(&.[0].bytesize)
-        ours.should eq(upstream_length(Markd::Rule::EMAIL_AUTO_LINK, text)), "email #{text.inspect}"
+        ours.should eq(reference_length(ReferenceGrammar::EMAIL_AUTO_LINK, text)), "email #{text.inspect}"
       end
     end
 
@@ -117,33 +129,26 @@ describe Hwaro::MarkdRegexStackFix do
       rng = Random.new(23)
       300.times do
         text = String.build { |io| rng.rand(1..8).times { io << pieces.sample(rng) } }
-        sliced = Markd::Parser::Inline.new(Markd::Options.new)
-        offset_lexer = Markd::Parser::Inline.new(Markd::Options.new)
-        sliced_map = {} of String => Hash(String, String)
-        offset_map = {} of String => Hash(String, String)
+        sliced = Hwaro::Content::MarkdownEngine::Links.new
+        whole = Hwaro::Content::MarkdownEngine::Links.new
         rest = text
-        offset = 0
-        loop do
-          a = rest.starts_with?('[') ? sliced.reference(rest, sliced_map) : 0
-          b = text.byte_at?(offset) == '['.ord ? offset_lexer.hwaro_reference_at(text, offset, offset_map) : 0
-          b.should eq(a), "at #{offset} of #{text.inspect}"
-          break if a <= 0
-          rest = rest.byte_slice(a)
-          offset += a
+        while rest.starts_with?('[') && (length = sliced.test_one_definition(rest)) > 0
+          rest = rest.byte_slice(length)
         end
-        offset_map.should eq(sliced_map)
+        whole.definitions(text).should eq(rest)
+        whole.test_references.should eq(sliced.test_references)
       end
     end
 
     it "renders a paragraph of reference definitions with the links they define" do
-      Markd.to_html("[a]: /u \"t\"\n[b]: /v\n\n[a] [b]\n").should eq(
+      Hwaro::Content::MarkdownEngine.to_html("[a]: /u \"t\"\n[b]: /v\n\n[a] [b]\n").should eq(
         "<p><a href=\"/u\" title=\"t\">a</a> <a href=\"/v\">b</a></p>\n")
     end
 
     it "renders ordinary links, titles, labels and inline HTML as before" do
       markdown = "[a](/u \"t\") [b](/v 'x') [c](/w (y)) [d](<p q> \"\\\"z\\\"\") " \
                  "<span class=\"k\" id=x>s</span> <!-- c --> [e]\n\n[e]: /r (ti\\)tle)\n"
-      Markd.to_html(markdown).should eq(
+      Hwaro::Content::MarkdownEngine.to_html(markdown).should eq(
         "<p><a href=\"/u\" title=\"t\">a</a> <a href=\"/v\" title=\"x\">b</a> " \
         "<a href=\"/w\" title=\"y\">c</a> <a href=\"p%20q\" title=\"&quot;z&quot;\">d</a> " \
         "<span class=\"k\" id=x>s</span> <!-- c --> <a href=\"/r\" title=\"ti)tle\">e</a></p>\n")
@@ -175,9 +180,9 @@ describe Hwaro::MarkdRegexStackFix do
     # behaviour this guards against ~16x; 9 leaves room for a slow debug
     # build without letting that through.
     it "renders runs of unclosed links and titles in linear time" do
-      best = ->(markdown : String) { Array.new(3) { started = Time.instant; Markd.to_html(markdown); Time.instant - started }.min }
+      best = ->(markdown : String) { Array.new(3) { started = Time.instant; Hwaro::Content::MarkdownEngine.to_html(markdown); Time.instant - started }.min }
       ["[a](", "[a](b ("].each do |unit|
-        Markd.to_html(unit * 500 + "\n") # warm up
+        Hwaro::Content::MarkdownEngine.to_html(unit * 500 + "\n") # warm up
         small = best.call(unit * 6000 + "\n")
         large = best.call(unit * 24000 + "\n")
         ratio = large / {small, 1.millisecond}.max
@@ -185,13 +190,13 @@ describe Hwaro::MarkdRegexStackFix do
       end
     end
 
-    # A paragraph of consecutive reference definitions: upstream re-sliced
+    # A paragraph of consecutive reference definitions: reference re-sliced
     # the rest of the paragraph after each one (quadratic), and the patched
     # lexer rebuilt its per-paragraph caches for every slice.
     it "reads a paragraph of consecutive reference definitions in linear time" do
       defs = ->(count : Int32) { String.build { |io| count.times { |i| io << "[l" << i << "]: /u" << i << " \"t\"\n" } } }
-      best = ->(markdown : String) { Array.new(3) { started = Time.instant; Markd.to_html(markdown); Time.instant - started }.min }
-      Markd.to_html(defs.call(300)) # warm up
+      best = ->(markdown : String) { Array.new(3) { started = Time.instant; Hwaro::Content::MarkdownEngine.to_html(markdown); Time.instant - started }.min }
+      Hwaro::Content::MarkdownEngine.to_html(defs.call(300)) # warm up
       small = best.call(defs.call(2000))
       large = best.call(defs.call(8000))
       ratio = large / {small, 1.millisecond}.max
@@ -202,13 +207,13 @@ describe Hwaro::MarkdRegexStackFix do
     # copy of the rest of the paragraph plus a UTF-8 check of it, per `&`.
     it "renders a hard-wrapped paragraph full of ampersands in linear time" do
       para = ->(lines : Int32) { "AT&T R&D a & b ?x=1&y=2 &amp; &bogus;\n" * lines }
-      best = ->(markdown : String) { best_cpu_time { Markd.to_html(markdown) } }
-      Markd.to_html(para.call(300)) # warm up
+      best = ->(markdown : String) { best_cpu_time { Hwaro::Content::MarkdownEngine.to_html(markdown) } }
+      Hwaro::Content::MarkdownEngine.to_html(para.call(300)) # warm up
       small = best.call(para.call(3000))
       large = best.call(para.call(12000))
       ratio = large / {small, 1.millisecond}.max
       ratio.should be < 9.0, "#{small.total_milliseconds.round}ms -> #{large.total_milliseconds.round}ms"
-      Markd.to_html(para.call(1)).should eq("<p>AT&amp;T R&amp;D a &amp; b ?x=1&amp;y=2 &amp; &amp;bogus;</p>\n")
+      Hwaro::Content::MarkdownEngine.to_html(para.call(1)).should eq("<p>AT&amp;T R&amp;D a &amp; b ?x=1&amp;y=2 &amp; &amp;bogus;</p>\n")
     end
 
     it "renders a very long email-like autolink without a JIT stack error" do
@@ -216,13 +221,13 @@ describe Hwaro::MarkdRegexStackFix do
     end
 
     # A line that starts with a run of backticks and holds another backtick
-    # later is no code fence, but upstream's `^`{3,}(?!.*`)` found that out
+    # later is no code fence, but reference's `^`{3,}(?!.*`)` found that out
     # by giving the run back one backtick at a time, rescanning the rest of
     # the line after each: quadratic in the line.
     it "reads a long backtick run that opens no fence in linear time" do
       line = ->(n : Int32) { "`" * n + "x" + "`" * (n - 1) + "\n" }
-      best = ->(markdown : String) { best_cpu_time { Markd.to_html(markdown) } }
-      Markd.to_html(line.call(500)) # warm up
+      best = ->(markdown : String) { best_cpu_time { Hwaro::Content::MarkdownEngine.to_html(markdown) } }
+      Hwaro::Content::MarkdownEngine.to_html(line.call(500)) # warm up
       small = best.call(line.call(4000))
       large = best.call(line.call(16000))
       ratio = large / {small, 1.millisecond}.max
@@ -233,9 +238,9 @@ describe Hwaro::MarkdRegexStackFix do
     # autolink or tag, the `;` of an entity) before trying an anchored match,
     # so every `<` / `&` on a long line without one rescanned the rest of it.
     it "renders long runs of `<` and `&` with no closing `>` or `;` in linear time" do
-      best = ->(markdown : String) { best_cpu_time { Markd.to_html(markdown) } }
+      best = ->(markdown : String) { best_cpu_time { Hwaro::Content::MarkdownEngine.to_html(markdown) } }
       ["<", "&amp"].each do |unit|
-        Markd.to_html(unit * 500 + "\n") # warm up
+        Hwaro::Content::MarkdownEngine.to_html(unit * 500 + "\n") # warm up
         small = best.call(unit * 40000 + "\n")
         large = best.call(unit * 160000 + "\n")
         ratio = large / {small, 1.millisecond}.max
@@ -244,9 +249,9 @@ describe Hwaro::MarkdRegexStackFix do
     end
   end
 
-  it "opens code fences exactly like Rule::CodeBlock::CODE_FENCE" do
+  it "opens code fences exactly like the reference CodeBlock::CODE_FENCE" do
     random_strings(23, ["`", "~", "x", " ", "``", "```"]).each do |line|
-      upstream_length(Fix::CODE_FENCE, line).should eq(upstream_length(Markd::Rule::CodeBlock::CODE_FENCE, line)), line.inspect
+      reference_length(Fix::CODE_FENCE, line).should eq(reference_length(ReferenceGrammar::CODE_FENCE, line)), line.inspect
     end
   end
 end

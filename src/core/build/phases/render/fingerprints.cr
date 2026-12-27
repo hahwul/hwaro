@@ -1068,7 +1068,7 @@ module Hwaro::Core::Build::Phases::Render
       index = pass_get_page_index(site, link_targets)
       rel.get_page_targets.each do |target|
         fp_value(digest, target)
-        fp_relation(digest, resolve_get_page_target(target, index), rel.fields)
+        fp_relation(digest, index.resolve(target).try { |i| site.pages[i] }, rel.fields)
       end
     end
     unless links.empty?
@@ -1099,10 +1099,10 @@ module Hwaro::Core::Build::Phases::Render
   private def compute_get_page_lookup_fingerprint(site : Models::Site, targets : Array(String), fields : Builder::ListingPageFields) : String
     return "" if targets.empty?
     digest = Digest::MD5.new
-    index = build_get_page_index(site)
+    index = page_index_for(site)
     targets.each do |target|
       fp_value(digest, target)
-      fp_relation(digest, resolve_get_page_target(target, index), fields)
+      fp_relation(digest, index.resolve(target).try { |i| site.pages[i] }, fields)
     end
     digest.final.hexstring
   end
@@ -1117,47 +1117,26 @@ module Hwaro::Core::Build::Phases::Render
     fp_value(digest, page.language || "")
   end
 
-  # The page `get_page(path: target)` returns — same lookup order as the
-  # template function (content path, URL, URL without its trailing slash,
-  # then `/<path minus .md>/`), over `site.pages` only. A non-ASCII target
-  # is NFC-folded and each key falls back to the folded keys before the next
-  # key is tried: the template function's one map holds both (exact entries
-  # win, Render#add_nfc_keys). `index` is build_get_page_index's: a
-  # `site.pages.find` per page per target made a `--cache` build quadratic
-  # in the page count. The `/…/` fallback can't hit a slash-stripped key, so
-  # one index serves both lookups.
-  private def resolve_get_page_target(target : String, index : GetPageIndex) : Models::Page?
-    exact, folded_keys = index
-    key = target.ascii_only? ? target : target.unicode_normalize(:nfc)
-    alt = "/#{key.chomp(".markdown").chomp(".md")}/"
-    exact[key]? || folded_keys[key]? || exact[alt]? || folded_keys[alt]?
+  # Both the before/after digests of a serve edit and the render read this
+  # index. Reuse a route snapshot across body, metadata and visibility edits;
+  # a slug edit, exclusion or reorder must re-evaluate first-match precedence.
+  private def page_index_for(site : Models::Site) : Models::PageIndex
+    @page_template_hash_mutex.synchronize { checked_page_index(site) }
   end
 
-  # Each key → the first page (in `site.pages` order) whose content path,
-  # URL, or URL without its trailing slash it is; the second hash holds the
-  # NFC-folded spelling of every non-ASCII key (an ASCII key folds to itself).
-  alias GetPageIndex = {Hash(String, Models::Page), Hash(String, Models::Page)}
-
-  private def build_get_page_index(site : Models::Site) : GetPageIndex
-    exact = {} of String => Models::Page
-    folded = {} of String => Models::Page
-    site.pages.each do |p|
-      keys = {p.path, p.url, (p.url.size > 1 && p.url.ends_with?('/')) ? p.url.rstrip('/') : nil}
-      keys.each do |key|
-        next unless key
-        exact[key] ||= p
-        folded[key.unicode_normalize(:nfc)] ||= p unless key.ascii_only?
-      end
-    end
-    {exact, folded}
+  # Caller holds @page_template_hash_mutex.
+  private def checked_page_index(site : Models::Site) : Models::PageIndex
+    index = @page_index
+    return index if index && index.matches?(site.pages)
+    @get_page_index = nil
+    @page_index = Models::PageIndex.new(site.pages)
   end
 
-  # build_get_page_index, once per render pass (see @get_page_index).
-  private def pass_get_page_index(site : Models::Site, link_targets : Hash(String, Models::Page)) : GetPageIndex
+  private def pass_get_page_index(site : Models::Site, link_targets : Hash(String, Models::Page)) : Models::PageIndex
     @page_template_hash_mutex.synchronize do
       memo = @get_page_index
       return memo[1] if memo && memo[0].same?(link_targets)
-      index = build_get_page_index(site)
+      index = checked_page_index(site)
       @get_page_index = {link_targets, index}
       index
     end

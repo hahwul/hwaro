@@ -1,6 +1,6 @@
 require "../../../spec_helper"
 
-# Regression coverage for ext/markd_entity_fix.cr — a bare `&` used to be
+# A bare `&` used to be
 # treated as the opening of a named entity, and the scanner then ran forward
 # without a bound to the next `;`, swallowing every inline construct in
 # between (hwaro#717). Both characters are ordinary English punctuation, so
@@ -102,8 +102,7 @@ describe "markdown entity scanning" do
   end
 
   # Link destinations, link titles and fence info strings bypass the inline
-  # scanner and are decoded wholesale by Markd::HTMLEntities::Decoder, which
-  # had three defects of its own. See ext/markd_entity_fix.cr.
+  # scanner. Check the same boundaries for whole-string decoding.
   describe "astral-plane numeric references" do
     it "decodes emoji rather than the replacement character" do
       # decode_codepoint range-checked against 0x10FFF instead of 0x10FFFF,

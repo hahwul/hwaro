@@ -186,6 +186,8 @@ module Hwaro::Core::Build::Phases::Initialize
         # templates' reads (Builder#record_taxonomy_render_reads) before a
         # warm build may keep the term pages they render.
         config_hash = "#{config_hash}-taxonomy-reads:1"
+        # Rebuild pages cached by the previous Markdown engine or the trial.
+        config_hash = "#{config_hash}-markdown:2"
         # Refresh cached glossary heading IDs, popover markup, and calls
         # restored inside author-written HTML attributes.
         config_hash = "#{config_hash}-glossary-render:3"
@@ -197,7 +199,7 @@ module Hwaro::Core::Build::Phases::Initialize
         config_hash = "#{config_hash}-privacy-tunnels:1" if config.privacy.enabled
         # Rebuild once when the protected-source policy changes, even when
         # the source and Hwaro::VERSION have not moved.
-        config_hash = "#{config_hash}-security-policy:3"
+        config_hash = "#{config_hash}-security-policy:4"
         # Refresh cached feed self links and sitemap indexes when the output
         # filename needs URL encoding. Other sites keep their warm cache.
         filenames = [config.feeds.filename, config.sitemap.filename]
@@ -923,6 +925,29 @@ module Hwaro::Core::Build::Phases::Initialize
     end
 
     compute_template_var_features(templates)
+    @page_collections = template_page_collections(templates)
+    # Keep a concrete dictionary for templates that can observe the hidden
+    # map itself (iteration, serialization), and for unresolved sources.
+    known_templates = !templates.empty? &&
+                      @template_var_features.size == templates.size &&
+                      @template_deps.try(&.snapshot_escaping_refs.empty?) == true &&
+                      templates.each_value.all? { |src| only_template_calls?(src, templates) }
+    @compact_page_index = known_templates && @page_collections.indexed? &&
+                          templates.each_value.none?(&.includes?("__pages_by_path__"))
+    @lookup_only_targets = @compact_page_index ? lookup_only_targets(templates) : nil
+    @page_collections = Builder::PageCollections::Local if @lookup_only_targets
+    # Local layouts cannot alias the site object. Keep full term lists for
+    # site.taxonomies, __taxonomies__, get_taxonomy and unresolved sources.
+    # Reading page.tags alone needs no dictionaries for the other tagged pages.
+    @templates_read_taxonomy_pages = !known_templates || templates.each_value.any? do |source|
+      source.includes?("taxonomies") || source.includes?("get_taxonomy")
+    end
+    @empty_page_terms = if known_templates && templates.each_value.none?(&.includes?("sameas"))
+                          {
+                            Crinja::Value.new("tags")    => Crinja::Value.new([] of Crinja::Value),
+                            Crinja::Value.new("authors") => Crinja::Value.new([] of Crinja::Value),
+                          }
+                        end
     # og:/twitter:description fall back to the excerpt; a template without a
     # features entry is ungated (see compute_template_var_features).
     @templates_read_summary = templates.empty? || Core::Build::SummaryReaders.read?(templates) ||
@@ -1032,6 +1057,15 @@ module Hwaro::Core::Build::Phases::Initialize
       shortcode_free = sources.all? { |src| @template_shortcode_scan[src.hash]? == false }
 
       union = sources.join('\n')
+      # Only direct attribute reads can use the shared page value. A
+      # permalink or a neighbor belongs to this render, never to a listing
+      # or get_page result. Remember the observed fields for that case.
+      fields = Set(String).new
+      reuse_page_value = deps.snapshot_escaping_refs.empty? &&
+                         !union.includes?("sameas") &&
+                         (shortcode_free || sources.all? { |src| only_template_calls?(src, templates) }) &&
+                         sources.none? { |src| template_reads_object?(src, "page", SHARED_PAGE_FIELDS + NAVIGATION_FIELDS, fields) }
+      navigation = reuse_page_value && NAVIGATION_FIELDS.any? { |key| fields.includes?(key) }
       # NOTE: "og_all_tags" is NOT a substring of "og_tags" (or vice versa) —
       # both must be listed, or a template using only {{ og_all_tags }}
       # would lose its OG block.
@@ -1052,8 +1086,134 @@ module Hwaro::Core::Build::Phases::Initialize
         # render worker heuristic, where a false positive costs parallelism.
         listing_fanout_site: union.includes?("site.pages"),
         listing_fanout_section: union.includes?("section.pages"),
+        reuse_page_value: reuse_page_value,
+        navigation_fields: navigation ? fields.to_a : nil,
+        neighbor_links_only: navigation && sources.all? { |src| neighbor_links_only?(src) },
       )
     end
+  end
+
+  # Keep only known fields on the fast path. Aliases, subscripts and
+  # newly added keys use the complete value until explicitly classified.
+  LOCAL_SITE_FIELDS = {"title", "description", "base_url", "data", "authors", "taxonomies"}
+  NAVIGATION_FIELDS = {"lower", "higher", "permalink"}
+  LOCAL_PAGE_FIELDS = {
+    "title", "description", "url", "path", "date", "content", "summary",
+    "extra", "tags", "section", "language",
+  }
+  SHARED_PAGE_FIELDS = LOCAL_PAGE_FIELDS + {
+    "assets", "authors", "translations", "updated", "image", "draft", "toc",
+    "render", "is_index", "is_section", "generated", "synthesized", "in_sitemap",
+    "taxonomies", "summary_truncated", "word_count", "reading_time", "weight",
+    "git", "source_url", "in_search_index", "series", "translation_key", "unlisted",
+  }
+
+  # A plain {% if page.lower %} tests presence. Only that exact condition
+  # and direct title/URL reads can use a small link instead of converting
+  # the entire neighbor. In particular an alias, filter, subscript or
+  # argument might expose every field of the neighboring page.
+  private def neighbor_links_only?(source : String) : Bool
+    return true unless source.includes?("lower") || source.includes?("higher")
+    lexer = Crinja::Parser::TemplateLexer.new(Content::Processors::Template.engine.env.config, source)
+    tag_start = conditional = false
+    loop do
+      token = lexer.next_token
+      return true if token.kind.eof?
+      if token.kind.identifier? && token.value == "page"
+        return false unless lexer.next_token.kind.point?
+        field = lexer.next_token.value
+        if field == "lower" || field == "higher"
+          usage = lexer.next_token.kind
+          unless conditional && usage.tag_end?
+            return false unless usage.point?
+            attr = lexer.next_token
+            return false unless attr.kind.identifier? && {"title", "url"}.includes?(attr.value)
+          end
+        end
+      end
+      conditional = tag_start && token.kind.identifier? && token.value == "if"
+      tag_start = token.kind.tag_start?
+    end
+  rescue
+    false
+  end
+
+  # The shortcode pre-scan also matches direct Crinja calls such as
+  # {{ get_page(...) }}. These pass through verbatim unless shadowed.
+  private def only_template_calls?(source : String, templates : Hash(String, String)) : Bool
+    return true if @template_shortcode_scan[source.hash]? == false
+    stripped = source.gsub(/\{\{\s*([a-zA-Z_][\w-]*)\s*\(/) do |call|
+      name = $1
+      key = "shortcodes/#{name}"
+      if !templates.has_key?(key) && !BuiltinShortcodes.templates.has_key?(key) && Content::Processors::Template.engine.env.functions.has_key?(name)
+        "{{ ("
+      else
+        call
+      end
+    end
+    !shortcode_scan_needed?(stripped)
+  end
+
+  PAGE_INDEX_READ = /\b(?:get_page|get_menu|__pages_by_path__|__menus__|__menus_v__)\b/
+  PAGE_LIST_READ  = /\b(?:get_section|__all_pages__|__all_sections__|__sections_by_key__|__sections_by_key_by_lang__|subsections|paginator)\b/
+
+  # A layout can use get_page without iterating any listing. Only a
+  # direct count may read site.pages. Literal paths are prewarming hints,
+  # never a restriction on which targets the template can resolve.
+  private def lookup_only_targets(templates : Hash(String, String)) : Array(String)?
+    targets = Set(String).new
+    lookup = false
+    templates.each do |name, source|
+      features = @template_var_features[name]
+      return if name.starts_with?("shortcodes/") || !features.reuse_page_value || features.needs_section_pages
+      return if source.matches?(PAGE_LIST_READ) || source.matches?(/\b(?:get_menu|__menus__|__menus_v__)\b/)
+      if source.includes?("get_page")
+        lookup = true
+        targets.concat(get_page_targets(source))
+      end
+      next unless source.includes?("site")
+      lexer = Crinja::Parser::TemplateLexer.new(Content::Processors::Template.engine.env.config, source)
+      loop do
+        token = lexer.next_token
+        break if token.kind.eof?
+        next unless token.kind.identifier? && token.value == "site"
+        return unless lexer.next_token.kind.point?
+        field = lexer.next_token
+        return unless field.kind.identifier?
+        next if LOCAL_SITE_FIELDS.includes?(field.value)
+        return unless field.value == "pages" && lexer.next_token.kind.pipe?
+        filter = lexer.next_token
+        return unless filter.kind.identifier? && filter.value == "length"
+      end
+    end
+    targets.to_a if lookup
+  rescue
+    nil
+  end
+
+  # Global values are shared by all render workers, so this proof has to
+  # hold for the entire snapshot, including layouts, includes and the 404.
+  # Unknown dependencies and shortcode-generated expressions keep the full
+  # context. Direct page attributes, including neighbors, need no lists.
+  private def template_page_collections(templates : Hash(String, String)) : Builder::PageCollections
+    return Builder::PageCollections::Indexed if templates.empty? || @template_var_features.size != templates.size
+    return Builder::PageCollections::Indexed unless @template_deps.try(&.snapshot_escaping_refs.empty?)
+    lists = false
+    templates.each do |name, source|
+      return Builder::PageCollections::Indexed if name.starts_with?("shortcodes/") || @template_shortcode_scan[source.hash]? != false
+      return Builder::PageCollections::Indexed if source.matches?(PAGE_INDEX_READ)
+      # A bare site value (including subscripts and aliases) can expose
+      # site.menus, whose entries resolve their page through the path map.
+      return Builder::PageCollections::Indexed if template_reads_object?(source, "site", LOCAL_SITE_FIELDS + {"sections", "pages"})
+
+      # Even a subsection can expose its full list through its parent.
+      features = @template_var_features[name]
+      lists ||= features.needs_section_pages ||
+                source.matches?(PAGE_LIST_READ) ||
+                template_reads_object?(source, "site", LOCAL_SITE_FIELDS) ||
+                (!features.reuse_page_value && template_reads_object?(source, "page", LOCAL_PAGE_FIELDS))
+    end
+    lists ? Builder::PageCollections::Lists : Builder::PageCollections::Local
   end
 
   # `section.<name>` reads that cannot observe `section.pages` or
@@ -1075,28 +1235,33 @@ module Hwaro::Core::Build::Phases::Initialize
   # filtered, subscripted), `section.pages`, any attribute not listed, and a
   # lexer error all count as a read.
   private def template_reads_section_pages?(source : String) : Bool
-    return false unless source.includes?("section")
+    template_reads_object?(source, "section", SECTION_ATTRIBUTES_WITHOUT_PAGES)
+  end
+
+  private def template_reads_object?(source : String, name : String, safe_attributes, fields : Set(String)? = nil) : Bool
+    return false unless source.includes?(name)
     lexer = Crinja::Parser::TemplateLexer.new(Content::Processors::Template.engine.env.config, source)
     after_point = false
-    # :none, :section (just lexed `section`) or :attribute (lexed `section.`).
+    # :none, :object (just lexed the name) or :attribute (also saw the dot).
     pending = :none
     # Each token consumes input; the cap only guards against a lexer stall.
     (source.bytesize + 2).times do
       token = lexer.next_token
       case pending
-      when :section
+      when :object
         return true unless token.kind.point?
         pending = :attribute
         next
       when :attribute
-        return true unless token.kind.identifier? && SECTION_ATTRIBUTES_WITHOUT_PAGES.includes?(token.value)
+        return true unless token.kind.identifier? && safe_attributes.includes?(token.value)
+        fields.try(&.add(token.value))
         pending = :none
         after_point = false
         next
       end
       return false if token.kind.eof?
-      if token.kind.identifier? && token.value == "section" && !after_point
-        pending = :section
+      if token.kind.identifier? && token.value == name && !after_point
+        pending = :object
       else
         after_point = token.kind.point?
       end

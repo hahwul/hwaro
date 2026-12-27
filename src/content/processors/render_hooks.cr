@@ -190,7 +190,7 @@ module Hwaro
         # share the same underlying Hash), worker-local when `@cache_mutex`
         # is `nil`, mutex-guarded otherwise. A `Crinja::TemplateError` during
         # compile or render warns once per hook per build and falls back to
-        # hand-written markup matching Markd's stock output shape.
+        # hand-written markup matching the HTML renderer's output shape.
         class HookRenderContext
           # Distinct per-hook salts — arbitrary, just pairwise distinct and
           # unlikely to collide with the shortcode cache's own salt.
@@ -227,7 +227,7 @@ module Hwaro
           end
 
           # `destination`/`title`/`alt`/`lang`/`options`/`code`/`name` are
-          # TEXT, normally markd-escaped (an image `alt` can still carry raw
+          # TEXT, normally HTML-escaped (an image `alt` can still carry raw
           # inline HTML); normalised to fully escaped text, `'` included, then
           # marked safe (see CrinjaUtils.preescaped_value).
           private def attr_value(value : String) : Crinja::Value
@@ -294,7 +294,7 @@ module Hwaro
             render_hook_template("hooks/render-link", hook, SALT_LINK, vars) { stock_link(destination, title, text) }
           end
 
-          # `alt` is the captured plain text of the image's children (Markd's
+          # `alt` is the captured plain text of the image's children (the parser's
           # `@disable_tag` protocol still applies — see `HookedRenderer#image`).
           def render_image(destination : String, alt : String, title : String) : String
             hook = @registry.image
@@ -360,8 +360,8 @@ module Hwaro
           # `header_html`/`body_html` are its `<thead>`/`<tbody>` sections
           # (body_html is "" for a header-only table) so templates can
           # rebuild the table without re-parsing `html`. Blank lines are
-          # collapsed out of the result: table hooks run in the pre-markd
-          # line stream (TableParser), where markd ends an HTML block at
+          # collapsed out of the result: table hooks run in the preprocessed
+          # line stream (TableParser), where the parser ends an HTML block at
           # the first blank line — a blank line in the hook output would
           # split the table markup into a truncated HTML block plus
           # escaped-text leftovers.
@@ -375,7 +375,7 @@ module Hwaro
             vars["body_html"] = hook_value(body_html)
             result = render_hook_template("hooks/render-table", hook, SALT_TABLE, vars) { html }
             # `\r?` so a hook template saved with CRLF line endings still has
-            # its blank lines collapsed — markd treats a stray `\r\n\r\n`
+            # its blank lines collapsed — the parser treats a stray `\r\n\r\n`
             # exactly like `\n\n` (HTML block ends, remainder re-escapes).
             result.gsub(/\r?\n(?:[ \t]*\r?\n)+/, "\n")
           end
@@ -431,8 +431,7 @@ module Hwaro
           end
 
           # --- Stock-markup fallbacks ---
-          # Reconstructs Markd::HTMLRenderer's exact output shape (see
-          # `lib/markd/src/markd/renderers/html_renderer.cr`) for the
+          # Reconstructs the markup from MarkdownEngine::Html for the
           # Crinja-error path, and doubles as the "hook not configured for
           # this element" default inside each `render_*` method above.
 
@@ -464,7 +463,7 @@ module Hwaro
             end
           end
 
-          # Markd emits `<blockquote>\n` + children + `</blockquote>` with
+          # The renderer emits `<blockquote>\n` + children + `</blockquote>` with
           # a newline flushed before the close tag; the captured `text`
           # normally carries that trailing newline already.
           private def stock_blockquote(text : String) : String

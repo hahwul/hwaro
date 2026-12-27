@@ -51,7 +51,7 @@ module Hwaro
         build_taxonomy_index(site)
 
         # Reuse the running build's Builder when provided: its Crinja value
-        # caches are warm (every page already converted by the Render phase)
+        # caches are warm for the lists the Render phase needed
         # and its stashed render-phase global vars can be reused outright.
         # The previous always-fresh Builder re-converted the entire site to
         # Crinja values a SECOND time — a duplicate O(N) pass on every
@@ -64,7 +64,7 @@ module Hwaro
         # term/page, re-iterating all pages/sections (and re-hashing assets)
         # per page — O(terms × site_size) of redundant work on a site with
         # many terms.
-        global_vars = builder.render_global_vars_or_build(site)
+        global_vars = builder.render_global_vars_or_build(site, templates)
 
         # Term `_index.md` files the parse phase matched to a term page
         # (match_term_metadata), by that page's URL.

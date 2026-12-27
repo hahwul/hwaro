@@ -119,6 +119,19 @@ module Hwaro
         )
         end
 
+        # Every save writes these same keys thousands of times. Emit their
+        # punctuation and spelling as literals, in JSON::Serializable order.
+        # The reusable builder still encodes every value, including paths.
+        def write_cache_json(buffer : IO::Memory, json : JSON::Builder) : Nil
+          {% for field, index in @type.instance_vars %}
+            {% ann = field.annotation(JSON::Field) %}
+            {% key = ((ann && ann[:key]) || field).id.stringify %}
+            buffer << {{ (index == 0 ? "{" : ",") + "\"" + key + "\":" }}
+            json.document { @{{ field.name }}.to_json(json) }
+          {% end %}
+          buffer << '}'
+        end
+
         # Allow missing fields when deserializing legacy entries
         def self.new(pull : JSON::PullParser)
           path = ""
@@ -1223,32 +1236,46 @@ module Hwaro
               @metadata.racy_copies = racy_copies
               @dirty = true
             end
-          end
-          return unless @dirty
-          begin
-            # Snapshot shared state under the mutex: parallel fibers may still
-            # be writing @entries via #update, and iterating a Hash mid-mutation
-            # is undefined behavior under -Dpreview_mt.
-            data = @mutex.synchronize do
-              # Stamp the running version on the copy that goes to disk, so the
-              # next build can tell the renderer changed even though every input
-              # hash matches (see CacheMetadata#generator_version). CacheMetadata
-              # is a struct, so this leaves @metadata itself untouched.
-              stamped = @metadata
-              stamped.generator_version = Hwaro::VERSION
-              stamped.nfc_output_names = true
-              entries = Array(CacheEntry).new(@entries.size)
-              @entries.each_value { |entry| entries << portable(entry) }
-              CacheData.new(metadata: stamped, entries: entries)
+            return unless @dirty
+            # Stream the on-disk CacheData shape directly. A preview edit
+            # changes very few entries, but an Array(CacheEntry) snapshot
+            # copied every struct on the site. Keep the lock through rename
+            # so an update cannot race iteration or lose its dirty flag.
+            begin
+              parent = File.dirname(@cache_path)
+              Utils::FileSafe.mkdir_p(parent) unless Dir.exists?(parent)
+              Utils::FileSafe.atomic_write(@cache_path) { |io| write_cache(io) }
+              @dirty = false
+            rescue ex
+              Logger.warn "Cache: failed to save cache file: #{ex.message}"
             end
-            # SERVE_CACHE_FILE lives under `.hwaro/`, which may not exist yet.
-            parent = File.dirname(@cache_path)
-            Utils::FileSafe.mkdir_p(parent) unless Dir.exists?(parent)
-            Utils::FileSafe.atomic_write(@cache_path) { |io| data.to_json(io) }
-            @dirty = false
-          rescue ex
-            Logger.warn "Cache: failed to save cache file: #{ex.message}"
           end
+        end
+
+        private def write_cache(io : IO) : Nil
+          # Stamp only the persisted copy (CacheMetadata is a struct).
+          stamped = @metadata
+          stamped.generator_version = Hwaro::VERSION
+          stamped.nfc_output_names = true
+          io << %({"metadata":)
+          stamped.to_json(io)
+          io << %(,"entries":[)
+          # JSON::Builder#document flushes its sink. Batch the fields in
+          # memory so the file sees a write per chunk, not per field.
+          buffer = IO::Memory.new(IO::DEFAULT_BUFFER_SIZE)
+          json = JSON::Builder.new(buffer)
+          first = true
+          @entries.each_value do |entry|
+            buffer << ',' unless first
+            first = false
+            portable(entry).write_cache_json(buffer, json)
+            if buffer.size >= IO::DEFAULT_BUFFER_SIZE
+              io.write(buffer.to_slice)
+              buffer.clear
+            end
+          end
+          io.write(buffer.to_slice)
+          io << "]}"
         end
 
         # A new build in a serve session may keep output even with caching

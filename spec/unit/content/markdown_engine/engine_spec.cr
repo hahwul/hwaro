@@ -1,0 +1,188 @@
+require "../../../spec_helper"
+require "../../../../src/content/markdown_engine"
+
+private alias Native = Hwaro::Content::MarkdownEngine
+
+describe Hwaro::Content::MarkdownEngine do
+  it "isolates nested renders while walking the outer document's links" do
+    targets = [] of String
+    Native.each_target("[before][id] and [after][id]\n\n[id]: /outer", false) do |value, _|
+      targets << value
+      Native.to_html("[id]\n\n[id]: /inner").should eq(%(<p><a href="/inner">id</a></p>\n))
+    end
+    targets.should eq(["/outer", "/outer"])
+    Native.to_html("[id]").should eq("<p>[id]</p>\n")
+  end
+
+  it "discards interrupted walks and clears small workspaces before reuse" do
+    expect_raises(Exception, "stop visiting") do
+      Native.each_target("[id]\n\n[id]: /old", false) { |_, _| raise "stop visiting" }
+    end
+    Fiber.current.hwaro_markdown_workspace.should be_nil
+    Native.to_html("[id]").should eq("<p>[id]</p>\n")
+    workspace = Fiber.current.hwaro_markdown_workspace.not_nil!
+    Native.to_html("1. **one**\n2. two").should eq("<ol>\n<li><strong>one</strong></li>\n<li>two</li>\n</ol>\n")
+    Fiber.current.hwaro_markdown_workspace.should be(workspace)
+    workspace.document.source.should be_empty
+    workspace.document.entries.size.should eq(1)
+  end
+
+  it "does not retain large sources, block lists or dense inline buffers" do
+    ["*" + "x" * 17_000 + "*", "- item\n" * 128, "*a* " * 512, "*" * 1024 + "x" + "*" * 1024].each do |text|
+      Native.to_html(text)
+      Fiber.current.hwaro_markdown_workspace.should be_nil
+    end
+  end
+
+  it "checks the whole prose input for invalid bytes even after an ASCII prefix" do
+    prefix = "A paragraph\n\n" * 200
+    Native::Prose.render(prefix + "text\xff") { nil }.should be_nil
+    Native::Prose.render(prefix + "text한글") { nil }.should eq("<p>A paragraph</p>\n" * 200 + "<p>text한글</p>\n")
+  end
+
+  it "leaves embedded NULs, inline syntax and HTML escaping to the full parser" do
+    "\0\r\t`[]\\!<>&*_'\"".each_char do |marker|
+      Native::Prose.render("Text 한글#{marker}more") { nil }.should be_nil
+    end
+    Native.to_html("Before\0after & more").should eq("<p>Before�after &amp; more</p>\n")
+  end
+
+  it "escapes plain spans and preserves Unicode trimming and smart punctuation" do
+    source = "# a > b\n\n- 첫 항목\n- \u00a0word\u00a0\n- a -- b"
+    html = "<h1>a &gt; b</h1>\n<ul>\n<li>첫 항목</li>\n<li>word</li>\n<li>a -- b</li>\n</ul>\n"
+    Native.to_html(source).should eq(html)
+    Native.to_html(source, Native::Options.new(smart: true)).should eq(html.sub("--", "–"))
+  end
+
+  it "retains an underline after consuming a reference-only paragraph" do
+    Native.to_html("[foo]: /url\n===\n[foo]").should eq(%(<p>===\n<a href="/url">foo</a></p>\n))
+  end
+
+  it "keeps the opener floor across mixed delimiter runs" do
+    Native.to_html("_**a*g**").should eq("<p>_**a*g**</p>\n")
+  end
+
+  it "trims long trailing runs of blank lines without recursive matches" do
+    padding = "\n    " * 50_000
+    Native.to_html("    x  " + padding).should eq("<pre><code>x  \n</code></pre>\n")
+    Native.to_html("<!--x  " + padding).should eq("<!--x  \n")
+  end
+
+  it "scans a closing heading marker in one pass" do
+    title = "a" + " " * 25_000 + "#b"
+    Native.to_html("# " + title).should eq("<h1>#{title}</h1>\n")
+  end
+
+  it "accepts LF, CRLF and bare CR as line endings within a document" do
+    Native.to_html("    x\r").should eq("<pre><code>x\n</code></pre>\n")
+    Native.to_html("# H\r\n\rtext  \rnext\n\n    x\r\n").should eq(
+      "<h1>H</h1>\n<p>text<br />\nnext</p>\n<pre><code>x\n</code></pre>\n")
+  end
+
+  it "accepts tab separators in links, titles and reference definitions" do
+    Native.to_html("[x](\t/a\t\"title\"\t) [y]\n\n[y]:\t/b\t'title'\t\n").should eq(
+      %(<p><a href="/a" title="title">x</a> <a href="/b" title="title">y</a></p>\n))
+  end
+
+  it "rejects unbalanced bare destinations and controls in bare links" do
+    Native.to_html("[x]\n\n[x]: /foo(bar\n").should eq("<p>[x]</p>\n<p>[x]: /foo(bar</p>\n")
+    Native.to_html("[x](a\u0001b)").should eq("<p>[x](a\u0001b)</p>\n")
+  end
+
+  it "handles literal backslashes and tabs inside angle destinations" do
+    Native.to_html("[x](<a\\b\tc>)").should eq(%(<p><a href="a%5Cb%09c">x</a></p>\n))
+  end
+
+  it "does not reuse an escaped closer to complete a malformed title" do
+    Native.to_html(%q([x](url "bad\"))).should eq("<p>[x](url &quot;bad&quot;)</p>\n")
+    Native.to_html("[x](url (bad(title))").should eq("<p>[x](url (bad(title))</p>\n")
+  end
+
+  it "honors backslash escapes before entities exactly once" do
+    Native.to_html(%q([x](a\&copy; "&#92;*"))).should eq(
+      %(<p><a href="a&amp;copy;" title="\\*">x</a></p>\n))
+  end
+
+  it "keeps the blank line after a reference-only list item" do
+    Native.to_html("* [z]:y\n\n* `").should eq("<ul>\n<li></li>\n<li>\n<p>`</p>\n</li>\n</ul>\n")
+  end
+
+  it "retains a rule-of-three exclusion across matching delimiter floors" do
+    Native.to_html("x**z*\\x*!**").should eq("<p>x<strong>z*\\x*!</strong></p>\n")
+  end
+
+  it "resolves the first matching definition and preserves reserved URI bytes" do
+    text = "[see **this**][a]\n\n[A]: /x%2fy?q=%7e&z=1 \"A &amp; B\"\n[a]: /ignored"
+    Native.to_html(text).should eq(%(<p><a href="/x%2Fy?q=~&amp;z=1" title="A &amp; B">see <strong>this</strong></a></p>\n))
+  end
+
+  it "emits complete HTML5 characters including supplementary planes" do
+    Native.to_html("&Afr; &NotEqualTilde; &#x1F338; &#xD800; &copycat; &;").should eq("<p>𝔄 ≂̸ 🌸 � &amp;copycat; &amp;;</p>\n")
+    Native.to_html("한글\0 & **강조**;").should eq("<p>한글� &amp; <strong>강조</strong>;</p>\n")
+  end
+
+  it "does not let an unmatched bracket capture a link in another block" do
+    Native.to_html("[\n\n](/url)").should eq("<p>[</p>\n<p>](/url)</p>\n")
+    Native.to_html("[\n> ](x)").should eq("<p>[</p>\n<blockquote>\n<p>](x)</p>\n</blockquote>\n")
+  end
+
+  it "escapes HTML in alt text and rejects unsafe destinations in safe mode" do
+    text = %(![<b>"q"</b>](javascript:bad) [x](javascript&#58;bad))
+    Native.to_html(text).should eq(%(<p><img src="javascript:bad" alt="&lt;b&gt;&quot;q&quot;&lt;/b&gt;" /> <a href="javascript:bad">x</a></p>\n))
+    html = Native.to_html(text, Native::Options.new(safe: true))
+    html.should_not contain("javascript")
+    Native.to_html("x <?a\nb?> y", Native::Options.new(safe: true)).should eq("<p>x <!-- raw HTML omitted --> y</p>\n")
+    html.should contain(%(<img src="" alt="&lt;!-- raw HTML omitted --&gt;))
+    html.should end_with(" <a>x</a></p>\n")
+  end
+
+  it "visits resolved targets and raw fragments in order and skips image descriptions and code" do
+    text = "[a][x] ![[alt](/hidden)](/img) `[code](/skip)` <a href='/b'>b</a>\n\n<div>raw</div>\n\n[x]: /a?x=%2F&y=2"
+    targets = [] of {String, Bool}
+    Native.each_target(text, false) { |value, raw| targets << {value, raw} }
+    targets.should eq([{"/a?x=%2F&y=2", false}, {"<a href='/b'>", true}, {"</a>", true}, {"<div>raw</div>", true}])
+    targets.clear
+    Native.each_target(text, true) { |value, raw| targets << {value, raw} }
+    targets.should eq([{"/a?x=%2F&y=2", false}])
+  end
+
+  it "bounds container openings and keeps malformed runs literal" do
+    Native.to_html("> " * 2_000 + "end").scan(/<blockquote>/).size.should eq(200)
+    Native.to_html("1234567890. title").should eq("<p>1234567890. title</p>\n")
+    ticks = String.build { |io| 200.times { |n| io << 'x' << "`" * (n + 1) } }
+    Native.to_html(ticks).should eq("<p>#{ticks}</p>\n")
+    Native.to_html("x" + "<?a>" * 4_000).should eq("<p>x" + "&lt;?a&gt;" * 4_000 + "</p>\n")
+    brackets = "[a](x \"" * 5_000
+    Native.to_html(brackets).should eq("<p>" + "[a](x &quot;" * 5_000 + "</p>\n")
+  end
+
+  it "parses raw text areas and comments with embedded hyphens" do
+    area = "<textarea>\n\n*foo*\n\n_bar_\n\n</textarea>\n"
+    Native.to_html(area).should eq(area)
+    Native.to_html(area, Native::Options.new(safe: true)).should eq("<!-- raw HTML omitted -->\n")
+    comment = "foo <!-- this is a --\ncomment - with hyphens -->"
+    Native.to_html(comment).should eq("<p>#{comment}</p>\n")
+    Native.to_html("foo <!--> foo -->").should eq("<p>foo <!--> foo --&gt;</p>\n")
+    Native.to_html("foo <!---> foo -->").should eq("<p>foo <!---> foo --&gt;</p>\n")
+    Native.to_html("a <?x\ny?> b").should eq("<p>a <?x\ny?> b</p>\n")
+    Native.to_html("a " + "<!--x" * 20_000 + ">").should eq("<p>a " + "&lt;!--x" * 20_000 + "&gt;</p>\n")
+  end
+
+  it "uses Unicode flanking rules and folds reference keys" do
+    Native.to_html("*£*bravo *€*charlie").should eq("<p>*£*bravo *€*charlie</p>\n")
+    Native.to_html("Ü *글*　끝").should eq("<p>Ü <em>글</em>　끝</p>\n")
+    Native.to_html("[ẞ a]\n\n[SS  a]: /url").should eq(%(<p><a href="/url">ẞ a</a></p>\n))
+  end
+
+  it "handles nested markup, escaped delimiters and unsafe HTML across profiles" do
+    text = %(One -- ***a*** [**b**](a\\(b\\)c "title") _`hi`_ <b>ok</b>)
+    {false, true}.each do |safe|
+      {false, true}.each do |smart|
+        options = Native::Options.new(safe, smart)
+        tag = safe ? "<!-- raw HTML omitted -->ok<!-- raw HTML omitted -->" : "<b>ok</b>"
+        Native.to_html(text, options).should eq(
+          %(<p>One #{smart ? "–" : "--"} <em><strong>a</strong></em> <a href="a(b)c" title="title"><strong>b</strong></a> <em><code>hi</code></em> #{tag}</p>\n))
+      end
+    end
+  end
+end

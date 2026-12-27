@@ -236,7 +236,10 @@ module Hwaro
           needs_jsonld : Bool,
           needs_section_pages : Bool,
           listing_fanout_site : Bool,
-          listing_fanout_section : Bool
+          listing_fanout_section : Bool,
+          reuse_page_value : Bool = false,
+          navigation_fields : Array(String)? = nil,
+          neighbor_links_only : Bool = false
         # Which page fields the site's LISTING templates can actually read.
         # A field folded into the page/section-set fingerprint re-renders every
         # listing whenever that field moves on any page, so `extra` and the
@@ -259,6 +262,23 @@ module Hwaro
         # reading it, or the OG/Twitter tags falling back to it). Computed
         # with the templates in load_templates; true until then.
         @templates_read_summary : Bool = true
+
+        # Shared by every layout in a template snapshot. Unknown readers
+        # always get the complete context.
+        enum PageCollections
+          Local   # No site/section page lists. Neighbors are render-local.
+          Lists   # Page objects, but no path lookup or menu page references.
+          Indexed # The full context, including get_page's path/URL aliases.
+        end
+
+        @page_collections : PageCollections = PageCollections::Indexed
+        @templates_read_taxonomy_pages = true
+        @compact_page_index : Bool = false
+        # When there is no listing, prewarm literal targets and resolve the rest on demand.
+        @lookup_only_targets : Array(String)? = nil
+        # Read-only model values for pages with no terms. Keep distinct
+        # objects whenever template identity tests could distinguish them.
+        @empty_page_terms : Crinja::Dictionary? = nil
         # Tracks shortcode template keys we've already warned about, so a
         # single typo used across many pages emits just one warning line.
         @shortcode_warnings_seen : Set(String)? = nil
@@ -342,10 +362,11 @@ module Hwaro
         # filter-time one. Cleared after the render fan-out; guarded by
         # @page_template_hash_mutex.
         @filter_relations_hashes : Hash(String, String) = {} of String => String
-        # `get_page` lookup index of one render pass, keyed by that pass's
-        # `link_targets` map. begin_serve_pass expires both URL indices
-        # before that map can be reused. Guarded by @page_template_hash_mutex.
-        @get_page_index : {Hash(String, Models::Page), {Hash(String, Models::Page), Hash(String, Models::Page)}}? = nil
+        # The immutable route table survives edits. Memoize validation by
+        # render pass so a page-relations hash never scans the whole site.
+        # Both fields are guarded by @page_template_hash_mutex.
+        @page_index : Models::PageIndex? = nil
+        @get_page_index : {Hash(String, Models::Page), Models::PageIndex}? = nil
         # pass_link_routes of one pass, keyed the same way. Guarded by
         # @page_template_hash_mutex.
         @link_routes : {Hash(String, Models::Page), Proc(String, Bool)?}? = nil
@@ -393,6 +414,7 @@ module Hwaro
         # every auto-include asset — O(site) work for one page — and silently
         # used cache_busting defaults instead of the build's options.
         @render_global_vars : Hash(String, Crinja::Value)? = nil
+        @render_cache_busting : Bool = true
         # The render-inputs digest state (globals digest, memoized read values)
         # of a CLI `--cache` build, kept from the Render phase so the taxonomy
         # generator's template reads can join the recorded keys
@@ -421,10 +443,11 @@ module Hwaro
         # Deterministic owner (page.path) of every claimed output URL — page
         # URLs and alias destinations. A page that is not the recorded winner
         # for a URL must not write it; under parallel render the colliding
-        # file's bytes were whichever worker finished last. Recomputed per
-        # full build and per incremental/rerender pass (see
-        # compute_output_url_winners). Nil until the first render pass.
+        # file's bytes were whichever worker finished last. Nil until the
+        # first render pass. Only unambiguous maps without aliases can be
+        # reused after an in-place content edit.
         @output_url_winners : Hash(String, String)? = nil
+        @unique_page_claims = false
         # Same-page alias conflicts still have one source owner, so the URL
         # winner map alone cannot distinguish the alias that must be skipped.
         @suppressed_aliases : Set({String, String}) = Set({String, String}).new
@@ -960,7 +983,11 @@ module Hwaro
             @previous_site ||= @site
           end
           @site = nil
+          @page_index = nil
+          @get_page_index = nil
           @templates = nil
+          @page_collections = PageCollections::Indexed
+          @render_global_vars = nil
           @cache_manager.clear_runtime
           @created_dirs.clear
           clear_broken_internal_links

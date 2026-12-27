@@ -65,6 +65,16 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
   end
 
   describe "definition lists" do
+    it "skips pages with only mid-line colons and keeps Unicode-indented definitions" do
+      plain = "답변: yes\n\n<p style=\"color: red\">x</p>\nkey : value\n"
+      Hwaro::Content::Processors::MarkdownExtensions.preprocess_definition_lists(plain).should be(plain)
+      {"", "  ", " ", "　", "  \t"}.each do |indent|
+        content = "Term\r\n#{indent}: 뜻\r\n"
+        html = Hwaro::Content::Processors::MarkdownExtensions.preprocess_definition_lists(content)
+        html.should contain("<dd>뜻</dd>")
+      end
+    end
+
     it "converts term and definition" do
       content = "Term\n: Definition text"
       result = Hwaro::Content::Processors::MarkdownExtensions.preprocess_definition_lists(content)

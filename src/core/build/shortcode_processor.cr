@@ -158,7 +158,7 @@ module Hwaro
             # running depth counter this replaced had no way to know, so an
             # opener the author never closed pinned the depth above zero for
             # the rest of the page — the tracker was never fed again, every
-            # later fenced `{{ … }}` example expanded, and Markd escaped the
+            # later fenced `{{ … }}` example expanded, and the parser escaped the
             # resulting placeholder comment inside `<pre><code>` where the
             # post-Markdown restore pass can no longer find it (the raw
             # HWARO-SHORTCODE-PLACEHOLDER token then shipped in the HTML,
@@ -408,7 +408,7 @@ module Hwaro
 
         # A span may wrap onto the next line, as a hard-wrapped paragraph
         # does, but never across a blank line or into a fence line: a call on
-        # the first line of a wrapped span was expanded while Markd rendered
+        # the first line of a wrapped span was expanded while the parser rendered
         # the span as `<code>`, leaking the escaped placeholder comment into it.
         private def mask_inline_code(content : String, spans : Array(String) = [] of String) : {String, Array(String)}
           masked = Utils::CodeSpans.gsub(content, :paragraph) do |span, _|
@@ -1355,14 +1355,14 @@ module Hwaro
         # the same depth limit the recursive renderer uses) so every
         # nested level resolves.
         #
-        # Markd also mangles the comment wherever raw HTML can't go: it is
+        # The parser also mangles the comment wherever raw HTML can't go: it is
         # HTML-escaped in text and attribute values (`\{{ … }}`, a link or
         # image title, an admonition title) and loses its angle brackets as
         # a `<…>` link or reference destination. Those forms restore to the
         # HTML-escaped output, so the token never ships. Inside `<code>` an
         # escaped token is one the author is displaying (shortcodes never
         # expand in code), so it stays literal. With `smart_punctuation` the
-        # escaped token is text to Markd's smart pass too, which turns each
+        # escaped token is text to the renderer's smart pass too, which turns each
         # `--` into an en dash (`&lt;!–HWARO-…–&gt;`); that form restores the
         # same way, or the token shipped.
         SHORTCODE_PLACEHOLDER_RESTORE_RE = /<!--(HWARO-SHORTCODE-PLACEHOLDER-\d+)-->|&lt;!(?:--|–)(HWARO-SHORTCODE-PLACEHOLDER-\d+)(?:--|–)&gt;|!--(HWARO-SHORTCODE-PLACEHOLDER-\d+)--|<(\/?)code\b/

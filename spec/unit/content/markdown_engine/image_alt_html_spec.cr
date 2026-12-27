@@ -1,17 +1,17 @@
-require "../../spec_helper"
+require "../../../spec_helper"
 
-# ext/markd_image_alt_html_fix.cr — raw inline HTML inside an image
+# raw inline HTML inside an image
 # description was written into the alt attribute verbatim, so its quotes
 # ended the attribute early.
 
-describe "Markd inline HTML inside an image description" do
+describe "Native Markdown inline HTML inside an image description" do
   it "keeps the alt attribute well-formed" do
-    html = Markd.to_html(%(![a <span class="x">b</span> & c](/i.png)))
+    html = Hwaro::Content::MarkdownEngine.to_html(%(![a <span class="x">b</span> & c](/i.png)))
     html.should eq(%(<p><img src="/i.png" alt="a &lt;span class=&quot;x&quot;&gt;b&lt;/span&gt; &amp; c" /></p>\n))
   end
 
   it "leaves inline HTML outside images raw" do
-    Markd.to_html(%(a <span class="x">b</span>)).should eq(%(<p>a <span class="x">b</span></p>\n))
+    Hwaro::Content::MarkdownEngine.to_html(%(a <span class="x">b</span>)).should eq(%(<p>a <span class="x">b</span></p>\n))
   end
 
   it "escapes a shortcode placeholder in an alt attribute, in safe mode too" do

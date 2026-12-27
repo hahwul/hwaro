@@ -65,13 +65,13 @@ module Hwaro::Core::Build
        without_incoming: without_incoming.to_a.sort!}
     end
 
-    private def graph_link_targets(source : Models::Page, markdown : Models::MarkdownConfig, & : String -> Models::Page?) : Set(Models::Page)
+    private def graph_link_targets(source : Models::Page, markdown : Models::MarkdownConfig, &resolve : String -> Models::Page?) : Set(Models::Page)
       raw = source.raw_content
       # Keep the build's lightweight scanner for simple links. Only graph
       # needs the parser to distinguish images, reference uses and autolinks.
       unless raw.includes?('<') || Utils::ByteScan.includes?(raw, "![") || Utils::ByteScan.includes?(raw, "]:")
         return outbound_link_targets(source) do |link|
-          yield link.includes?('&') ? HTML.unescape(link) : link
+          resolve.call(link.includes?('&') ? HTML.unescape(link) : link)
         end
       end
 
@@ -87,24 +87,17 @@ module Hwaro::Core::Build
       end
 
       targets = Set(Models::Page).new
-      walker = Markd::Parser.parse(raw).walker
-      while step = walker.next
-        node, entering = step
-        next unless entering
-        case node.type
-        when .image?
-          walker.resume_at(node, false) # Alt text cannot contain navigable links.
-        when .link?
-          # Markd already resolved references and decoded entities.
-          target = yield node.data["destination"].as(String)
-          targets << target if target
-        when .html_inline?, .html_block?
-          next if markdown.safe
-          each_graph_href(node.text) do |href|
-            target = yield href
+      Content::MarkdownEngine.each_target(raw, markdown.safe) do |value, html|
+        if html
+          each_graph_href(value) do |href|
+            target = resolve.call(href)
             targets << target if target
           end
+        else
+          target = resolve.call(value)
+          targets << target if target
         end
+        nil
       end
       targets
     end

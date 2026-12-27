@@ -141,7 +141,7 @@ codeblock 템플릿의 ` hljs` 클래스는 기본 설정(`[highlight] enabled =
 5. **Mermaid는 자기 펜스를 직접 처리합니다.** `[markdown] mermaid = true`이면 `` ```mermaid `` 펜스는 항상 기존 Mermaid 파이프라인(`<div class="mermaid">…</div>`)을 거치고 `render-codeblock.html`은 절대 거치지 않습니다. "모든 훅은 일치하는 모든 요소에 항상 적용된다"의 설정으로 결정되는 예외입니다. `mermaid = false`로 설정하면 codeblock 훅이 mermaid 펜스도 다른 언어처럼 렌더링합니다.
 6. **어드모니션은 자기 인용문을 직접 처리합니다.** `[markdown] admonitions = true`(기본값)이면 `> [!NOTE]` 스타일 인용문은 계속 어드모니션 파이프라인(`<div class="admonition admonition-note">…</div>`)을 거치고 `render-blockquote.html`은 절대 거치지 않습니다. Mermaid와 같은, 설정으로 결정되는 패턴입니다. `admonitions = false`로 설정하면 그런 인용문도 다른 인용문처럼 훅을 거칩니다.
 7. **`render-table.html` 출력에 빈 줄을 넣지 않습니다.** 표 훅의 출력은 본 파싱 *이전에* 마크다운에 삽입되는데, HTML 블록은 첫 빈 줄에서 끝나므로 그 뒤는 다시 마크다운으로 파싱됩니다. hwaro가 안전장치로 출력에서 빈 줄을 제거해 주므로 여러 줄 템플릿도 동작하지만, 빈 줄에 의존하는 마크업은 쓰지 않는 것이 좋습니다.
-8. **훅은 표 셀, 각주 본문, 정의 목록, 프론트 매터의 `description`/요약 텍스트 안에는 적용되지 않습니다.** 이들은 훅이 붙는 본 Markd 파서를 전혀 거치지 않는 별도의 단순한 인라인 마크다운 경로로 렌더링됩니다(`render-table.html`이 표 자체를 감싸더라도 표 *셀*은 그 경로를 유지합니다). 버그가 아니라 알려진 제약입니다.
+8. **훅은 표 셀, 각주 본문, 정의 목록, 프론트 매터의 `description`/요약 텍스트 안에는 적용되지 않습니다.** 이들은 본문 렌더러와 그 훅을 거치지 않고 별도의 인라인 마크다운 처리 경로에서 렌더링됩니다(`render-table.html`이 표 자체를 감싸더라도 표 *셀*은 그 경로를 유지합니다). 버그가 아니라 알려진 제약입니다.
 
 ## 증분 빌드
 

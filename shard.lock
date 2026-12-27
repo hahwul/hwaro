@@ -28,10 +28,6 @@ shards:
     git: https://github.com/veelenga/emoji.cr.git
     version: 0.5.0
 
-  markd:
-    git: https://github.com/icyleaf/markd.git
-    version: 0.5.0
-
   sixteen:
     git: https://github.com/ralsina/sixteen.git
     version: 0.7.0

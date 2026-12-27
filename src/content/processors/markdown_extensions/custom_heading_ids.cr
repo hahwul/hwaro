@@ -10,7 +10,7 @@ module Hwaro
       module MarkdownExtensions
         # --- Custom Heading IDs ---
         # `## My Heading {#custom-id}` → `## My Heading <!--HID:custom-id-->`
-        # The marker survives Markd rendering and is converted to an `id="..."`
+        # The marker survives rendering and is converted to an `id="..."`
         # attribute in `postprocess_heading_ids`.
         # Restricting the id charset to `[\w][\w:-]*` keeps it valid as an
         # HTML id without further escaping (no quote, `<` or `&` can occur
@@ -19,7 +19,7 @@ module Hwaro
         # like `1-create-a-project` for `## 1. Create a project`, so a
         # translated heading has to be able to pin that same anchor (#792).
         # CommonMark allows up to 3 leading spaces before an ATX heading, which
-        # we capture and preserve so Markd still recognises the line as a heading.
+        # we capture and preserve so the parser still recognises the line as a heading.
         # `\r?` before `$`: CRLF content otherwise never matches and the id is
         # silently dropped.
         HEADING_ID_RE = /^((?: {0,3}>[ \t]?)*+ {0,3})(\#{1,6})[ \t]+(.+?)[ \t]*\{\#([\w][\w:-]*)\}[ \t]*\r?$/
@@ -82,17 +82,25 @@ module Hwaro
         # delimiters, fence content, and engine marker lines pass through
         # verbatim.
         private def process_lines_fence_aware(content : String, &) : String
-          String.build do |io|
-            tracker = FenceTracker.new
-            lines = content.lines(chomp: false)
-            lines.each_with_index do |line, i|
-              if tracker.fence_line?(line) || engine_marker_line?(line)
-                io << line
-              else
-                io << yield(line, lines[i + 1]?)
+          tracker = FenceTracker.new
+          lines = content.lines(chomp: false)
+          output = nil
+          copied = offset = 0
+          lines.each_with_index do |line, i|
+            unless tracker.fence_line?(line) || engine_marker_line?(line)
+              replacement = yield(line, lines[i + 1]?)
+              unless replacement.same?(line)
+                io = output ||= String::Builder.new(content.bytesize)
+                io.write(content.to_slice[copied...offset])
+                io << replacement
+                copied = offset + line.bytesize
               end
             end
+            offset += line.bytesize
           end
+          return content unless io = output
+          io.write(content.to_slice[copied..])
+          io.to_s
         end
 
         # Quote-aware attrs (a `>` inside a quoted value must not end the

@@ -4,6 +4,10 @@ A working map for people and coding agents: what lives where, how the build
 pipeline is wired, and — most useful — **which files to touch to add X**.
 `AGENTS.md` carries the rules; this file carries the geography.
 
+The [native Markdown design](NATIVE_MARKDOWN.md) covers parser boundaries,
+compatibility tests, performance targets and measurements. The map below describes
+the current implementation.
+
 ## Layout
 
 ```
@@ -18,6 +22,7 @@ src/
   models/                 Page, Section, Site, Toc, Deployment, GitInfo, Config
     config/               one file per config.toml section family (class + loader)
   content/
+    markdown_engine/      native block index, inline resolution, HTML and link visitors
     processors/           Markdown processor, XML minifier, template engine, syntax highlighting,
                           image resizing, pure-Crystal WebP encoder
       markdown/           Markdown processor parts (front matter, taxonomy fields, html post)
@@ -47,7 +52,7 @@ src/
     sass/                 scanner → parser → AST → evaluator (+ functions, color, extend, importer)
   utils/                  Logger, PathUtils, TextUtils, FileSafe, FrontmatterScanner/Writer,
                           OutputGuard, DevMarker, Profiler, minifiers, …
-  ext/                    vendored patches for markd/crinja/toml/tartrazine, stdlib patches, stb_image bindings
+  ext/                    vendored patches for crinja/toml/tartrazine, stdlib patches, stb_image bindings
 spec/
   spec_helper.cr          requires src/hwaro, support/config_helper and support/sass_helper
   support/                shared helpers: config_helper, sass_helper, build_helper (build_site;
@@ -188,7 +193,7 @@ Also, every PR: bilingual docs (`.md` + `.ko.md`) when user-facing.
 - Escaping: `TextUtils.escape_xml` / `HTML.escape` for markup, `</` → `<\/`
   inside inline JSON; safe casts (`as_s?`, `as_bool?`, …) on `TOML::Any`,
   `YAML::Any`, `JSON::Any`; `PathUtils.sanitize_path` on content-derived paths.
-- Vendored shard fixes live in `src/ext/` (markd, crinja, toml, tartrazine).
+- Vendored shard fixes live in `src/ext/` (crinja, toml, tartrazine).
 - Crystal 1.21's parallel execution context wakes no idle thread when a fiber
   is spawned from inside it; `src/ext/execution_context_wake.cr` exposes the
   wake. Only `hwaro build`'s `wake_idle` fan-outs (OG images, image resizing)

@@ -8,7 +8,7 @@
 module Hwaro
   module Models
     # Markdown parser configuration
-    # Maps to Markd::Options for controlling markdown parsing behavior
+    # The core parser reads safe and smart_punctuation through MarkdownEngine::Options.
     class MarkdownConfig
       property safe : Bool              # If true, raw HTML will not be passed through (replaced by comments)
       property lazy_loading : Bool      # If true, adds loading="lazy" to img tags
@@ -26,7 +26,7 @@ module Hwaro
       property sub : Bool               # If true, enables subscript syntax (~sub~)
       property sup : Bool               # If true, enables superscript syntax (^sup^)
       property attributes : Bool        # If true, enables `{#id .class key=val}` attribute blocks on headings/images
-      property smart_punctuation : Bool # If true, straight quotes/dashes/ellipses become typographic ones (markd smart mode)
+      property smart_punctuation : Bool # If true, straight quotes/dashes/ellipses become typographic ones
       # Site-wide policy for absolute http(s) links in rendered markdown
       # (Zola parity). target_blank also adds rel="noopener".
       property external_links_target_blank : Bool

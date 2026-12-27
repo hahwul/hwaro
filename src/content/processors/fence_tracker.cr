@@ -3,9 +3,10 @@
 # `MarkdownExtensions.process_lines_fence_aware`, the math chunker, the
 # definition-list detector, and `TableParser.process` all need the same
 # answer to "is this line fenced-code content?". Keeping one implementation
-# stops the walkers drifting from each other — and from Markd's block
+# stops the walkers drifting from each other — and from the block
 # parser, which is what actually decides how the page renders.
 
+require "../markdown_engine/blocks"
 require "./inline_markdown"
 
 module Hwaro
@@ -26,7 +27,7 @@ module Hwaro
       #   indented-code *runs* are tracked as verbatim too: a 4+-indented
       #   non-blank line opens a run when nothing before it can absorb the
       #   indent — after a blank line, or directly after an ATX heading,
-      #   which CommonMark (and Markd) let indented code follow with no
+      #   which CommonMark lets indented code follow with no
       #   blank line in between. Inside a list item the run opens only
       #   four columns beyond the item's content column (tabs expanded to
       #   4-column stops), and it survives blanks until the first non-blank
@@ -37,17 +38,17 @@ module Hwaro
       #   stack errs toward keeping items open — a marker always pushes, an
       #   item is only popped by a marker left of its content or by a
       #   non-blank line left of its content after a blank line (the one
-      #   case where Markd certainly closes it). A stale item can only make
+      #   case where the parser certainly closes it). A stale item can only make
       #   a line look *less* like code (today's under-protective
       #   behaviour); a missed one would make real list content look like
       #   code and silently skip every extension on it. Items are keyed by
       #   blockquote depth, so a quote inside an item never pops the item,
       #   while a `>` marker left of an item's content closes it.
-      #   Column arithmetic mirrors Markd, including its quirks (tabs after
-      #   a list marker and after `>` are measured from Markd's own column,
+      #   Column arithmetic mirrors the parser, including its quirks (tabs after
+      #   a list marker and after `>` are measured from the parser's column,
       #   not the true one). Lines inside a generic HTML block (`<div>` …
-      #   blank line, `<!--` … `-->`) never open indented code, since Markd
-      #   passes them through as raw HTML; the block ends where Markd's does,
+      #   blank line, `<!--` … `-->`) never open indented code, since the parser
+      #   passes them through as raw HTML; the block ends where the parser's does,
       #   including when its list item or quote ends. Walkers built with
       #   `raw_html_code: false` skip this, like raw code blocks. Known limit: a fence closer
       #   followed directly by indented code opens no run.
@@ -80,7 +81,7 @@ module Hwaro
         RAW_HTML_CODE_OPEN_RE  = /\A {0,3}<(pre|script|style|textarea)(?:[\s>]|\z)/i
         RAW_HTML_CODE_CLOSE_RE = /<\/(?:pre|script|style|textarea)\s*>/i
 
-        # Starts of CommonMark HTML blocks that run to a blank line (Markd's
+        # Starts of CommonMark HTML blocks that run to a blank line (the parser's
         # HTML_BLOCK_OPEN types 6 and 7, the latter with possessive
         # quantifiers so a long line cannot exhaust the PCRE JIT stack).
         HTML_BLOCK_TAG_RE      = /\A {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|title|summary|table|tbody|td|tfoot|th|thead|tr|track|ul)(?:\s|\/?>|\z)/i
@@ -95,8 +96,8 @@ module Hwaro
         # indented-code run open on the line right after a heading — the
         # blank line the run otherwise needs is what CommonMark requires to
         # keep indented code from interrupting a *paragraph*, and a heading
-        # is not a paragraph. Markd opens the code block there, so without
-        # this the walkers transformed lines Markd renders verbatim (a
+        # is not a paragraph. The parser opens the code block there, so without
+        # this the walkers transformed lines the parser renders verbatim (a
         # shortcode expanded on such a line left an escaped placeholder
         # comment stranded inside `<pre><code>`). The other paragraph-ending
         # blocks (setext underlines, thematic breaks, HTML blocks) are not
@@ -146,7 +147,7 @@ module Hwaro
         # An open generic HTML block (0 none, 1 ends at a blank line — the
         # CommonMark type 6/7 blocks, 2..5 a comment, processing instruction,
         # declaration or CDATA section ending at the `HTML_BLOCK_END` marker)
-        # and the quote depth it lives in. Its lines are raw HTML to Markd, so
+        # and the quote depth it lives in. Its lines are raw HTML to the parser, so
         # they never open indented code. Only that suppression is modelled:
         # a block tracked too long merely leaves lines unprotected.
         @html_block = 0
@@ -166,16 +167,16 @@ module Hwaro
         # `MarkdownExtensions.preprocess_footnotes` collects into the note —
         # blank lines and 4-space/tab-indented ones, up to the first other
         # line. They are footnote text, not
-        # indented code: the collector consumes them before Markd runs, so a
+        # indented code: the collector consumes them before the parser runs, so a
         # blank-line-separated second paragraph (`    More text.`) must not
         # read as an indented-code run. Treating it as code kept shortcodes
         # and wikilinks there literal while the paragraph still rendered as
         # footnote text.
         @footnote_body = false
-        # The last line fed was raw HTML to Markd: it opened or continued a
+        # The last line fed was raw HTML to the parser: it opened or continued a
         # generic HTML block (no inline parsing happens there).
         getter? html_block_line = false
-        # The last line fed opened a list item that Markd starts: a list
+        # The last line fed opened a list item that the parser starts: a list
         # marker, unless it sits in the open paragraph's container and is an
         # item CommonMark forbids from interrupting a paragraph (an empty one,
         # or an ordered one not starting at 1), which is continuation text.
@@ -227,7 +228,7 @@ module Hwaro
 
           if @footnote_body
             # The collector's own rule: a blank or indented line continues
-            # the note, any other line ends it. Markd sees each consumed line
+            # the note, any other line ends it. The parser sees each consumed line
             # as a blank one.
             if line.blank? || line.starts_with?("    ") || line.starts_with?('\t')
               @prev_blank = true
@@ -296,7 +297,7 @@ module Hwaro
               end
             end
 
-            if content.includes?('<') && (raw = RAW_HTML_CODE_OPEN_RE.match(content))
+            if (content.starts_with?('<') || content.starts_with?(' ')) && (raw = RAW_HTML_CODE_OPEN_RE.match(content))
               @in_raw_html_code = !RAW_HTML_CODE_CLOSE_RE.matches?(content)
               @raw_html_code_bq_depth = depth
               # The opener sits at column 0-3, so it is in a list item only
@@ -353,7 +354,7 @@ module Hwaro
             @line_container_column, @line_container_item = holder[1], holder[2]
           end
           marker_item = blank || in_html_block ? nil : track_list_item(content, depth, column, text_start, prefix)
-          # `in_paragraph` also holds after lines that are no paragraph to Markd
+          # `in_paragraph` also holds after lines that are no paragraph to the parser
           # (a thematic break, a comment, a lone template call), so an item it
           # seems to forbid is tracked all the same, but protects no code.
           @list_item_line = !marker_item.nil? && (!in_paragraph || interrupting_item?(content, text_start))
@@ -366,7 +367,7 @@ module Hwaro
             @prev_blank = false
             return true
           end
-          if marker_item && (start = item_text) && content.byte_at?(start) === '>' && @list_items.size <= Hwaro::MarkdListFix::MAX_PER_LINE
+          if marker_item && (start = item_text) && content.byte_at?(start) === '>' && @list_items.size <= MarkdownEngine::Blocks::MAX_OPEN_PER_LINE
             return quote_in_item?(line, content, depth, marker_item, start)
           end
           container_column = marker_item || list_content_column(depth, column)
@@ -374,15 +375,15 @@ module Hwaro
             holder = list_item_at(depth, column)
             @line_container_column, @line_container_item = holder ? {holder[1], holder[2]} : {0, nil}
           end
-          opened_html = !blank && !in_html &&
-                        open_html_block(content, depth, column, container_column, paragraph_open && depth == @paragraph_depth && column >= @paragraph_column) &&
+          stripped = content.lstrip
+          opened_html = !blank && !in_html && stripped.starts_with?('<') &&
+                        open_html_block(stripped, depth, column, container_column, paragraph_open && depth == @paragraph_depth && column >= @paragraph_column) &&
                         @track_html_blocks
 
           @html_block_line = in_html_block || opened_html
-          stripped = content.lstrip
-          heading = !blank && ATX_HEADING_RE.matches?(content)
+          heading = stripped.starts_with?('#') && ATX_HEADING_RE.matches?(content)
           # On a marker line the fence opens in the item's text (`- ```sh`),
-          # if Markd starts the item (`2. ```` cannot interrupt a paragraph).
+          # if the parser starts the item (`2. ```` cannot interrupt a paragraph).
           fence_text = if marker_item
                          @item_text.try { |offset| content.byte_slice(offset) } if @list_item_line
                        else
@@ -496,7 +497,7 @@ module Hwaro
         # plus the number of markers consumed. Byte scan: every byte that
         # can form a marker is ASCII, and ordinary lines exit on the first
         # byte — this runs several times per line across the walkers.
-        private def strip_blockquote_markers(line : String, max_depth : Int32 = Hwaro::MarkdListFix::MAX_PER_LINE) : {String, Int32}
+        private def strip_blockquote_markers(line : String, max_depth : Int32 = MarkdownEngine::Blocks::MAX_OPEN_PER_LINE) : {String, Int32}
           slice = line.to_slice
           pos = 0
           depth = 0
@@ -525,14 +526,14 @@ module Hwaro
           run >= @fence_len && stripped[run..].blank?
         end
 
-        # The column Markd has reached after consuming `depth` blockquote
-        # markers. Markd never advances its column over the up-to-3 spaces
+        # The column the parser has reached after consuming `depth` blockquote
+        # markers. The parser never advances its column over the up-to-3 spaces
         # before a `>` (`advance_next_nonspace` updates only the offset), so
         # only an enclosing list item's content column, the `>`, and its
         # optional following space count. A tab after
         # `>` counts one column and stays in the content, exactly as
         # `strip_blockquote_markers` leaves it — unless that one column
-        # reaches a tab stop, in which case Markd consumed the whole tab and
+        # reaches a tab stop, in which case the parser consumed the whole tab and
         # the flag tells `leading_columns` to skip it.
         private def blockquote_prefix_column(line : String, depth : Int32) : {Int32, Bool}
           slice = line.to_slice
@@ -548,7 +549,7 @@ module Hwaro
               column += 1
             elsif pos < slice.size && slice[pos] === '\t'
               # One column of the tab is the optional space; when that is
-              # the whole tab (it ends on a tab stop), Markd consumes it.
+              # the whole tab (it ends on a tab stop), the parser consumes it.
               return {column + 1, true} if column % 4 == 3
               column += 1
             end
@@ -563,7 +564,7 @@ module Hwaro
           # Leaving the block's quote or list item ends it (HTML has no
           # lazy continuation); a deeper `>` is just more HTML. The column
           # is measured without the quote prefix: only tabs can make it
-          # differ from Markd's, and then only by a few columns.
+          # differ from the parser's, and then only by a few columns.
           if depth < @html_block_bq_depth || (blank && @html_block == 1) ||
              (!blank && depth == @html_block_bq_depth && leading_columns(content, 0)[0] < @html_block_column)
             @html_block = 0
@@ -573,16 +574,14 @@ module Hwaro
           true
         end
 
-        # Opens an HTML block when this line starts one in Markd: the tag at
+        # Opens an HTML block when this line starts one in the parser: the tag at
         # most 3 columns into its container (deeper is paragraph text or
         # code), and a lone tag (type 7) only where it does not continue an
         # open paragraph. Returns whether the line is an HTML block line.
-        private def open_html_block(content : String, depth : Int32, column : Int32, container_column : Int32, in_paragraph : Bool) : Bool
-          return false unless content.includes?('<')
+        private def open_html_block(stripped : String, depth : Int32, column : Int32, container_column : Int32, in_paragraph : Bool) : Bool
           return false if column - container_column >= 4
-          stripped = content.lstrip
           # A shortcode placeholder followed by text is paragraph text in
-          # Markd (ext/markd_shortcode_placeholder_line.cr), not a comment block.
+          # MarkdownEngine::Blocks (see PLACEHOLDER_PROSE).
           return false if InlineMarkdown::SHORTCODE_PLACEHOLDER_LEADS_TEXT_RE.matches?(stripped)
           if stripped.starts_with?("<!--")
             # `-->` may close it on the same line — even `<!-->`/`<!--->`.
@@ -642,7 +641,7 @@ module Hwaro
 
         # Column of the first non-whitespace character, measured from the
         # end of the stripped blockquote prefix (`prefix` columns wide) but
-        # with tabs advancing to the next absolute multiple of 4, as Markd
+        # with tabs advancing to the next absolute multiple of 4, as the parser
         # expands them; plus that character's byte offset.
         private def leading_columns(content : String, prefix : Int32, tab_consumed : Bool = false) : {Int32, Int32}
           column = prefix
@@ -679,9 +678,9 @@ module Hwaro
         # opens an item (4+ is paragraph continuation or code, never a
         # marker): items whose content starts right of the marker cannot
         # contain it and close. The new item's content column follows
-        # Markd's `parse_list_marker` — the text after 1-4 columns of
+        # the block parser's list marker rule — the text after 1-4 columns of
         # whitespace, or one column past the marker for an empty item or one
-        # whose text is itself indented code (5+ columns). Markd measures
+        # whose text is itself indented code (5+ columns). The parser measures
         # tabs after the marker from the container's content column plus the
         # marker width (it never advances its column to the marker), so the
         # same virtual column is used here. Text that is itself a marker
@@ -704,7 +703,7 @@ module Hwaro
           @item_is_code = false
           opened = 0
           loop do
-            if (opened += 1) > Hwaro::MarkdListFix::MAX_PER_LINE
+            if (opened += 1) > MarkdownEngine::Blocks::MAX_OPEN_PER_LINE
               @item_text = offset
               break
             end

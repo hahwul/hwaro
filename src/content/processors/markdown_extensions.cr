@@ -24,7 +24,7 @@ module Hwaro
       module MarkdownExtensions
         extend self
 
-        # Pre-process markdown content before Markd parsing
+        # Pre-process markdown content before block parsing
         def preprocess(content : String, config : Models::MarkdownConfig) : String
           result = content
 
@@ -40,7 +40,7 @@ module Hwaro
           # gets wrapped while `~~`/`[ ]` inside formulas stays verbatim.
           # Containers run FIRST: their ::: marker lines become raw-HTML
           # wrapper lines, and everything between stays untouched for the
-          # passes below (and Markd) to parse as ordinary markdown.
+          # passes below (and the parser) to parse as ordinary markdown.
           #
           # Under safe mode every pass marks the markup it generates
           # (`trusted`, see `trust`) so the renderer keeps it while still
@@ -96,7 +96,7 @@ module Hwaro
               # protection footnotes get (see preprocess_footnotes), but
               # per-line and code-span-safe: a literal `<!--HID:x-->` in
               # inline code or a fenced example stays byte-identical (it's
-              # inert there — Markd entity-escapes it), while one typed in
+              # inert there — the parser entity-escapes it), while one typed in
               # prose can no longer smuggle an id or attributes onto a
               # heading.
               if do_heading_ids && scan.includes?(transformed, "<!--HID:")
@@ -208,7 +208,7 @@ module Hwaro
           result
         end
 
-        # Post-process HTML after Markd rendering
+        # Post-process HTML after rendering
         def postprocess(html : String, config : Models::MarkdownConfig) : String
           result = html
 
@@ -236,7 +236,7 @@ module Hwaro
           result = postprocess_footnotes(result, flags: inline_flags(config)) if config.footnotes
           result = postprocess_mermaid(result) if config.mermaid
           result = postprocess_task_list_classes(result) if config.task_lists && config.task_list_classes
-          # Last, so anchors from every producer above (markd, table cells,
+          # Last, so anchors from every producer above (the renderer, table cells,
           # footnote sections) get the site's external-link policy.
           result = postprocess_external_links(result, config)
 
@@ -268,7 +268,7 @@ module Hwaro
           end
         end
 
-        # Safe mode keeps hwaro's own markup through markd's raw-HTML
+        # Safe mode keeps hwaro's own markup through the parser's raw-HTML
         # stripping by marking it: every open tag and comment a pass
         # generates carries this per-process secret (`<del MARK>`,
         # `<!--HWARO-MARK…`), which author content cannot forge — it never

@@ -9,8 +9,8 @@ module Hwaro
     module Processors
       module MarkdownExtensions
         # --- Strikethrough (GFM) ---
-        # `~~text~~` → `<del>text</del>`. Markd doesn't ship a GFM strikethrough
-        # parser, so we apply this pre-Markd. The walk is fence-aware so
+        # `~~text~~` → `<del>text</del>`. This pass runs before
+        # block parsing. The walk is fence-aware so
         # examples inside fenced code blocks (` ``` ` / `~~~`) render verbatim,
         # and inline `` `code` `` runs on the same line are skipped via a
         # placeholder pass so e.g. `` `~~not strike~~` `` stays as code.
@@ -31,10 +31,10 @@ module Hwaro
         # A whole-line reference definition: `[label]:`, a destination
         # (`<…>` or a non-space run), an optional title after whitespace, and
         # nothing else. Group 1 ends where the destination starts. A line
-        # with trailing text is a paragraph to Markd, not a definition.
+        # with trailing text is a paragraph to the parser, not a definition.
         LINK_DEFINITION_RE = /\A((?: {0,3}>[ \t]?)*+ {0,3}\[[^\]]++\]:[ \t]*+)(?:<[^<>\n\\]*+(?:\\.[^<>\n\\]*+)*+>|[^<\s]\S*+)(?:[ \t]++(?:"[^"\\]*+(?:\\.[^"\\]*+)*+"|'[^'\\]*+(?:\\.[^'\\]*+)*+'|\([^()\\]*+(?:\\.[^()\\]*+)*+\)))?[ \t]*\r?\n?\z/
 
-        # Raw inline HTML tags as Markd recognizes them (Markd::Rule::OPEN_TAG
+        # Raw inline HTML tags follow MarkdownEngine::Grammar (OPEN_TAG
         # and CLOSE_TAG: tag name, attributes with optional unquoted/quoted
         # values, `/>` or `>`), so text that merely starts with `<` —
         # `<b ~~x~~ y>` — stays Markdown. Possessive quantifiers give the
@@ -141,7 +141,7 @@ module Hwaro
         # Inline extensions act on Markdown text, but a delimiter inside
         # `](destination "title")` is URL/title data. Stash that part while
         # the caller rewrites emphasis-like syntax, then restore it before
-        # Markd parses the link. Code spans have already been stashed by the
+        # The parser parses the link. Code spans have already been stashed by the
         # caller, so their brackets cannot be mistaken for a real link.
         #
         # Linear in the line length: bracket and parenthesis matches come
@@ -238,7 +238,7 @@ module Hwaro
           {label_close, paren_match, next_space, next_paren_stop}
         end
 
-        # Mirrors Markd's inline-link parse after `](` (`start` is the offset
+        # Mirrors the parser's inline-link parse after `](` (`start` is the offset
         # after the `(`): spaces, a destination (`<…>`, or everything up to
         # whitespace or the `)` balancing the opening paren), spaces, an
         # optional title that must follow whitespace, spaces, and the closing

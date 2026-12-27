@@ -213,16 +213,23 @@ module Hwaro
 
         revision = @injector.try(&.current_revision)
         path_404 = File.join(@public_dir, "404.html")
-        body = File.file?(path_404) ? File.read(path_404) : "404 Not Found"
+        info = File.info?(path_404)
+        file_size = info.size if info && info.file?
+        fallback = "404 Not Found"
+        size = file_size || fallback.bytesize.to_i64
         if injector = @injector
-          body = injector.inject_script(body, revision)
+          return injector.respond(context, size, revision) { file_size ? File.read(path_404) : fallback }
         end
         # HEAD must carry the headers of the matching GET but no body. Crystal
         # never suppresses a handler-written body, so printing here desynced
         # every keep-alive client: it read the 404 page as the start of the
         # next response. Set the length explicitly and return.
+        if context.request.method == "HEAD"
+          context.response.content_length = size
+          return
+        end
+        body = file_size ? File.read(path_404) : fallback
         context.response.content_length = body.bytesize
-        return if context.request.method == "HEAD"
         context.response.print body
       end
     end
@@ -244,7 +251,7 @@ module Hwaro
     # Sending no-store alone still lets a validator from a previous response
     # match a different version of the file after a quick save.
     class DevStaticFileHandler < HTTP::StaticFileHandler
-      def initialize(public_dir : String, @revalidate : Bool)
+      def initialize(public_dir : String, @revalidate : Bool, *, @stream_html : Bool = false)
         super(public_dir, directory_listing: false, fallthrough: true)
       end
 
@@ -265,9 +272,17 @@ module Hwaro
 
       # Without this a HEAD reads the whole file for HeadBodyHandler to drop.
       private def serve_file_full(context : HTTP::Server::Context, file : IO, file_info)
-        return super unless context.request.method == "HEAD"
-        context.response.status = :ok
-        context.response.content_length = file_info.size
+        if context.request.method == "HEAD"
+          context.response.status = :ok
+          context.response.content_length = file_info.size
+          return
+        end
+        # The stdlib sets Content-Length before copying a complete file.
+        # Only bypass buffering when CharsetHandler has no work left.
+        if @stream_html && context.response.headers["Content-Type"]? == "text/html; charset=utf-8"
+          DevHTTPServer.stream_body(context.response)
+        end
+        super
       end
 
       private def add_cache_headers(headers : HTTP::Headers, last_modified : Time) : Nil

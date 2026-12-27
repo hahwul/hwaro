@@ -1352,6 +1352,23 @@ describe Hwaro::Core::Build::Cache do
       end
     end
 
+    it "retries a failed atomic publish without another update" do
+      Dir.mktmpdir do |dir|
+        cache_path = File.join(dir, ".hwaro_cache.json")
+        path = File.join(dir, "post.md")
+        File.write(path, "content")
+        cache = Hwaro::Core::Build::Cache.new(cache_path: cache_path)
+        cache.update(path)
+
+        Dir.mkdir(cache_path)
+        with_captured_log { cache.save }
+        Dir.delete(cache_path)
+        cache.save
+
+        Hwaro::Core::Build::Cache.new(cache_path: cache_path).changed?(path).should be_false
+      end
+    end
+
     it "does not rewrite the cache file on a no-op second save" do
       Dir.mktmpdir do |dir|
         cache_path = File.join(dir, ".hwaro_cache.json")
@@ -1428,8 +1445,31 @@ describe Hwaro::Core::Build::Cache do
         cache.update(test_file)
         cache.save
 
-        data = Hwaro::Core::Build::CacheData.from_json(File.read(cache_path))
+        bytes = File.read(cache_path)
+        data = Hwaro::Core::Build::CacheData.from_json(bytes)
         data.metadata.generator_version.should eq(Hwaro::VERSION)
+        # The streaming writer preserves the complete CacheData wire format.
+        bytes.should eq(data.to_json)
+      end
+    end
+
+    it "matches JSON::Serializable across chunks, escaped keys and multiple outputs" do
+      Dir.mktmpdir do |dir|
+        cache_path = File.join(dir, ".hwaro_cache.json")
+        cache = Hwaro::Core::Build::Cache.new(enabled: true, cache_path: cache_path)
+        100.times do |i|
+          source = File.join(dir, "post-#{i}.md")
+          File.write(source, "Body")
+          cache.update(source, File.join(dir, "한글#{i}.html"),
+            template_hash: "a\"b\\c\n\t\u0000\u007f", output_paths: [File.join(dir, "#{i}.json")],
+            derived_paths: [File.join(dir, "#{i}-alias.html")])
+        end
+        cache.save
+        bytes = File.read(cache_path)
+        data = Hwaro::Core::Build::CacheData.from_json(bytes)
+        data.entries.size.should eq(100)
+        data.entries.first.template_hash.should eq("a\"b\\c\n\t\u0000\u007f")
+        bytes.should eq(data.to_json)
       end
     end
 
