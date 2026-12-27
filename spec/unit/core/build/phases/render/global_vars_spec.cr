@@ -91,6 +91,68 @@ class Hwaro::Core::Build::Builder
 end
 
 describe "Render global vars: page collections" do
+  it "renders neighbors and permalinks without retaining a site-wide list" do
+    build_site(
+      %(base_url = "https://example.org/docs/"),
+      content_files: {
+        "a.md" => "+++\ntitle = \"First\"\ndate = 2024-01-01\n+++\n",
+        "b.md" => "+++\ntitle = \"Second\"\ndate = 2024-01-02\n+++\n",
+        "c.md" => "+++\ntitle = \"Third\"\ndate = 2024-01-03\n+++\n",
+      },
+      template_files: {
+        "page.html" => %({{ page.permalink }}|{% include "nav.html" %}),
+        "nav.html"  => <<-HTML
+          {% if page.lower %}{{ page.lower.title }}:{{ page.lower.url }}{% endif %}|{{ page.title }}|{% if page.higher %}{{ page.higher.title }}{% endif %}
+          HTML
+      },
+      cache: true, parallel: true,
+    ) do |_, builder|
+      File.read("public/c/index.html").should eq("https://example.org/docs/c/||Third|Second")
+      File.read("public/b/index.html").should eq("https://example.org/docs/b/|Third:/c/|Second|First")
+      File.read("public/a/index.html").should eq("https://example.org/docs/a/|Second:/b/|First|")
+      builder.test_cached_page_count.should eq(0)
+
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      File.write("content/b.md", "+++\ntitle = \"Edited\"\ndate = 2024-01-04\n+++\n")
+      builder.run_incremental(["content/b.md"], options).should be_true
+      File.read("public/c/index.html").should eq("https://example.org/docs/c/|Edited:/b/|Third|First")
+      File.read("public/a/index.html").should eq("https://example.org/docs/a/|Third:/c/|First|")
+      builder.test_cached_page_count.should eq(0)
+
+      # A template-only edit can turn a pair of links into a whole-page
+      # reader. The neighbor is still a listing value, without its own links.
+      File.write("templates/nav.html", %({% if page.lower %}{{ page.lower | tojson }}{% endif %}))
+      builder.run_rerender(options).should be_true
+      neighbor = JSON.parse(File.read("public/c/index.html").split('|', 2).last)
+      neighbor["path"].as_s.should eq("b.md")
+      neighbor["title"].as_s.should eq("Edited")
+      neighbor["date"].as_s.should eq("2024-01-04")
+      neighbor.as_h.has_key?("lower").should be_false
+      neighbor.as_h.has_key?("permalink").should be_false
+      builder.test_cached_page_count.should eq(0)
+    end
+  end
+
+  it "keeps navigation local to the current render even when get_page shares its target" do
+    build_site(
+      %(base_url = "https://example.org"),
+      content_files: {
+        "a.md" => "+++\ntitle = \"First\"\ndate = 2024-01-01\n+++\n",
+        "b.md" => "+++\ntitle = \"Second\"\ndate = 2024-01-02\n[extra]\nicon = \"star\"\n+++\n",
+        "c.md" => "+++\ntitle = \"Third\"\ndate = 2024-01-03\n+++\n",
+      },
+      template_files: {"page.html" => <<-HTML
+        {% set target = get_page(path="b.md") %}{{ site.pages | length }}|{{ target.permalink is defined }}|{{ target.higher is defined }}|{{ page.permalink }}|{% if page.lower %}{{ page.lower.extra.icon }}{{ page.lower.permalink is defined }}{% endif %}|{% if page.higher %}{{ page.higher['title'] }}{% endif %}
+        HTML
+      },
+      cache: true, parallel: true,
+    ) do |_, builder|
+      File.read("public/b/index.html").should eq("3|false|false|https://example.org/b/|false|First")
+      File.read("public/a/index.html").should eq("3|false|false|https://example.org/a/|starfalse|")
+      builder.test_cached_page_count.should eq(1)
+    end
+  end
+
   it "does not retain per-page dictionaries for local layouts, including after an edit" do
     build_site(
       %(title = "Blog"),

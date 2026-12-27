@@ -1051,6 +1051,15 @@ module Hwaro::Core::Build::Phases::Initialize
       shortcode_free = sources.all? { |src| @template_shortcode_scan[src.hash]? == false }
 
       union = sources.join('\n')
+      # Only direct attribute reads can use the shared page value. A
+      # permalink or a neighbor belongs to this render, never to a listing
+      # or get_page result. Remember the observed fields for that case.
+      fields = Set(String).new
+      reuse_page_value = deps.snapshot_escaping_refs.empty? &&
+                         !union.includes?("sameas") &&
+                         (shortcode_free || sources.all? { |src| only_template_calls?(src, templates) }) &&
+                         sources.none? { |src| template_reads_object?(src, "page", SHARED_PAGE_FIELDS + NAVIGATION_FIELDS, fields) }
+      navigation = reuse_page_value && NAVIGATION_FIELDS.any? { |key| fields.includes?(key) }
       # NOTE: "og_all_tags" is NOT a substring of "og_tags" (or vice versa) —
       # both must be listed, or a template using only {{ og_all_tags }}
       # would lose its OG block.
@@ -1071,13 +1080,9 @@ module Hwaro::Core::Build::Phases::Initialize
         # render worker heuristic, where a false positive costs parallelism.
         listing_fanout_site: union.includes?("site.pages"),
         listing_fanout_section: union.includes?("section.pages"),
-        # An indexed layout may read other pages and still only need the
-        # ordinary fields of its own page. Unknown sources keep the full
-        # object, including its navigation, backlinks and permalink.
-        reuse_page_value: deps.snapshot_escaping_refs.empty? &&
-                          !union.includes?("sameas") &&
-                          (shortcode_free || sources.all? { |src| only_template_calls?(src, templates) }) &&
-                          sources.none? { |src| template_reads_object?(src, "page", SHARED_PAGE_FIELDS) },
+        reuse_page_value: reuse_page_value,
+        navigation_fields: navigation ? fields.to_a : nil,
+        neighbor_links_only: navigation && sources.all? { |src| neighbor_links_only?(src) },
       )
     end
   end
@@ -1085,6 +1090,7 @@ module Hwaro::Core::Build::Phases::Initialize
   # Keep only known fields on the fast path. Aliases, subscripts and
   # newly added keys use the complete value until explicitly classified.
   LOCAL_SITE_FIELDS = {"title", "description", "base_url", "data", "authors", "taxonomies"}
+  NAVIGATION_FIELDS = {"lower", "higher", "permalink"}
   LOCAL_PAGE_FIELDS = {
     "title", "description", "url", "path", "date", "content", "summary",
     "extra", "tags", "section", "language",
@@ -1095,6 +1101,36 @@ module Hwaro::Core::Build::Phases::Initialize
     "taxonomies", "summary_truncated", "word_count", "reading_time", "weight",
     "git", "source_url", "in_search_index", "series", "translation_key", "unlisted",
   }
+
+  # A plain {% if page.lower %} tests presence. Only that exact condition
+  # and direct title/URL reads can use a small link instead of converting
+  # the entire neighbor. In particular an alias, filter, subscript or
+  # argument might expose every field of the neighboring page.
+  private def neighbor_links_only?(source : String) : Bool
+    return true unless source.includes?("lower") || source.includes?("higher")
+    lexer = Crinja::Parser::TemplateLexer.new(Content::Processors::Template.engine.env.config, source)
+    tag_start = conditional = false
+    loop do
+      token = lexer.next_token
+      return true if token.kind.eof?
+      if token.kind.identifier? && token.value == "page"
+        return false unless lexer.next_token.kind.point?
+        field = lexer.next_token.value
+        if field == "lower" || field == "higher"
+          usage = lexer.next_token.kind
+          unless conditional && usage.tag_end?
+            return false unless usage.point?
+            attr = lexer.next_token
+            return false unless attr.kind.identifier? && {"title", "url"}.includes?(attr.value)
+          end
+        end
+      end
+      conditional = tag_start && token.kind.identifier? && token.value == "if"
+      tag_start = token.kind.tag_start?
+    end
+  rescue
+    false
+  end
 
   # The shortcode pre-scan also matches direct Crinja calls such as
   # {{ get_page(...) }}. These pass through verbatim unless shadowed.
@@ -1152,7 +1188,7 @@ module Hwaro::Core::Build::Phases::Initialize
   # Global values are shared by all render workers, so this proof has to
   # hold for the entire snapshot, including layouts, includes and the 404.
   # Unknown dependencies and shortcode-generated expressions keep the full
-  # context. Ordinary field reads leave the navigation and site lists unused.
+  # context. Direct page attributes, including neighbors, need no lists.
   private def template_page_collections(templates : Hash(String, String)) : Builder::PageCollections
     return Builder::PageCollections::Indexed if templates.empty? || @template_var_features.size != templates.size
     return Builder::PageCollections::Indexed unless @template_deps.try(&.snapshot_escaping_refs.empty?)
@@ -1165,10 +1201,11 @@ module Hwaro::Core::Build::Phases::Initialize
       return Builder::PageCollections::Indexed if template_reads_object?(source, "site", LOCAL_SITE_FIELDS + {"sections", "pages"})
 
       # Even a subsection can expose its full list through its parent.
-      lists ||= @template_var_features[name].needs_section_pages ||
+      features = @template_var_features[name]
+      lists ||= features.needs_section_pages ||
                 source.matches?(PAGE_LIST_READ) ||
                 template_reads_object?(source, "site", LOCAL_SITE_FIELDS) ||
-                template_reads_object?(source, "page", LOCAL_PAGE_FIELDS)
+                (!features.reuse_page_value && template_reads_object?(source, "page", LOCAL_PAGE_FIELDS))
     end
     lists ? Builder::PageCollections::Lists : Builder::PageCollections::Local
   end
@@ -1195,7 +1232,7 @@ module Hwaro::Core::Build::Phases::Initialize
     template_reads_object?(source, "section", SECTION_ATTRIBUTES_WITHOUT_PAGES)
   end
 
-  private def template_reads_object?(source : String, name : String, safe_attributes) : Bool
+  private def template_reads_object?(source : String, name : String, safe_attributes, fields : Set(String)? = nil) : Bool
     return false unless source.includes?(name)
     lexer = Crinja::Parser::TemplateLexer.new(Content::Processors::Template.engine.env.config, source)
     after_point = false
@@ -1211,6 +1248,7 @@ module Hwaro::Core::Build::Phases::Initialize
         next
       when :attribute
         return true unless token.kind.identifier? && safe_attributes.includes?(token.value)
+        fields.try(&.add(token.value))
         pending = :none
         after_point = false
         next

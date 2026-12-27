@@ -237,7 +237,9 @@ module Hwaro
           needs_section_pages : Bool,
           listing_fanout_site : Bool,
           listing_fanout_section : Bool,
-          reuse_page_value : Bool = false
+          reuse_page_value : Bool = false,
+          navigation_fields : Array(String)? = nil,
+          neighbor_links_only : Bool = false
         # Which page fields the site's LISTING templates can actually read.
         # A field folded into the page/section-set fingerprint re-renders every
         # listing whenever that field moves on any page, so `extra` and the
@@ -264,7 +266,7 @@ module Hwaro
         # Shared by every layout in a template snapshot. Unknown readers
         # always get the complete context.
         enum PageCollections
-          Local   # No site/section page lists or navigation neighbors.
+          Local   # No site/section page lists. Neighbors are render-local.
           Lists   # Page objects, but no path lookup or menu page references.
           Indexed # The full context, including get_page's path/URL aliases.
         end

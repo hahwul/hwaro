@@ -4,14 +4,38 @@
 # next to the phase's tuning constants. Parts only reopen the module: no
 # requires, no load-time statements (scripts/check_no_toplevel_effects.sh).
 module Hwaro::Core::Build::Phases::Render
-  private def full_page_object(page : Models::Page, config : Models::Config, cached_raw : Crinja::Dictionary,
-                               effective_url : String, permalink : String, local_only : Bool) : Crinja::Dictionary
-    default_lang = config.default_language
-    # Reuse cached Crinja::Value for lower/higher pages
-    unless local_only
-      lower_obj = page.lower.try { |l| cached_page_crinja_value(l, default_lang) }
-      higher_obj = page.higher.try { |h| cached_page_crinja_value(h, default_lang) }
+  private def neighbor_value(page : Models::Page?, default_lang : String, link_only : Bool = false) : Crinja::Value
+    return Crinja::Value.new(nil) unless page
+    if link_only && @page_collections.local?
+      return Crinja::Value.new({
+        Crinja::Value.new("title") => Crinja::Value.new(page.title),
+        Crinja::Value.new("url")   => Crinja::Value.new(page.url),
+      })
     end
+    cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
+  end
+
+  # A direct reader cannot iterate or serialize the current page. Copy
+  # only the fields in its template closure, preserving absent keys. The
+  # neighbors retain the complete listing shape unless only used as links.
+  private def navigation_page_object(fields : Array(String), links_only : Bool, page : Models::Page, default_lang : String,
+                                     cached_raw : Crinja::Dictionary, permalink : String) : Crinja::Dictionary
+    object = Crinja::Dictionary.new(initial_capacity: fields.size)
+    fields.each do |field|
+      value = case field
+              when "permalink" then Crinja::Value.new(permalink)
+              when "lower"     then neighbor_value(page.lower, default_lang, links_only)
+              when "higher"    then neighbor_value(page.higher, default_lang, links_only)
+              else                  cached_raw[field]?
+              end
+      object[Crinja::Value.new(field)] = value if value
+    end
+    object
+  end
+
+  private def full_page_object(page : Models::Page, config : Models::Config, cached_raw : Crinja::Dictionary,
+                               effective_url : String, permalink : String) : Crinja::Dictionary
+    default_lang = config.default_language
 
     # Build ancestors array (cached per section+language — MEMBER pages in
     # the same section AND language share ancestors). The language is part of
@@ -82,8 +106,8 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("git")               => cached_raw["git"].as(Crinja::Value),
       Crinja::Value.new("source_url")        => cached_raw["source_url"].as(Crinja::Value),
       Crinja::Value.new("in_search_index")   => Crinja::Value.new(page.in_search_index),
-      Crinja::Value.new("lower")             => lower_obj || Crinja::Value.new(nil),
-      Crinja::Value.new("higher")            => higher_obj || Crinja::Value.new(nil),
+      Crinja::Value.new("lower")             => neighbor_value(page.lower, default_lang),
+      Crinja::Value.new("higher")            => neighbor_value(page.higher, default_lang),
       Crinja::Value.new("ancestors")         => Crinja::Value.new(ancestors_array),
       Crinja::Value.new("series")            => Crinja::Value.new(page.series || ""),
       Crinja::Value.new("series_index")      => Crinja::Value.new(page.series_index),
@@ -267,14 +291,18 @@ module Hwaro::Core::Build::Phases::Render
     # extend it in place: get_page and listing loops see that same object.
     # Later pagers and reading views need their own URL.
     local_only = @page_collections.local? && !features.nil?
-    page_obj = if features.try(&.reuse_page_value) && effective_url == page.url && ae == template_autoescape?
-                 cached_raw
+    page_obj = if features && features.reuse_page_value && effective_url == page.url && ae == template_autoescape?
+                 if fields = features.navigation_fields
+                   navigation_page_object(fields, features.neighbor_links_only, page, default_lang, cached_raw, permalink)
+                 else
+                   cached_raw
+                 end
                else
-                 full_page_object(page, config, cached_raw, effective_url, permalink, local_only)
+                 full_page_object(page, config, cached_raw, effective_url, permalink)
                end
     vars["page"] = Crinja::Value.new(page_obj)
     # Flat variables for new properties
-    vars["page_summary"] = page_obj["summary"]
+    vars["page_summary"] = page_obj["summary"]? || cached_raw["summary"]
     vars["page_word_count"] = Crinja::Value.new(page.word_count)
     vars["page_reading_time"] = Crinja::Value.new(page.reading_time)
     vars["page_permalink"] = Crinja::Value.new(permalink)
