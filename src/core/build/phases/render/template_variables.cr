@@ -15,6 +15,47 @@ module Hwaro::Core::Build::Phases::Render
     cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
   end
 
+  # With no list to supply an existing page dictionary, build the fields
+  # needed by a local navigation template directly. The first six are also
+  # used by the flat bindings, even when the layout never reads page.date
+  # etc. A field outside this subset uses the full listing conversion.
+  private def local_navigation_page(fields : Array(String), links_only : Bool, page : Models::Page,
+                                    default_lang : String, permalink : String) : Crinja::Dictionary?
+    tags, authors, taxonomies = page_terms_crinja(page)
+    object = Crinja::Dictionary.new(initial_capacity: fields.size + 6)
+    object[Crinja::Value.new("date")] = Crinja::Value.new(page.date.try(&.to_s("%Y-%m-%d")) || "")
+    object[Crinja::Value.new("tags")] = tags
+    object[Crinja::Value.new("authors")] = authors
+    object[Crinja::Value.new("translations")] = page_translations_crinja(page)
+    object[Crinja::Value.new("assets")] = Crinja::Value.new(page.assets.map { |a| Crinja::Value.new(a) })
+    object[Crinja::Value.new("summary")] = summary_crinja(page, template_autoescape?)
+    fields.each do |field|
+      value = case field
+              when "date", "tags", "authors", "translations", "assets", "summary"
+                next
+              when "title"             then Crinja::Value.new(page.title)
+              when "description"       then Crinja::Value.new(page.description || "")
+              when "path"              then Crinja::Value.new(page.path)
+              when "url"               then Crinja::Value.new(page.url)
+              when "language"          then Crinja::Value.new(page.language || default_lang)
+              when "section"           then Crinja::Value.new(page.section)
+              when "image"             then Crinja::Value.new(page.image || "")
+              when "weight"            then Crinja::Value.new(page.weight)
+              when "word_count"        then Crinja::Value.new(page.word_count)
+              when "reading_time"      then Crinja::Value.new(page.reading_time)
+              when "summary_truncated" then Crinja::Value.new(page.summary_truncated)
+              when "extra"             then page_extra_crinja(page)
+              when "taxonomies"        then taxonomies
+              when "permalink"         then Crinja::Value.new(permalink)
+              when "lower"             then neighbor_value(page.lower, default_lang, links_only)
+              when "higher"            then neighbor_value(page.higher, default_lang, links_only)
+              else                          return
+              end
+      object[Crinja::Value.new(field)] = value
+    end
+    object
+  end
+
   # A direct reader cannot iterate or serialize the current page. Copy
   # only the fields in its template closure, preserving absent keys. The
   # neighbors retain the complete listing shape unless only used as links.
@@ -223,19 +264,35 @@ module Hwaro::Core::Build::Phases::Render
 
     effective_url = page_url_override || page.url
 
+    # Generate permalink only if not already set
+    page.generate_permalink(config.base_url) unless page.permalink
+    # A later pager (`/blog/page/2/`) is its own URL: its permalink follows
+    # `page.url` (effective_url), not page 1's stored one.
+    permalink = if effective_url == page.url
+                  page.permalink || ""
+                else
+                  "#{config.base_url.rstrip('/')}#{Utils::PathUtils.root_relative(effective_url)}"
+                end
+
     default_lang = config.default_language
+    reuse_page = features && features.reuse_page_value && effective_url == page.url && ae == template_autoescape?
+    if reuse_page && features && @page_collections.local? && (fields = features.navigation_fields)
+      local_page = local_navigation_page(fields, features.neighbor_links_only, page, default_lang, permalink)
+    end
     # Reuse cached Crinja values for dates and collections
     # Not for generated taxonomy pages: `/tags/x/` and `/ko/tags/x/` share
     # one path but not their term `_index.md` values (`extra`), and nothing
     # else reads them through the cache.
     # Without a site list, a value used only to render its own page should
     # die with this render. Reuse any entries already shared by a section.
-    cached_page_val = if page.generated
-                        build_page_crinja_value(page, default_lang)
-                      else
-                        cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
-                      end
-    cached_raw = cached_page_val.raw.as(Crinja::Dictionary)
+    cached_raw = local_page || begin
+      cached_page_val = if page.generated
+                          build_page_crinja_value(page, default_lang)
+                        else
+                          cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
+                        end
+      cached_page_val.raw.as(Crinja::Dictionary)
+    end
     date_crinja = cached_raw["date"].as(Crinja::Value)
 
     # Page variables (flat for convenience)
@@ -272,16 +329,6 @@ module Hwaro::Core::Build::Phases::Render
       vars["versions"] = Content::Versions.versions_value(config, lang_prefix)
     end
 
-    # Generate permalink only if not already set
-    page.generate_permalink(config.base_url) unless page.permalink
-    # A later pager (`/blog/page/2/`) is its own URL: its permalink follows
-    # `page.url` (effective_url), not page 1's stored one.
-    permalink = if effective_url == page.url
-                  page.permalink || ""
-                else
-                  "#{config.base_url.rstrip('/')}#{Utils::PathUtils.root_relative(effective_url)}"
-                end
-
     tags_crinja = cached_raw["tags"].as(Crinja::Value)
     authors_crinja = cached_raw["authors"].as(Crinja::Value)
     assets_crinja = cached_raw["assets"].as(Crinja::Value)
@@ -292,7 +339,9 @@ module Hwaro::Core::Build::Phases::Render
     # extend it in place: get_page and listing loops see that same object.
     # Later pagers and reading views need their own URL.
     local_only = @page_collections.local? && !features.nil?
-    page_obj = if features && features.reuse_page_value && effective_url == page.url && ae == template_autoescape?
+    page_obj = if local_page
+                 local_page
+               elsif features && reuse_page
                  if fields = features.navigation_fields
                    navigation_page_object(fields, features.neighbor_links_only, page, default_lang, cached_raw, permalink)
                  else

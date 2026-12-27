@@ -38,6 +38,23 @@ describe Hwaro::Models::PageIndex do
     before.dictionary.keys.map(&.to_s).should eq(["a.md", "/a/", "/a"])
   end
 
+  it "only materializes a projected current page on a self-lookup and keeps that value local" do
+    page = Hwaro::Models::Page.new("post.md")
+    page.url = "/post/"
+    pages = [page]
+    calls = 0
+    lookup = Hwaro::Models::PageIndex::Lookup.new(Hwaro::Models::PageIndex.new(pages), pages) do |_|
+      calls += 1
+      Crinja::Value.new(calls)
+    end
+    current = lookup.for_page(page, nil)
+    current.resolve("missing").should be_nil
+    calls.should eq(0)
+    current.resolve("post.md").try(&.to_s).should eq("1")
+    current.resolve("/post").try(&.to_s).should eq("1")
+    lookup.resolve("/post/").try(&.to_s).should eq("2")
+  end
+
   it "shares one conversion across workers without sharing their active page" do
     a = Hwaro::Models::Page.new("a.md")
     b = Hwaro::Models::Page.new("b.md")
