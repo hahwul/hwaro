@@ -103,7 +103,7 @@ module Hwaro
       # Append a single conditional `<meta>` line (leading newline + 2-space
       # indent) for the OG/Twitter tag builders.
       private def append_meta(str, attr : String, name : String, value : String)
-        str << %(\n  <meta #{attr}="#{name}" content="#{Utils::TextUtils.escape_xml(value)}">)
+        str << %(\n  <meta ) << attr << %(=") << name << %(" content=") << Utils::TextUtils.escape_xml(value) << %(">)
       end
 
       # Generate OG meta tags.
@@ -125,13 +125,14 @@ module Hwaro
         # keeps the same 2-space indent the scaffold templates use for the
         # `{{ og_all_tags }}` line. Without this, only the first tag picks
         # up the template's indent and the rest start at column 0.
-        String.build(256) do |str|
-          str << %(<meta property="og:title" content="#{Utils::TextUtils.escape_xml(title)}">\n  )
-          str << %(<meta property="og:type" content="#{Utils::TextUtils.escape_xml(og_type)}">\n  )
+        String.build(256 + (description.try(&.bytesize) || 0)) do |str|
+          str << %(<meta property="og:title" content=") << Utils::TextUtils.escape_xml(title) << %(">)
+          append_meta(str, "property", "og:type", og_type)
           # Percent-encode the path like feeds/sitemap do, so a non-ASCII URL
           # (e.g. a Unicode taxonomy term) yields one consistent RFC 3986
           # URL across every surface instead of raw UTF-8 here only.
-          str << %(<meta property="og:url" content="#{Utils::TextUtils.escape_xml(base_url)}#{Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(url))}">)
+          str << %(\n  <meta property="og:url" content=") << Utils::TextUtils.escape_xml(base_url)
+          str << Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(url)) << %(">)
           if desc = description
             append_meta(str, "property", "og:description", desc)
           end
@@ -159,9 +160,9 @@ module Hwaro
         card = twitter_card_for(img_url)
 
         # See `og_tags` above for why subsequent lines are pre-indented.
-        String.build(256) do |str|
-          str << %(<meta name="twitter:card" content="#{Utils::TextUtils.escape_xml(card)}">\n  )
-          str << %(<meta name="twitter:title" content="#{Utils::TextUtils.escape_xml(title)}">)
+        String.build(256 + (description.try(&.bytesize) || 0)) do |str|
+          str << %(<meta name="twitter:card" content=") << Utils::TextUtils.escape_xml(card) << %(">)
+          append_meta(str, "name", "twitter:title", title)
           if desc = description
             append_meta(str, "name", "twitter:description", desc)
           end
