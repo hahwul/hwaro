@@ -72,6 +72,31 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
 end
 
 describe "serve: watcher snapshots" do
+  it "keeps the digest of each input separate across same-tick saves" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        Dir.mkdir("content")
+        Dir.mkdir("data")
+        tick = Time.utc + 1.minute
+        files = {"content/a.md" => "one", "content/b.md" => "two", "data/site.txt" => "three"}
+        files.each do |path, text|
+          File.write(path, text)
+          File.touch(path, tick)
+        end
+        server = Hwaro::Services::Server.new
+        before = server.watch_spec_scan
+        files.each { |path, text| before[path].digest.should eq(Digest::MD5.hexdigest(text)) }
+
+        File.write("content/b.md", "six")
+        File.touch("content/b.md", tick)
+        after = server.watch_spec_scan(before)
+        server.watch_spec_detect(before, after).modified_content.should eq(["content/b.md"])
+        after["content/b.md"].digest.should eq(Digest::MD5.hexdigest("six"))
+        server.watch_spec_scan(after).should eq(after)
+      end
+    end
+  end
+
   it "recycles a retired table only on a changed walk without touching the baseline" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

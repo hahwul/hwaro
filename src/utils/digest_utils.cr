@@ -9,6 +9,21 @@ module Hwaro
     module DigestUtils
       extend self
 
+      # One owner per sequential pass or worker. Reset before each input,
+      # including after a failed read, so no bytes leak into the next key.
+      # Laziness keeps stamp-only passes from allocating OpenSSL contexts.
+      class Reusable(T)
+        @context : T?
+
+        def start : T
+          if context = @context
+            context.reset
+          else
+            @context = T.new
+          end
+        end
+      end
+
       # Page fingerprints repeat the same short field sizes thousands of
       # times. Include the separator so each prefix takes one update.
       private LENGTH_PREFIXES = StaticArray(String, 128).new { |n| "#{n}:" }

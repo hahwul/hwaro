@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "../../../src/utils/file_safe"
+require "../../../src/utils/digest_utils"
 
 describe Hwaro::Utils::FileSafe do
   describe ".read_source" do
@@ -16,6 +17,23 @@ describe Hwaro::Utils::FileSafe do
         Hwaro::Utils::FileSafe.read_source(path, large).should eq("")
         File.delete(path)
         expect_raises(File::NotFoundError) { Hwaro::Utils::FileSafe.read_source(path, large) }
+      end
+    end
+  end
+
+  describe ".digest_file" do
+    it "streams binary, empty and multi-buffer files without carrying over an earlier input" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "watched.bin")
+        checksum = Hwaro::Utils::DigestUtils::Reusable(Digest::MD5).new
+        # An interrupted read can have already fed bytes to the context.
+        checksum.start.update("partial")
+        ["", "한글\0" * 10_000, "a" * 32_768, "short", ""].each do |body|
+          File.write(path, body)
+          Hwaro::Utils::FileSafe.digest_file(path, checksum.start).should eq(Digest::MD5.hexdigest(body))
+        end
+        File.delete(path)
+        expect_raises(File::NotFoundError) { Hwaro::Utils::FileSafe.digest_file(path, checksum.start) }
       end
     end
   end

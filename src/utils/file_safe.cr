@@ -11,6 +11,7 @@
 # they treat "directory already exists" as success, which is what
 # `mkdir -p` semantics promise anyway.
 
+require "digest"
 require "file_utils"
 require "./errors"
 require "./path_utils"
@@ -27,18 +28,33 @@ module Hwaro
       def self.read_source(path : String, info : File::Info) : String
         capacity = info.size.clamp(256, 1024 * 1024).to_i
         {% if flag?(:linux) %}
-          return read_regular_source(path, capacity) if info.file?
+          if info.file?
+            return String.build(capacity) do |io|
+              read_regular_file(path) { |bytes| io.write(bytes) }
+            end
+          end
         {% end %}
         File.open(path) do |file|
           String.build(capacity) { |io| IO.copy(file, io) }
         end
       end
 
+      # Stream a known regular file to EOF without retaining its contents.
+      # The caller supplies a fresh or reset context, local to its scan.
+      def self.digest_file(path : String, digest : ::Digest) : String
+        {% if flag?(:linux) %}
+          read_regular_file(path) { |bytes| digest.update(bytes) }
+        {% else %}
+          digest.file(path)
+        {% end %}
+        digest.hexfinal
+      end
+
       {% if flag?(:linux) %}
         # Regular files don't need a polling descriptor or its fcntl setup.
         # Keep O_NONBLOCK in case the source was replaced by a pipe after
         # discovery, and retry interrupted reads on the original fd.
-        private def self.read_regular_source(path : String, capacity : Int32) : String
+        private def self.read_regular_file(path : String, & : Bytes ->) : Nil
           path.check_no_null_byte
           flags = LibC::O_RDONLY | LibC::O_CLOEXEC | LibC::O_NONBLOCK
           fd = loop do
@@ -48,18 +64,16 @@ module Hwaro
             raise File::Error.from_os_error("Error opening file with mode 'r'", error, file: path)
           end
           begin
-            String.build(capacity) do |io|
-              buffer = uninitialized UInt8[32768]
-              bytes = buffer.to_slice
-              loop do
-                count, error = Fiber.syscall { {LibC.read(fd, bytes, bytes.size), Errno.value} }
-                break if count == 0
-                if count < 0
-                  next if error == Errno::EINTR
-                  raise File::Error.from_os_error("Error reading file", error, file: path)
-                end
-                io.write(bytes[0, count.to_i])
+            buffer = uninitialized UInt8[32768]
+            bytes = buffer.to_slice
+            loop do
+              count, error = Fiber.syscall { {LibC.read(fd, bytes, bytes.size), Errno.value} }
+              break if count == 0
+              if count < 0
+                next if error == Errno::EINTR
+                raise File::Error.from_os_error("Error reading file", error, file: path)
               end
+              yield bytes[0, count.to_i]
             end
           ensure
             LibC.close(fd)

@@ -656,7 +656,6 @@ module Hwaro
         snapshot = WatchSnapshot.new(prev, spare)
         # Read before any stat, as Cache.stable_mtime? requires.
         now_ms = Time.utc.to_unix_ms
-        racy = Set(String).new
         dirs_to_watch = Server::WATCH_ROOTS + @extra_watch_roots
         data_sources = @builder.load_data_sources
         og_sources = @builder.og_image_assets
@@ -670,7 +669,7 @@ module Hwaro
           each_watch_file(dir, !linked_asset_root.nil?, snapshot) do |file, info, target|
             render_dependency = linked_asset_watch_path?(file) || data_sources.includes?(file) ||
                                 (og_sources.includes?(file) && extra_watch_root?(file))
-            digest = watch_digest(file, info, snapshot.previous_stamp(file), now_ms, racy, target, render_dependency)
+            digest = watch_digest(file, info, snapshot.previous_stamp(file), now_ms, snapshot, target, render_dependency)
             snapshot[file] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target)
           end
         end
@@ -691,7 +690,7 @@ module Hwaro
             output_dir ||= @builder.context.try { |ctx| Utils::PathUtils.resolved_real_path(File.expand_path(ctx.options.output_dir)) }
             if info && target && project_root && Utils::PathUtils.publishable_project_source?(target, project_root) &&
                !(output_dir && Utils::PathUtils.within?(target, output_dir))
-              digest = watch_digest(path, info, prev.try(&.[path]?), now_ms, racy, target, render_dependency: true)
+              digest = watch_digest(path, info, prev.try(&.[path]?), now_ms, snapshot, target, render_dependency: true)
               mtimes[path] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target, explicit_only: true)
             elsif !watched_root_path?(path) || prev.try(&.[path]?).try(&.explicit_only)
               # Keep a missing dependency available for recovery. A path
@@ -709,7 +708,7 @@ module Hwaro
         config_stamps.each { |path, stamp| snapshot[path] = stamp }
 
         mtimes = snapshot.finish
-        @racy_watch_paths = racy
+        @last_watch_scan_ms = now_ms
         mtimes
       end
 
@@ -798,30 +797,30 @@ module Hwaro
       # Racy-git (#859): that assumption fails while the mtime is still
       # inside its timestamp tick — two same-size saves in one tick share a
       # stamp. Such a file is hashed on every scan, in every watched root, and once
-      # more on the first scan after it settles (`@racy_watch_paths`), so the
+      # more on the first scan after it settles, so the
       # second save shows up as a digest change. Afterwards the digest is
       # carried like any other, so a settled file is never read again.
-      private def watch_digest(file : String, info : File::Info, old : FileStamp?, now_ms : Int64, racy : Set(String), target : String? = nil, render_dependency : Bool = false) : String?
+      private def watch_digest(file : String, info : File::Info, old : FileStamp?, now_ms : Int64, snapshot : WatchSnapshot, target : String? = nil, render_dependency : Bool = false) : String?
         mtime_ms = info.modification_time.to_unix_ms
         racy_now = !Core::Build::Cache.stable_mtime?(mtime_ms, now_ms)
-        racy << file if racy_now
         same = old && old.mtime == info.modification_time && old.size == info.size.to_i64 && old.target == target
-        if same && !racy_now && !@racy_watch_paths.includes?(file)
+        last_scan = @last_watch_scan_ms
+        if same && !racy_now && last_scan && Core::Build::Cache.stable_mtime?(mtime_ms, last_scan)
           digest = old.try(&.digest)
           return digest if digest || !render_dependency
         end
         return unless racy_now || same || render_dependency || digest_watched?(file)
 
         return if target && !Utils::PathUtils.publishable_project_path?(target, File.realpath(Dir.current))
-        file_digest(target || file)
+        file_digest(target || file, snapshot)
       end
 
       # Streamed digest of a file's bytes, nil when it can't be read
       # (unreadable mid-rewrite, or vanished since the stat). Callers treat
       # nil as "no proof of identity", so an error always falls back to the
       # pre-digest behavior — rebuild — and never silently drops a change.
-      private def file_digest(path : String) : String?
-        Digest::MD5.new.file(path).final.hexstring
+      private def file_digest(path : String, snapshot : WatchSnapshot? = nil) : String?
+        Utils::FileSafe.digest_file(path, snapshot.try(&.checksum.start) || Digest::MD5.new)
       rescue ex
         raise ex if Server.out_of_descriptors?(ex)
         Logger.debug "Failed to hash #{path}: #{ex.message}"

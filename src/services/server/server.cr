@@ -17,6 +17,8 @@ require "socket"
 require "../../core/build/builder"
 require "../../content/hooks"
 require "../../utils/errors"
+require "../../utils/digest_utils"
+require "../../utils/file_safe"
 require "../../utils/source_root"
 require "../../utils/logger"
 require "../../config/options/serve_options"
@@ -64,6 +66,10 @@ module Hwaro
       # debounce and recovery from a failed scan still need it.
       private class WatchSnapshot
         alias Stamps = Hash(String, FileStamp)
+
+        # A scan reads one file at a time. Avoid allocating a finalizable
+        # OpenSSL context per file when the entire tree has fresh mtimes.
+        getter checksum = Utils::DigestUtils::Reusable(Digest::MD5).new
 
         @matched = 0
         @current : Stamps?
@@ -162,11 +168,9 @@ module Hwaro
       # during that window was absorbed into the baseline and never rebuilt.
       # Consumed once by the watch loop; nil afterwards.
       @watch_baseline : Hash(String, FileStamp)? = nil
-      # Paths whose mtime was still inside its timestamp tick (racy-git) at
-      # the last scan: the next scan re-hashes them once more even when the
-      # stamp has since settled, since a same-size save between the two scans
-      # can keep the stamped mtime (see watch_digest).
-      @racy_watch_paths = Set(String).new
+      # Unchanged stamps have the same mtime in both scans. The previous
+      # start time alone tells us which ones need a final digest check.
+      @last_watch_scan_ms : Int64? = nil
       # Watch roots beyond WATCH_ROOTS, resolved from config at startup: the
       # `[assets] source_dir` when it points outside `static/`. The asset
       # pipeline reads bundle sources from there on every build, but the
