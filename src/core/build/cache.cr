@@ -231,12 +231,13 @@ module Hwaro
         alias Entries = Hash(String, Tuple(String, Bool))
 
         getter entries = Entries.new
+        @checksum = Utils::DigestUtils::Reusable(Digest::SHA256).new
 
         def initialize(@previous : Entries?)
         end
 
         def fetch(markdown : String, & : -> Tuple(String, Bool)) : Tuple(String, Bool)
-          key = Digest::SHA256.hexdigest(markdown)
+          key = @checksum.start.update(markdown).hexfinal
           value = @entries[key]? || @previous.try(&.[key]?) || yield
           # A site can configure an arbitrarily long summary. Avoid copying
           # whole articles into the cache.
@@ -1133,7 +1134,7 @@ module Hwaro
             edited_since_read = source_read && read_digest.nil? && {source_read[0], source_read[1]} != {mtime, size}
 
             # A racy or edited source always needs a new entry. A parser
-            # digest from an empty CLI cache also makes the locked reuse
+            # digest from an empty cache also makes the locked reuse
             # probe unnecessary. The stamp check above still applies.
             unless read_digest || edited_since_read || (source_read && cold_source_digest)
               @mutex.synchronize do

@@ -49,6 +49,33 @@ private def with_content_dir(files : Hash(String, String), &)
 end
 
 describe Hwaro::Core::Build::Phases::ParseContent do
+  it "hashes the parsed bytes once per settled source on a cold preview cache" do
+    files = {} of String => String
+    48.times do |i|
+      files["p#{i}.md"] = "+++\ntitle = \"Trial #{i}\"\n+++\n한글 #{i}\n"
+    end
+    {true, false}.each do |parallel|
+      with_content_dir(files) do
+        File.write("config.toml", %(title = "Test"\nbase_url = "https://example.org"\n))
+        Dir.mkdir("templates")
+        File.write("templates/page.html", "{{ content | safe }}")
+        files.each_key { |path| File.touch("content/#{path}", Time.utc - 1.hour) }
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true, parallel: parallel)
+        builder = Hwaro::Core::Build::Builder.new
+        builder.run(options).should be_true
+        pages = builder.site.not_nil!.pages
+        pages.size.should eq(files.size)
+        pages.each do |page|
+          page.source_read.not_nil![2].should be_nil
+          page.cold_source_digest.should eq(Digest::MD5.hexdigest(files[page.path]))
+        end
+        warm = Hwaro::Core::Build::Builder.new
+        warm.run(options).should be_true
+        warm.site.not_nil!.pages.each(&.cold_source_digest.should(be_nil))
+      end
+    end
+  end
+
   describe "#parse_single_page" do
     # #859: Cache#update records the bytes the render read, through this stamp.
     it "stamps the source as read, with a digest only while the mtime is racy" do

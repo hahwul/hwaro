@@ -318,6 +318,7 @@ module Hwaro::Core::Build::Phases::Render
     link_targets = build_pages_by_path(site)
     # Filtering is sequential. Publish its comparison snapshot to the
     # render workers once the full pass has succeeded.
+    checksum = Utils::DigestUtils::Reusable(Digest::MD5).new
     relations = Hash(String, String).new(initial_capacity: pages.size)
     # Resolved once for the static-collision gate below; nil (the common warm
     # build, where no static file changed) skips the gate entirely.
@@ -331,7 +332,7 @@ module Hwaro::Core::Build::Phases::Render
       formats = effective_output_formats(page, site.config)
       # Taken for every page, including the ones a gate below re-renders
       # regardless, so each recorded entry carries the comparison-time value.
-      relations_hash = page_relations_hash(page, templates, site, link_targets)
+      relations_hash = page_relations_hash(page, templates, site, link_targets, checksum)
       relations[page.path] = relations_hash
       # Preserve format warnings and the pre-hook template/relations snapshot.
       # On a guaranteed miss only the later cache write needs output paths
@@ -996,7 +997,7 @@ module Hwaro::Core::Build::Phases::Render
   # neighbour titles must not re-render because a neighbour's body changed. `@/` links are folded from the content itself,
   # target path plus the URL it resolves to ("" while unresolved, so the
   # page also re-renders once the missing target appears).
-  protected def page_relations_hash(page : Models::Page, templates : Hash(String, String), site : Models::Site, link_targets : Hash(String, Models::Page)) : String
+  protected def page_relations_hash(page : Models::Page, templates : Hash(String, String), site : Models::Site, link_targets : Hash(String, Models::Page), checksum = Utils::DigestUtils::Reusable(Digest::MD5).new) : String
     rel = page_template_scan(page, templates, site).relations
     texts = page_scan_texts(page)
     links = internal_link_targets(page, texts)
@@ -1009,7 +1010,7 @@ module Hwaro::Core::Build::Phases::Render
     parent = rel.section_meta && !page.is_a?(Models::Section) && !page.section.empty? ? site.section_for(page.section, page.language) : nil
     return "" if !rel.reads_any? && links.empty? && !backlinks && wikilinks.empty? && prefixed.empty? && latest.nil? && parent.nil?
 
-    digest = Digest::MD5.new
+    digest = checksum.start
     if latest
       fp_value(digest, "v")
       fp_value(digest, latest.url)
@@ -1093,7 +1094,7 @@ module Hwaro::Core::Build::Phases::Render
       fp_value(digest, "p#{prefixed.size}")
       prefixed.each { |value| fp_value(digest, value) }
     end
-    digest.final.hexstring
+    digest.hexfinal
   end
 
   # Fingerprint the LOOKUP projection for the serve fan-out: the pages the
