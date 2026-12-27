@@ -214,11 +214,12 @@ module Hwaro::Core::Build::Phases::Render
     # smaller set (~50 entries) and we only iterate global_vars once via
     # merge! rather than duplicating it per page.
     #
-    # Sized up front for the usual 59–72 entries (page vars + ~30 globals):
-    # growing from empty reallocates the table four times on the way there,
-    # and the last table is a large object that takes the GC's global lock
-    # (see src/ext/crinja_render_perf.cr). Larger sets grow once more.
-    vars = Hash(String, Crinja::Value).new(initial_capacity: 64)
+    # A typical scope has 59 bindings, or 64 with JSON-LD. The seven SEO
+    # bindings push it into the next bucket. Avoid allocating and copying
+    # the 64-entry table on every page that needs them.
+    needs_seo = features.nil? || features.needs_seo
+    needs_jsonld = features.nil? || features.needs_jsonld
+    vars = Hash(String, Crinja::Value).new(initial_capacity: needs_seo ? 128 : 64)
 
     effective_url = page_url_override || page.url
 
@@ -513,8 +514,6 @@ module Hwaro::Core::Build::Phases::Render
     # global_vars (computed once in build_global_vars).
 
     # OG/Twitter tags (page-specific — depend on page title/description/url/image).
-    needs_seo = features.nil? || features.needs_seo
-    needs_jsonld = features.nil? || features.needs_jsonld
     og_type_override = og_type_for(page, effective_url) if needs_seo || needs_jsonld
     if needs_seo
       # Fall back to the site title when the page itself has no title — most
