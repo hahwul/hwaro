@@ -925,6 +925,7 @@ module Hwaro::Core::Build::Phases::Initialize
     end
 
     compute_template_var_features(templates)
+    @page_collections = template_page_collections(templates)
     # og:/twitter:description fall back to the excerpt; a template without a
     # features entry is ungated (see compute_template_var_features).
     @templates_read_summary = templates.empty? || Core::Build::SummaryReaders.read?(templates) ||
@@ -1058,6 +1059,40 @@ module Hwaro::Core::Build::Phases::Initialize
     end
   end
 
+  # Keep only known fields on the fast path. Aliases, subscripts and
+  # newly added keys use the complete value until explicitly classified.
+  LOCAL_SITE_FIELDS = {"title", "description", "base_url", "data", "authors", "taxonomies"}
+  LOCAL_PAGE_FIELDS = {
+    "title", "description", "url", "path", "date", "content", "summary",
+    "extra", "tags", "section", "language",
+  }
+  PAGE_INDEX_READ = /\b(?:get_page|get_menu|__pages_by_path__|__menus__|__menus_v__)\b/
+  PAGE_LIST_READ  = /\b(?:get_section|__all_pages__|__all_sections__|__sections_by_key__|__sections_by_key_by_lang__|subsections|paginator)\b/
+
+  # Global values are shared by all render workers, so this proof has to
+  # hold for the entire snapshot, including layouts, includes and the 404.
+  # Unknown dependencies and shortcode-generated expressions keep the full
+  # context. Ordinary field reads leave the navigation and site lists unused.
+  private def template_page_collections(templates : Hash(String, String)) : Builder::PageCollections
+    return Builder::PageCollections::Indexed if templates.empty? || @template_var_features.size != templates.size
+    return Builder::PageCollections::Indexed unless @template_deps.try(&.snapshot_escaping_refs.empty?)
+    lists = false
+    templates.each do |name, source|
+      return Builder::PageCollections::Indexed if name.starts_with?("shortcodes/") || @template_shortcode_scan[source.hash]? != false
+      return Builder::PageCollections::Indexed if source.matches?(PAGE_INDEX_READ)
+      # A bare site value (including subscripts and aliases) can expose
+      # site.menus, whose entries resolve their page through the path map.
+      return Builder::PageCollections::Indexed if template_reads_object?(source, "site", LOCAL_SITE_FIELDS + {"sections", "pages"})
+
+      # Even a subsection can expose its full list through its parent.
+      lists ||= @template_var_features[name].needs_section_pages ||
+                source.matches?(PAGE_LIST_READ) ||
+                template_reads_object?(source, "site", LOCAL_SITE_FIELDS) ||
+                template_reads_object?(source, "page", LOCAL_PAGE_FIELDS)
+    end
+    lists ? Builder::PageCollections::Lists : Builder::PageCollections::Local
+  end
+
   # `section.<name>` reads that cannot observe `section.pages` or
   # `section.pages_count` — every other key of the object
   # build_template_variables assembles.
@@ -1077,28 +1112,32 @@ module Hwaro::Core::Build::Phases::Initialize
   # filtered, subscripted), `section.pages`, any attribute not listed, and a
   # lexer error all count as a read.
   private def template_reads_section_pages?(source : String) : Bool
-    return false unless source.includes?("section")
+    template_reads_object?(source, "section", SECTION_ATTRIBUTES_WITHOUT_PAGES)
+  end
+
+  private def template_reads_object?(source : String, name : String, safe_attributes) : Bool
+    return false unless source.includes?(name)
     lexer = Crinja::Parser::TemplateLexer.new(Content::Processors::Template.engine.env.config, source)
     after_point = false
-    # :none, :section (just lexed `section`) or :attribute (lexed `section.`).
+    # :none, :object (just lexed the name) or :attribute (also saw the dot).
     pending = :none
     # Each token consumes input; the cap only guards against a lexer stall.
     (source.bytesize + 2).times do
       token = lexer.next_token
       case pending
-      when :section
+      when :object
         return true unless token.kind.point?
         pending = :attribute
         next
       when :attribute
-        return true unless token.kind.identifier? && SECTION_ATTRIBUTES_WITHOUT_PAGES.includes?(token.value)
+        return true unless token.kind.identifier? && safe_attributes.includes?(token.value)
         pending = :none
         after_point = false
         next
       end
       return false if token.kind.eof?
-      if token.kind.identifier? && token.value == "section" && !after_point
-        pending = :section
+      if token.kind.identifier? && token.value == name && !after_point
+        pending = :object
       else
         after_point = token.kind.point?
       end

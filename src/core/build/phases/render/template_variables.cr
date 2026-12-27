@@ -43,7 +43,13 @@ module Hwaro::Core::Build::Phases::Render
     # Not for generated taxonomy pages: `/tags/x/` and `/ko/tags/x/` share
     # one path but not their term `_index.md` values (`extra`), and nothing
     # else reads them through the cache.
-    cached_page_val = page.generated ? build_page_crinja_value(page, default_lang) : cached_page_crinja_value(page, default_lang)
+    # Without a site list, a value used only to render its own page should
+    # die with this render. Reuse any entries already shared by a section.
+    cached_page_val = if page.generated
+                        build_page_crinja_value(page, default_lang)
+                      else
+                        cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
+                      end
     cached_raw = cached_page_val.raw.as(Hash)
     date_crinja = cached_raw["date"].as(Crinja::Value)
 
@@ -99,8 +105,11 @@ module Hwaro::Core::Build::Phases::Render
     vars["page_translations"] = translations_crinja
 
     # Reuse cached Crinja::Value for lower/higher pages
-    lower_obj = page.lower.try { |l| cached_page_crinja_value(l, default_lang) }
-    higher_obj = page.higher.try { |h| cached_page_crinja_value(h, default_lang) }
+    local_only = @page_collections.local? && !features.nil?
+    unless local_only
+      lower_obj = page.lower.try { |l| cached_page_crinja_value(l, default_lang) }
+      higher_obj = page.higher.try { |h| cached_page_crinja_value(h, default_lang) }
+    end
 
     # Build ancestors array (cached per section+language — MEMBER pages in
     # the same section AND language share ancestors). The language is part of
@@ -352,7 +361,9 @@ module Hwaro::Core::Build::Phases::Render
       end
     end
 
-    if in_section
+    # Even a one-page section has a paginator. Its entries are shared
+    # with section.pages, and local layouts read neither collection.
+    if in_section && !local_only
       if paginator
         # Paginated: convert paginator's page subset
         default_lang = config.default_language

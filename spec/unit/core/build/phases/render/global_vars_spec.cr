@@ -79,3 +79,92 @@ describe "Render global vars: section translation_key" do
     end
   end
 end
+
+class Hwaro::Core::Build::Builder
+  def test_cached_page_count : Int32
+    @page_crinja_value_cache.size
+  end
+
+  def test_render_index_size : Int32
+    @render_global_vars.not_nil!["__pages_by_path__"].raw.as(Hash).size
+  end
+end
+
+describe "Render global vars: page collections" do
+  it "does not retain per-page dictionaries for local layouts, including after an edit" do
+    build_site(
+      %(title = "Blog"),
+      content_files: (1..20).to_h { |i| {"p#{i}.md", "+++\ntitle = \"Post #{i}\"\n+++\nBody"} },
+      template_files: {"page.html" => "{{ site.title }} {{ page.title }} {{ content | safe }}"},
+      parallel: true, cache: true,
+    ) do |_, builder|
+      File.read("public/p3/index.html").should contain("Blog Post 3")
+      builder.test_cached_page_count.should eq(0)
+
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      File.write("content/p3.md", "+++\ntitle = \"Edited\"\n+++\nChanged")
+      builder.run_incremental(["content/p3.md"], options).should be_true
+      File.read("public/p3/index.html").should contain("Blog Edited")
+      builder.test_cached_page_count.should eq(0)
+
+      # The public accessor has no restrictions on its consumer.
+      globals = builder.render_global_vars_or_build(builder.site.not_nil!)
+      globals["__all_pages__"].raw.as(Array).size.should eq(20)
+      globals["__pages_by_path__"].raw.as(Hash)["p3.md"]["title"].to_s.should eq("Edited")
+    end
+  end
+
+  it "restores full page variables when an included template gains a reader" do
+    build_site(
+      %(title = "Blog"),
+      content_files: {
+        "a.md" => "+++\ntitle = \"First\"\ndate = 2024-01-01\n+++\n",
+        "b.md" => "+++\ntitle = \"Second\"\ndate = 2024-01-02\n+++\n",
+      },
+      template_files: {
+        "page.html" => %({% include "info.html" %}),
+        "info.html" => "{{ page.title }}",
+      },
+    ) do |_, builder|
+      File.read("public/a/index.html").should eq("First")
+      File.write("templates/info.html", <<-HTML)
+        {% set s = site %}{{ s.pages | length }}|{{ get_page(path="a.md").title }}|{% if page.lower %}{{ page.lower.title }}{% endif %}{% if page.higher %}{{ page.higher.title }}{% endif %}
+        HTML
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", serve_mode: true)
+      builder.run_rerender(options).should be_true
+      File.read("public/a/index.html").should eq("2|First|Second")
+      File.read("public/b/index.html").should eq("2|First|First")
+      builder.test_render_index_size.should be > 0
+    end
+  end
+
+  it "keeps section and site lists without rebuilding the unused path index" do
+    build_site(
+      %(title = "Blog"),
+      content_files: {
+        "news/_index.md" => "+++\ntitle = \"News\"\n+++\n",
+        "news/a.md"      => "+++\ntitle = \"First\"\n+++\n",
+        "news/b.md"      => "+++\ntitle = \"Second\"\n+++\n",
+      },
+      template_files: {
+        "page.html"    => "{{ section.title }} {{ page.title }}",
+        "section.html" => "{{ site.pages | length }} {{ site.sections[0].pages | length }} {{ section.pages_count }}",
+      },
+    ) do |_, builder|
+      File.read("public/news/index.html").should eq("2 2 2")
+      builder.test_render_index_size.should eq(0)
+
+      File.write("templates/section.html", "{{ section.title }}")
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", serve_mode: true)
+      builder.run_rerender(options).should be_true
+      File.read("public/news/index.html").should eq("News")
+      File.read("public/news/b/index.html").should eq("News Second")
+      builder.test_cached_page_count.should eq(0)
+
+      # A paginator is also a page-list reader on its own.
+      File.write("templates/section.html", "{{ paginator.pages | length }}")
+      builder.run_rerender(options).should be_true
+      File.read("public/news/index.html").should eq("2")
+    end
+  end
+end

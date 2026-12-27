@@ -13,8 +13,13 @@ module Hwaro::Core::Build::Phases::Render
   # NOTE: the render-phase vars honor the run's cache_busting option, which
   # the old fresh-Builder taxonomy path silently ignored (always true) —
   # taxonomy pages now match the rest of the build under --no-cache-busting.
-  def render_global_vars_or_build(site : Models::Site) : Hash(String, Crinja::Value)
-    @render_global_vars || global_template_vars(site)
+  def render_global_vars_or_build(site : Models::Site, templates : Hash(String, String)? = nil) : Hash(String, Crinja::Value)
+    if vars = @render_global_vars
+      # Callers outside the analyzed template set can read any variable.
+      return vars if @page_collections.indexed? || (templates && templates.same?(@templates))
+      return global_template_vars(site, @render_cache_busting)
+    end
+    global_template_vars(site)
   end
 
   def global_template_vars(site : Models::Site, cache_busting : Bool = true) : Hash(String, Crinja::Value)
@@ -43,22 +48,31 @@ module Hwaro::Core::Build::Phases::Render
     urls
   end
 
-  private def build_global_vars(site : Models::Site, cache_busting : Bool = true) : Hash(String, Crinja::Value)
+  private def build_render_globals(site : Models::Site, cache_busting : Bool) : Hash(String, Crinja::Value)
+    @render_cache_busting = cache_busting
+    build_global_vars(site, cache_busting, collections: @page_collections)
+  end
+
+  private def build_global_vars(site : Models::Site, cache_busting : Bool = true, *, collections : Builder::PageCollections = :indexed) : Hash(String, Crinja::Value)
     config = site.config
     vars = {} of String => Crinja::Value
 
     # Hidden variables for get_page/get_section/get_taxonomy functions
     # These are prefixed with __ to indicate they're internal
     default_lang = config.default_language
-    all_pages_array = Array(Crinja::Value).new(site.pages.size)
+    # Build section and taxonomy lists independently below. Neither needs
+    # a second, site-wide index when the templates do not consult it.
+    pages = collections.local? ? [] of Models::Page : site.pages
+    all_pages_array = Array(Crinja::Value).new(pages.size)
     # Path, URL and usually the URL without a trailing slash.
-    pages_by_path = Crinja::Dictionary.new(initial_capacity: site.pages.size * 3)
+    pages_by_path = Crinja::Dictionary.new(initial_capacity: collections.indexed? ? pages.size * 3 : 0)
 
-    site.pages.each do |p|
+    pages.each do |p|
       # Reuse cached per-page Crinja::Value to avoid redundant allocations
       # (same cache is used by section page lists and paginator)
       page_val = cached_page_crinja_value(p, default_lang)
       all_pages_array << page_val unless p.unlisted
+      next unless collections.indexed?
 
       # Build O(1) lookup map
       # First match wins, including collisions with trailing-slash aliases.
@@ -92,7 +106,7 @@ module Hwaro::Core::Build::Phases::Render
       # returns the same order as `section.pages` inside section templates —
       # the raw `pages_for_section` list is discovery-ordered, which made a
       # homepage "featured" loop disagree with the section listing.
-      section_pages = cached_section_pages_crinja(s.section, s.language, site)
+      section_pages = collections.local? ? [] of Crinja::Value : cached_section_pages_crinja(s.section, s.language, site)
       hash = {
         Crinja::Value.new("path")               => Crinja::Value.new(s.path),
         Crinja::Value.new("name")               => Crinja::Value.new(s.section),

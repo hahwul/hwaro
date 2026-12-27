@@ -259,6 +259,16 @@ module Hwaro
         # reading it, or the OG/Twitter tags falling back to it). Computed
         # with the templates in load_templates; true until then.
         @templates_read_summary : Bool = true
+
+        # Shared by every layout in a template snapshot. Unknown readers
+        # always get the complete context.
+        enum PageCollections
+          Local   # No site/section page lists or navigation neighbors.
+          Lists   # Page objects, but no path lookup or menu page references.
+          Indexed # The full context, including get_page's path/URL aliases.
+        end
+
+        @page_collections : PageCollections = PageCollections::Indexed
         # Tracks shortcode template keys we've already warned about, so a
         # single typo used across many pages emits just one warning line.
         @shortcode_warnings_seen : Set(String)? = nil
@@ -393,6 +403,7 @@ module Hwaro
         # every auto-include asset — O(site) work for one page — and silently
         # used cache_busting defaults instead of the build's options.
         @render_global_vars : Hash(String, Crinja::Value)? = nil
+        @render_cache_busting : Bool = true
         # The render-inputs digest state (globals digest, memoized read values)
         # of a CLI `--cache` build, kept from the Render phase so the taxonomy
         # generator's template reads can join the recorded keys
@@ -961,6 +972,8 @@ module Hwaro
           end
           @site = nil
           @templates = nil
+          @page_collections = PageCollections::Indexed
+          @render_global_vars = nil
           @cache_manager.clear_runtime
           @created_dirs.clear
           clear_broken_internal_links
