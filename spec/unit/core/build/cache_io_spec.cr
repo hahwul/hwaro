@@ -8,6 +8,27 @@ end
 
 private alias DiskCache = Hwaro::Core::Build::Cache
 
+describe Hwaro::Core::Build::CacheEntry do
+  it "streams the same JSON as a portable entry, including escaped paths and different config hashes" do
+    root = File.expand_path("root")
+    escaped = "한글/quote-\"-\n.html"
+    outside = "#{root}-other/asset.xml"
+    entry = Hwaro::Core::Build::CacheEntry.new(
+      "content/demo.md", -1_i64, "hash", "#{root}/#{escaped}",
+      config_hash: "cfg-\"-\t", output_sizes: [1_i64, 2_i64, 3_i64, 4_i64],
+      output_paths: ["#{root}/p.xml", outside], derived_paths: ["#{root}/tag/index.html"])
+    portable = entry
+    portable.output_path = escaped
+    portable.output_paths = ["p.xml", outside]
+    portable.derived_paths = ["tag/index.html"]
+    {entry.config_hash, "another"}.each do |config|
+      buffer = IO::Memory.new
+      entry.write_cache_json(buffer, JSON::Builder.new(buffer), root, config, config.to_json)
+      buffer.to_s.should eq(portable.to_json)
+    end
+  end
+end
+
 describe Hwaro::Core::Build::ExcerptCache do
   it "reuses plain excerpts once per body, bounds their size and drops obsolete entries" do
     first = Hwaro::Core::Build::ExcerptCache.new(nil)

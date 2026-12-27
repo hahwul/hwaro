@@ -484,10 +484,15 @@ module Hwaro
       # outside. This uses the same Windows extended-path normalization as
       # `within?`, so callers do not slice using the original prefix length.
       def relative_path(path : String, root : String) : String?
+        relative_path(path, root) { |normalized, offset| normalized.byte_slice(offset) }
+      end
+
+      # Stream a relative path without allocating a second string per file.
+      def relative_path(path : String, root : String, & : String, Int32 -> T) : T? forall T
         path = comparable_path(path)
         root = chomp_separator(comparable_path(root))
         return unless offset = relative_offset(path, root)
-        path.byte_slice(offset)
+        yield path, offset
       end
 
       # Both paths already have comparable separators. Check the component

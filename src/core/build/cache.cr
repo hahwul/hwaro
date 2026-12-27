@@ -120,17 +120,41 @@ module Hwaro
         )
         end
 
-        # Every save writes these same keys thousands of times. Emit their
-        # punctuation and spelling as literals, in JSON::Serializable order.
-        # The reusable builder still encodes every value, including paths.
-        def write_cache_json(buffer : IO::Memory, json : JSON::Builder) : Nil
+        # Configuration is shared across thousands of pages. Reuse its JSON
+        # spelling only for exact matches. Paths still pass through the JSON
+        # escaper, including the relative slices of workspace-local outputs.
+        def write_cache_json(buffer : IO::Memory, json : JSON::Builder, root : String, config : String, encoded_config : String) : Nil
           {% for field, index in @type.instance_vars %}
             {% ann = field.annotation(JSON::Field) %}
             {% key = ((ann && ann[:key]) || field).id.stringify %}
             buffer << {{ (index == 0 ? "{" : ",") + "\"" + key + "\":" }}
-            json.document { @{{ field.name }}.to_json(json) }
+            {% if key == "config_hash" %}
+              if @config_hash == config
+                buffer << encoded_config
+              else
+                json.document { @config_hash.to_json(json) }
+              end
+            {% elsif key == "output_path" %}
+              json.document { write_output_path(json, @output_path, root) }
+            {% elsif key == "output_paths" || key == "derived_paths" %}
+              paths = @{{ field.name }}
+              if paths.empty?
+                buffer << "[]"
+              else
+                json.document { json.array { paths.each { |path| write_output_path(json, path, root) } } }
+              end
+            {% elsif field.type == Int64 %}
+              buffer << @{{ field.name }}
+            {% else %}
+              json.document { @{{ field.name }}.to_json(json) }
+            {% end %}
           {% end %}
           buffer << '}'
+        end
+
+        private def write_output_path(json : JSON::Builder, path : String, root : String) : Nil
+          relative = Utils::PathUtils.relative_path(path, root) { |normalized, offset| normalized.to_slice[offset..] }
+          json.string { |io| io.write(relative && !relative.empty? ? relative : path.to_slice) }
         end
 
         # Allow missing fields when deserializing legacy entries
@@ -465,16 +489,8 @@ module Hwaro
           entry
         end
 
-        # On-disk form: relative to the workspace when inside it.
-        private def portable(entry : CacheEntry) : CacheEntry
-          map_output_paths(entry) do |path|
-            relative = Utils::PathUtils.relative_path(path, @root)
-            relative && !relative.empty? ? relative : path
-          end
-        end
-
         # Back to the in-memory form, anchored to where the workspace is NOW.
-        # A plain join on POSIX: #portable strips the root off an
+        # A plain join on POSIX: the writer strips the root off an
         # already-canonical path, so there is nothing to normalize, and this
         # runs for every entry of every warm build. (Windows expands, to get
         # its own separators back.) Absolute paths — an output directory
@@ -1304,11 +1320,12 @@ module Hwaro
           # memory so the file sees a write per chunk, not per field.
           buffer = IO::Memory.new(IO::DEFAULT_BUFFER_SIZE)
           json = JSON::Builder.new(buffer)
+          encoded_config = stamped.config_hash.to_json
           first = true
           @entries.each_value do |entry|
             buffer << ',' unless first
             first = false
-            portable(entry).write_cache_json(buffer, json)
+            entry.write_cache_json(buffer, json, @root, stamped.config_hash, encoded_config)
             if buffer.size >= IO::DEFAULT_BUFFER_SIZE
               io.write(buffer.to_slice)
               buffer.clear
