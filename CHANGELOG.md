@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.3.0
+
+### Added
+
+- `unlisted = true` keeps pages public by URL but out of automatic listings, feeds, site search and sitemaps (#1294)
+- `tool urls --at` previews scheduled URL changes, and `tool check-links` checks built HTML with `--html` and detects removed anchors with `--compare-headings` (#1275, #1294)
+- `tool graph` maps links between pages and finds pages with no incoming links (#1276, #1280)
+- `build --cache --explain-cache` shows why each page rebuilt and which templates changed (#1275, #1279)
+- `doctor` flags translations that need review and missing UI keys, and front matter schemas can check author IDs against `data.authors` (#1277, #1294, #1295)
+- Docker and the GitHub Pages action can use a mounted CJK font for Open Graph images (#1291)
+
+### Changed
+
+- A built-in Markdown engine replaces Markd and follows CommonMark 0.31.2 (#1297)
+- Large sites build faster, cached rebuilds use less memory, and `hwaro serve` uses less CPU while idle (#1264-#1272, #1282-#1287, #1296-#1298)
+- Builds reject `content/` and `static/` symlinks outside the project. On Unix, the shell now expands variables in hooks and deploy commands. `--cache` rebuilds once (#1288)
+
+### Fixed
+
+- Cached builds recover from corrupt caches, truncated output and interrupted `hwaro serve` rebuilds (#1263, #1293)
+- `--minify` preserves JSON number precision, nested HTML and significant XML whitespace (#1263)
+- `tool unused-assets` protects referenced files and skips deletion after incomplete scans. Repeated imports and exports skip nested output directories (#1260, #1262, #1288)
+
 ## v1.2.1
 
 ### Changed
