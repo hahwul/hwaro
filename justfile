@@ -41,13 +41,17 @@ dev:
     @[ -f bin/hwaro ] || just build
     bin/hwaro serve -i docs
 
-# ameba 1.7 ships no executable, and a cached bin/ameba is much faster than
-# recompiling lib/ameba/src/cli.cr on every run.
-#
-# Build the ameba linter binary.
+# Build the Ameba linter when the cached binary differs from the locked version.
 [group('development')]
 ameba:
-    @[ -x bin/ameba ] || { [ -d lib/ameba ] || shards install; mkdir -p bin; crystal build lib/ameba/src/cli.cr -o bin/ameba --release; }
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shards check --local >/dev/null 2>&1 || shards install --frozen
+    version=$(shards version lib/ameba)
+    if [[ ! -x bin/ameba || "$(bin/ameba --version)" != "$version" ]]; then
+        mkdir -p bin
+        crystal build lib/ameba/src/cli.cr -o bin/ameba --release
+    fi
 
 # Auto-format code and fix lint issues.
 [group('development')]

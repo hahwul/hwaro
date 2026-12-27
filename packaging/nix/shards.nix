@@ -1,8 +1,8 @@
 {
   "ameba" = {
     url = "https://github.com/crystal-ameba/ameba.git";
-    rev = "v1.7.0";
-    sha256 = "0blfyizcajyrgbfxhiwnvf1xmz3wfx6kpf9jf8x7daxihany4r9z";
+    rev = "v1.7.1";
+    sha256 = "0bh19akb7civajzf715150c2117xp63c30ihfh06pypqsql3ffp0";
   };
   "baked_file_system" = {
     url = "https://github.com/ralsina/baked_file_system.git";
@@ -16,8 +16,8 @@
   };
   "crimage" = {
     url = "https://github.com/naqvis/crimage.git";
-    rev = "7d3244a3850646e3d398cef071f7c3e3f52c7518";
-    sha256 = "0f8zh3jyfjbkjv2lshjg8gcib6xdw5ql3x4hrxnccfvmn3w4bbbn";
+    rev = "cfe6f28ede1f974fba916fa8527e8fbfda4fd56d";
+    sha256 = "1az8ww8rz3brq5dyq0lgygmggdc10cm5kwcz5y2amma9gp5g5mvy";
   };
   "crinja" = {
     url = "https://github.com/straight-shoota/crinja.git";

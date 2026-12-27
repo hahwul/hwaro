@@ -2,7 +2,7 @@ version: 2.0
 shards:
   ameba:
     git: https://github.com/crystal-ameba/ameba.git
-    version: 1.7.0
+    version: 1.7.1
 
   baked_file_system:
     git: https://github.com/ralsina/baked_file_system.git
@@ -14,7 +14,7 @@ shards:
 
   crimage:
     git: https://github.com/naqvis/crimage.git
-    version: 1.0.5+git.commit.7d3244a3850646e3d398cef071f7c3e3f52c7518
+    version: 1.0.6+git.commit.cfe6f28ede1f974fba916fa8527e8fbfda4fd56d
 
   crinja:
     git: https://github.com/straight-shoota/crinja.git
