@@ -411,6 +411,14 @@ describe Hwaro::Utils::TextUtils do
       Hwaro::Utils::TextUtils.excerpt_text("<h2 title=Bob's>A</h2> it's <pre>code</pre> b").should_not contain("code")
     end
 
+    it "matches excerpt closers across case and whitespace without folding aria-hidden names" do
+      html = %(Start<H2 id="title">Hidden</h2  ><Pre>Code</PRE>가<sup class="footnote-ref">1</SUP>나)
+      Hwaro::Utils::TextUtils.excerpt_text(html).should eq("Start 가 나")
+      hidden = %(<span aria-hidden="true">One</span><span aria-hidden="true">Two</SPAN>)
+      Hwaro::Utils::TextUtils.strip_html(hidden).should eq("Two")
+      Hwaro::Utils::TextUtils.excerpt_text("<H2>Unclosed").should eq("Unclosed")
+    end
+
     it "stays linear on many closed aria-hidden elements" do
       # Footnote back-references and heading anchors: one closed element per
       # note. PCRE2 re-validated the whole subject's UTF-8 on every match.

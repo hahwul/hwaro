@@ -116,6 +116,52 @@ describe "Automatic summary fallback" do
       File.read("public/posts/og/index.html").should contain(%(property="og:description" content="Open graph excerpt sentence."))
     end
   end
+
+  it "restores generated metadata when an included layout starts reading it" do
+    build_site(
+      auto_config,
+      content_files: {"post.md" => "+++\ntitle = \"Post\"\n+++\n\nAn *excerpt*.\n"},
+      template_files: {
+        "page.html" => %({{ get_page(path="post.md").title }}|{% include "head.html" %}),
+        "head.html" => %({{ get_url(path="/") }}),
+      },
+      parallel: true, cache: true,
+    ) do |_, builder|
+      path = "public/post/index.html"
+      original = File.read(path)
+      original.should start_with("Post|")
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      File.write("templates/head.html", %({{ og_tags }}{{ jsonld_article }}{{ get_page(path="post.md").summary | safe }}))
+      builder.run_rerender(options).should be_true
+      rendered = File.read(path)
+      rendered.should contain(%(property="og:description" content="An excerpt."))
+      rendered.should contain("application/ld+json")
+      rendered.should contain("<p>An excerpt.</p>")
+      File.write("templates/head.html", %({{ get_url(path="/") }}))
+      builder.run_rerender(options).should be_true
+      File.read(path).should eq(original)
+    end
+  end
+
+  it "rechecks direct calls when a shortcode shadows a function during serve" do
+    build_site(
+      auto_config,
+      content_files: {"post.md" => "+++\ntitle = \"Post\"\n+++\n\nAnother excerpt.\n"},
+      template_files: {"page.html" => %({{ get_url(path="/") }})},
+      cache: true,
+    ) do |_, builder|
+      path = "public/post/index.html"
+      original = File.read(path)
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      Dir.mkdir("templates/shortcodes")
+      File.write("templates/shortcodes/get_url.html", "custom {{ og_tags }}")
+      builder.run_rerender(options).should be_true
+      File.read(path).should contain(%(property="og:description" content="Another excerpt."))
+      File.delete("templates/shortcodes/get_url.html")
+      builder.run_rerender(options).should be_true
+      File.read(path).should eq(original)
+    end
+  end
 end
 
 # `build --cache`: the excerpt is derived from body + config, so both a body
@@ -138,6 +184,47 @@ private def write_auto_project(summary_length : Int32, body : String)
 end
 
 describe "Automatic summary under --cache" do
+  it "does not reuse a shortcode excerpt for identical source on another page" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_auto_project(5, "{{ current_title() }}")
+        FileUtils.mkdir_p("templates/shortcodes")
+        File.write("templates/shortcodes/current_title.html", "{{ page.title }}")
+        File.write("content/posts/b.md", File.read("content/posts/a.md").sub(%(title = "A"), %(title = "B")))
+        2.times do
+          run_cached(true).should be_true
+          html = File.read("public/index.html")
+          html.should contain("[<p>A</p>]")
+          html.should contain("[<p>B</p>]")
+          File.delete("public/index.html")
+        end
+      end
+    end
+  end
+
+  it "keeps only live plain-text excerpts and restores truncation and escaping on a warm render" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_auto_project(3, "One &lt;two&gt; three four")
+        File.write("templates/index.html", "{% for p in site.pages %}[{{ p.summary | safe }}|{{ p.summary_truncated }}]{% endfor %}")
+        File.write("content/posts/b.md", File.read("content/posts/a.md"))
+        run_cached(true).should be_true
+        original = File.read("public/index.html")
+        original.should contain("One &lt;two&gt; three…</p>|true")
+        read_excerpts = -> { JSON.parse(File.read(".hwaro_cache.json"))["metadata"]["excerpts"].as_h.values }
+        read_excerpts.call.count { |entry| entry[0].as_s == "One <two> three…" && entry[1].as_bool }.should eq(1)
+        File.delete("public/index.html")
+        run_cached(true).should be_true
+        File.read("public/index.html").should eq(original)
+        File.delete("content/posts/b.md")
+        File.write("content/posts/a.md", "Replaced with something completely different.")
+        run_cached(true).should be_true
+        read_excerpts.call.any?(&.[0].as_s.includes?("two")).should be_false
+        File.read("public/index.html").should contain("Replaced with something…")
+      end
+    end
+  end
+
   it "re-renders listings when summary_length changes" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

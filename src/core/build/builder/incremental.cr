@@ -346,6 +346,7 @@ module Hwaro
           # (render_page + record_page_cache_entry).
           error_overlay = options.error_overlay
           renderable_list = render_list.select(&.render)
+          restore_feed_bodies(site, templates, highlight, global_vars, options.parallel, renderable_list)
           if options.parallel && renderable_list.size > 1
             process_files_parallel(renderable_list, site, templates, output_dir, minify, cache, highlight, verbose, global_vars, error_overlay: error_overlay, profiler: active_profiler)
           else
@@ -358,8 +359,8 @@ module Hwaro
           raise_on_broken_internal_links!(output_dir)
           regenerate_amp_mirrors(renderable_list, site, output_dir, verbose)
 
-          sweep_stale_derived_outputs(output_dir)
-          record_serve_cache_keys(site, templates, cache, options)
+          sweep_stale_derived_outputs(output_dir, by_path: @pages_by_path)
+          record_serve_cache_keys(site, all_pages, templates, cache, options)
 
           # The 404 page renders site-wide listings too (a docs sidebar, the
           # nav) and is never in the render set above — regenerate it so it
@@ -1483,6 +1484,7 @@ module Hwaro
                                     Content::Seo::Feeds::FEED_TEMPLATE_KEYS.values.any? { |key| affected_templates.includes?(key) }
 
           error_overlay = options.error_overlay
+          restore_feed_bodies(site, templates, highlight, global_vars, options.parallel, pages_to_render)
           count = if pages_to_render.empty?
                     0
                   elsif options.parallel && pages_to_render.size > 1
@@ -1547,8 +1549,8 @@ module Hwaro
             regenerate_service_worker(site, output_dir, verbose)
           end
 
-          sweep_stale_derived_outputs(output_dir)
-          record_serve_cache_keys(site, templates, cache, options)
+          sweep_stale_derived_outputs(output_dir, by_path: @pages_by_path)
+          record_serve_cache_keys(site, all_pages, templates, cache, options)
           write_html_stats(complete: false)
           cache.save if options.cache
 
@@ -1626,10 +1628,10 @@ module Hwaro
         # moved during the session the stored digest is spoiled instead: the
         # next start then renders every page. Skipped while a fast-start
         # background pass is pending — render_deferred records then.
-        private def record_serve_cache_keys(site : Models::Site, templates : Hash(String, String), cache : Cache, options : Config::Options::BuildOptions) : Nil
+        private def record_serve_cache_keys(site : Models::Site, all_pages : Array(Models::Page), templates : Hash(String, String), cache : Cache, options : Config::Options::BuildOptions) : Nil
           return unless options.cache && @deferred_cache_keys.nil?
           cache.record_set_fingerprints(
-            compute_page_set_fingerprint(site.pages + site.sections, listing_page_fields(templates)),
+            compute_page_set_fingerprint(all_pages, listing_page_fields(templates)),
             compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?))
 
           stored = cache.render_inputs_hash
@@ -1640,6 +1642,17 @@ module Hwaro
           return if reads.all? { |key| known.includes?(key) } &&
                     render_inputs_digest(render_globals_digest(site.config, options.cache_busting), known, values) == stored
           cache.record_render_inputs("moved during serve", (known + reads.to_a).uniq.sort!)
+        end
+
+        # A section can enable the first feed through front matter without
+        # reloading config. Rebuild the bodies of unselected pages once, using
+        # the same shortcode and link pipeline as a warm cache hit. Keep them
+        # until the next full build, even if the feed is toggled off again.
+        private def restore_feed_bodies(site : Models::Site, templates : Hash(String, String), highlight : Bool,
+                                        global_vars : Hash(String, Crinja::Value), parallel : Bool, rendering : Array(Models::Page)) : Nil
+          return unless @discard_page_bodies && site.sections.any?(&.generate_feeds)
+          @discard_page_bodies = false
+          hydrate_cached_page_content(site.pages - rendering, site, templates, highlight, global_vars, parallel)
         end
 
         # Are there any pages stashed by `--fast-start` waiting to render?

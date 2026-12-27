@@ -322,7 +322,12 @@ module Hwaro
         # (`/docs/a.pdf` → `/docs/a.pdf/`, `/x/index.html#y` → `/x/`).
         def route_key(url : String) : String
           url = HTML.unescape(url) if url.includes?('&')
-          url = url[0, url.index(/[?#]/) || url.size]
+          if query = url.byte_index('?')
+            url = url.byte_slice(0, query)
+          end
+          if fragment = url.byte_index('#')
+            url = url.byte_slice(0, fragment)
+          end
           url = URI.decode(url) if url.includes?('%')
           url = "/#{url}" unless url.starts_with?('/')
           url = url.rchop("index.html") if url.ends_with?("/index.html")

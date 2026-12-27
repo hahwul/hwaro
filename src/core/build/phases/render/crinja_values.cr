@@ -32,7 +32,7 @@ module Hwaro::Core::Build::Phases::Render
     end
   end
 
-  private def build_page_crinja_value(p : Models::Page, default_language : String) : Crinja::Value
+  private def page_terms_crinja(p : Models::Page)
     if p.tags.empty? && p.authors.empty? && p.taxonomies.empty? && (empty_terms = @empty_page_terms)
       tags = empty_terms["tags"]
       authors = empty_terms["authors"]
@@ -42,6 +42,10 @@ module Hwaro::Core::Build::Phases::Render
       authors = Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) })
       taxonomies = taxonomies_crinja_for(p, tags, authors)
     end
+    {tags, authors, taxonomies}
+  end
+
+  private def page_translations_crinja(p : Models::Page) : Crinja::Value
     translations = p.translations.map do |t|
       Crinja::Value.new({
         Crinja::Value.new("code")       => Crinja::Value.new(t.code),
@@ -51,6 +55,18 @@ module Hwaro::Core::Build::Phases::Render
         Crinja::Value.new("is_default") => Crinja::Value.new(t.is_default),
       })
     end
+    Crinja::Value.new(translations)
+  end
+
+  private def page_extra_crinja(p : Models::Page) : Crinja::Value
+    Crinja::Value.new(
+      p.extra.each_with_object({} of Crinja::Value => Crinja::Value) { |(k, v), h|
+        h[Crinja::Value.new(k)] = Utils::CrinjaUtils.from_extra(v)
+      })
+  end
+
+  private def build_page_crinja_value(p : Models::Page, default_language : String) : Crinja::Value
+    tags, authors, taxonomies = page_terms_crinja(p)
     hash = {
       Crinja::Value.new("path")              => Crinja::Value.new(p.path),
       Crinja::Value.new("title")             => Crinja::Value.new(p.title),
@@ -68,7 +84,7 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("synthesized")       => Crinja::Value.new(p.synthesized?),
       Crinja::Value.new("in_sitemap")        => Crinja::Value.new(p.in_sitemap),
       Crinja::Value.new("language")          => Crinja::Value.new(p.language || default_language),
-      Crinja::Value.new("translations")      => Crinja::Value.new(translations),
+      Crinja::Value.new("translations")      => page_translations_crinja(p),
       Crinja::Value.new("weight")            => Crinja::Value.new(p.weight),
       Crinja::Value.new("summary")           => summary_crinja(p, template_autoescape?),
       Crinja::Value.new("summary_truncated") => Crinja::Value.new(p.summary_truncated),
@@ -90,10 +106,7 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("authors")         => authors,
       Crinja::Value.new("taxonomies")      => taxonomies,
       Crinja::Value.new("assets")          => Crinja::Value.new(p.assets.map { |a| Crinja::Value.new(a) }),
-      Crinja::Value.new("extra")           => Crinja::Value.new(
-        p.extra.each_with_object({} of Crinja::Value => Crinja::Value) { |(k, v), h|
-          h[Crinja::Value.new(k)] = Utils::CrinjaUtils.from_extra(v)
-        }),
+      Crinja::Value.new("extra")           => page_extra_crinja(p),
     } of Crinja::Value => Crinja::Value
     # Only on pages that set it, so other page objects keep their exact key
     # set (`page | tojson`).
@@ -335,8 +348,8 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   # Build a lookup map from content path → Page for internal link resolution.
-  private def build_pages_by_path(site : Models::Site) : Hash(String, Models::Page)
-    map = Hash(String, Models::Page).new(initial_capacity: site.pages.size + site.sections.size)
+  private def build_pages_by_path(site : Models::Site, map : Hash(String, Models::Page)? = nil) : Hash(String, Models::Page)
+    map ||= Hash(String, Models::Page).new(initial_capacity: site.pages.size + site.sections.size)
     site.pages.each { |p| map.put_if_absent(p.path, p) }
     site.sections.each { |s| map.put_if_absent(s.path, s) }
     Content::Processors::InternalLinkResolver.add_default_language_aliases(map, site.config)

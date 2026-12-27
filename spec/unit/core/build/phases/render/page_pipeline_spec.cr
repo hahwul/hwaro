@@ -106,3 +106,38 @@ describe "table of contents titles of headings holding a shortcode" do
     end
   end
 end
+
+describe "CLI rendered bodies" do
+  it "releases unused page HTML while keeping section bodies and library results" do
+    build_site(
+      %(title = "Test"\nbase_url = "https://example.org"),
+      content_files: {"posts/_index.md" => "Section body", "posts/a.md" => "**Body**"},
+      template_files: {"page.html" => "{{ canonical_tag }}{{ content | safe }}", "section.html" => "{{ content }}"},
+    ) do |_, library|
+      library.site.not_nil!.pages.first.content.should contain("<strong>Body</strong>")
+      builder = Hwaro::Core::Build::Builder.new(release_unused_content: true)
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "cli", cache: true)
+      builder.run(options).should be_true
+      File.read("cli/posts/a/index.html").should eq(File.read("public/posts/a/index.html"))
+      builder.site.not_nil!.sections.first.content.should contain("Section body")
+      builder.site.not_nil!.pages.first.content.should be_empty
+    end
+  end
+
+  it "keeps expanded bodies when search consumes them, including a warm regeneration" do
+    build_site(
+      %(title = "Test"\nbase_url = "https://example.org"\n[search]\nenabled = true),
+      content_files: {"a.md" => "+++\ntitle = \"A\"\n+++\n{{ note() }}"},
+      template_files: {"page.html" => "{{ content }}", "shortcodes/note.html" => "Expanded note"},
+    ) do
+      2.times do
+        File.delete?("cli/search.json")
+        builder = Hwaro::Core::Build::Builder.new(release_unused_content: true)
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "cli", cache: true)
+        builder.run(options).should be_true
+        builder.site.not_nil!.pages.first.content.should contain("Expanded note")
+        File.read("cli/search.json").should contain("Expanded note")
+      end
+    end
+  end
+end

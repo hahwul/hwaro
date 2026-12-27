@@ -5,6 +5,7 @@
 # for persistence across builds.
 
 require "digest/md5"
+require "digest/sha256"
 require "json"
 require "../../utils/digest_utils"
 require "../../utils/file_safe"
@@ -119,17 +120,41 @@ module Hwaro
         )
         end
 
-        # Every save writes these same keys thousands of times. Emit their
-        # punctuation and spelling as literals, in JSON::Serializable order.
-        # The reusable builder still encodes every value, including paths.
-        def write_cache_json(buffer : IO::Memory, json : JSON::Builder) : Nil
+        # Configuration is shared across thousands of pages. Reuse its JSON
+        # spelling only for exact matches. Paths still pass through the JSON
+        # escaper, including the relative slices of workspace-local outputs.
+        def write_cache_json(buffer : IO::Memory, json : JSON::Builder, root : String, config : String, encoded_config : String) : Nil
           {% for field, index in @type.instance_vars %}
             {% ann = field.annotation(JSON::Field) %}
             {% key = ((ann && ann[:key]) || field).id.stringify %}
             buffer << {{ (index == 0 ? "{" : ",") + "\"" + key + "\":" }}
-            json.document { @{{ field.name }}.to_json(json) }
+            {% if key == "config_hash" %}
+              if @config_hash == config
+                buffer << encoded_config
+              else
+                json.document { @config_hash.to_json(json) }
+              end
+            {% elsif key == "output_path" %}
+              json.document { write_output_path(json, @output_path, root) }
+            {% elsif key == "output_paths" || key == "derived_paths" %}
+              paths = @{{ field.name }}
+              if paths.empty?
+                buffer << "[]"
+              else
+                json.document { json.array { paths.each { |path| write_output_path(json, path, root) } } }
+              end
+            {% elsif field.type == Int64 %}
+              buffer << @{{ field.name }}
+            {% else %}
+              json.document { @{{ field.name }}.to_json(json) }
+            {% end %}
           {% end %}
           buffer << '}'
+        end
+
+        private def write_output_path(json : JSON::Builder, path : String, root : String) : Nil
+          relative = Utils::PathUtils.relative_path(path, root) { |normalized, offset| normalized.to_slice[offset..] }
+          json.string { |io| io.write(relative && !relative.empty? ? relative : path.to_slice) }
         end
 
         # Allow missing fields when deserializing legacy entries
@@ -198,6 +223,33 @@ module Hwaro
 
       record ImagePlaceholder, uri : String, color : String, digest : String do
         include JSON::Serializable
+      end
+
+      # The automatic excerpt is plain text and a truncation flag. Only keep
+      # entries used in this build, including hits shared by identical bodies.
+      class ExcerptCache
+        alias Entries = Hash(String, Tuple(String, Bool))
+
+        getter entries : Entries
+        @checksum = Utils::DigestUtils::Reusable(Digest::SHA256).new
+
+        def initialize(@previous : Entries?, count : Int32? = nil)
+          # A warm snapshot knows how many distinct bodies were cacheable.
+          # Large repeated bodies and long excerpts can make this much
+          # smaller than the number of sources.
+          previous = @previous
+          capacity = previous && count ? Math.min(previous.size, count) : count
+          @entries = Entries.new(initial_capacity: capacity)
+        end
+
+        def fetch(markdown : String, & : -> Tuple(String, Bool)) : Tuple(String, Bool)
+          key = @checksum.start.update(markdown).hexfinal
+          value = @entries[key]? || @previous.try(&.[key]?) || yield
+          # A site can configure an arbitrarily long summary. Avoid copying
+          # whole articles into the cache.
+          @entries[key] = value if value[0].bytesize <= 1024
+          value
+        end
       end
 
       # Persistent build metadata stored alongside per-file entries
@@ -278,6 +330,9 @@ module Hwaro
         # [build] write_stats. Nil means the cache predates the index.
         @[JSON::Field(emit_null: false)]
         property html_stats_outputs : Hash(String, Utils::HtmlStats::OutputSelectors)? = nil
+
+        @[JSON::Field(emit_null: false)]
+        property excerpts : ExcerptCache::Entries? = nil
 
         # Published image URL => the LQIP made from the uncompressed
         # resized pixels. Older caches regenerate it once.
@@ -441,16 +496,8 @@ module Hwaro
           entry
         end
 
-        # On-disk form: relative to the workspace when inside it.
-        private def portable(entry : CacheEntry) : CacheEntry
-          map_output_paths(entry) do |path|
-            relative = Utils::PathUtils.relative_path(path, @root)
-            relative && !relative.empty? ? relative : path
-          end
-        end
-
         # Back to the in-memory form, anchored to where the workspace is NOW.
-        # A plain join on POSIX: #portable strips the root off an
+        # A plain join on POSIX: the writer strips the root off an
         # already-canonical path, so there is nothing to normalize, and this
         # runs for every entry of every warm build. (Windows expands, to get
         # its own separators back.) Absolute paths — an output directory
@@ -978,6 +1025,22 @@ module Hwaro
           end
         end
 
+        # Only a full CLI build owns a complete pass. The global config
+        # checksum covers Markdown settings, summary length and ellipsis.
+        def excerpt_cache(count : Int32? = nil) : ExcerptCache?
+          return if !@enabled || @current_config_hash.empty?
+          ExcerptCache.new(@globals_invalidated ? nil : @metadata.excerpts, count)
+        end
+
+        def record_excerpts(excerpts : ExcerptCache) : Nil
+          entries = excerpts.entries unless excerpts.entries.empty?
+          @mutex.synchronize do
+            next if @metadata.excerpts == entries
+            @metadata.excerpts = entries
+            @dirty = true
+          end
+        end
+
         def html_stats_outputs : Hash(String, Utils::HtmlStats::OutputSelectors)?
           @mutex.synchronize { @metadata.html_stats_outputs }
         end
@@ -1077,7 +1140,7 @@ module Hwaro
             edited_since_read = source_read && read_digest.nil? && {source_read[0], source_read[1]} != {mtime, size}
 
             # A racy or edited source always needs a new entry. A parser
-            # digest from an empty CLI cache also makes the locked reuse
+            # digest from an empty cache also makes the locked reuse
             # probe unnecessary. The stamp check above still applies.
             unless read_digest || edited_since_read || (source_read && cold_source_digest)
               @mutex.synchronize do
@@ -1264,11 +1327,12 @@ module Hwaro
           # memory so the file sees a write per chunk, not per field.
           buffer = IO::Memory.new(IO::DEFAULT_BUFFER_SIZE)
           json = JSON::Builder.new(buffer)
+          encoded_config = stamped.config_hash.to_json
           first = true
           @entries.each_value do |entry|
             buffer << ',' unless first
             first = false
-            portable(entry).write_cache_json(buffer, json)
+            entry.write_cache_json(buffer, json, @root, stamped.config_hash, encoded_config)
             if buffer.size >= IO::DEFAULT_BUFFER_SIZE
               io.write(buffer.to_slice)
               buffer.clear

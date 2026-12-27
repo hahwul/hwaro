@@ -145,15 +145,25 @@ module Hwaro::Core::Build::Phases::Render
       memo = @link_routes
       return memo[1] if memo && memo[0].same?(link_targets)
       prefix = "#{base_path}/"
+      # Most sites mounted under a base path have no content there.
+      # Check the same canonical keys before allocating a set of every
+      # route and a deduplicated array of pages for the file walk.
+      overlap = link_targets.each_value.any? do |page|
+        Content::Processors::InternalLinkResolver.route_key(page.url).starts_with?(prefix) ||
+          page.aliases.any? { |a| Content::Processors::InternalLinkResolver.route_key(a).starts_with?(prefix) }
+      end
+      unless overlap || Dir.exists?(File.join("static", base_path)) || Dir.exists?(File.join("content", base_path))
+        @link_routes = {link_targets, nil}
+        return
+      end
+
       pages = link_targets.values.uniq!
       routes = Set(String).new
       pages.each do |p|
         routes << Content::Processors::InternalLinkResolver.route_key(p.url)
         p.aliases.each { |a| routes << Content::Processors::InternalLinkResolver.route_key(a) }
       end
-      if routes.any?(&.starts_with?(prefix)) || Dir.exists?(File.join("static", base_path)) || Dir.exists?(File.join("content", base_path))
-        published_embed_files(pages, site.config).each { |file| routes << Content::Processors::InternalLinkResolver.route_key(file[1]) }
-      end
+      published_embed_files(pages, site.config).each { |file| routes << Content::Processors::InternalLinkResolver.route_key(file[1]) }
       route = if routes.any?(&.starts_with?(prefix))
                 homes = [""] + site.config.languages.keys.map { |code| "/#{code}" }
                 generated = homes.flat_map { |home| site.config.taxonomies.map { |t| "#{home}/#{t.name}/" } }
@@ -280,9 +290,9 @@ module Hwaro::Core::Build::Phases::Render
       # size instead of always loading the full-resolution source.
       html_content = apply_responsive_images(html_content, page, site.config)
 
-      # Store rendered HTML in page.content for reuse by Feed/Search generators
-      # (avoids expensive re-rendering of Markdown in Generate phase)
-      page.content = html_content
+      # The template receives html_content directly. Keep the stored copy
+      # for generators and section bodies (including taxonomy term_content).
+      page.content = html_content if !@discard_page_bodies || page.is_a?(Models::Section)
       {html_content, toc_headers, shortcode_context}
     end
   ensure

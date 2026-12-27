@@ -8,6 +8,16 @@ private def make_page(path : String, url : String) : Hwaro::Models::Page
 end
 
 describe Hwaro::Content::Processors::InternalLinkResolver do
+  describe ".route_key" do
+    it "strips the first query or fragment before decoding the path" do
+      resolver = Hwaro::Content::Processors::InternalLinkResolver
+      resolver.route_key("/문서/index.html?x=1#heading").should eq("/문서/")
+      resolver.route_key("문서#heading?x=1").should eq("/문서/")
+      resolver.route_key("/a%3Fb%23c/?v").should eq("/a?b#c/")
+      resolver.route_key("/path&#63;query").should eq("/path/")
+    end
+  end
+
   describe ".resolve" do
     it "resolves a basic @/ link" do
       pages = {"blog/post.md" => make_page("blog/post.md", "/blog/post/")}

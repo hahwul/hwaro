@@ -17,6 +17,8 @@ require "socket"
 require "../../core/build/builder"
 require "../../content/hooks"
 require "../../utils/errors"
+require "../../utils/digest_utils"
+require "../../utils/file_safe"
 require "../../utils/source_root"
 require "../../utils/logger"
 require "../../config/options/serve_options"
@@ -65,14 +67,34 @@ module Hwaro
       private class WatchSnapshot
         alias Stamps = Hash(String, FileStamp)
 
+        # A scan reads one file at a time. Avoid allocating a finalizable
+        # OpenSSL context per file when the entire tree has fresh mtimes.
+        getter checksum = Utils::DigestUtils::Reusable(Digest::MD5).new
+
         @matched = 0
         @current : Stamps?
         @cursor : Iterator({String, FileStamp})?
         @upcoming : {String, FileStamp}?
 
-        def initialize(@previous : Stamps?)
+        def initialize(@previous : Stamps?, @spare : Stamps? = nil)
           @cursor = @previous.try(&.each)
           advance
+        end
+
+        # Only the first walk lacks a size hint. Use a bounded prefix of
+        # the first directory to size the stamp table without another walk.
+        # Subsequent polls stream names and can reuse the previous buffers.
+        def each_child(path : String, limit : Int32 = 4096, & : String ->) : Nil
+          if @previous || @current
+            Dir.each_child(path) { |name| yield name }
+            return
+          end
+          Dir.open(path) do |dir|
+            names = dir.each_child.first(limit).to_a
+            @current = Stamps.new(initial_capacity: names.size)
+            names.each { |name| yield name }
+            dir.each_child { |name| yield name } if names.size == limit
+          end
         end
 
         private def advance : Nil
@@ -111,7 +133,14 @@ module Hwaro
         def materialize : Stamps
           @current ||= begin
             previous = @previous
-            stamps = Stamps.new(initial_capacity: previous.try(&.size))
+            # An unchanged walk never touches either buffer. Avoid keeping a
+            # large table through a bulk removal, or clearing a live baseline.
+            spare = @spare
+            stamps = if spare && previous && !spare.same?(previous) && spare.size <= previous.size * 2
+                       spare.clear
+                     else
+                       Stamps.new(initial_capacity: previous.try(&.size))
+                     end
             if previous && @matched > 0
               previous.each do |path, stamp|
                 break if stamps.size == @matched
@@ -155,11 +184,9 @@ module Hwaro
       # during that window was absorbed into the baseline and never rebuilt.
       # Consumed once by the watch loop; nil afterwards.
       @watch_baseline : Hash(String, FileStamp)? = nil
-      # Paths whose mtime was still inside its timestamp tick (racy-git) at
-      # the last scan: the next scan re-hashes them once more even when the
-      # stamp has since settled, since a same-size save between the two scans
-      # can keep the stamped mtime (see watch_digest).
-      @racy_watch_paths = Set(String).new
+      # Unchanged stamps have the same mtime in both scans. The previous
+      # start time alone tells us which ones need a final digest check.
+      @last_watch_scan_ms : Int64? = nil
       # Watch roots beyond WATCH_ROOTS, resolved from config at startup: the
       # `[assets] source_dir` when it points outside `static/`. The asset
       # pipeline reads bundle sources from there on every build, but the
@@ -272,7 +299,7 @@ module Hwaro
       MAX_BUILD_ERROR_CHARS = 4000
 
       def initialize
-        @builder = Core::Build::Builder.new
+        @builder = Core::Build::Builder.new(release_unused_content: true)
 
         # Register content hooks with lifecycle (same as build command)
         Content::Hooks.all.each do |hookable|

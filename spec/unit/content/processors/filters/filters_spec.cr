@@ -817,6 +817,12 @@ describe "HtmlFilters" do
   end
 
   describe "safe" do
+    it "resets the rendered HTML mark even when the input is already safe" do
+      html = Crinja::Value.new(Crinja::SafeString.new("<p>한글</p>", false, true))
+      result = render_crinja("{{ html | escape }}|{{ html | safe | escape }}", {"html" => html})
+      result.should eq("&lt;p&gt;한글&lt;/p&gt;|<p>한글</p>")
+    end
+
     it "marks content as safe (no escaping)" do
       vars = {"html" => Crinja::Value.new("<b>bold</b>")}
       result = render_crinja("{{ html | safe }}", vars)

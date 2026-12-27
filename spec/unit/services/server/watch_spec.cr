@@ -4,12 +4,18 @@ require "../../../../src/services/server/server"
 module Hwaro
   module Services
     class Server
+      def self.watch_spec_first_walk(root : String, limit : Int32)
+        names = [] of String
+        WatchSnapshot.new(nil).each_child(root, limit) { |name| names << name }
+        names
+      end
+
       def watch_spec_builder : Hwaro::Core::Build::Builder
         @builder
       end
 
-      def watch_spec_scan(prev : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
-        scan_mtimes(prev)
+      def watch_spec_scan(prev : Hash(String, FileStamp)? = nil, spare : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
+        scan_mtimes(prev, spare)
       end
 
       def watch_spec_detect(old_mtimes : Hash(String, FileStamp), new_mtimes : Hash(String, FileStamp)) : ChangeSet
@@ -61,7 +67,7 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
     raise Finished.new if @snapshots.empty?
   end
 
-  private def scan_mtimes(prev : Snapshot? = nil) : Snapshot
+  private def scan_mtimes(prev : Snapshot? = nil, spare : Snapshot? = nil) : Snapshot
     @last_baseline = prev
     @snapshots.shift || raise IO::Error.new("scripted watcher scan failure")
   end
@@ -72,6 +78,65 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
 end
 
 describe "serve: watcher snapshots" do
+  it "continues the first directory at the exact end of the buffered prefix" do
+    Dir.mktmpdir do |dir|
+      names = ["a.md", "b.md", "c.md"]
+      names.each { |name| File.touch(File.join(dir, name)) }
+      [1, 2, 3, 4].each do |limit|
+        Hwaro::Services::Server.watch_spec_first_walk(dir, limit).sort.should eq(names)
+      end
+    end
+  end
+
+  it "keeps the digest of each input separate across same-tick saves" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        Dir.mkdir("content")
+        Dir.mkdir("data")
+        tick = Time.utc + 1.minute
+        files = {"content/a.md" => "one", "content/b.md" => "two", "data/site.txt" => "three"}
+        files.each do |path, text|
+          File.write(path, text)
+          File.touch(path, tick)
+        end
+        server = Hwaro::Services::Server.new
+        before = server.watch_spec_scan
+        files.each { |path, text| before[path].digest.should eq(Digest::MD5.hexdigest(text)) }
+
+        File.write("content/b.md", "six")
+        File.touch("content/b.md", tick)
+        after = server.watch_spec_scan(before)
+        server.watch_spec_detect(before, after).modified_content.should eq(["content/b.md"])
+        after["content/b.md"].digest.should eq(Digest::MD5.hexdigest("six"))
+        server.watch_spec_scan(after).should eq(after)
+      end
+    end
+  end
+
+  it "recycles a retired table only on a changed walk without touching the baseline" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        Dir.mkdir("content")
+        path = "content/post.md"
+        File.write(path, "one")
+        server = Hwaro::Services::Server.new
+        retired = server.watch_spec_scan
+        File.write(path, "second")
+        baseline = server.watch_spec_scan(retired)
+        server.watch_spec_scan(baseline, retired).should be(baseline)
+        retired[path].size.should eq(3)
+        File.write(path, "third revision")
+        latest = server.watch_spec_scan(baseline, retired)
+        latest.should be(retired)
+        baseline[path].size.should eq(6)
+        latest[path].size.should eq(14)
+        File.write(path, "last")
+        server.watch_spec_scan(latest, latest).should_not be(latest)
+        latest[path].size.should eq(14)
+      end
+    end
+  end
+
   it "reuses the paths of a stable walk even when the first file changes" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
@@ -769,6 +834,71 @@ describe "serve: watch root traversal" do
         watched = server.watch_spec_scan.keys
         watched.should contain("grammars/zz.xml")
         watched.should_not contain("grammars/other.txt")
+      end
+    end
+  end
+end
+
+describe "serve: rendered bodies" do
+  it "releases unused HTML and restores the content pipeline when an edit enables a feed" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        FileUtils.mkdir_p("content/posts")
+        FileUtils.mkdir_p("templates/shortcodes")
+        File.write("config.toml", %(title = "Test"\nbase_url = "https://example.org"))
+        File.write("templates/page.html", "{{ content | safe }}")
+        File.write("templates/section.html", "{{ section.title }}")
+        File.write("templates/shortcodes/note.html", "Expanded note")
+        File.write("content/_index.md", "+++\ntitle = \"Posts\"\n+++\n")
+        # A root feed can include an untouched post through a transparent
+        # subsection, even when the post is outside the edit's render set.
+        File.write("content/posts/_index.md", "+++\ntransparent = true\n+++\n")
+        path = "content/posts/post.md"
+        File.write(path, "+++\ntitle = \"Article\"\ndate = 2024-02-03\n+++\n{{ note() }}\n")
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+        builder = Hwaro::Services::Server.new.watch_spec_builder
+        builder.run(options).should be_true
+        File.read("public/posts/post/index.html").should contain("Expanded note")
+        page = builder.site.not_nil!.pages.first
+        page.raw_content.should contain("note()")
+        page.content.should be_empty
+
+        File.write(path, File.read(path) + "\n**Changed**\n")
+        builder.run_incremental([path], options).should be_true
+        File.read("public/posts/post/index.html").should contain("<strong>Changed</strong>")
+        page.content.should be_empty
+
+        File.write("content/_index.md", "+++\ntitle = \"Posts\"\ngenerate_feeds = true\n+++\n")
+        builder.run_incremental(["content/_index.md"], options).should be_true
+        rss = File.read("public/rss.xml")
+        rss.should contain("Expanded note")
+        rss.should_not contain("note()")
+        page.content.should contain("<strong>Changed</strong>")
+      end
+    end
+  end
+
+  it "keeps expanded HTML for search on cold and warm starts without changing library builders" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        FileUtils.mkdir_p("content")
+        FileUtils.mkdir_p("templates/shortcodes")
+        File.write("config.toml", %(title = "Test"\nbase_url = "https://example.org"))
+        File.write("templates/page.html", "{{ content | safe }}")
+        File.write("templates/shortcodes/note.html", "Expanded note")
+        File.write("content/post.md", "{{ note() }}\n")
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true, parallel: false)
+        library = Hwaro::Core::Build::Builder.new
+        library.run(options).should be_true
+        library.site.not_nil!.pages.first.content.should contain("Expanded note")
+
+        File.write("config.toml", File.read("config.toml") + "\n[search]\nenabled = true\n")
+        2.times do
+          builder = Hwaro::Services::Server.new.watch_spec_builder
+          builder.run(options).should be_true
+          builder.site.not_nil!.pages.first.content.should contain("Expanded note")
+          File.read("public/search.json").should contain("Expanded note")
+        end
       end
     end
   end

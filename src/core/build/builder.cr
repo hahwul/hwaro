@@ -239,7 +239,8 @@ module Hwaro
           listing_fanout_section : Bool,
           reuse_page_value : Bool = false,
           navigation_fields : Array(String)? = nil,
-          neighbor_links_only : Bool = false
+          neighbor_links_only : Bool = false,
+          metadata_keys : Array(String)? = nil
         # Which page fields the site's LISTING templates can actually read.
         # A field folded into the page/section-set fingerprint re-renders every
         # listing whenever that field moves on any page, so `extra` and the
@@ -362,6 +363,7 @@ module Hwaro
         # filter-time one. Cleared after the render fan-out; guarded by
         # @page_template_hash_mutex.
         @filter_relations_hashes : Hash(String, String) = {} of String => String
+        @reserved_render_tables : Phases::Render::RenderTables?
         # The immutable route table survives edits. Memoize validation by
         # render pass so a page-relations hash never scans the whole site.
         # Both fields are guarded by @page_template_hash_mutex.
@@ -639,7 +641,11 @@ module Hwaro
         # lane either (see Phases::Write#withheld_content_file?).
         @content_index_dirs : Set(String) = Set(String).new
 
-        def initialize
+        # Only the build command and preview server opt in. Library callers read
+        # page.content through hooks or Builder#site after a build.
+        @discard_page_bodies = false
+
+        def initialize(*, @release_unused_content : Bool = false)
           @lifecycle = Lifecycle::Manager.new
           setup_cache_manager
         end
@@ -983,6 +989,7 @@ module Hwaro
             @previous_site ||= @site
           end
           @site = nil
+          @reserved_render_tables = nil
           @page_index = nil
           @get_page_index = nil
           @templates = nil

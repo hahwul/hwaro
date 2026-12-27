@@ -20,6 +20,10 @@ module Hwaro
 
       # Generators already own a filtered array and can reuse its storage.
       def dedupe_by_url!(pages : Array(Models::Page)) : Array(Models::Page)
+        # Strict URL order proves uniqueness without a second page index.
+        # A tie or an inversion still needs the path-based winner below.
+        return pages if pages.each_with_index.all? { |page, i| i == 0 || pages[i - 1].url < page.url }
+
         winners = Hash(String, Models::Page).new(initial_capacity: pages.size)
         pages.each do |p|
           if prev = winners[p.url]?

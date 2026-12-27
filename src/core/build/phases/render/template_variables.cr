@@ -15,6 +15,47 @@ module Hwaro::Core::Build::Phases::Render
     cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
   end
 
+  # With no list to supply an existing page dictionary, build the fields
+  # needed by a local navigation template directly. The first six are also
+  # used by the flat bindings, even when the layout never reads page.date
+  # etc. A field outside this subset uses the full listing conversion.
+  private def local_navigation_page(fields : Array(String), links_only : Bool, page : Models::Page,
+                                    default_lang : String, permalink : String) : Crinja::Dictionary?
+    tags, authors, taxonomies = page_terms_crinja(page)
+    object = Crinja::Dictionary.new(initial_capacity: fields.size + 6)
+    object[Crinja::Value.new("date")] = Crinja::Value.new(page.date.try(&.to_s("%Y-%m-%d")) || "")
+    object[Crinja::Value.new("tags")] = tags
+    object[Crinja::Value.new("authors")] = authors
+    object[Crinja::Value.new("translations")] = page_translations_crinja(page)
+    object[Crinja::Value.new("assets")] = Crinja::Value.new(page.assets.map { |a| Crinja::Value.new(a) })
+    object[Crinja::Value.new("summary")] = summary_crinja(page, template_autoescape?)
+    fields.each do |field|
+      value = case field
+              when "date", "tags", "authors", "translations", "assets", "summary"
+                next
+              when "title"             then Crinja::Value.new(page.title)
+              when "description"       then Crinja::Value.new(page.description || "")
+              when "path"              then Crinja::Value.new(page.path)
+              when "url"               then Crinja::Value.new(page.url)
+              when "language"          then Crinja::Value.new(page.language || default_lang)
+              when "section"           then Crinja::Value.new(page.section)
+              when "image"             then Crinja::Value.new(page.image || "")
+              when "weight"            then Crinja::Value.new(page.weight)
+              when "word_count"        then Crinja::Value.new(page.word_count)
+              when "reading_time"      then Crinja::Value.new(page.reading_time)
+              when "summary_truncated" then Crinja::Value.new(page.summary_truncated)
+              when "extra"             then page_extra_crinja(page)
+              when "taxonomies"        then taxonomies
+              when "permalink"         then Crinja::Value.new(permalink)
+              when "lower"             then neighbor_value(page.lower, default_lang, links_only)
+              when "higher"            then neighbor_value(page.higher, default_lang, links_only)
+              else                          return
+              end
+      object[Crinja::Value.new(field)] = value
+    end
+    object
+  end
+
   # A direct reader cannot iterate or serialize the current page. Copy
   # only the fields in its template closure, preserving absent keys. The
   # neighbors retain the complete listing shape unless only used as links.
@@ -208,33 +249,46 @@ module Hwaro::Core::Build::Phases::Render
     # Values hwaro renders to HTML are safe under `[templates] autoescape`.
     ae = config.templates.autoescape
 
-    # Build page-specific vars into a fresh hash, then merge global_vars
-    # at the end.  This is cheaper than global_vars.dup (which copies ~25
-    # entries including heavy __all_pages__) because page vars are the
-    # smaller set (~50 entries) and we only iterate global_vars once via
-    # merge! rather than duplicating it per page.
-    #
-    # Sized up front for the usual 59–72 entries (page vars + ~30 globals):
-    # growing from empty reallocates the table four times on the way there,
-    # and the last table is a large object that takes the GC's global lock
-    # (see src/ext/crinja_render_perf.cr). Larger sets grow once more.
-    vars = Hash(String, Crinja::Value).new(initial_capacity: 64)
+    # The common page scope has 59 entries before metadata. A layout
+    # reading only a few tags can still fit the 64-entry table. Unknown
+    # closures keep the full set, including the structured SEO object.
+    needs_seo = features.nil? || features.needs_seo
+    needs_jsonld = features.nil? || features.needs_jsonld
+    keys = features.try(&.metadata_keys)
+    wide = keys ? keys.size > 5 : needs_seo
+    vars = Hash(String, Crinja::Value).new(initial_capacity: wide ? 128 : 64)
 
     effective_url = page_url_override || page.url
 
+    # Generate permalink only if not already set
+    page.generate_permalink(config.base_url) unless page.permalink
+    # A later pager (`/blog/page/2/`) is its own URL: its permalink follows
+    # `page.url` (effective_url), not page 1's stored one.
+    permalink = if effective_url == page.url
+                  page.permalink || ""
+                else
+                  "#{config.base_url.rstrip('/')}#{Utils::PathUtils.root_relative(effective_url)}"
+                end
+
     default_lang = config.default_language
+    reuse_page = features && features.reuse_page_value && effective_url == page.url && ae == template_autoescape?
+    if reuse_page && features && @page_collections.local? && (fields = features.navigation_fields)
+      local_page = local_navigation_page(fields, features.neighbor_links_only, page, default_lang, permalink)
+    end
     # Reuse cached Crinja values for dates and collections
     # Not for generated taxonomy pages: `/tags/x/` and `/ko/tags/x/` share
     # one path but not their term `_index.md` values (`extra`), and nothing
     # else reads them through the cache.
     # Without a site list, a value used only to render its own page should
     # die with this render. Reuse any entries already shared by a section.
-    cached_page_val = if page.generated
-                        build_page_crinja_value(page, default_lang)
-                      else
-                        cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
-                      end
-    cached_raw = cached_page_val.raw.as(Crinja::Dictionary)
+    cached_raw = local_page || begin
+      cached_page_val = if page.generated
+                          build_page_crinja_value(page, default_lang)
+                        else
+                          cached_page_crinja_value(page, default_lang, store: !@page_collections.local?)
+                        end
+      cached_page_val.raw.as(Crinja::Dictionary)
+    end
     date_crinja = cached_raw["date"].as(Crinja::Value)
 
     # Page variables (flat for convenience)
@@ -271,16 +325,6 @@ module Hwaro::Core::Build::Phases::Render
       vars["versions"] = Content::Versions.versions_value(config, lang_prefix)
     end
 
-    # Generate permalink only if not already set
-    page.generate_permalink(config.base_url) unless page.permalink
-    # A later pager (`/blog/page/2/`) is its own URL: its permalink follows
-    # `page.url` (effective_url), not page 1's stored one.
-    permalink = if effective_url == page.url
-                  page.permalink || ""
-                else
-                  "#{config.base_url.rstrip('/')}#{Utils::PathUtils.root_relative(effective_url)}"
-                end
-
     tags_crinja = cached_raw["tags"].as(Crinja::Value)
     authors_crinja = cached_raw["authors"].as(Crinja::Value)
     assets_crinja = cached_raw["assets"].as(Crinja::Value)
@@ -291,7 +335,9 @@ module Hwaro::Core::Build::Phases::Render
     # extend it in place: get_page and listing loops see that same object.
     # Later pagers and reading views need their own URL.
     local_only = @page_collections.local? && !features.nil?
-    page_obj = if features && features.reuse_page_value && effective_url == page.url && ae == template_autoescape?
+    page_obj = if local_page
+                 local_page
+               elsif features && reuse_page
                  if fields = features.navigation_fields
                    navigation_page_object(fields, features.neighbor_links_only, page, default_lang, cached_raw, permalink)
                  else
@@ -446,19 +492,17 @@ module Hwaro::Core::Build::Phases::Render
     # - section.title, section.description, section.pages (for iteration)
     # - section.list (HTML string, same as section_list for convenience)
     list = Utils::CrinjaUtils.html_value(section_list, ae)
-    section_obj = {
-      Crinja::Value.new("title")       => Crinja::Value.new(section_title),
-      Crinja::Value.new("description") => Crinja::Value.new(section_description),
-      Crinja::Value.new("pages")       => Crinja::Value.new(section_pages_array),
-      Crinja::Value.new("pages_count") => Crinja::Value.new(section_pages_array.size),
-      Crinja::Value.new("list")        => list,
-      # New section properties
-      Crinja::Value.new("subsections")   => Crinja::Value.new(subsections_array || [] of Crinja::Value),
-      Crinja::Value.new("assets")        => section_assets_val || Crinja::Value.new([] of Crinja::Value),
-      Crinja::Value.new("page_template") => Crinja::Value.new(page_template_var),
-      Crinja::Value.new("paginate_path") => Crinja::Value.new(paginate_path_var),
-      Crinja::Value.new("redirect_to")   => Crinja::Value.new(redirect_to_var),
-    }
+    section_obj = Crinja::Dictionary.new(initial_capacity: 10)
+    section_obj[Crinja::Value.new("title")] = Crinja::Value.new(section_title)
+    section_obj[Crinja::Value.new("description")] = Crinja::Value.new(section_description)
+    section_obj[Crinja::Value.new("pages")] = Crinja::Value.new(section_pages_array)
+    section_obj[Crinja::Value.new("pages_count")] = Crinja::Value.new(section_pages_array.size)
+    section_obj[Crinja::Value.new("list")] = list
+    section_obj[Crinja::Value.new("subsections")] = Crinja::Value.new(subsections_array || [] of Crinja::Value)
+    section_obj[Crinja::Value.new("assets")] = section_assets_val || Crinja::Value.new([] of Crinja::Value)
+    section_obj[Crinja::Value.new("page_template")] = Crinja::Value.new(page_template_var)
+    section_obj[Crinja::Value.new("paginate_path")] = Crinja::Value.new(paginate_path_var)
+    section_obj[Crinja::Value.new("redirect_to")] = Crinja::Value.new(redirect_to_var)
     vars["section"] = Crinja::Value.new(section_obj)
 
     # Content and layout variables
@@ -513,8 +557,6 @@ module Hwaro::Core::Build::Phases::Render
     # global_vars (computed once in build_global_vars).
 
     # OG/Twitter tags (page-specific — depend on page title/description/url/image).
-    needs_seo = features.nil? || features.needs_seo
-    needs_jsonld = features.nil? || features.needs_jsonld
     og_type_override = og_type_for(page, effective_url) if needs_seo || needs_jsonld
     if needs_seo
       # Fall back to the site title when the page itself has no title — most
@@ -533,20 +575,28 @@ module Hwaro::Core::Build::Phases::Render
       # requiring every author to write a description in frontmatter.
       effective_og_desc = page.description.presence || page.plain_summary || config.description
 
-      og_tags = config.og.og_tags(effective_og_title, effective_og_desc, effective_url, page.social_image, config.base_url, og_type_override)
-      twitter_tags = config.og.twitter_tags(effective_og_title, effective_og_desc, page.social_image, config.base_url)
-      # Mirror the 2-space indent used inside og_tags/twitter_tags so the
-      # joined block stays vertically aligned in the rendered HTML.
-      og_all_tags = if og_tags.empty?
-                      twitter_tags
-                    elsif twitter_tags.empty?
-                      og_tags
-                    else
-                      "#{og_tags}\n  #{twitter_tags}"
-                    end
-      vars["og_tags"] = Utils::CrinjaUtils.html_value(og_tags, ae)
-      vars["twitter_tags"] = Utils::CrinjaUtils.html_value(twitter_tags, ae)
-      vars["og_all_tags"] = Utils::CrinjaUtils.html_value(og_all_tags, ae)
+      combined = !keys || keys.includes?("og_all_tags")
+      show_og = !keys || keys.includes?("og_tags")
+      show_twitter = !keys || keys.includes?("twitter_tags")
+      if combined || show_og
+        og_tags = config.og.og_tags(effective_og_title, effective_og_desc, effective_url, page.social_image, config.base_url, og_type_override)
+        vars["og_tags"] = Utils::CrinjaUtils.html_value(og_tags, ae) if show_og
+      end
+      if combined || show_twitter
+        twitter_tags = config.og.twitter_tags(effective_og_title, effective_og_desc, page.social_image, config.base_url)
+        vars["twitter_tags"] = Utils::CrinjaUtils.html_value(twitter_tags, ae) if show_twitter
+      end
+      if combined && og_tags && twitter_tags
+        # Keep the same indent on subsequent lines of the joined block.
+        og_all_tags = if og_tags.empty?
+                        twitter_tags
+                      elsif twitter_tags.empty?
+                        og_tags
+                      else
+                        "#{og_tags}\n  #{twitter_tags}"
+                      end
+        vars["og_all_tags"] = Utils::CrinjaUtils.html_value(og_all_tags, ae)
+      end
 
       # Canonical and Hreflang tags. Pass page_url_override so paginated pages
       # (page/2/ …) self-canonicalize instead of all pointing at page 1, keeping
@@ -568,34 +618,39 @@ module Hwaro::Core::Build::Phases::Render
         end
         noindex = config.versions.noindex_old
       end
-      canonical_tag = Content::Seo::Tags.canonical_tag(page, config, canonical_override)
-      canonical_tag = "#{canonical_tag}\n  #{Content::Seo::Tags::NOINDEX_TAG}" if noindex
-      # The alternates are the translations' first pages, so a later pager
-      # (which canonicalizes to itself) would name page 1 as its own
-      # hreflang URL; it gets none.
-      hreflang_tags = later_pager ? "" : Content::Seo::Tags.hreflang_tags(page, config)
-      vars["canonical_tag"] = Utils::CrinjaUtils.html_value(canonical_tag, ae)
-      vars["hreflang_tags"] = Utils::CrinjaUtils.html_value(hreflang_tags, ae)
-
-      # Sibling output-format alternate links (rel=alternate) — one per
-      # enabled format (see `[outputs]`), empty when this page has none.
-      vars["alternate_output_tags"] = Utils::CrinjaUtils.html_value(alternate_output_tags(page, config), ae)
-
-      # Structured SEO object for custom meta tag markup
-      canonical_url = Content::Seo::Tags.canonical_url(page, config, canonical_override)
-      seo_image = config.og.resolve_image_url(page.social_image, config.base_url)
-      seo_obj = {
-        Crinja::Value.new("canonical_url")   => Crinja::Value.new(canonical_url),
-        Crinja::Value.new("og_type")         => Crinja::Value.new(og_type_override || config.og.og_type),
-        Crinja::Value.new("og_image")        => Crinja::Value.new(seo_image || ""),
-        Crinja::Value.new("twitter_card")    => Crinja::Value.new(config.og.twitter_card_for(seo_image)),
-        Crinja::Value.new("twitter_site")    => Crinja::Value.new(config.og.twitter_site || ""),
-        Crinja::Value.new("twitter_creator") => Crinja::Value.new(config.og.twitter_creator || ""),
-        Crinja::Value.new("fb_app_id")       => Crinja::Value.new(config.og.fb_app_id || ""),
-        Crinja::Value.new("hreflang")        => translations_crinja,
-      }
-      seo_obj[Crinja::Value.new("noindex")] = Crinja::Value.new(noindex) if versions_enabled
-      vars["seo"] = Crinja::Value.new(seo_obj)
+      if !keys || keys.includes?("canonical_tag")
+        canonical_tag = Content::Seo::Tags.canonical_tag(page, config, canonical_override)
+        canonical_tag = "#{canonical_tag}\n  #{Content::Seo::Tags::NOINDEX_TAG}" if noindex
+        vars["canonical_tag"] = Utils::CrinjaUtils.html_value(canonical_tag, ae)
+      end
+      if !keys || keys.includes?("hreflang_tags")
+        # The alternates are the translations' first pages, so a later pager
+        # (which canonicalizes to itself) would name page 1 as its own
+        # hreflang URL; it gets none.
+        hreflang_tags = later_pager ? "" : Content::Seo::Tags.hreflang_tags(page, config)
+        vars["hreflang_tags"] = Utils::CrinjaUtils.html_value(hreflang_tags, ae)
+      end
+      if !keys || keys.includes?("alternate_output_tags")
+        # Sibling output-format alternate links (rel=alternate) — one per
+        # enabled format (see `[outputs]`), empty when this page has none.
+        vars["alternate_output_tags"] = Utils::CrinjaUtils.html_value(alternate_output_tags(page, config), ae)
+      end
+      if !keys || keys.includes?("seo")
+        # Structured SEO object for custom meta tag markup
+        canonical_url = Content::Seo::Tags.canonical_url(page, config, canonical_override)
+        seo_image = config.og.resolve_image_url(page.social_image, config.base_url)
+        seo_obj = Crinja::Dictionary.new(initial_capacity: versions_enabled ? 9 : 8)
+        seo_obj[Crinja::Value.new("canonical_url")] = Crinja::Value.new(canonical_url)
+        seo_obj[Crinja::Value.new("og_type")] = Crinja::Value.new(og_type_override || config.og.og_type)
+        seo_obj[Crinja::Value.new("og_image")] = Crinja::Value.new(seo_image || "")
+        seo_obj[Crinja::Value.new("twitter_card")] = Crinja::Value.new(config.og.twitter_card_for(seo_image))
+        seo_obj[Crinja::Value.new("twitter_site")] = Crinja::Value.new(config.og.twitter_site || "")
+        seo_obj[Crinja::Value.new("twitter_creator")] = Crinja::Value.new(config.og.twitter_creator || "")
+        seo_obj[Crinja::Value.new("fb_app_id")] = Crinja::Value.new(config.og.fb_app_id || "")
+        seo_obj[Crinja::Value.new("hreflang")] = translations_crinja
+        seo_obj[Crinja::Value.new("noindex")] = Crinja::Value.new(noindex) if versions_enabled
+        vars["seo"] = Crinja::Value.new(seo_obj)
+      end
     end
 
     # JSON-LD structured data.
@@ -606,7 +661,7 @@ module Hwaro::Core::Build::Phases::Render
     # for any other untitled page skip the Article entirely rather than emit
     # one with an empty headline.
     if needs_jsonld
-      build_jsonld_vars(vars, page, site, config, page_url_override, og_type_override)
+      build_jsonld_vars(vars, page, site, config, page_url_override, og_type_override, keys)
     end
 
     # Merge global vars at the end.  Page-specific keys (written above)

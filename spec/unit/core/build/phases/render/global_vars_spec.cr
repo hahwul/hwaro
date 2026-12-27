@@ -160,6 +160,30 @@ describe "Render global vars: page collections" do
     end
   end
 
+  it "keeps flat bindings and an unprojected self lookup alongside local navigation" do
+    build_site(
+      %(base_url = "https://example.org"),
+      content_files: {
+        "a.md" => "+++\ntitle = \"A\"\ndate = 2024-07-20\ntags = [\"one\"]\n[extra]\nicon = \"star\"\n+++\n",
+        "b.md" => "+++\ntitle = \"B\"\ndate = 2024-07-21\n+++\n",
+      },
+      template_files: {"page.html" => <<-HTML
+        {{ page.permalink }}|{{ page_date }}|{{ page_tags | join(",") }}|{{ page.lower.title }}|{{ get_page(path=page.path) | tojson }}
+        HTML
+      },
+      cache: true, parallel: true,
+    ) do |_, builder|
+      fields = File.read("public/a/index.html").split('|', 5)
+      fields[0, 4].should eq(["https://example.org/a/", "2024-07-20", "one", "B"])
+      listing = JSON.parse(fields.last)
+      listing["extra"]["icon"].as_s.should eq("star")
+      listing["tags"][0].as_s.should eq("one")
+      listing.as_h.has_key?("permalink").should be_false
+      listing.as_h.has_key?("lower").should be_false
+      builder.test_cached_page_count.should eq(0)
+    end
+  end
+
   it "keeps navigation local to the current render even when get_page shares its target" do
     build_site(
       %(base_url = "https://example.org"),

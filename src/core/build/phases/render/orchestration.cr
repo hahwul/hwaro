@@ -4,6 +4,27 @@
 # next to the phase's tuning constants. Parts only reopen the module: no
 # requires, no load-time statements (scripts/check_no_toplevel_effects.sh).
 module Hwaro::Core::Build::Phases::Render
+  # A cold cached build needs all these tables together. Allocate the
+  # contiguous buffers before automatic excerpts fragment the heap. Only
+  # storage crosses the transform hooks, never a prior ownership decision.
+  class RenderTables
+    getter winners : Hash(String, String)
+    getter files : Hash(String, String)
+    getter folded : Hash(String, String)
+    getter links : Hash(String, Models::Page)
+    getter relations : Hash(String, String)
+    getter derived : Hash(String, Array(String))
+
+    def initialize(count : Int32, outputs : Int32)
+      @winners = Hash(String, String).new(initial_capacity: outputs)
+      @files = Hash(String, String).new(initial_capacity: outputs)
+      @folded = Hash(String, String).new(initial_capacity: outputs)
+      @links = Hash(String, Models::Page).new(initial_capacity: count)
+      @relations = Hash(String, String).new(initial_capacity: count)
+      @derived = Hash(String, Array(String)).new(initial_capacity: outputs)
+    end
+  end
+
   private def execute_render_phase(ctx : Lifecycle::BuildContext, profiler : Profiler) : Lifecycle::HookResult
     site = @site || raise "Site not initialized"
     templates = @templates || raise "Templates not loaded"
@@ -17,6 +38,8 @@ module Hwaro::Core::Build::Phases::Render
 
     # Reading views need every chapter before the first write pass.
     fast_start = ctx.options.fast_start && site.config.outputs.print_sections.empty?
+    # Set once before the workers start. Profiling records rendered byte sizes.
+    @discard_page_bodies = @release_unused_content && !profiler.enabled? && !generated_outputs_read_content?(site)
     all_pages = ctx.all_pages
 
     # Filter pages for caching. Listing pages (homepage, section indexes,
@@ -29,14 +52,17 @@ module Hwaro::Core::Build::Phases::Render
     # alias collisions) — under parallel render the colliding file's bytes
     # used to be whichever worker finished last, flapping run-to-run. First:
     # a loser publishes no bundle files (withheld_bundle_dirs) or asset URLs.
-    @output_url_winners = compute_output_url_winners(all_pages)
+    tables = @reserved_render_tables
+    @reserved_render_tables = nil
+    @output_url_winners = compute_output_url_winners(all_pages, tables)
     record_markdown_source_aux_directories(site, templates, output_dir)
     validate_pagination_output_directories(site, templates, output_dir)
     validate_format_output_directories(all_pages, site.config, output_dir)
     publish_asset_sources(ctx)
     reclaim_markdown_source_destinations(all_pages, output_dir)
     if markdown_source_copy?
-      render_page_summaries(all_pages, site, templates, highlight && site.config.highlight.enabled, images_ready: false)
+      render_page_summaries(all_pages, site, templates, highlight && site.config.highlight.enabled, images_ready: false,
+        cache: ctx.options.serve_mode ? nil : @cache)
       @cache_manager.clear("page_crinja_value", "section_pages_crinja", "section_assets_crinja",
         "series_crinja", "ancestors_crinja", "related_posts_crinja", reset_stats: false)
       aggregate_site_authors(site)
@@ -66,7 +92,7 @@ module Hwaro::Core::Build::Phases::Render
     page_set_fp = cache_enabled ? compute_page_set_fingerprint(site.pages + site.sections, listing_fields) : ""
     section_set_fp = cache_enabled ? compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?) : ""
     pages_to_build = if cache_enabled
-                       filtered = filter_changed_pages(all_pages, output_dir, build_cache, templates, site, page_set_fp, section_set_fp)
+                       filtered = filter_changed_pages(all_pages, output_dir, build_cache, templates, site, page_set_fp, section_set_fp, tables)
                        # Publish the set-change signal for the Generate phase
                        # BEFORE recording overwrites the stored fingerprints.
                        ctx.page_or_section_set_changed =
@@ -173,9 +199,23 @@ module Hwaro::Core::Build::Phases::Render
       end
       # Stash for the Write phase's 404 page (see @render_global_vars).
       @render_global_vars = global_vars
-      @pages_by_path = build_pages_by_path(site)
+      @pages_by_path = build_pages_by_path(site, tables.try(&.links))
       if cache_enabled && rendered_every_page
-        build_cache.reserve_render_entries(pages_to_build.count { |page| page.render && !page.output_suppressed && !page.synthesized? })
+        outputs = pages_to_build.count { |page| page.render && !page.output_suppressed && !page.synthesized? }
+        build_cache.reserve_render_entries(outputs) unless tables
+        # Even a page with no aliases records an empty array to retire
+        # outputs from its previous render. Reserve before worker fan-out.
+        @page_derived_mutex.synchronize do
+          if @derived_outputs_this_pass.empty? && outputs > 0
+            @derived_outputs_this_pass = tables.try(&.derived) || Hash(String, Array(String)).new(initial_capacity: outputs)
+          end
+        end
+        # Kept trees memoize one directory per pretty URL. Size the empty
+        # set before workers start so it never has to grow under their lock
+        # for the common case. Fresh trees bypass the memo on page writes.
+        if !@output_tree_fresh && @created_dirs.empty? && outputs > 0
+          @created_dirs = Set(String).new(initial_capacity: outputs)
+        end
       end
       # Freeze the Crinja value caches for the fan-out so workers read them
       # lock-free (see @crinja_caches_frozen). Streaming mode is excluded:

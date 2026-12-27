@@ -541,24 +541,38 @@ module Hwaro
         # complete, never per page: a stub one page dropped may be exactly
         # the file another page claims in the same pass, so nothing a live
         # page or any current stub still claims is deleted.
-        def sweep_stale_derived_outputs(output_dir : String) : Nil
+        def sweep_stale_derived_outputs(output_dir : String, *, by_path : Hash(String, Models::Page)? = nil) : Nil
           site = @site
           return unless site
-          live = Set(String).new
-          (site.pages + site.sections).each { |page| live << page.path if page.render }
+          # Incremental passes have just refreshed the path index. Use it
+          # only when it has exactly one key per source. A language alias
+          # must not keep a removed source's files alive, and with duplicate
+          # paths any renderable owner counts.
+          live = by_path
+          if !live || site.config.multilingual? || live.size != site.pages.size + site.sections.size
+            live = {} of String => Models::Page
+            site.pages.each { |page| live[page.path] = page if page.render }
+            site.sections.each { |page| live[page.path] = page if page.render }
+          end
 
           stale = [] of String
           @page_derived_mutex.synchronize do
             pass = @derived_outputs_this_pass
             @derived_outputs_this_pass = {} of String => Array(String)
-            pass.each do |page_path, derived|
-              if previous = @rendered_derived_outputs[page_path]?
-                stale.concat(previous - derived)
+            # On a cold start the finished pass already is the entire
+            # index. A warm start may have seeded it with cached aliases.
+            if @rendered_derived_outputs.empty?
+              @rendered_derived_outputs = pass
+            else
+              pass.each do |page_path, derived|
+                if previous = @rendered_derived_outputs[page_path]?
+                  stale.concat(previous - derived)
+                end
+                @rendered_derived_outputs[page_path] = derived
               end
-              @rendered_derived_outputs[page_path] = derived
             end
             @rendered_derived_outputs.reject! do |page_path, derived|
-              next false if live.includes?(page_path)
+              next false if live[page_path]?.try(&.render)
               stale.concat(derived)
               true
             end

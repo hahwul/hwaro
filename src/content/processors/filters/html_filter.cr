@@ -49,7 +49,11 @@ module Hwaro
 
             # Safe filter
             env.filters["safe"] = Crinja.filter do
-              Crinja::Value.new(Crinja::SafeString.new(target.to_s))
+              # Value#to_s copies a SafeString through String.build. Reuse
+              # its bytes, but still reset the rendered-HTML mark as before.
+              raw = target.raw
+              text = raw.is_a?(Crinja::SafeString) ? raw.to_s : target.to_s
+              Crinja::Value.new(Crinja::SafeString.new(text))
             end
           end
         end

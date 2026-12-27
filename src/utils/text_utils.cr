@@ -1001,6 +1001,13 @@ module Hwaro
       # result is text either way.
       ARIA_HIDDEN_ELEMENT = /<([a-zA-Z][a-zA-Z0-9]*)\s(?:(?=[^>]*+>)[^>]*aria-hidden=["']true["'][^>]*>|[^>]*+(*SKIP)(*F))/
 
+      # Raw text and excerpt removal recognize a fixed set of elements.
+      # Compile their closing tags once. A per-page Regex owns native PCRE
+      # state and needs a finalizer even for a single Markdown heading.
+      private TEXT_CLOSERS = %w[script style pre figure h1 h2 h3 h4 h5 h6 span div sup section].to_h do |name|
+        {name, Regex.new("</#{name}\\s*>", Regex::Options::IGNORE_CASE)}
+      end
+
       # Replace each `opener` match (capture 1 = tag name) and everything up to
       # the first matching `</tag>` with a space; an opener with no closer is
       # left to the tag stripper. A lazy `[\s\S]*?</\1>` regex rescans to the
@@ -1024,7 +1031,13 @@ module Hwaro
             start = m.byte_begin
             name = m[1]
             tag = ignore_case ? name.downcase : name
-            closer = closers[tag] ||= Regex.new("</#{Regex.escape(name)}\\s*>", ignore_case ? Regex::Options::IGNORE_CASE : Regex::Options::None)
+            # aria-hidden names are case-sensitive and unbounded. Keep
+            # those and any unusual spellings local to the document.
+            closer = if ignore_case && name.ascii_only? && (shared = TEXT_CLOSERS[tag]?)
+                       shared
+                     else
+                       closers[tag] ||= Regex.new("</#{Regex.escape(name)}\\s*>", ignore_case ? Regex::Options::IGNORE_CASE : Regex::Options::None)
+                     end
             if !dead.includes?(tag) && (c = closer.match_at_byte_index(text, m.byte_end, opts))
               io.write(text.to_slice[copied, start - copied])
               io << ' '

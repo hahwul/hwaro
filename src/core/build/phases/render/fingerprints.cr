@@ -310,15 +310,23 @@ module Hwaro::Core::Build::Phases::Render
     used
   end
 
-  private def filter_changed_pages(pages : Array(Models::Page), output_dir : String, cache : Cache, templates : Hash(String, String), site : Models::Site, page_set_fp : String = "", section_set_fp : String = "") : Array(Models::Page)
+  private def filter_changed_pages(pages : Array(Models::Page), output_dir : String, cache : Cache, templates : Hash(String, String), site : Models::Site, page_set_fp : String = "", section_set_fp : String = "", tables : RenderTables? = nil) : Array(Models::Page)
     page_set_changed = cache.page_set_changed?(page_set_fp)
     section_set_changed = cache.section_set_changed?(section_set_fp)
     # `@/` link targets resolve against every page and section, exactly as
     # the render's InternalLinkResolver pass does.
-    link_targets = build_pages_by_path(site)
+    link_targets = build_pages_by_path(site, tables.try(&.links))
+    # Case-folded ownership is complete. The template memo has the same
+    # key/value types and now needs one slot per source.
+    if tables && @per_page_template_hash
+      @page_template_hash_mutex.synchronize do
+        @page_template_hash_memo = tables.folded.clear if @page_template_hash_memo.empty?
+      end
+    end
     # Filtering is sequential. Publish its comparison snapshot to the
     # render workers once the full pass has succeeded.
-    relations = Hash(String, String).new(initial_capacity: pages.size)
+    checksum = Utils::DigestUtils::Reusable(Digest::MD5).new
+    relations = tables.try(&.relations) || Hash(String, String).new(initial_capacity: pages.size)
     # Resolved once for the static-collision gate below; nil (the common warm
     # build, where no static file changed) skips the gate entirely.
     static_cwd = static_copies_recorded? ? Dir.current : nil
@@ -331,7 +339,7 @@ module Hwaro::Core::Build::Phases::Render
       formats = effective_output_formats(page, site.config)
       # Taken for every page, including the ones a gate below re-renders
       # regardless, so each recorded entry carries the comparison-time value.
-      relations_hash = page_relations_hash(page, templates, site, link_targets)
+      relations_hash = page_relations_hash(page, templates, site, link_targets, checksum)
       relations[page.path] = relations_hash
       # Preserve format warnings and the pre-hook template/relations snapshot.
       # On a guaranteed miss only the later cache write needs output paths
@@ -382,7 +390,16 @@ module Hwaro::Core::Build::Phases::Render
       next cache.select_for_rebuild(page.path, "page_set_changed") if page_dep && page_set_changed
       section_dep && section_set_changed && cache.select_for_rebuild(page.path, "section_set_changed")
     end
-    @page_template_hash_mutex.synchronize { @filter_relations_hashes = relations }
+    @page_template_hash_mutex.synchronize do
+      @filter_relations_hashes = relations
+      if tables
+        # BeforeRender can change routes. Drop both memos keyed by the
+        # link map's identity before filling that same map a second time.
+        @get_page_index = nil
+        @link_routes = nil
+        tables.links.clear
+      end
+    end
     changed
   end
 
@@ -836,7 +853,10 @@ module Hwaro::Core::Build::Phases::Render
   # `["a", "b"]` must digest differently.
   private def fp_list(digest : ::Digest, values : Array(String)) : Nil
     return fp_value(digest, "a0") if values.empty?
-    Utils::DigestUtils.update_length_prefixed(digest, "a#{values.size}")
+    # Interpolating a size per tag/author list allocates a builder even
+    # for the common short lists. Keep the original byte representation.
+    count = values.size
+    fp_value(digest, count < FP_LIST_SIZES.size ? FP_LIST_SIZES[count] : "a#{count}")
     values.each { |v| Utils::DigestUtils.update_length_prefixed(digest, v) }
   end
 
@@ -993,7 +1013,7 @@ module Hwaro::Core::Build::Phases::Render
   # neighbour titles must not re-render because a neighbour's body changed. `@/` links are folded from the content itself,
   # target path plus the URL it resolves to ("" while unresolved, so the
   # page also re-renders once the missing target appears).
-  protected def page_relations_hash(page : Models::Page, templates : Hash(String, String), site : Models::Site, link_targets : Hash(String, Models::Page)) : String
+  protected def page_relations_hash(page : Models::Page, templates : Hash(String, String), site : Models::Site, link_targets : Hash(String, Models::Page), checksum = Utils::DigestUtils::Reusable(Digest::MD5).new) : String
     rel = page_template_scan(page, templates, site).relations
     texts = page_scan_texts(page)
     links = internal_link_targets(page, texts)
@@ -1006,7 +1026,7 @@ module Hwaro::Core::Build::Phases::Render
     parent = rel.section_meta && !page.is_a?(Models::Section) && !page.section.empty? ? site.section_for(page.section, page.language) : nil
     return "" if !rel.reads_any? && links.empty? && !backlinks && wikilinks.empty? && prefixed.empty? && latest.nil? && parent.nil?
 
-    digest = Digest::MD5.new
+    digest = checksum.start
     if latest
       fp_value(digest, "v")
       fp_value(digest, latest.url)
@@ -1090,7 +1110,7 @@ module Hwaro::Core::Build::Phases::Render
       fp_value(digest, "p#{prefixed.size}")
       prefixed.each { |value| fp_value(digest, value) }
     end
-    digest.final.hexstring
+    digest.hexfinal
   end
 
   # Fingerprint the LOOKUP projection for the serve fan-out: the pages the
@@ -1129,7 +1149,7 @@ module Hwaro::Core::Build::Phases::Render
     index = @page_index
     return index if index && index.matches?(site.pages)
     @get_page_index = nil
-    @page_index = Models::PageIndex.new(site.pages)
+    @page_index = Models::PageIndex.new(site.pages, @lookup_only_targets)
   end
 
   private def pass_get_page_index(site : Models::Site, link_targets : Hash(String, Models::Page)) : Models::PageIndex
