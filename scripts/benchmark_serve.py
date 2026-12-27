@@ -1,6 +1,7 @@
 """Compare save-to-HTTP latency and check the entire response after every edit.
 
     python3 scripts/benchmark_serve.py --baseline /tmp/old --candidate /tmp/new
+    python3 scripts/benchmark_serve.py --baseline /tmp/old --candidate /tmp/new --pages 3000 --layout list
 
 Use release binaries on the same machine. Both servers run on loopback with
 the cache on. Pass --live-reload to include script injection and ignore only
@@ -25,17 +26,32 @@ import tempfile
 from time import monotonic, sleep
 
 
-@contextmanager
-def serve(binary, root, workers, live_reload=False, keep_alive=False):
+def write_site(root, pages, layout, live_reload):
     page = root / "content/post.md"
     page.parent.mkdir(parents=True)
     page.write_text("**Ready**\n", encoding="utf-8")
+    for i in range(pages - 1):
+        body = f'+++\ntitle = "Trial {i}"\n+++\n## 제목 {i}\n\n'
+        body += "*em* **strong** and `inline code`. See [this][a].\n\n> 한글\n\n- 1\n- 2\n\n" * 4
+        body += "| Name | Age |\n|-|-|\n| `α` | 1 |\n\n[a]: https://example.org\n"
+        (page.parent / f"p{i}.md").write_text(body, encoding="utf-8")
     (root / "config.toml").write_text('title = "Preview"\n', encoding="utf-8")
     (root / "templates").mkdir()
-    template = "<main>{{ content | safe }}</main>"
+    header = {
+        "local": "",
+        "list": "{{ site.pages | length }}",
+        "lookup": "{{ site.pages | length }} {{ get_page(path='p0.md').title }}",
+    }[layout]
+    template = header + "<main>{{ content | safe }}</main>"
     if live_reload:
         template = f"<body>{template}</body>"
     (root / "templates/page.html").write_text(template + "\n", encoding="utf-8")
+    return page
+
+
+@contextmanager
+def serve(binary, root, workers, live_reload=False, keep_alive=False, pages=1, layout="local"):
+    page = write_site(root, pages, layout, live_reload)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -188,14 +204,19 @@ def main():
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--edits", type=int, default=60)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--pages", type=int, default=1, help="total pages, including the edited post")
+    parser.add_argument("--layout", choices=("local", "list", "lookup"), default="local",
+                        help="render the post alone, count site.pages or also call get_page")
     parser.add_argument("--live-reload", action="store_true")
     parser.add_argument("--keep-alive", action="store_true")
     args = parser.parse_args()
-    if args.edits < 1 or args.workers < 1:
-        parser.error("edits and workers must be positive")
+    if min(args.edits, args.workers, args.pages) < 1:
+        parser.error("edits, workers and pages must be positive")
+    if args.layout == "lookup" and args.pages < 2:
+        parser.error("lookup requires a second page (--pages 2 or more)")
     with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)
-        options = (args.workers, args.live_reload, args.keep_alive)
+        options = (args.workers, args.live_reload, args.keep_alive, args.pages, args.layout)
         with serve(args.baseline, root / "before", *options) as before, \
                 serve(args.candidate, root / "after", *options) as after:
             benchmark((before, after), args.edits, args.live_reload, pool)
