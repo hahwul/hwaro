@@ -279,7 +279,7 @@ module Hwaro
       MAX_BUILD_ERROR_CHARS = 4000
 
       def initialize
-        @builder = Core::Build::Builder.new
+        @builder = Core::Build::Builder.new(release_unused_content: true)
 
         # Register content hooks with lifecycle (same as build command)
         Content::Hooks.all.each do |hookable|

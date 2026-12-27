@@ -639,7 +639,11 @@ module Hwaro
         # lane either (see Phases::Write#withheld_content_file?).
         @content_index_dirs : Set(String) = Set(String).new
 
-        def initialize
+        # Only the built-in preview server opts in. Library callers can read
+        # page.content through hooks or Builder#site after a build.
+        @discard_page_bodies = false
+
+        def initialize(*, @release_unused_content : Bool = false)
           @lifecycle = Lifecycle::Manager.new
           setup_cache_manager
         end

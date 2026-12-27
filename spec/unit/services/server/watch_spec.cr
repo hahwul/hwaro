@@ -797,3 +797,68 @@ describe "serve: watch root traversal" do
     end
   end
 end
+
+describe "serve: rendered bodies" do
+  it "releases unused HTML and restores the content pipeline when an edit enables a feed" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        FileUtils.mkdir_p("content/posts")
+        FileUtils.mkdir_p("templates/shortcodes")
+        File.write("config.toml", %(title = "Test"\nbase_url = "https://example.org"))
+        File.write("templates/page.html", "{{ content | safe }}")
+        File.write("templates/section.html", "{{ section.title }}")
+        File.write("templates/shortcodes/note.html", "Expanded note")
+        File.write("content/_index.md", "+++\ntitle = \"Posts\"\n+++\n")
+        # A root feed can include an untouched post through a transparent
+        # subsection, even when the post is outside the edit's render set.
+        File.write("content/posts/_index.md", "+++\ntransparent = true\n+++\n")
+        path = "content/posts/post.md"
+        File.write(path, "+++\ntitle = \"Article\"\ndate = 2024-02-03\n+++\n{{ note() }}\n")
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+        builder = Hwaro::Services::Server.new.watch_spec_builder
+        builder.run(options).should be_true
+        File.read("public/posts/post/index.html").should contain("Expanded note")
+        page = builder.site.not_nil!.pages.first
+        page.raw_content.should contain("note()")
+        page.content.should be_empty
+
+        File.write(path, File.read(path) + "\n**Changed**\n")
+        builder.run_incremental([path], options).should be_true
+        File.read("public/posts/post/index.html").should contain("<strong>Changed</strong>")
+        page.content.should be_empty
+
+        File.write("content/_index.md", "+++\ntitle = \"Posts\"\ngenerate_feeds = true\n+++\n")
+        builder.run_incremental(["content/_index.md"], options).should be_true
+        rss = File.read("public/rss.xml")
+        rss.should contain("Expanded note")
+        rss.should_not contain("note()")
+        page.content.should contain("<strong>Changed</strong>")
+      end
+    end
+  end
+
+  it "keeps expanded HTML for search on cold and warm starts without changing library builders" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        FileUtils.mkdir_p("content")
+        FileUtils.mkdir_p("templates/shortcodes")
+        File.write("config.toml", %(title = "Test"\nbase_url = "https://example.org"))
+        File.write("templates/page.html", "{{ content | safe }}")
+        File.write("templates/shortcodes/note.html", "Expanded note")
+        File.write("content/post.md", "{{ note() }}\n")
+        options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true, parallel: false)
+        library = Hwaro::Core::Build::Builder.new
+        library.run(options).should be_true
+        library.site.not_nil!.pages.first.content.should contain("Expanded note")
+
+        File.write("config.toml", File.read("config.toml") + "\n[search]\nenabled = true\n")
+        2.times do
+          builder = Hwaro::Services::Server.new.watch_spec_builder
+          builder.run(options).should be_true
+          builder.site.not_nil!.pages.first.content.should contain("Expanded note")
+          File.read("public/search.json").should contain("Expanded note")
+        end
+      end
+    end
+  end
+end

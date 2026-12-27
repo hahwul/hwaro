@@ -280,9 +280,9 @@ module Hwaro::Core::Build::Phases::Render
       # size instead of always loading the full-resolution source.
       html_content = apply_responsive_images(html_content, page, site.config)
 
-      # Store rendered HTML in page.content for reuse by Feed/Search generators
-      # (avoids expensive re-rendering of Markdown in Generate phase)
-      page.content = html_content
+      # The template receives html_content directly. Keep the stored copy
+      # for generators and section bodies (including taxonomy term_content).
+      page.content = html_content if !@discard_page_bodies || page.is_a?(Models::Section)
       {html_content, toc_headers, shortcode_context}
     end
   ensure
