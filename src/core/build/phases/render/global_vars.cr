@@ -88,7 +88,17 @@ module Hwaro::Core::Build::Phases::Render
                       Models::PageIndex::Values.new(page_index_for(site), values)
                     end
     vars["__all_pages__"] = Crinja::Value.new(all_pages_array)
-    vars["__pages_by_path__"] = if compact_index && pages_by_path
+    targets = @literal_page_targets if compact_index && collections.local?
+    vars["__pages_by_path__"] = if targets
+                                  index = page_index_for(site)
+                                  lookup = Crinja::Dictionary.new(initial_capacity: targets.size)
+                                  targets.each do |target|
+                                    key = target.ascii_only? ? target : target.unicode_normalize(:nfc)
+                                    value = index.resolve(key).try { |i| cached_page_crinja_value(site.pages[i], default_lang) }
+                                    lookup[Crinja::Value.new(key)] = value || Crinja::Value.new(nil)
+                                  end
+                                  Crinja::Value.new(lookup)
+                                elsif compact_index && pages_by_path
                                   Crinja::Value.new(pages_by_path)
                                 else
                                   Crinja::Value.new(pages_by_path.try(&.dictionary) || Crinja::Dictionary.new)
@@ -363,7 +373,7 @@ module Hwaro::Core::Build::Phases::Render
       "title"       => Crinja::Value.new(config.title),
       "description" => Crinja::Value.new(config.description || ""),
       "base_url"    => Crinja::Value.new(config.base_url),
-      "pages"       => Crinja::Value.new(all_pages_array),
+      "pages"       => targets ? Crinja::Value.new(Models::PageIndex::Count.new(site.pages.count { |p| !p.unlisted })) : Crinja::Value.new(all_pages_array),
       "sections"    => Crinja::Value.new(all_sections_array),
       "taxonomies"  => Crinja::Value.new(taxonomies_hash),
       "data"        => Crinja::Value.new(site.data),

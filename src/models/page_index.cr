@@ -58,6 +58,15 @@ module Hwaro::Models
       map
     end
 
+    # Only exposed to `site.pages | length` when no layout reads the list.
+    class Count
+      include Crinja::Object
+      getter size : Int32
+
+      def initialize(@size : Int32)
+      end
+    end
+
     # A render takes a fresh snapshot of the values, but shares the route
     # table until paths, URLs or membership change. Neither is mutated by
     # later edits, so concurrent readers always see one consistent pass.

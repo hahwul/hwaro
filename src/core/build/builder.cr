@@ -236,7 +236,8 @@ module Hwaro
           needs_jsonld : Bool,
           needs_section_pages : Bool,
           listing_fanout_site : Bool,
-          listing_fanout_section : Bool
+          listing_fanout_section : Bool,
+          reuse_page_value : Bool = false
         # Which page fields the site's LISTING templates can actually read.
         # A field folded into the page/section-set fingerprint re-renders every
         # listing whenever that field moves on any page, so `extra` and the
@@ -270,6 +271,11 @@ module Hwaro
 
         @page_collections : PageCollections = PageCollections::Indexed
         @compact_page_index : Bool = false
+        # A local layout can still look up a fixed set of other pages.
+        @literal_page_targets : Array(String)? = nil
+        # Read-only model values for pages with no terms. Keep distinct
+        # objects whenever template identity tests could distinguish them.
+        @empty_page_terms : Crinja::Dictionary? = nil
         # Tracks shortcode template keys we've already warned about, so a
         # single typo used across many pages emits just one warning line.
         @shortcode_warnings_seen : Set(String)? = nil

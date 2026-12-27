@@ -926,6 +926,22 @@ module Hwaro::Core::Build::Phases::Initialize
 
     compute_template_var_features(templates)
     @page_collections = template_page_collections(templates)
+    # Keep a concrete dictionary for templates that can observe the hidden
+    # map itself (iteration, serialization), and for unresolved sources.
+    known_templates = !templates.empty? &&
+                      @template_var_features.size == templates.size &&
+                      @template_deps.try(&.snapshot_escaping_refs.empty?) == true &&
+                      templates.each_value.all? { |src| only_template_calls?(src, templates) }
+    @compact_page_index = known_templates && @page_collections.indexed? &&
+                          templates.each_value.none?(&.includes?("__pages_by_path__"))
+    @literal_page_targets = @compact_page_index ? literal_page_targets(templates) : nil
+    @page_collections = Builder::PageCollections::Local if @literal_page_targets
+    @empty_page_terms = if known_templates && templates.each_value.none?(&.includes?("sameas"))
+                          {
+                            Crinja::Value.new("tags")    => Crinja::Value.new([] of Crinja::Value),
+                            Crinja::Value.new("authors") => Crinja::Value.new([] of Crinja::Value),
+                          }
+                        end
     # og:/twitter:description fall back to the excerpt; a template without a
     # features entry is ungated (see compute_template_var_features).
     @templates_read_summary = templates.empty? || Core::Build::SummaryReaders.read?(templates) ||
@@ -1055,6 +1071,13 @@ module Hwaro::Core::Build::Phases::Initialize
         # render worker heuristic, where a false positive costs parallelism.
         listing_fanout_site: union.includes?("site.pages"),
         listing_fanout_section: union.includes?("section.pages"),
+        # An indexed layout may read other pages and still only need the
+        # ordinary fields of its own page. Unknown sources keep the full
+        # object, including its navigation, backlinks and permalink.
+        reuse_page_value: deps.snapshot_escaping_refs.empty? &&
+                          !union.includes?("sameas") &&
+                          (shortcode_free || sources.all? { |src| only_template_calls?(src, templates) }) &&
+                          sources.none? { |src| template_reads_object?(src, "page", SHARED_PAGE_FIELDS) },
       )
     end
   end
@@ -1066,8 +1089,73 @@ module Hwaro::Core::Build::Phases::Initialize
     "title", "description", "url", "path", "date", "content", "summary",
     "extra", "tags", "section", "language",
   }
+  SHARED_PAGE_FIELDS = LOCAL_PAGE_FIELDS + {
+    "assets", "authors", "translations", "updated", "image", "draft", "toc",
+    "render", "is_index", "is_section", "generated", "synthesized", "in_sitemap",
+    "taxonomies", "summary_truncated", "word_count", "reading_time", "weight",
+    "git", "source_url", "in_search_index", "series", "translation_key", "unlisted",
+  }
+
+  # The shortcode pre-scan also matches direct Crinja calls such as
+  # {{ get_page(...) }}. These pass through verbatim unless shadowed.
+  private def only_template_calls?(source : String, templates : Hash(String, String)) : Bool
+    return true if @template_shortcode_scan[source.hash]? == false
+    stripped = source.gsub(/\{\{\s*([a-zA-Z_][\w-]*)\s*\(/) do |call|
+      name = $1
+      key = "shortcodes/#{name}"
+      if !templates.has_key?(key) && !BuiltinShortcodes.templates.has_key?(key) && Content::Processors::Template.engine.env.functions.has_key?(name)
+        "{{ ("
+      else
+        call
+      end
+    end
+    !shortcode_scan_needed?(stripped)
+  end
+
   PAGE_INDEX_READ = /\b(?:get_page|get_menu|__pages_by_path__|__menus__|__menus_v__)\b/
   PAGE_LIST_READ  = /\b(?:get_section|__all_pages__|__all_sections__|__sections_by_key__|__sections_by_key_by_lang__|subsections|paginator)\b/
+
+  # A navigation bar often reads one or two named pages and a count. Keep
+  # only those values when nothing can iterate the listings. Check the tokens
+  # Crinja will actually read, including escaped string literals. A function
+  # alias, computed argument or any wider use of `site` needs the full index.
+  private def literal_page_targets(templates : Hash(String, String)) : Array(String)?
+    targets = Set(String).new
+    templates.each do |name, source|
+      features = @template_var_features[name]
+      return if name.starts_with?("shortcodes/") || !features.reuse_page_value || features.needs_section_pages
+      return if source.matches?(PAGE_LIST_READ) || source.matches?(/\b(?:get_menu|__menus__|__menus_v__)\b/)
+      lexer = Crinja::Parser::TemplateLexer.new(Content::Processors::Template.engine.env.config, source)
+      loop do
+        token = lexer.next_token
+        break if token.kind.eof?
+        next unless token.kind.identifier?
+        case token.value
+        when "site"
+          return unless lexer.next_token.kind.point?
+          field = lexer.next_token
+          return unless field.kind.identifier?
+          next if LOCAL_SITE_FIELDS.includes?(field.value)
+          return unless field.value == "pages" && lexer.next_token.kind.pipe?
+          filter = lexer.next_token
+          return unless filter.kind.identifier? && filter.value == "length"
+        when "get_page"
+          return unless lexer.next_token.kind.left_paren?
+          arg = lexer.next_token
+          if arg.kind.identifier? && arg.value == "path"
+            return unless lexer.next_token.kind.kw_assign?
+            arg = lexer.next_token
+          end
+          return unless arg.kind.string?
+          targets << arg.value
+          return unless lexer.next_token.kind.right_paren?
+        end
+      end
+    end
+    targets.to_a unless targets.empty?
+  rescue
+    nil
+  end
 
   # Global values are shared by all render workers, so this proof has to
   # hold for the entire snapshot, including layouts, includes and the 404.

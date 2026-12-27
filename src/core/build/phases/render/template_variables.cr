@@ -263,8 +263,15 @@ module Hwaro::Core::Build::Phases::Render
     translations_crinja = cached_raw["translations"].as(Crinja::Value)
     vars["page_translations"] = translations_crinja
 
+    # The cached list value already holds the shared leaf fields. Do not
+    # extend it in place: get_page and listing loops see that same object.
+    # Later pagers and reading views need their own URL.
     local_only = @page_collections.local? && !features.nil?
-    page_obj = full_page_object(page, config, cached_raw, effective_url, permalink, local_only)
+    page_obj = if features.try(&.reuse_page_value) && effective_url == page.url && ae == template_autoescape?
+                 cached_raw
+               else
+                 full_page_object(page, config, cached_raw, effective_url, permalink, local_only)
+               end
     vars["page"] = Crinja::Value.new(page_obj)
     # Flat variables for new properties
     vars["page_summary"] = page_obj["summary"]

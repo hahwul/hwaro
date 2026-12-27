@@ -170,8 +170,88 @@ describe "Render global vars: page collections" do
 end
 
 class Hwaro::Core::Build::Builder
+  def test_shares_listing_value(path : String) : Bool
+    site = @site.not_nil!
+    page = site.pages.find! { |p| p.path == path }
+    vars = build_template_variables(page, site, "", "", "", global_vars: @render_global_vars,
+      features: @template_var_features["page"]?)
+    vars["page"].raw.as(Hash).same?(@page_crinja_value_cache[path].raw.as(Hash))
+  end
+end
+
+describe "Render global vars: shared page lookups" do
+  it "reuses the list value for simple fields but keeps the full page object for aliases" do
+    build_site(
+      %(title = "T"),
+      content_files: {"a.md" => "+++\ntitle = \"One\"\n+++\n"},
+      template_files: {"page.html" => %({{ page.title }}|{{ get_page(path="a.md").title }})},
+    ) do |_, builder|
+      File.read("public/a/index.html").should eq("One|One")
+      builder.test_shares_listing_value("a.md").should be_true
+
+      File.write("templates/page.html", %({% set p = page %}{{ p.permalink }}|{{ get_page(path="a.md").title }}))
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", serve_mode: true)
+      builder.run_rerender(options).should be_true
+      builder.test_shares_listing_value("a.md").should be_false
+      File.read("public/a/index.html").should contain("/a/|One")
+    end
+  end
+
+  it "keeps explicit map reads and identity tests intact" do
+    build_site(
+      %(title = "T"),
+      content_files: {"a.md" => "A", "b.md" => "B"},
+      template_files: {"page.html" => <<-HTML
+        {% set a = get_page(path="a.md") %}{% set b = get_page(path="b.md") %}
+        {{ __pages_by_path__ is mapping }}|{{ __pages_by_path__["/b"].path }}|{{ a.tags is sameas(b.tags) }}|{{ a.taxonomies is sameas(b.taxonomies) }}
+        HTML
+      },
+    ) do
+      File.read("public/a/index.html").strip.should eq("true|b.md|false|false")
+    end
+  end
+end
+
+class Hwaro::Core::Build::Builder
   def test_page_routes
     @page_index.not_nil!
+  end
+end
+
+describe "Render global vars: literal page targets" do
+  it "retains just the named pages across edits and restores lists for wider readers" do
+    build_site(
+      %(title = "T"),
+      content_files: (1..18).to_h { |i| {"p#{i}.md", "+++\ntitle = \"Post #{i}\"\n+++\n"} },
+      template_files: {
+        "page.html" => %({% include "nav.html" %}{{ page.title }}),
+        "nav.html"  => <<-HTML
+          {% set home = get_page(path="p1.md") %}{{ site.pages | length }}|{{ home.title }}|{{ get_page('/p2').title }}|{{ get_page("missing.md").title }}|
+          HTML
+      },
+      cache: true, parallel: true,
+    ) do |_, builder|
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      File.read("public/p3/index.html").should eq("18|Post 1|Post 2||Post 3")
+      builder.test_cached_page_count.should eq(2)
+
+      File.write("content/p1.md", "+++\ntitle = \"Changed\"\nunlisted = true\n+++\n")
+      builder.run_incremental(["content/p1.md"], options).should be_true
+      File.read("public/p3/index.html").should eq("17|Changed|Post 2||Post 3")
+      builder.test_cached_page_count.should eq(2)
+
+      File.write("templates/nav.html", %({% for p in site.pages %}[{{ p.title }}]{% endfor %}{{ get_page("p1.md").title }}|))
+      builder.run_rerender(options).should be_true
+      html = File.read("public/p3/index.html")
+      html.should contain("[Post 15]")
+      html.should_not contain("[Changed]")
+      html.should end_with("Changed|Post 3")
+
+      File.write("templates/nav.html", %({{ get_page(path=page.path).title }}|))
+      builder.run_rerender(options).should be_true
+      File.read("public/p16/index.html").should eq("Post 16|Post 16")
+      builder.test_cached_page_count.should eq(18)
+    end
   end
 end
 

@@ -33,8 +33,15 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   private def build_page_crinja_value(p : Models::Page, default_language : String) : Crinja::Value
-    tags = Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) })
-    authors = Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) })
+    if p.tags.empty? && p.authors.empty? && p.taxonomies.empty? && (empty_terms = @empty_page_terms)
+      tags = empty_terms["tags"]
+      authors = empty_terms["authors"]
+      taxonomies = Crinja::Value.new(empty_terms)
+    else
+      tags = Crinja::Value.new(p.tags.map { |t| Crinja::Value.new(t) })
+      authors = Crinja::Value.new(p.authors.map { |a| Crinja::Value.new(a) })
+      taxonomies = taxonomies_crinja_for(p, tags, authors)
+    end
     translations = p.translations.map do |t|
       Crinja::Value.new({
         Crinja::Value.new("code")       => Crinja::Value.new(t.code),
@@ -81,7 +88,7 @@ module Hwaro::Core::Build::Phases::Render
       Crinja::Value.new("series")          => Crinja::Value.new(p.series || ""),
       Crinja::Value.new("tags")            => tags,
       Crinja::Value.new("authors")         => authors,
-      Crinja::Value.new("taxonomies")      => taxonomies_crinja_for(p, tags, authors),
+      Crinja::Value.new("taxonomies")      => taxonomies,
       Crinja::Value.new("assets")          => Crinja::Value.new(p.assets.map { |a| Crinja::Value.new(a) }),
       Crinja::Value.new("extra")           => Crinja::Value.new(
         p.extra.each_with_object({} of Crinja::Value => Crinja::Value) { |(k, v), h|
