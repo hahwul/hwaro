@@ -16,7 +16,13 @@ module Hwaro::Core::Build::Phases::Render
   def render_global_vars_or_build(site : Models::Site, templates : Hash(String, String)? = nil) : Hash(String, Crinja::Value)
     if vars = @render_global_vars
       # Callers outside the analyzed template set can read any variable.
-      return vars if @page_collections.indexed? || (templates && templates.same?(@templates))
+      return vars if templates && templates.same?(@templates)
+      if @page_collections.indexed?
+        if lookup = vars["__pages_by_path__"].raw.as?(Models::PageIndex::Values)
+          return vars.merge({"__pages_by_path__" => Crinja::Value.new(lookup.dictionary)})
+        end
+        return vars
+      end
       return global_template_vars(site, @render_cache_busting)
     end
     global_template_vars(site)
@@ -50,10 +56,10 @@ module Hwaro::Core::Build::Phases::Render
 
   private def build_render_globals(site : Models::Site, cache_busting : Bool) : Hash(String, Crinja::Value)
     @render_cache_busting = cache_busting
-    build_global_vars(site, cache_busting, collections: @page_collections)
+    build_global_vars(site, cache_busting, collections: @page_collections, compact_index: @compact_page_index)
   end
 
-  private def build_global_vars(site : Models::Site, cache_busting : Bool = true, *, collections : Builder::PageCollections = :indexed) : Hash(String, Crinja::Value)
+  private def build_global_vars(site : Models::Site, cache_busting : Bool = true, *, collections : Builder::PageCollections = :indexed, compact_index : Bool = false) : Hash(String, Crinja::Value)
     config = site.config
     vars = {} of String => Crinja::Value
 
@@ -63,31 +69,30 @@ module Hwaro::Core::Build::Phases::Render
     # Build section and taxonomy lists independently below. Neither needs
     # a second, site-wide index when the templates do not consult it.
     pages = collections.local? ? [] of Models::Page : site.pages
-    all_pages_array = Array(Crinja::Value).new(pages.size)
-    # Path, URL and usually the URL without a trailing slash.
-    pages_by_path = Crinja::Dictionary.new(initial_capacity: collections.indexed? ? pages.size * 3 : 0)
-
-    pages.each do |p|
-      # Reuse cached per-page Crinja::Value to avoid redundant allocations
-      # (same cache is used by section page lists and paginator)
-      page_val = cached_page_crinja_value(p, default_lang)
-      all_pages_array << page_val unless p.unlisted
-      next unless collections.indexed?
-
-      # Build O(1) lookup map
-      # First match wins, including collisions with trailing-slash aliases.
-      pages_by_path.put_if_absent(Crinja::Value.new(p.path), page_val)
-      pages_by_path.put_if_absent(Crinja::Value.new(p.url), page_val)
-
-      # Handle URL without trailing slash for flexible matching
-      if p.url.ends_with?('/') && p.url.bytesize > 1
-        pages_by_path.put_if_absent(Crinja::Value.new(p.url.rstrip("/")), page_val)
-      end
+    values = Array(Crinja::Value).new(pages.size)
+    unlisted = false
+    pages.each do |page|
+      values << cached_page_crinja_value(page, default_lang)
+      unlisted ||= page.unlisted
     end
-
-    add_nfc_keys(pages_by_path)
+    # get_page can see unlisted pages. Normally the lookup and site.pages
+    # share one array of existing page values, including their order.
+    all_pages_array = if unlisted
+                        listed = [] of Crinja::Value
+                        pages.each_with_index { |page, i| listed << values[i] unless page.unlisted }
+                        listed
+                      else
+                        values
+                      end
+    pages_by_path = if collections.indexed?
+                      Models::PageIndex::Values.new(page_index_for(site), values)
+                    end
     vars["__all_pages__"] = Crinja::Value.new(all_pages_array)
-    vars["__pages_by_path__"] = Crinja::Value.new(pages_by_path)
+    vars["__pages_by_path__"] = if compact_index && pages_by_path
+                                  Crinja::Value.new(pages_by_path)
+                                else
+                                  Crinja::Value.new(pages_by_path.try(&.dictionary) || Crinja::Dictionary.new)
+                                end
     vars["__bundle_asset_urls__"] = Crinja::Value.new(bundle_asset_urls(site).transform_values { |url| Crinja::Value.new(url) })
 
     all_sections_array = Array(Crinja::Value).new(site.sections.size)
@@ -481,8 +486,8 @@ module Hwaro::Core::Build::Phases::Render
   # `__pages_by_path__` map `get_page`/internal-link-resolution use — a
   # section's `_index.md` isn't in that map (it's page-only), so a menu
   # entry registered on a section resolves `page` to `nil`.
-  private def menu_entry_to_crinja(entry : Content::Menus::Entry, config : Models::Config, pages_by_path : Crinja::Dictionary) : Crinja::Value
-    page_value = entry.page_path.try { |pp| pages_by_path[Crinja::Value.new(pp)]? }
+  private def menu_entry_to_crinja(entry : Content::Menus::Entry, config : Models::Config, pages_by_path : Models::PageIndex::Values?) : Crinja::Value
+    page_value = entry.page_path.try { |pp| pages_by_path.try(&.[pp]?) }
     Crinja::Value.new({
       "name"       => Crinja::Value.new(entry.name),
       "url"        => Crinja::Value.new(entry.url),

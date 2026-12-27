@@ -17,6 +17,7 @@ require "crinja"
 require "digest/md5"
 require "./filters/*"
 require "../../utils/crinja_utils"
+require "../../models/page_index"
 
 module Hwaro
   module Content
@@ -212,12 +213,13 @@ module Hwaro
           #        {{ about.title }}
           @env.functions["get_page"] = Crinja.function({path: ""}) do
             path_arg = arguments["path"].to_s
-            # The lookup maps also hold every key NFC-folded (see
-            # Render#add_nfc_keys).
+            pages_map = env.resolve("__pages_by_path__")
+            if index = pages_map.raw.as?(Models::PageIndex::Values)
+              return index.resolve(path_arg) || Crinja::Value.new(nil)
+            end
+            # Explicit dictionaries (including caller-supplied contexts).
             path_arg = path_arg.unicode_normalize(:nfc) unless path_arg.ascii_only?
 
-            # Optimised O(1) lookup
-            pages_map = env.resolve("__pages_by_path__")
             if !pages_map.raw.nil? && pages_map.raw.is_a?(Hash)
               raw_map = pages_map.raw.as(Hash)
               if found = raw_map[path_arg]?

@@ -86,7 +86,7 @@ class Hwaro::Core::Build::Builder
   end
 
   def test_render_index_size : Int32
-    @render_global_vars.not_nil!["__pages_by_path__"].raw.as(Hash).size
+    @render_global_vars.not_nil!["__pages_by_path__"].size
   end
 end
 
@@ -165,6 +165,53 @@ describe "Render global vars: page collections" do
       File.write("templates/section.html", "{{ paginator.pages | length }}")
       builder.run_rerender(options).should be_true
       File.read("public/news/index.html").should eq("2")
+    end
+  end
+end
+
+class Hwaro::Core::Build::Builder
+  def test_page_routes
+    @page_index.not_nil!
+  end
+end
+
+describe "get_page during incremental renders" do
+  it "keeps the routes for a title edit and replaces them when a slug or membership changes" do
+    build_site(
+      %(title = "Blog"),
+      content_files: {
+        "target.md" => "+++\ntitle = \"Old\"\nslug = \"old\"\nunlisted = true\n+++\n",
+        "reader.md" => "+++\ntitle = \"Reader\"\n+++\n",
+      },
+      template_files: {"page.html" => <<-HTML
+        {{ site.pages | length }}|{{ get_page(path="target.md").title }}|{% if get_page(path="/old") %}old{% endif %}|{% if get_page(path="/new/") %}new{% endif %}
+        HTML
+      },
+      cache: true, parallel: true,
+    ) do |_, builder|
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      first = builder.test_page_routes
+      before = builder.render_global_vars_or_build(builder.site.not_nil!)
+      File.read("public/reader/index.html").should eq("1|Old|old|")
+      File.write("content/target.md", "+++\ntitle = \"New\"\nslug = \"old\"\nunlisted = true\n+++\n")
+      builder.run_incremental(["content/target.md"], options).should be_true
+      builder.test_page_routes.should be(first)
+      File.read("public/reader/index.html").should eq("1|New|old|")
+      before["__pages_by_path__"].raw.as(Hash)["/old"]["title"].to_s.should eq("Old")
+
+      File.write("content/target.md", "+++\ntitle = \"Moved\"\nslug = \"new\"\n+++\n")
+      builder.run_incremental(["content/target.md"], options).should be_true
+      moved = builder.test_page_routes
+      moved.should_not be(first)
+      File.read("public/reader/index.html").should eq("2|Moved||new")
+      first.resolve("/new").should be_nil
+      moved.resolve("/old").should be_nil
+
+      File.write("content/target.md", "+++\ntitle = \"Hidden\"\ndraft = true\n+++\n")
+      builder.run_incremental(["content/target.md"], options).should be_true
+      builder.test_page_routes.resolve("target.md").should be_nil
+      builder.test_page_routes.resolve("/new/").should be_nil
+      File.read("public/reader/index.html").should eq("1|||")
     end
   end
 end

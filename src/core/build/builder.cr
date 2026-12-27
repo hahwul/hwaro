@@ -269,6 +269,7 @@ module Hwaro
         end
 
         @page_collections : PageCollections = PageCollections::Indexed
+        @compact_page_index : Bool = false
         # Tracks shortcode template keys we've already warned about, so a
         # single typo used across many pages emits just one warning line.
         @shortcode_warnings_seen : Set(String)? = nil
@@ -352,10 +353,11 @@ module Hwaro
         # filter-time one. Cleared after the render fan-out; guarded by
         # @page_template_hash_mutex.
         @filter_relations_hashes : Hash(String, String) = {} of String => String
-        # `get_page` lookup index of one render pass, keyed by that pass's
-        # `link_targets` map. begin_serve_pass expires both URL indices
-        # before that map can be reused. Guarded by @page_template_hash_mutex.
-        @get_page_index : {Hash(String, Models::Page), {Hash(String, Models::Page), Hash(String, Models::Page)}}? = nil
+        # The immutable route table survives edits. Memoize validation by
+        # render pass so a page-relations hash never scans the whole site.
+        # Both fields are guarded by @page_template_hash_mutex.
+        @page_index : Models::PageIndex? = nil
+        @get_page_index : {Hash(String, Models::Page), Models::PageIndex}? = nil
         # pass_link_routes of one pass, keyed the same way. Guarded by
         # @page_template_hash_mutex.
         @link_routes : {Hash(String, Models::Page), Proc(String, Bool)?}? = nil
@@ -971,6 +973,8 @@ module Hwaro
             @previous_site ||= @site
           end
           @site = nil
+          @page_index = nil
+          @get_page_index = nil
           @templates = nil
           @page_collections = PageCollections::Indexed
           @render_global_vars = nil
