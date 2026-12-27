@@ -559,11 +559,17 @@ module Hwaro
           @page_derived_mutex.synchronize do
             pass = @derived_outputs_this_pass
             @derived_outputs_this_pass = {} of String => Array(String)
-            pass.each do |page_path, derived|
-              if previous = @rendered_derived_outputs[page_path]?
-                stale.concat(previous - derived)
+            # On a cold start the finished pass already is the entire
+            # index. A warm start may have seeded it with cached aliases.
+            if @rendered_derived_outputs.empty?
+              @rendered_derived_outputs = pass
+            else
+              pass.each do |page_path, derived|
+                if previous = @rendered_derived_outputs[page_path]?
+                  stale.concat(previous - derived)
+                end
+                @rendered_derived_outputs[page_path] = derived
               end
-              @rendered_derived_outputs[page_path] = derived
             end
             @rendered_derived_outputs.reject! do |page_path, derived|
               next false if live[page_path]?.try(&.render)

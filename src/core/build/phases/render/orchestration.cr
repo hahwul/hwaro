@@ -180,6 +180,13 @@ module Hwaro::Core::Build::Phases::Render
       if cache_enabled && rendered_every_page
         outputs = pages_to_build.count { |page| page.render && !page.output_suppressed && !page.synthesized? }
         build_cache.reserve_render_entries(outputs)
+        # Even a page with no aliases records an empty array to retire
+        # outputs from its previous render. Reserve before worker fan-out.
+        @page_derived_mutex.synchronize do
+          if @derived_outputs_this_pass.empty? && outputs > 0
+            @derived_outputs_this_pass = Hash(String, Array(String)).new(initial_capacity: outputs)
+          end
+        end
         # Kept trees memoize one directory per pretty URL. Size the empty
         # set before workers start so it never has to grow under their lock
         # for the common case. Fresh trees bypass the memo on page writes.
