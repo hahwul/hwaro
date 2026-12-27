@@ -36,7 +36,8 @@ module Hwaro::Core::Build::Phases::Render
     publish_asset_sources(ctx)
     reclaim_markdown_source_destinations(all_pages, output_dir)
     if markdown_source_copy?
-      render_page_summaries(all_pages, site, templates, highlight && site.config.highlight.enabled, images_ready: false)
+      render_page_summaries(all_pages, site, templates, highlight && site.config.highlight.enabled, images_ready: false,
+        cache: ctx.options.serve_mode ? nil : @cache)
       @cache_manager.clear("page_crinja_value", "section_pages_crinja", "section_assets_crinja",
         "series_crinja", "ancestors_crinja", "related_posts_crinja", reset_stats: false)
       aggregate_site_authors(site)

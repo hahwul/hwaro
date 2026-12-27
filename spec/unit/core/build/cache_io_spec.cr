@@ -8,6 +8,20 @@ end
 
 private alias DiskCache = Hwaro::Core::Build::Cache
 
+describe Hwaro::Core::Build::ExcerptCache do
+  it "reuses plain excerpts once per body, bounds their size and drops obsolete entries" do
+    first = Hwaro::Core::Build::ExcerptCache.new(nil)
+    first.fetch("one") { {"first", false} }
+    first.fetch("two") { {"second", true} }
+    first.fetch("one") { raise "duplicate render" }.should eq({"first", false})
+    second = Hwaro::Core::Build::ExcerptCache.new(first.entries)
+    second.fetch("two") { raise "missed existing excerpt" }.should eq({"second", true})
+    large = "가" * 400
+    second.fetch("large") { {large, false} }.should eq({large, false})
+    second.entries.values.should eq([{"second", true}])
+  end
+end
+
 # A single large value makes a full-sized intermediate string measurable
 # without depending on when the collector runs or how much heap it retains.
 private CACHE_PAYLOAD_SIZE = 4 * 1024 * 1024

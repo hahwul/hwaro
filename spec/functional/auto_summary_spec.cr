@@ -184,6 +184,47 @@ private def write_auto_project(summary_length : Int32, body : String)
 end
 
 describe "Automatic summary under --cache" do
+  it "does not reuse a shortcode excerpt for identical source on another page" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_auto_project(5, "{{ current_title() }}")
+        FileUtils.mkdir_p("templates/shortcodes")
+        File.write("templates/shortcodes/current_title.html", "{{ page.title }}")
+        File.write("content/posts/b.md", File.read("content/posts/a.md").sub(%(title = "A"), %(title = "B")))
+        2.times do
+          run_cached(true).should be_true
+          html = File.read("public/index.html")
+          html.should contain("[<p>A</p>]")
+          html.should contain("[<p>B</p>]")
+          File.delete("public/index.html")
+        end
+      end
+    end
+  end
+
+  it "keeps only live plain-text excerpts and restores truncation and escaping on a warm render" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        write_auto_project(3, "One &lt;two&gt; three four")
+        File.write("templates/index.html", "{% for p in site.pages %}[{{ p.summary | safe }}|{{ p.summary_truncated }}]{% endfor %}")
+        File.write("content/posts/b.md", File.read("content/posts/a.md"))
+        run_cached(true).should be_true
+        original = File.read("public/index.html")
+        original.should contain("One &lt;two&gt; three…</p>|true")
+        read_excerpts = -> { JSON.parse(File.read(".hwaro_cache.json"))["metadata"]["excerpts"].as_h.values }
+        read_excerpts.call.count { |entry| entry[0].as_s == "One <two> three…" && entry[1].as_bool }.should eq(1)
+        File.delete("public/index.html")
+        run_cached(true).should be_true
+        File.read("public/index.html").should eq(original)
+        File.delete("content/posts/b.md")
+        File.write("content/posts/a.md", "Replaced with something completely different.")
+        run_cached(true).should be_true
+        read_excerpts.call.any?(&.[0].as_s.includes?("two")).should be_false
+        File.read("public/index.html").should contain("Replaced with something…")
+      end
+    end
+  end
+
   it "re-renders listings when summary_length changes" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

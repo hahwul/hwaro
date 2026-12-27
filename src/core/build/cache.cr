@@ -5,6 +5,7 @@
 # for persistence across builds.
 
 require "digest/md5"
+require "digest/sha256"
 require "json"
 require "../../utils/digest_utils"
 require "../../utils/file_safe"
@@ -200,6 +201,26 @@ module Hwaro
         include JSON::Serializable
       end
 
+      # The automatic excerpt is plain text and a truncation flag. Only keep
+      # entries used in this build, including hits shared by identical bodies.
+      class ExcerptCache
+        alias Entries = Hash(String, Tuple(String, Bool))
+
+        getter entries = Entries.new
+
+        def initialize(@previous : Entries?)
+        end
+
+        def fetch(markdown : String, & : -> Tuple(String, Bool)) : Tuple(String, Bool)
+          key = Digest::SHA256.hexdigest(markdown)
+          value = @entries[key]? || @previous.try(&.[key]?) || yield
+          # A site can configure an arbitrarily long summary. Avoid copying
+          # whole articles into the cache.
+          @entries[key] = value if value[0].bytesize <= 1024
+          value
+        end
+      end
+
       # Persistent build metadata stored alongside per-file entries
       struct CacheMetadata
         include JSON::Serializable
@@ -278,6 +299,9 @@ module Hwaro
         # [build] write_stats. Nil means the cache predates the index.
         @[JSON::Field(emit_null: false)]
         property html_stats_outputs : Hash(String, Utils::HtmlStats::OutputSelectors)? = nil
+
+        @[JSON::Field(emit_null: false)]
+        property excerpts : ExcerptCache::Entries? = nil
 
         # Published image URL => the LQIP made from the uncompressed
         # resized pixels. Older caches regenerate it once.
@@ -974,6 +998,22 @@ module Hwaro
           @mutex.synchronize do
             next if @metadata.image_placeholders == entries
             @metadata.image_placeholders = entries
+            @dirty = true
+          end
+        end
+
+        # Only a full CLI build owns a complete pass. The global config
+        # checksum covers Markdown settings, summary length and ellipsis.
+        def excerpt_cache : ExcerptCache?
+          return if !@enabled || @current_config_hash.empty?
+          ExcerptCache.new(@globals_invalidated ? nil : @metadata.excerpts)
+        end
+
+        def record_excerpts(excerpts : ExcerptCache) : Nil
+          entries = excerpts.entries unless excerpts.entries.empty?
+          @mutex.synchronize do
+            next if @metadata.excerpts == entries
+            @metadata.excerpts = entries
             @dirty = true
           end
         end

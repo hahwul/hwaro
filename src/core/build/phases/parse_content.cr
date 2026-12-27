@@ -59,7 +59,8 @@ module Hwaro::Core::Build::Phases::ParseContent
       # Copy-mode summaries can link to any page's Markdown. Render them
       # after the output plan has decided which copies can be published.
       unless markdown_source_copy?
-        render_page_summaries(ctx.all_pages, site, templates, ctx.options.highlight && site.config.highlight.enabled, images_ready: false)
+        render_page_summaries(ctx.all_pages, site, templates, ctx.options.highlight && site.config.highlight.enabled, images_ready: false,
+          cache: ctx.options.serve_mode ? nil : @cache)
       end
       # The shortcode contexts above cached page values (every page, through
       # the globals, and each page's neighbours) as they stand now — before
@@ -137,6 +138,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     images_ready : Bool = true,
     rerender : Bool = false,
     readers_pass : Bool = false,
+    cache : Cache? = nil,
   )
     md_config = site.config.markdown
     pages_by_path : Hash(String, Models::Page)? = nil
@@ -172,6 +174,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     # redo theirs too. Only the excerpt depends on the answer, and it reports
     # no links, so this is safe for any page in the set.
     auto_read = auto_summary_read?(site, link_targets)
+    excerpts = cache.try(&.excerpt_cache)
     if !(previous = @auto_summary_read).nil? && previous != auto_read
       covered = pages.map(&.path).to_set
       link_targets.each do |page|
@@ -194,7 +197,7 @@ module Hwaro::Core::Build::Phases::ParseContent
           # No marker: the automatic body excerpt, unless a description
           # already provides the summary (precedence: marker > description >
           # excerpt). Recorded in recomputed_paths for the same cache reason.
-          recomputed_paths << page.path if assign_auto_summary(page, site, templates, globals, auto_read)
+          recomputed_paths << page.path if assign_auto_summary(page, site, templates, globals, auto_read, excerpts)
           next
         end
         # The marker wins: drop an excerpt a serve rerender left on this
@@ -236,6 +239,8 @@ module Hwaro::Core::Build::Phases::ParseContent
         recomputed_paths << page.path
       end
     end
+
+    cache.try(&.record_excerpts(excerpts)) if excerpts
 
     # Drop Crinja values cached before the summaries above were assigned —
     # only the recomputed pages' entries, so incremental callers don't pay
@@ -366,6 +371,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     templates : Hash(String, String),
     globals : Proc(Hash(String, Crinja::Value)),
     read : Bool,
+    excerpts : ExcerptCache? = nil,
   ) : Bool
     # `had` — a page object recomputed in place (serve rerender) whose
     # excerpt is now cleared must still drop its cached Crinja value.
@@ -373,7 +379,6 @@ module Hwaro::Core::Build::Phases::ParseContent
     page.auto_summary = nil
     page.summary_truncated = false
     return had unless read
-    summary_cfg = site.config.summary
     return had if page.description
     raw = page.raw_content
     return had if raw.strip.empty?
@@ -385,9 +390,28 @@ module Hwaro::Core::Build::Phases::ParseContent
       return had
     end
 
+    shortcodes = content_may_contain_shortcodes?(raw)
+    # Cache only literal bodies. Includes, wikilinks and shortcodes can
+    # change without a source edit and can read other pages' summaries.
+    excerpt, truncated = if excerpts && !shortcodes && raw.same?(page.raw_content) && !@wikilink_index &&
+                            page.render && !page.draft && !page.synthesized?
+                           excerpts.fetch(raw) { render_auto_excerpt(raw, page, site, templates, globals, false) }
+                         else
+                           render_auto_excerpt(raw, page, site, templates, globals, shortcodes)
+                         end
+    return had if excerpt.empty?
+    page.auto_summary = excerpt
+    page.summary_truncated = truncated
+    true
+  rescue ex
+    Logger.warn "Automatic summary skipped for #{page.path}: #{ex.message}"
+    had || false # nil when the raise preceded the assignment above
+  end
+
+  private def render_auto_excerpt(raw, page, site, templates, globals, shortcodes : Bool) : Tuple(String, Bool)
     md_config = site.config.markdown
     shortcode_results = {} of String => String
-    processed = if content_may_contain_shortcodes?(raw)
+    processed = if shortcodes
                   context = build_template_variables(page, site, "", "", "", global_vars: globals.call)
                   context[ShortcodeProcessor::GLOSSARY_SUMMARY_CONTEXT] = Crinja::Value.new(true)
                   process_shortcodes_jinja(raw, templates, context, shortcode_results)
@@ -400,15 +424,10 @@ module Hwaro::Core::Build::Phases::ParseContent
     html = replace_shortcode_placeholders(html, shortcode_results)
 
     text = Utils::TextUtils.excerpt_text(html)
-    return had if text.empty?
+    return {"", false} if text.empty?
 
-    excerpt, truncated = Utils::TextUtils.truncate_excerpt(text, summary_cfg.length, summary_cfg.ellipsis)
-    page.auto_summary = excerpt
-    page.summary_truncated = truncated
-    true
-  rescue ex
-    Logger.warn "Automatic summary skipped for #{page.path}: #{ex.message}"
-    had || false # nil when the raise preceded the assignment above
+    summary_cfg = site.config.summary
+    Utils::TextUtils.truncate_excerpt(text, summary_cfg.length, summary_cfg.ellipsis)
   end
 
   # Comments and script/style bodies are skipped; group 3 is a tag name.
