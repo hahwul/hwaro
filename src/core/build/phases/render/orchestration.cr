@@ -178,7 +178,14 @@ module Hwaro::Core::Build::Phases::Render
       @render_global_vars = global_vars
       @pages_by_path = build_pages_by_path(site)
       if cache_enabled && rendered_every_page
-        build_cache.reserve_render_entries(pages_to_build.count { |page| page.render && !page.output_suppressed && !page.synthesized? })
+        outputs = pages_to_build.count { |page| page.render && !page.output_suppressed && !page.synthesized? }
+        build_cache.reserve_render_entries(outputs)
+        # Kept trees memoize one directory per pretty URL. Size the empty
+        # set before workers start so it never has to grow under their lock
+        # for the common case. Fresh trees bypass the memo on page writes.
+        if !@output_tree_fresh && @created_dirs.empty? && outputs > 0
+          @created_dirs = Set(String).new(initial_capacity: outputs)
+        end
       end
       # Freeze the Crinja value caches for the fan-out so workers read them
       # lock-free (see @crinja_caches_frozen). Streaming mode is excluded:
