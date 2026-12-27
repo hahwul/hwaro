@@ -24,6 +24,7 @@ module Hwaro
       private def watch_for_changes(build_options : Config::Options::BuildOptions, *, wake_on_save : Bool = false)
         # Watched roots are shown in the serve receipt's "watch" row.
         last_mtimes = initial_watch_mtimes
+        spare = nil
         signal = WatchSignal.open?(last_mtimes.each_key, POLL_INTERVAL) if wake_on_save
 
         loop do
@@ -47,12 +48,12 @@ module Hwaro
           # otherwise kill this fiber and silently stop rebuilds for the rest
           # of the serve session while the HTTP server keeps running.
           begin
-            current_mtimes = scan_mtimes(last_mtimes)
+            current_mtimes = scan_mtimes(last_mtimes, spare)
             next if current_mtimes.same?(last_mtimes)
             if current_mtimes == last_mtimes
               # A directory can change order without changing any stamps.
               # Follow its new order so the next poll can reuse this hash.
-              last_mtimes = current_mtimes
+              spare, last_mtimes = last_mtimes, current_mtimes
               next
             end
 
@@ -61,8 +62,10 @@ module Hwaro
               changeset, current_mtimes = debounce_changes(changeset, last_mtimes, current_mtimes)
             end
 
-            # If a debounce scan fails, retry from the previous snapshot.
-            last_mtimes = current_mtimes
+            # Keep the baseline intact through the last debounce scan. Only
+            # after a successful diff can the next poll reuse its buffers.
+            # A failed scan retries from the same baseline.
+            spare, last_mtimes = last_mtimes, current_mtimes
             next if changeset.empty?
 
             if wake_on_save && (!changeset.added_files.empty? || !changeset.removed_files.empty?)
@@ -649,8 +652,8 @@ module Hwaro
       # previous snapshot — computes them fresh.
       MISSING_DEPENDENCY = FileStamp.new(Time::UNIX_EPOCH, -1_i64, nil, nil, explicit_only: true)
 
-      private def scan_mtimes(prev : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
-        snapshot = WatchSnapshot.new(prev)
+      private def scan_mtimes(prev : Hash(String, FileStamp)? = nil, spare : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
+        snapshot = WatchSnapshot.new(prev, spare)
         # Read before any stat, as Cache.stable_mtime? requires.
         now_ms = Time.utc.to_unix_ms
         racy = Set(String).new

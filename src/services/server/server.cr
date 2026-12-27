@@ -70,7 +70,7 @@ module Hwaro
         @cursor : Iterator({String, FileStamp})?
         @upcoming : {String, FileStamp}?
 
-        def initialize(@previous : Stamps?)
+        def initialize(@previous : Stamps?, @spare : Stamps? = nil)
           @cursor = @previous.try(&.each)
           advance
         end
@@ -111,7 +111,14 @@ module Hwaro
         def materialize : Stamps
           @current ||= begin
             previous = @previous
-            stamps = Stamps.new(initial_capacity: previous.try(&.size))
+            # An unchanged walk never touches either buffer. Avoid keeping a
+            # large table through a bulk removal, or clearing a live baseline.
+            spare = @spare
+            stamps = if spare && previous && !spare.same?(previous) && spare.size <= previous.size * 2
+                       spare.clear
+                     else
+                       Stamps.new(initial_capacity: previous.try(&.size))
+                     end
             if previous && @matched > 0
               previous.each do |path, stamp|
                 break if stamps.size == @matched

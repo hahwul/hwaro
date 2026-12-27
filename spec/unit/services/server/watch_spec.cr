@@ -8,8 +8,8 @@ module Hwaro
         @builder
       end
 
-      def watch_spec_scan(prev : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
-        scan_mtimes(prev)
+      def watch_spec_scan(prev : Hash(String, FileStamp)? = nil, spare : Hash(String, FileStamp)? = nil) : Hash(String, FileStamp)
+        scan_mtimes(prev, spare)
       end
 
       def watch_spec_detect(old_mtimes : Hash(String, FileStamp), new_mtimes : Hash(String, FileStamp)) : ChangeSet
@@ -61,7 +61,7 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
     raise Finished.new if @snapshots.empty?
   end
 
-  private def scan_mtimes(prev : Snapshot? = nil) : Snapshot
+  private def scan_mtimes(prev : Snapshot? = nil, spare : Snapshot? = nil) : Snapshot
     @last_baseline = prev
     @snapshots.shift || raise IO::Error.new("scripted watcher scan failure")
   end
@@ -72,6 +72,30 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
 end
 
 describe "serve: watcher snapshots" do
+  it "recycles a retired table only on a changed walk without touching the baseline" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        Dir.mkdir("content")
+        path = "content/post.md"
+        File.write(path, "one")
+        server = Hwaro::Services::Server.new
+        retired = server.watch_spec_scan
+        File.write(path, "second")
+        baseline = server.watch_spec_scan(retired)
+        server.watch_spec_scan(baseline, retired).should be(baseline)
+        retired[path].size.should eq(3)
+        File.write(path, "third revision")
+        latest = server.watch_spec_scan(baseline, retired)
+        latest.should be(retired)
+        baseline[path].size.should eq(6)
+        latest[path].size.should eq(14)
+        File.write(path, "last")
+        server.watch_spec_scan(latest, latest).should_not be(latest)
+        latest[path].size.should eq(14)
+      end
+    end
+  end
+
   it "reuses the paths of a stable walk even when the first file changes" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
