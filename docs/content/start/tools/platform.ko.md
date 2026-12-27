@@ -76,7 +76,7 @@ hwaro tool platform vercel --stdout
 
 [build.environment]
   # Add environment variables here
-  # HWARO_VERSION = "1.2.1"
+  # HWARO_VERSION = "1.3.0"
 
 [[redirects]]
   from = "/old-url/"
