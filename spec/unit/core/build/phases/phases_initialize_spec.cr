@@ -59,6 +59,10 @@ module Hwaro::Core::Build
     def test_template_var_features
       @template_var_features
     end
+
+    def test_scans_template_shortcodes?(name : String)
+      @template_shortcode_scan[@templates.not_nil![name].hash]
+    end
   end
 end
 
@@ -564,8 +568,41 @@ describe Hwaro::Core::Build::Phases::Initialize do
           features["post"]?.try(&.needs_section_pages).should be_false
           features["list"]?.try(&.needs_section_pages).should be_true
           features["alias"]?.try(&.needs_section_pages).should be_true
-          # A template that may hold shortcodes keeps the SEO/JSON-LD vars.
-          features["post"]?.try(&.needs_seo).should be_true
+          features["post"].needs_seo.should be_false
+          features["post"].needs_jsonld.should be_false
+        end
+      end
+    end
+
+    it "classifies template calls once and restores metadata for shadowing shortcodes" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("templates/shortcodes")
+          File.write("templates/nav.html", %({{ get_page(path="a.md").title }} {{ get_url(path="/") }}))
+          File.write("templates/page.html", %({% include "nav.html" %}{{ page.permalink }}))
+          File.write("templates/seo.html", %({% include "nav.html" %}{{ og_all_tags }}))
+          File.write("templates/data.html", %({% include "nav.html" %}{{ jsonld_article }}))
+          File.write("templates/unknown.html", %({{ missing() }}))
+
+          builder = Hwaro::Core::Build::Builder.new
+          builder.test_load_templates
+          features = builder.test_template_var_features
+          builder.test_scans_template_shortcodes?("nav").should be_false
+          features["page"].needs_seo.should be_false
+          features["page"].needs_jsonld.should be_false
+          features["seo"].needs_seo.should be_true
+          features["seo"].needs_jsonld.should be_false
+          features["data"].needs_jsonld.should be_true
+          features["data"].needs_seo.should be_false
+          features["unknown"].needs_seo.should be_true
+          features["unknown"].needs_jsonld.should be_true
+
+          File.write("templates/shortcodes/get_url.html", "custom")
+          builder = Hwaro::Core::Build::Builder.new
+          builder.test_load_templates
+          builder.test_scans_template_shortcodes?("nav").should be_true
+          builder.test_template_var_features["page"].needs_seo.should be_true
+          builder.test_template_var_features["page"].needs_jsonld.should be_true
         end
       end
     end

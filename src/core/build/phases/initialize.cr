@@ -899,7 +899,7 @@ module Hwaro::Core::Build::Phases::Initialize
     templates.each_value do |source|
       source_hash = source.hash
       @template_source_hashes[source.object_id] = {source, source_hash}
-      @template_shortcode_scan[source_hash] = shortcode_scan_needed?(source)
+      @template_shortcode_scan[source_hash] = template_shortcode_scan_needed?(source, templates)
     end
 
     # Precompute the Crinja-owned regions masked out of each template that the
@@ -931,7 +931,7 @@ module Hwaro::Core::Build::Phases::Initialize
     known_templates = !templates.empty? &&
                       @template_var_features.size == templates.size &&
                       @template_deps.try(&.snapshot_escaping_refs.empty?) == true &&
-                      templates.each_value.all? { |src| only_template_calls?(src, templates) }
+                      @template_shortcode_scan.each_value.none?
     @compact_page_index = known_templates && @page_collections.indexed? &&
                           templates.each_value.none?(&.includes?("__pages_by_path__"))
     @lookup_only_targets = @compact_page_index ? lookup_only_targets(templates) : nil
@@ -1054,16 +1054,15 @@ module Hwaro::Core::Build::Phases::Initialize
       # shortcodes render with the same vars. The closure already holds each
       # user shortcode it invokes (names are always literal; the built-ins
       # never read `section`), so the lexed `section` check below holds.
-      shortcode_free = sources.all? { |src| @template_shortcode_scan[src.hash]? == false }
+      shortcode_free = deps.snapshot_escaping_refs.empty? &&
+                       sources.all? { |src| @template_shortcode_scan[src.hash]? == false }
 
       union = sources.join('\n')
       # Only direct attribute reads can use the shared page value. A
       # permalink or a neighbor belongs to this render, never to a listing
       # or get_page result. Remember the observed fields for that case.
       fields = Set(String).new
-      reuse_page_value = deps.snapshot_escaping_refs.empty? &&
-                         !union.includes?("sameas") &&
-                         (shortcode_free || sources.all? { |src| only_template_calls?(src, templates) }) &&
+      reuse_page_value = shortcode_free && !union.includes?("sameas") &&
                          sources.none? { |src| template_reads_object?(src, "page", SHARED_PAGE_FIELDS + NAVIGATION_FIELDS, fields) }
       navigation = reuse_page_value && NAVIGATION_FIELDS.any? { |key| fields.includes?(key) }
       # NOTE: "og_all_tags" is NOT a substring of "og_tags" (or vice versa) —
@@ -1139,9 +1138,11 @@ module Hwaro::Core::Build::Phases::Initialize
   end
 
   # The shortcode pre-scan also matches direct Crinja calls such as
-  # {{ get_page(...) }}. These pass through verbatim unless shadowed.
-  private def only_template_calls?(source : String, templates : Hash(String, String)) : Bool
-    return true if @template_shortcode_scan[source.hash]? == false
+  # {{ get_page(...) }}. These pass through verbatim unless shadowed. Decide
+  # once per snapshot so the render pass and all variable gates agree. Only
+  # the scan sees the stripped source. Crinja gets the original template.
+  private def template_shortcode_scan_needed?(source : String, templates : Hash(String, String)) : Bool
+    return false unless shortcode_scan_needed?(source)
     stripped = source.gsub(/\{\{\s*([a-zA-Z_][\w-]*)\s*\(/) do |call|
       name = $1
       key = "shortcodes/#{name}"
@@ -1151,7 +1152,7 @@ module Hwaro::Core::Build::Phases::Initialize
         call
       end
     end
-    !shortcode_scan_needed?(stripped)
+    shortcode_scan_needed?(stripped)
   end
 
   PAGE_INDEX_READ = /\b(?:get_page|get_menu|__pages_by_path__|__menus__|__menus_v__)\b/

@@ -116,6 +116,52 @@ describe "Automatic summary fallback" do
       File.read("public/posts/og/index.html").should contain(%(property="og:description" content="Open graph excerpt sentence."))
     end
   end
+
+  it "restores generated metadata when an included layout starts reading it" do
+    build_site(
+      auto_config,
+      content_files: {"post.md" => "+++\ntitle = \"Post\"\n+++\n\nAn *excerpt*.\n"},
+      template_files: {
+        "page.html" => %({{ get_page(path="post.md").title }}|{% include "head.html" %}),
+        "head.html" => %({{ get_url(path="/") }}),
+      },
+      parallel: true, cache: true,
+    ) do |_, builder|
+      path = "public/post/index.html"
+      original = File.read(path)
+      original.should start_with("Post|")
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      File.write("templates/head.html", %({{ og_tags }}{{ jsonld_article }}{{ get_page(path="post.md").summary | safe }}))
+      builder.run_rerender(options).should be_true
+      rendered = File.read(path)
+      rendered.should contain(%(property="og:description" content="An excerpt."))
+      rendered.should contain("application/ld+json")
+      rendered.should contain("<p>An excerpt.</p>")
+      File.write("templates/head.html", %({{ get_url(path="/") }}))
+      builder.run_rerender(options).should be_true
+      File.read(path).should eq(original)
+    end
+  end
+
+  it "rechecks direct calls when a shortcode shadows a function during serve" do
+    build_site(
+      auto_config,
+      content_files: {"post.md" => "+++\ntitle = \"Post\"\n+++\n\nAnother excerpt.\n"},
+      template_files: {"page.html" => %({{ get_url(path="/") }})},
+      cache: true,
+    ) do |_, builder|
+      path = "public/post/index.html"
+      original = File.read(path)
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      Dir.mkdir("templates/shortcodes")
+      File.write("templates/shortcodes/get_url.html", "custom {{ og_tags }}")
+      builder.run_rerender(options).should be_true
+      File.read(path).should contain(%(property="og:description" content="Another excerpt."))
+      File.delete("templates/shortcodes/get_url.html")
+      builder.run_rerender(options).should be_true
+      File.read(path).should eq(original)
+    end
+  end
 end
 
 # `build --cache`: the excerpt is derived from body + config, so both a body
