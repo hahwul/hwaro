@@ -305,7 +305,9 @@ module Hwaro::Core::Build::Phases::Render
   # never "whichever path sorts first". Sites without generated pages sort
   # identically to the plain path sort this replaces (every key is {0, path}).
   private def output_writers(pages : Array(Models::Page)) : Array(Models::Page)
-    writers = pages.select(&.render)
+    # The usual case keeps every page. Filter a single sized copy so a
+    # later sort can never reorder the caller's array.
+    writers = pages.dup.select!(&.render)
     # Discovery is already in path order on flat ASCII sites. Avoid the
     # decorated sort there, but keep the original tie order on mixed sites.
     ordered = writers.each_with_index.all? do |page, i|

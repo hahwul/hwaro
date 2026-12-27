@@ -54,7 +54,7 @@ module Hwaro
           # Dedupe URL collisions to the page the build actually wrote
           # (path-sort-first winner, same rule as sitemap/search/feeds) so
           # the index never lists an unwritten loser.
-          eligible = DiscoveryPages.dedupe_by_url!(pages.select(&.search_index_eligible?))
+          eligible = DiscoveryPages.dedupe_by_url!(pages.dup.select!(&.search_index_eligible?))
           # llms.txt describes the CURRENT docs: latest version only.
           eligible.select! { |p| config.versions.in_llms?(p) } if config.versions.enabled?
           eligible

@@ -14,6 +14,21 @@ describe Hwaro::Content::DiscoveryPages do
     pages.should eq([other, winner])
   end
 
+  it "keeps unique ordered URLs and resolves an adjacent tie by source path" do
+    first = Hwaro::Models::Page.new("first.md")
+    first.url = "/a/"
+    last = Hwaro::Models::Page.new("last.md")
+    last.url = "/b/"
+    ordered = [first, last]
+    Hwaro::Content::DiscoveryPages.dedupe_by_url!(ordered).should be(ordered)
+    ordered.should eq([first, last])
+
+    winner = Hwaro::Models::Page.new("a.md")
+    winner.url = last.url
+    ordered << winner
+    Hwaro::Content::DiscoveryPages.dedupe_by_url!(ordered).should eq([first, winner])
+  end
+
   describe ".reject_excluded!" do
     it "drops pages under an excluded prefix" do
       keep = Hwaro::Models::Page.new("b/x.md")
