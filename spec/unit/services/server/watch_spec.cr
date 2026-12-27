@@ -72,6 +72,23 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
 end
 
 describe "serve: watcher snapshots" do
+  it "reuses the paths of a stable walk even when the first file changes" do
+    Dir.mktmpdir do |dir|
+      Dir.cd(dir) do
+        Dir.mkdir("content")
+        8.times { |i| File.write("content/p#{i}.md", "one") }
+        server = Hwaro::Services::Server.new
+        before = server.watch_spec_scan
+        path = before.keys.first
+        File.write(path, "updated")
+        after = server.watch_spec_scan(before)
+        after[path].size.should eq(7)
+        before[path].size.should eq(3)
+        before.keys.zip(after.keys) { |old, current| current.should be(old) }
+      end
+    end
+  end
+
   it "adopts a reordered walk for the next poll without rebuilding" do
     one = WatchBatchSpecServer.snapshot("content/one.md", 1_i64)
     two = WatchBatchSpecServer.snapshot("content/two.md", 2_i64)

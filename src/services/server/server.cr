@@ -68,13 +68,40 @@ module Hwaro
         @matched = 0
         @current : Stamps?
         @cursor : Iterator({String, FileStamp})?
+        @upcoming : {String, FileStamp}?
 
         def initialize(@previous : Stamps?)
           @cursor = @previous.try(&.each)
+          advance
+        end
+
+        private def advance : Nil
+          @upcoming = @cursor.try(&.next).as?(Tuple(String, FileStamp))
+        end
+
+        # Reuse the exact path string on a stable walk, including after a
+        # stamp changed. Directories and ignored children do not advance the
+        # cursor. A different directory, name or order falls back to join.
+        def child_path(dir : String, name : String) : String
+          if path = @upcoming.try(&.[0])
+            return path if path.bytesize == dir.bytesize + 1 + name.bytesize &&
+                           path.byte_at(dir.bytesize) == File::SEPARATOR.ord &&
+                           path.starts_with?(dir) && path.ends_with?(name)
+          end
+          File.join(dir, name)
+        end
+
+        def previous_stamp(path : String) : FileStamp?
+          if entry = @upcoming
+            return entry[1] if entry[0].same?(path)
+          end
+          @previous.try(&.[path]?)
         end
 
         def []=(path : String, stamp : FileStamp) : Nil
-          if !@current && @cursor.try(&.next) == {path, stamp}
+          entry = @upcoming
+          advance
+          if !@current && entry == {path, stamp}
             @matched += 1
             return
           end

@@ -591,7 +591,7 @@ module Hwaro
       # Keep just one directory open, even in deeply nested projects. Like
       # the build, follow a named watch root but never descend through a
       # directory symlink below it. Explicit dependencies are scanned separately.
-      private def each_watch_file(root : String, linked_asset_root : Bool, & : String, File::Info, String? ->) : Nil
+      private def each_watch_file(root : String, linked_asset_root : Bool, snapshot : WatchSnapshot, & : String, File::Info, String? ->) : Nil
         return if Server.watcher_state_dir?(root)
         # A root (or an ancestor of a configured root) can be a link. Resolve
         # it once per poll so switching trees invalidates even identical stamps.
@@ -603,7 +603,7 @@ module Hwaro
             # A queued directory could have been replaced by a link.
             next if dir != root && !File.info?(dir, follow_symlinks: false).try(&.directory?)
             Dir.each_child(dir) do |name|
-              file = File.join(dir, name)
+              file = snapshot.child_path(dir, name)
               begin
                 info = File.info?(file, follow_symlinks: false)
                 next unless info
@@ -664,10 +664,10 @@ module Hwaro
           if linked_asset_root
             next unless covered_through_directory_link?(dir) && linked_asset_watch_root(dir, linked_asset_root[:output])
           end
-          each_watch_file(dir, !linked_asset_root.nil?) do |file, info, target|
+          each_watch_file(dir, !linked_asset_root.nil?, snapshot) do |file, info, target|
             render_dependency = linked_asset_watch_path?(file) || data_sources.includes?(file) ||
                                 (og_sources.includes?(file) && extra_watch_root?(file))
-            digest = watch_digest(file, info, prev, now_ms, racy, target, render_dependency)
+            digest = watch_digest(file, info, snapshot.previous_stamp(file), now_ms, racy, target, render_dependency)
             snapshot[file] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target)
           end
         end
@@ -688,7 +688,7 @@ module Hwaro
             output_dir ||= @builder.context.try { |ctx| Utils::PathUtils.resolved_real_path(File.expand_path(ctx.options.output_dir)) }
             if info && target && project_root && Utils::PathUtils.publishable_project_source?(target, project_root) &&
                !(output_dir && Utils::PathUtils.within?(target, output_dir))
-              digest = watch_digest(path, info, prev, now_ms, racy, target, render_dependency: true)
+              digest = watch_digest(path, info, prev.try(&.[path]?), now_ms, racy, target, render_dependency: true)
               mtimes[path] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target, explicit_only: true)
             elsif !watched_root_path?(path) || prev.try(&.[path]?).try(&.explicit_only)
               # Keep a missing dependency available for recovery. A path
@@ -798,11 +798,11 @@ module Hwaro
       # more on the first scan after it settles (`@racy_watch_paths`), so the
       # second save shows up as a digest change. Afterwards the digest is
       # carried like any other, so a settled file is never read again.
-      private def watch_digest(file : String, info : File::Info, prev : Hash(String, FileStamp)?, now_ms : Int64, racy : Set(String), target : String? = nil, render_dependency : Bool = false) : String?
+      private def watch_digest(file : String, info : File::Info, old : FileStamp?, now_ms : Int64, racy : Set(String), target : String? = nil, render_dependency : Bool = false) : String?
         mtime_ms = info.modification_time.to_unix_ms
         racy_now = !Core::Build::Cache.stable_mtime?(mtime_ms, now_ms)
         racy << file if racy_now
-        same = prev && (old = prev[file]?) && old.mtime == info.modification_time && old.size == info.size.to_i64 && old.target == target
+        same = old && old.mtime == info.modification_time && old.size == info.size.to_i64 && old.target == target
         if same && !racy_now && !@racy_watch_paths.includes?(file)
           digest = old.try(&.digest)
           return digest if digest || !render_dependency
