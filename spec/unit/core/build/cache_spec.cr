@@ -1352,6 +1352,23 @@ describe Hwaro::Core::Build::Cache do
       end
     end
 
+    it "retries a failed atomic publish without another update" do
+      Dir.mktmpdir do |dir|
+        cache_path = File.join(dir, ".hwaro_cache.json")
+        path = File.join(dir, "post.md")
+        File.write(path, "content")
+        cache = Hwaro::Core::Build::Cache.new(cache_path: cache_path)
+        cache.update(path)
+
+        Dir.mkdir(cache_path)
+        with_captured_log { cache.save }
+        Dir.delete(cache_path)
+        cache.save
+
+        Hwaro::Core::Build::Cache.new(cache_path: cache_path).changed?(path).should be_false
+      end
+    end
+
     it "does not rewrite the cache file on a no-op second save" do
       Dir.mktmpdir do |dir|
         cache_path = File.join(dir, ".hwaro_cache.json")
@@ -1428,8 +1445,11 @@ describe Hwaro::Core::Build::Cache do
         cache.update(test_file)
         cache.save
 
-        data = Hwaro::Core::Build::CacheData.from_json(File.read(cache_path))
+        bytes = File.read(cache_path)
+        data = Hwaro::Core::Build::CacheData.from_json(bytes)
         data.metadata.generator_version.should eq(Hwaro::VERSION)
+        # The streaming writer preserves the complete CacheData wire format.
+        bytes.should eq(data.to_json)
       end
     end
 
