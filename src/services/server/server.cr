@@ -81,6 +81,22 @@ module Hwaro
           advance
         end
 
+        # Only the first walk lacks a size hint. Use a bounded prefix of
+        # the first directory to size the stamp table without another walk.
+        # Subsequent polls stream names and can reuse the previous buffers.
+        def each_child(path : String, limit : Int32 = 4096, & : String ->) : Nil
+          if @previous || @current
+            Dir.each_child(path) { |name| yield name }
+            return
+          end
+          Dir.open(path) do |dir|
+            names = dir.each_child.first(limit).to_a
+            @current = Stamps.new(initial_capacity: names.size)
+            names.each { |name| yield name }
+            dir.each_child { |name| yield name } if names.size == limit
+          end
+        end
+
         private def advance : Nil
           @upcoming = @cursor.try(&.next).as?(Tuple(String, FileStamp))
         end

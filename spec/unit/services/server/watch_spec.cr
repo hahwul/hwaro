@@ -4,6 +4,12 @@ require "../../../../src/services/server/server"
 module Hwaro
   module Services
     class Server
+      def self.watch_spec_first_walk(root : String, limit : Int32)
+        names = [] of String
+        WatchSnapshot.new(nil).each_child(root, limit) { |name| names << name }
+        names
+      end
+
       def watch_spec_builder : Hwaro::Core::Build::Builder
         @builder
       end
@@ -72,6 +78,16 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
 end
 
 describe "serve: watcher snapshots" do
+  it "continues the first directory at the exact end of the buffered prefix" do
+    Dir.mktmpdir do |dir|
+      names = ["a.md", "b.md", "c.md"]
+      names.each { |name| File.touch(File.join(dir, name)) }
+      [1, 2, 3, 4].each do |limit|
+        Hwaro::Services::Server.watch_spec_first_walk(dir, limit).sort.should eq(names)
+      end
+    end
+  end
+
   it "keeps the digest of each input separate across same-tick saves" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

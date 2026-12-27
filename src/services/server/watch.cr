@@ -605,7 +605,7 @@ module Hwaro
           begin
             # A queued directory could have been replaced by a link.
             next if dir != root && !File.info?(dir, follow_symlinks: false).try(&.directory?)
-            Dir.each_child(dir) do |name|
+            snapshot.each_child(dir) do |name|
               file = snapshot.child_path(dir, name)
               begin
                 info = File.info?(file, follow_symlinks: false)
