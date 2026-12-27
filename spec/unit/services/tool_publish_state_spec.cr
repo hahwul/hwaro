@@ -302,6 +302,35 @@ describe "tool publication-state parity" do
   end
 
   describe Hwaro::Services::GeneratedContent do
+    it "includes generated pages through a symlink to the project but excludes another site's content" do
+      posix_only!("project directory symlink")
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("site/content")
+          FileUtils.mkdir_p("site/data")
+          FileUtils.mkdir_p("other/content")
+          FileUtils.mkdir_p("other/nested")
+          File.symlink("site", "alias")
+          File.symlink("../other/nested", "site/bridge")
+          File.write("site/config.toml", <<-TOML)
+            [[content.generate]]
+            source = "items"
+            section = "products"
+            slug = "id"
+            title = "name"
+            TOML
+          File.write("site/data/items.json", %([{"id":"blue","name":"Blue"}]))
+
+          Dir.cd("site") do
+            Hwaro::Services::GeneratedContent.infos("../alias/content").map(&.path).should eq(["products/blue.md"])
+            Hwaro::Services::GeneratedContent.infos("../other/content").should be_empty
+            # The OS follows bridge before applying "..", so this is other/content.
+            Hwaro::Services::GeneratedContent.infos("bridge/../content").should be_empty
+          end
+        end
+      end
+    end
+
     it "lists a generated row a permalink pattern moves off a subsection index's URL" do
       Dir.mktmpdir do |dir|
         FileUtils.cd(dir) do

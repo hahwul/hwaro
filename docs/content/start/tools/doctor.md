@@ -55,6 +55,10 @@ quotes around keys such as `"base_url"` and `'sitemap'."priority"`.
 
 With `--env`, schema and translation checks use the selected environment’s
 languages, draft cascades and locally generated pages.
+These checks include generated pages when `--content-dir` points to the
+current project's `content/` directory, even through a symlink to the project.
+When you check another site's directory, its results exclude pages generated
+from the current project's data.
 
 ## What It Checks
 

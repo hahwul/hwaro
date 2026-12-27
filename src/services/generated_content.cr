@@ -35,7 +35,7 @@ module Hwaro
       # Doctor passes its merged config so generation follows the selected
       # environment as well as its content ignore rules.
       def infos(content_dir : String, ignore : Models::ContentFilesConfig? = nil, *, config : Models::Config? = nil) : Array(ContentInfo)
-        unless File.expand_path(content_dir) == File.expand_path("content")
+        unless project_content_dir?(content_dir)
           Logger.debug "Generated-content rows are only planned for this project's content/ (got --content-dir #{content_dir})."
           return [] of ContentInfo
         end
@@ -114,6 +114,18 @@ module Hwaro
           end
         end
         infos
+      end
+
+      # A project symlink can give the same directory two spellings (e.g.
+      # /var on macOS). Conversely, collapsing ".." after a symlink can
+      # make a different directory look local. Compare existing entries
+      # before falling back to paths for sites with no content/ on disk.
+      private def project_content_dir?(content_dir : String) : Bool
+        return true if content_dir == "content"
+        return File.same?(content_dir, "content") if Dir.exists?("content") || Dir.exists?(content_dir)
+        File.expand_path(content_dir) == File.expand_path("content")
+      rescue File::Error
+        false
       end
     end
   end
