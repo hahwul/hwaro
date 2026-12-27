@@ -167,7 +167,7 @@ module Hwaro
           # suppressing (or racing) writes for the rest of the serve session.
           all_pages = (site.pages + site.sections).as(Array(Models::Page))
           previously_suppressed = all_pages.select(&.output_suppressed)
-          @output_url_winners = compute_output_url_winners(all_pages)
+          refresh_output_claims(all_pages)
 
           # --- 2. Incrementally update relationships ---
           # Identify pages that should be excluded (draft/expired/future)

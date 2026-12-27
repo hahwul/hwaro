@@ -271,9 +271,13 @@ module Hwaro::Core::Build::Phases::Render
       sorted_term_names = Utils::SortUtils.sort_term_names(terms.keys, tax_cfg.try(&.terms_sort_by) == "count") { |term| terms[term].size }
       terms_array = sorted_term_names.map do |term|
         term_pages = terms[term]
-        term_pages_array = term_pages.map do |tp|
-          cached_page_crinja_value(tp, default_lang)
-        end
+        # Global callers outside the template snapshot always get every
+        # page. Slugs and counts are computed from the model in either case.
+        term_pages_array = if collections.local? && !@templates_read_taxonomy_pages
+                             [] of Crinja::Value
+                           else
+                             term_pages.map { |tp| cached_page_crinja_value(tp, default_lang) }
+                           end
         # A ROOT term page (what get_taxonomy_url targets) is written only when
         # the term has a non-draft page in the default language; on a
         # multilingual site a term that exists only in a non-default language

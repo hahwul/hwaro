@@ -91,6 +91,33 @@ class Hwaro::Core::Build::Builder
 end
 
 describe "Render global vars: page collections" do
+  it "keeps tagged pages out of a lookup-only cache until a template reads the taxonomy" do
+    build_site(
+      %(title = "Blog"),
+      content_files: (1..12).to_h { |i| {"p#{i}.md", "+++\ntitle = \"Post #{i}\"\ntags = [\"news\"]\n+++\nBody"} },
+      template_files: {
+        "page.html" => %({{ get_page(path="p1.md").title }}|{{ page.tags | join }}|{% include "nav.html" %}),
+        "nav.html"  => %({{ page.permalink }}),
+      },
+      cache: true, parallel: true,
+    ) do |_, builder|
+      File.read("public/p4/index.html").should contain("Post 1|news|")
+      builder.test_cached_page_count.should eq(1)
+
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      File.write("content/p4.md", "+++\ntitle = \"Edited\"\ntags = [\"news\"]\n+++\nChanged")
+      builder.run_incremental(["content/p4.md"], options).should be_true
+      builder.test_cached_page_count.should eq(1)
+
+      File.write("templates/nav.html", %({% for p in site.taxonomies.tags.items[0].pages %}[{{ p.title }}]{% endfor %}))
+      builder.run_rerender(options).should be_true
+      File.read("public/p3/index.html").should contain("[Edited]")
+      File.write("templates/nav.html", %({{ get_taxonomy(kind="tags").items[0].pages | length }}))
+      builder.run_rerender(options).should be_true
+      File.read("public/p3/index.html").should eq("Post 1|news|12")
+    end
+  end
+
   it "renders neighbors and permalinks without retaining a site-wide list" do
     build_site(
       %(base_url = "https://example.org/docs/"),

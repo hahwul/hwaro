@@ -936,6 +936,12 @@ module Hwaro::Core::Build::Phases::Initialize
                           templates.each_value.none?(&.includes?("__pages_by_path__"))
     @lookup_only_targets = @compact_page_index ? lookup_only_targets(templates) : nil
     @page_collections = Builder::PageCollections::Local if @lookup_only_targets
+    # Local layouts cannot alias the site object. Keep full term lists for
+    # site.taxonomies, __taxonomies__, get_taxonomy and unresolved sources.
+    # Reading page.tags alone needs no dictionaries for the other tagged pages.
+    @templates_read_taxonomy_pages = !known_templates || templates.each_value.any? do |source|
+      source.includes?("taxonomies") || source.includes?("get_taxonomy")
+    end
     @empty_page_terms = if known_templates && templates.each_value.none?(&.includes?("sameas"))
                           {
                             Crinja::Value.new("tags")    => Crinja::Value.new([] of Crinja::Value),

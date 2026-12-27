@@ -3,12 +3,46 @@ require "../../../../../src/core/build/builder"
 require "../../../../../src/content/hooks"
 
 class Hwaro::Core::Build::Builder
+  def test_url_winners
+    @output_url_winners.not_nil!
+  end
+
   def test_priority_pages : Array(Hwaro::Models::Page)
     @priority_pages
   end
 end
 
 describe "Builder#run_incremental output collisions" do
+  it "reuses clean output claims for body edits and rebuilds them when a URL or alias changes" do
+    build_site(
+      %(title = "Blog"),
+      content_files: {"a.md" => "A", "b.md" => "B"},
+      template_files: {"page.html" => "{{ content | safe }}"},
+      cache: true,
+    ) do |_, builder|
+      options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, serve_mode: true)
+      before = builder.test_url_winners
+      path = "content/a.md"
+      File.write(path, "Revised")
+      builder.run_incremental([path], options).should be_true
+      builder.test_url_winners.should be(before)
+      File.read("public/a/index.html").should contain("Revised")
+
+      File.write(path, "+++\naliases = [\"/former/\"]\n+++\nA")
+      builder.run_incremental([path], options).should be_true
+      builder.test_url_winners.should_not be(before)
+      File.read("public/former/index.html").should contain("/a/")
+
+      File.write(path, "+++\nslug = \"moved\"\n+++\nMoved")
+      builder.run_incremental([path], options).should be_true
+      File.exists?("public/former/index.html").should be_false
+      File.read("public/moved/index.html").should contain("Moved")
+      File.write(path, "+++\nslug = \"b\"\n+++\nWinner")
+      builder.run_incremental([path], options).should be_true
+      File.read("public/b/index.html").should contain("Winner")
+    end
+  end
+
   it "republishes a bundle's assets once the collision that suppressed it is gone" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do

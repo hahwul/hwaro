@@ -272,6 +272,7 @@ module Hwaro
         end
 
         @page_collections : PageCollections = PageCollections::Indexed
+        @templates_read_taxonomy_pages = true
         @compact_page_index : Bool = false
         # When there is no listing, prewarm literal targets and resolve the rest on demand.
         @lookup_only_targets : Array(String)? = nil
@@ -442,10 +443,11 @@ module Hwaro
         # Deterministic owner (page.path) of every claimed output URL — page
         # URLs and alias destinations. A page that is not the recorded winner
         # for a URL must not write it; under parallel render the colliding
-        # file's bytes were whichever worker finished last. Recomputed per
-        # full build and per incremental/rerender pass (see
-        # compute_output_url_winners). Nil until the first render pass.
+        # file's bytes were whichever worker finished last. Nil until the
+        # first render pass. Only unambiguous maps without aliases can be
+        # reused after an in-place content edit.
         @output_url_winners : Hash(String, String)? = nil
+        @unique_page_claims = false
         # Same-page alias conflicts still have one source owner, so the URL
         # winner map alone cannot distinguish the alias that must be skipped.
         @suppressed_aliases : Set({String, String}) = Set({String, String}).new
