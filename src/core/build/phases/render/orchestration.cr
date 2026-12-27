@@ -39,7 +39,7 @@ module Hwaro::Core::Build::Phases::Render
     # Reading views need every chapter before the first write pass.
     fast_start = ctx.options.fast_start && site.config.outputs.print_sections.empty?
     # Set once before the workers start. Profiling records rendered byte sizes.
-    @discard_page_bodies = @release_unused_content && ctx.options.serve_mode && !profiler.enabled? && !generated_outputs_read_content?(site)
+    @discard_page_bodies = @release_unused_content && !profiler.enabled? && !generated_outputs_read_content?(site)
     all_pages = ctx.all_pages
 
     # Filter pages for caching. Listing pages (homepage, section indexes,

@@ -640,7 +640,7 @@ module Hwaro
         # lane either (see Phases::Write#withheld_content_file?).
         @content_index_dirs : Set(String) = Set(String).new
 
-        # Only the built-in preview server opts in. Library callers can read
+        # Only the build command and preview server opt in. Library callers read
         # page.content through hooks or Builder#site after a build.
         @discard_page_bodies = false
 

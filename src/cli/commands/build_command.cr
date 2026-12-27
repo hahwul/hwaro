@@ -93,7 +93,7 @@ module Hwaro
             Dir.cd(dir)
           end
 
-          builder = Core::Build::Builder.new
+          builder = Core::Build::Builder.new(release_unused_content: true)
           Core::Build::ParallelHelper.wake_idle_threads = true
 
           # Set logger level based on verbose option
