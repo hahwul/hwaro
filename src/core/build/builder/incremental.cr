@@ -359,8 +359,8 @@ module Hwaro
           raise_on_broken_internal_links!(output_dir)
           regenerate_amp_mirrors(renderable_list, site, output_dir, verbose)
 
-          sweep_stale_derived_outputs(output_dir)
-          record_serve_cache_keys(site, templates, cache, options)
+          sweep_stale_derived_outputs(output_dir, by_path: @pages_by_path)
+          record_serve_cache_keys(site, all_pages, templates, cache, options)
 
           # The 404 page renders site-wide listings too (a docs sidebar, the
           # nav) and is never in the render set above — regenerate it so it
@@ -1549,8 +1549,8 @@ module Hwaro
             regenerate_service_worker(site, output_dir, verbose)
           end
 
-          sweep_stale_derived_outputs(output_dir)
-          record_serve_cache_keys(site, templates, cache, options)
+          sweep_stale_derived_outputs(output_dir, by_path: @pages_by_path)
+          record_serve_cache_keys(site, all_pages, templates, cache, options)
           write_html_stats(complete: false)
           cache.save if options.cache
 
@@ -1628,10 +1628,10 @@ module Hwaro
         # moved during the session the stored digest is spoiled instead: the
         # next start then renders every page. Skipped while a fast-start
         # background pass is pending — render_deferred records then.
-        private def record_serve_cache_keys(site : Models::Site, templates : Hash(String, String), cache : Cache, options : Config::Options::BuildOptions) : Nil
+        private def record_serve_cache_keys(site : Models::Site, all_pages : Array(Models::Page), templates : Hash(String, String), cache : Cache, options : Config::Options::BuildOptions) : Nil
           return unless options.cache && @deferred_cache_keys.nil?
           cache.record_set_fingerprints(
-            compute_page_set_fingerprint(site.pages + site.sections, listing_page_fields(templates)),
+            compute_page_set_fingerprint(all_pages, listing_page_fields(templates)),
             compute_section_set_fingerprint(site.sections, !site.config.menus_auto_sections.nil?))
 
           stored = cache.render_inputs_hash

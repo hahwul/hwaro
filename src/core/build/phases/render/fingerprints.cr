@@ -836,7 +836,10 @@ module Hwaro::Core::Build::Phases::Render
   # `["a", "b"]` must digest differently.
   private def fp_list(digest : ::Digest, values : Array(String)) : Nil
     return fp_value(digest, "a0") if values.empty?
-    Utils::DigestUtils.update_length_prefixed(digest, "a#{values.size}")
+    # Interpolating a size per tag/author list allocates a builder even
+    # for the common short lists. Keep the original byte representation.
+    count = values.size
+    fp_value(digest, count < FP_LIST_SIZES.size ? FP_LIST_SIZES[count] : "a#{count}")
     values.each { |v| Utils::DigestUtils.update_length_prefixed(digest, v) }
   end
 

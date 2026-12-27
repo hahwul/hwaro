@@ -26,6 +26,8 @@ module Hwaro::Core::Build::Phases::Render
     include JSON::Serializable
   end
 
+  private FP_LIST_SIZES = StaticArray(String, 16).new { |n| "a#{n}" }
+
   # In streaming mode, we release per-page rendered content every batch,
   # but do the more expensive Crinja cache invalidation + GC.collect
   # only every N batches. This is the main D5 tuning knob for
