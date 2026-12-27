@@ -239,7 +239,8 @@ module Hwaro
           listing_fanout_section : Bool,
           reuse_page_value : Bool = false,
           navigation_fields : Array(String)? = nil,
-          neighbor_links_only : Bool = false
+          neighbor_links_only : Bool = false,
+          metadata_keys : Array(String)? = nil
         # Which page fields the site's LISTING templates can actually read.
         # A field folded into the page/section-set fingerprint re-renders every
         # listing whenever that field moves on any page, so `extra` and the

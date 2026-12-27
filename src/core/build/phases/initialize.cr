@@ -1065,16 +1065,16 @@ module Hwaro::Core::Build::Phases::Initialize
       reuse_page_value = shortcode_free && !union.includes?("sameas") &&
                          sources.none? { |src| template_reads_object?(src, "page", SHARED_PAGE_FIELDS + NAVIGATION_FIELDS, fields) }
       navigation = reuse_page_value && NAVIGATION_FIELDS.any? { |key| fields.includes?(key) }
-      # NOTE: "og_all_tags" is NOT a substring of "og_tags" (or vice versa) —
-      # both must be listed, or a template using only {{ og_all_tags }}
-      # would lose its OG block.
+      # Top-level metadata names, including those used in parents and
+      # includes. Keep every binding if a shortcode can supply more source.
+      if shortcode_free
+        seo = SEO_KEYS.select { |key| union.includes?(key) }
+        jsonld = JSONLD_KEYS.select { |key| union.includes?(key) }
+      end
       @template_var_features[name] = Builder::TemplateVarFeatures.new(
-        needs_seo: !shortcode_free || union.includes?("og_tags") || union.includes?("og_all_tags") ||
-                   union.includes?("twitter_tags") ||
-                   union.includes?("canonical_tag") || union.includes?("hreflang_tags") ||
-                   union.includes?("alternate_output_tags") ||
-                   union.includes?("seo"),
-        needs_jsonld: !shortcode_free || union.includes?("jsonld"),
+        needs_seo: !seo || !seo.empty?,
+        needs_jsonld: !jsonld || !jsonld.empty?,
+        metadata_keys: (seo + jsonld if seo && jsonld),
         # A user shortcode's output is compiled into the template that calls
         # it, so any `section` text it prints (raw, quoted) is a read too.
         needs_section_pages: closure.any? { |dep|
@@ -1091,6 +1091,11 @@ module Hwaro::Core::Build::Phases::Initialize
       )
     end
   end
+
+  # "og_all_tags" and "og_tags" are separate reads. A "jsonld_…"
+  # read conservatively includes the combined "jsonld" binding too.
+  SEO_KEYS    = %w[og_tags twitter_tags og_all_tags canonical_tag hreflang_tags alternate_output_tags seo]
+  JSONLD_KEYS = %w[jsonld jsonld_article jsonld_breadcrumb jsonld_faq jsonld_howto]
 
   # Keep only known fields on the fast path. Aliases, subscripts and
   # newly added keys use the complete value until explicitly classified.

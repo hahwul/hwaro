@@ -11,6 +11,7 @@ module Hwaro::Core::Build::Phases::Render
     config : Models::Config,
     page_url_override : String?,
     og_type_override : String?,
+    keys : Array(String)?,
   )
     # The homepage, or a page published AT the home URL from elsewhere: a
     # top-level `[[versions.list]]` root (`content/v2/_index.md` → `/`) is
@@ -52,10 +53,10 @@ module Hwaro::Core::Build::Phases::Render
     jsonld_all = jsonld_parts.join("\n")
 
     ae = config.templates.autoescape
-    vars["jsonld_article"] = Utils::CrinjaUtils.html_value(jsonld_article, ae)
-    vars["jsonld_breadcrumb"] = Utils::CrinjaUtils.html_value(jsonld_breadcrumb, ae)
-    vars["jsonld_faq"] = Utils::CrinjaUtils.html_value(faq, ae)
-    vars["jsonld_howto"] = Utils::CrinjaUtils.html_value(howto, ae)
+    vars["jsonld_article"] = Utils::CrinjaUtils.html_value(jsonld_article, ae) if !keys || keys.includes?("jsonld_article")
+    vars["jsonld_breadcrumb"] = Utils::CrinjaUtils.html_value(jsonld_breadcrumb, ae) if !keys || keys.includes?("jsonld_breadcrumb")
+    vars["jsonld_faq"] = Utils::CrinjaUtils.html_value(faq, ae) if !keys || keys.includes?("jsonld_faq")
+    vars["jsonld_howto"] = Utils::CrinjaUtils.html_value(howto, ae) if !keys || keys.includes?("jsonld_howto")
     vars["jsonld"] = Utils::CrinjaUtils.html_value(jsonld_all, ae)
   end
 
