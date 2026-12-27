@@ -1133,7 +1133,7 @@ module Hwaro::Core::Build::Phases::Render
     index = @page_index
     return index if index && index.matches?(site.pages)
     @get_page_index = nil
-    @page_index = Models::PageIndex.new(site.pages)
+    @page_index = Models::PageIndex.new(site.pages, @lookup_only_targets)
   end
 
   private def pass_get_page_index(site : Models::Site, link_targets : Hash(String, Models::Page)) : Models::PageIndex
