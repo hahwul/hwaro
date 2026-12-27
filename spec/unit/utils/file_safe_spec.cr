@@ -256,6 +256,21 @@ describe Hwaro::Utils::FileSafe do
       end
     end
 
+    it "keeps an open reader on the previous bytes while publishing a byte slice" do
+      posix_only!("rename with an open reader")
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "index.html")
+        File.write(path, "first")
+        File.open(path) do |reader|
+          bytes = Bytes[1, 0, 255, 2]
+          Hwaro::Utils::FileSafe.atomic_write(path, bytes[1, 2])
+          reader.gets_to_end.should eq("first")
+          File.read(path).to_slice.should eq(Bytes[0, 255])
+        end
+        Dir.children(dir).should eq(["index.html"])
+      end
+    end
+
     it "leaves no temp-file siblings behind" do
       Dir.mktmpdir do |root|
         path = File.join(root, "index.html")

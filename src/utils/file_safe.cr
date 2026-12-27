@@ -226,7 +226,15 @@ module Hwaro
       # `permissions`, when given, is applied to the temp file before the
       # rename: the replacement is a new file, born with the umask mode.
       def self.atomic_write(path : String | Path, content : String | Bytes, permissions : File::Permissions? = nil) : Nil
-        replace_atomically(path, permissions) { |tmp| write_unbuffered(tmp, content) }
+        replace_atomically(path, permissions) do |tmp|
+          {% if flag?(:linux) %}
+            # Kept trees, including serve, write every page via rename.
+            # Avoid a finalizable File per page. With explicit permissions
+            # the temporary file was already created with its private mode.
+            next if !permissions && create_exclusive(tmp, content.to_slice)
+          {% end %}
+          write_unbuffered(tmp, content)
+        end
       end
 
       # Stream a large document without retaining the entire result in RAM.
