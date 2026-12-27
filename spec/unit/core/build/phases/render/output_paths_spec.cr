@@ -11,6 +11,23 @@ describe Hwaro::Core::Build::Builder, "#output_losers" do
     builder.output_losers(pages.reverse).should eq(expected)
     pages.any?(&.output_suppressed).should be_false
   end
+
+  it "rechecks URL ownership after transform hooks on a cold SEO build" do
+    build_site(
+      BASIC_CONFIG,
+      content_files: {"a.md" => "Alpha", "b.md" => "Bravo"},
+      template_files: {"page.html" => "{{ og_all_tags }}{{ content | safe }}"},
+    ) do |_, builder|
+      builder.test_lifecycle.on(Hwaro::Core::Lifecycle::HookPoint::AfterTransform, name: "swap-urls") do |ctx|
+        a, b = ctx.pages
+        a.url, b.url = b.url, a.url
+        Hwaro::Core::Lifecycle::HookResult::Continue
+      end
+      builder.run(Hwaro::Config::Options::BuildOptions.new(output_dir: "swapped", cache: true))
+      File.read("swapped/a/index.html").should contain("<p>Bravo</p>")
+      File.read("swapped/b/index.html").should contain("<p>Alpha</p>")
+    end
+  end
 end
 
 # Authored pages whose output collides with a GENERATED path: a paginator's

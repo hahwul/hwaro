@@ -310,16 +310,23 @@ module Hwaro::Core::Build::Phases::Render
     used
   end
 
-  private def filter_changed_pages(pages : Array(Models::Page), output_dir : String, cache : Cache, templates : Hash(String, String), site : Models::Site, page_set_fp : String = "", section_set_fp : String = "") : Array(Models::Page)
+  private def filter_changed_pages(pages : Array(Models::Page), output_dir : String, cache : Cache, templates : Hash(String, String), site : Models::Site, page_set_fp : String = "", section_set_fp : String = "", tables : RenderTables? = nil) : Array(Models::Page)
     page_set_changed = cache.page_set_changed?(page_set_fp)
     section_set_changed = cache.section_set_changed?(section_set_fp)
     # `@/` link targets resolve against every page and section, exactly as
     # the render's InternalLinkResolver pass does.
-    link_targets = build_pages_by_path(site)
+    link_targets = build_pages_by_path(site, tables.try(&.links))
+    # Case-folded ownership is complete. The template memo has the same
+    # key/value types and now needs one slot per source.
+    if tables && @per_page_template_hash
+      @page_template_hash_mutex.synchronize do
+        @page_template_hash_memo = tables.folded.clear if @page_template_hash_memo.empty?
+      end
+    end
     # Filtering is sequential. Publish its comparison snapshot to the
     # render workers once the full pass has succeeded.
     checksum = Utils::DigestUtils::Reusable(Digest::MD5).new
-    relations = Hash(String, String).new(initial_capacity: pages.size)
+    relations = tables.try(&.relations) || Hash(String, String).new(initial_capacity: pages.size)
     # Resolved once for the static-collision gate below; nil (the common warm
     # build, where no static file changed) skips the gate entirely.
     static_cwd = static_copies_recorded? ? Dir.current : nil
@@ -383,7 +390,16 @@ module Hwaro::Core::Build::Phases::Render
       next cache.select_for_rebuild(page.path, "page_set_changed") if page_dep && page_set_changed
       section_dep && section_set_changed && cache.select_for_rebuild(page.path, "section_set_changed")
     end
-    @page_template_hash_mutex.synchronize { @filter_relations_hashes = relations }
+    @page_template_hash_mutex.synchronize do
+      @filter_relations_hashes = relations
+      if tables
+        # BeforeRender can change routes. Drop both memos keyed by the
+        # link map's identity before filling that same map a second time.
+        @get_page_index = nil
+        @link_routes = nil
+        tables.links.clear
+      end
+    end
     changed
   end
 

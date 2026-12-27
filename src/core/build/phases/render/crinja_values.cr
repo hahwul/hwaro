@@ -348,8 +348,8 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   # Build a lookup map from content path → Page for internal link resolution.
-  private def build_pages_by_path(site : Models::Site) : Hash(String, Models::Page)
-    map = Hash(String, Models::Page).new(initial_capacity: site.pages.size + site.sections.size)
+  private def build_pages_by_path(site : Models::Site, map : Hash(String, Models::Page)? = nil) : Hash(String, Models::Page)
+    map ||= Hash(String, Models::Page).new(initial_capacity: site.pages.size + site.sections.size)
     site.pages.each { |p| map.put_if_absent(p.path, p) }
     site.sections.each { |s| map.put_if_absent(s.path, s) }
     Content::Processors::InternalLinkResolver.add_default_language_aliases(map, site.config)

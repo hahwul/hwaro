@@ -20,9 +20,16 @@ module Hwaro::Core::Build::Phases::ParseContent
       mark_term_metadata(ctx.sections, match_term_files(ctx.pages, ctx.sections, config))
     end
 
+    if ctx.options.cache && !ctx.options.serve_mode && !ctx.options.streaming? &&
+       (cache = @cache) && cache.empty_rebuild_reason && (site = @site) && auto_summary_read?(site, ctx.all_pages)
+      outputs = ctx.all_pages.count { |page| page.render && !page.synthesized? }
+      cache.reserve_render_entries(outputs)
+      @reserved_render_tables = Phases::Render::RenderTables.new(ctx.all_pages.size, outputs)
+    end
+
     # Translations, versions, navigation and backlinks all see the same
     # writers here. Share one dry run locally, never across lifecycle hooks.
-    unwritten = output_losers(ctx.all_pages)
+    unwritten = output_losers(ctx.all_pages, @reserved_render_tables)
     if config
       @translation_key_collisions.clear
       warn_translation_key_collisions(Content::Multilingual.link_translations!(ctx.all_pages, config, unwritten))
@@ -174,7 +181,8 @@ module Hwaro::Core::Build::Phases::ParseContent
     # redo theirs too. Only the excerpt depends on the answer, and it reports
     # no links, so this is safe for any page in the set.
     auto_read = auto_summary_read?(site, link_targets)
-    excerpts = cache.try(&.excerpt_cache)
+    capacity = pages.size if auto_read && !@context.try(&.options.streaming?)
+    excerpts = cache.try(&.excerpt_cache(capacity))
     if !(previous = @auto_summary_read).nil? && previous != auto_read
       covered = pages.map(&.path).to_set
       link_targets.each do |page|

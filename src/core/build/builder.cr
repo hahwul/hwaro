@@ -362,6 +362,7 @@ module Hwaro
         # filter-time one. Cleared after the render fan-out; guarded by
         # @page_template_hash_mutex.
         @filter_relations_hashes : Hash(String, String) = {} of String => String
+        @reserved_render_tables : Phases::Render::RenderTables?
         # The immutable route table survives edits. Memoize validation by
         # render pass so a page-relations hash never scans the whole site.
         # Both fields are guarded by @page_template_hash_mutex.
@@ -987,6 +988,7 @@ module Hwaro
             @previous_site ||= @site
           end
           @site = nil
+          @reserved_render_tables = nil
           @page_index = nil
           @get_page_index = nil
           @templates = nil

@@ -230,10 +230,16 @@ module Hwaro
       class ExcerptCache
         alias Entries = Hash(String, Tuple(String, Bool))
 
-        getter entries = Entries.new
+        getter entries : Entries
         @checksum = Utils::DigestUtils::Reusable(Digest::SHA256).new
 
-        def initialize(@previous : Entries?)
+        def initialize(@previous : Entries?, count : Int32? = nil)
+          # A warm snapshot knows how many distinct bodies were cacheable.
+          # Large repeated bodies and long excerpts can make this much
+          # smaller than the number of sources.
+          previous = @previous
+          capacity = previous && count ? Math.min(previous.size, count) : count
+          @entries = Entries.new(initial_capacity: capacity)
         end
 
         def fetch(markdown : String, & : -> Tuple(String, Bool)) : Tuple(String, Bool)
@@ -1021,9 +1027,9 @@ module Hwaro
 
         # Only a full CLI build owns a complete pass. The global config
         # checksum covers Markdown settings, summary length and ellipsis.
-        def excerpt_cache : ExcerptCache?
+        def excerpt_cache(count : Int32? = nil) : ExcerptCache?
           return if !@enabled || @current_config_hash.empty?
-          ExcerptCache.new(@globals_invalidated ? nil : @metadata.excerpts)
+          ExcerptCache.new(@globals_invalidated ? nil : @metadata.excerpts, count)
         end
 
         def record_excerpts(excerpts : ExcerptCache) : Nil
