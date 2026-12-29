@@ -110,7 +110,7 @@ def compile_spec(entry, binary, paths):
             print("require", json.dumps("../" + path, ensure_ascii=False), file=out)
     # Two codegen workers on Linux CI. Keep LLVM serial for large
     # shards, where even one additional context costs hundreds of MiB.
-    parallel = os.environ.get("HWARO_SPEC_JOBS") == "2"
+    parallel = sys.platform.startswith("linux") and os.environ.get("HWARO_SPEC_JOBS") == "2"
     small = sum(Path(path).stat().st_size for path in paths) <= MAX_BYTES * 2 // 3
     flags = ["--no-debug", "--threads", "2" if parallel and small else "1"]
     if sys.platform.startswith("linux"):

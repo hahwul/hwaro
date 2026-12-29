@@ -16,7 +16,12 @@ private def pages_spec_deploy(site : String, *args, env = PAGES_ENV)
   output = IO::Memory.new
   err = IO::Memory.new
   status = Process.run(PAGES_BIN, ["deploy"] + args.to_a, chdir: site, env: env, output: output, error: err)
-  {status.exit_code, output.to_s, err.to_s}
+  # An abnormal status has no exit code. Keep the Windows exception
+  # name (or signal) and the child's diagnostics instead of masking it.
+  unless code = status.exit_code?
+    raise "hwaro deploy terminated abnormally (#{status}, #{status.exit_reason}): #{err}"
+  end
+  {code, output.to_s, err.to_s}
 end
 
 private def with_pages_repo(&)
