@@ -100,6 +100,11 @@ module Hwaro
             .gsub(/\{(?=[{%#])/, "&#123;")
         end
 
+        # Keep the pass order for nested markup, but compile these fixed
+        # patterns once instead of rebuilding them for every WordPress item.
+        private HEADINGS = (1..6).map { |level| {"#" * level, /<h#{level}[^>]*>(.*?)<\/h#{level}>/mi} }
+        private EMBEDS   = {"iframe", "video", "audio"}.map { |tag| {tag, /<#{tag}\b([^>]*)>(.*?)<\/#{tag}\s*>/mi} }
+
         private def self.convert_via_regexes(html : String) : String
           # NUL marks what the passes below write (see `code_placeholder` and
           # CONTAINER_PREFIX_RE), so none may come from the post.
@@ -158,9 +163,8 @@ module Hwaro
           # is bounded. See the MAX_INLINE_BODY_CHARS comment.
 
           # Headings
-          (1..6).each do |level|
-            prefix = "#" * level
-            result = result.gsub(/<h#{level}[^>]*>(.*?)<\/h#{level}>/mi) { "\0#{prefix} #{$1.strip}\n\n" }
+          HEADINGS.each do |prefix, pattern|
+            result = result.gsub(pattern) { "\0#{prefix} #{$1.strip}\n\n" }
           end
 
           # Embeds (YouTube iframes, <video>, <audio>) have no Markdown form
@@ -168,8 +172,8 @@ module Hwaro
           # so keep them — but rebuilt from the validated `src` alone, never
           # the original attributes, so an untrusted export cannot smuggle
           # event handlers or a `javascript:` source into the page.
-          {"iframe", "video", "audio"}.each do |tag|
-            result = result.gsub(/<#{tag}\b([^>]*)>(.*?)<\/#{tag}\s*>/mi) do
+          EMBEDS.each do |tag, pattern|
+            result = result.gsub(pattern) do
               embed = rebuild_embed(tag, $1, $2)
               next "" unless embed
               code_stash << embed
@@ -749,7 +753,7 @@ module Hwaro
         # entities this decoder doesn't know stay encoded; Markdown decodes
         # those itself.
         private def self.decode_prose_entities(text : String) : String
-          decoded = decode_html_entities(text.gsub(/#{AMP_ENTITY}(?=#?[A-Za-z0-9]+;)/i, AMP_PLACEHOLDER))
+          decoded = decode_html_entities(text.gsub(AMP_BEFORE_ENTITY, AMP_PLACEHOLDER))
           escape_typed_markup(decoded).gsub(LINK_CLOSE, "]").gsub(AMP_PLACEHOLDER, "&amp;")
         end
 
@@ -760,7 +764,8 @@ module Hwaro
         AMP_PLACEHOLDER = "\u0000hwaro-amp\u0000"
 
         # Every spelling of an encoded `&`: WordPress writes `&#038;` often.
-        AMP_ENTITY = /&(?:amp|#0*38|#x0*26);/i
+        AMP_ENTITY        = /&(?:amp|#0*38|#x0*26);/i
+        private AMP_BEFORE_ENTITY = /#{AMP_ENTITY}(?=#?[A-Za-z0-9]+;)/i
 
         private def self.strip_tags(html : String) : String
           html.gsub(/<[^>]*>/, "")
