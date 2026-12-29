@@ -17,13 +17,6 @@ module Hwaro
 
       # Perform conservative JS minification
       def minify(js : String) : String
-        # Multi-line template literals are stashed as NUL-delimited placeholders
-        # so the final per-line rstrip / blank-line pass can't mutate bytes that
-        # are part of a string value (a blank line or significant trailing
-        # whitespace inside a `...` literal). Restored verbatim at the end.
-        # (Plain "" / '' strings and /regex/ literals can't contain raw newlines,
-        # so the line pass never touches them.)
-        #
         # The scanner indexes by char position. `String#[](Int32)` is O(1)
         # only on ascii-only strings — on any non-ASCII string it is
         # O(position), which made this loop O(n²) (measured: 0.2ms ASCII vs
@@ -31,39 +24,64 @@ module Hwaro
         # directly for the common all-ASCII bundle (no copy), and materialize
         # an Array(Char) for O(1) access otherwise. `scan_source` is generic
         # over both, so neither path pays a union dispatch.
-        protected_spans = [] of String
-        result = if js.ascii_only?
-                   scan_source(js, protected_spans)
-                 else
-                   scan_source(js.chars, protected_spans)
-                 end
-        return js unless result
-
-        # Collapse multiple blank lines (placeholders survive: they contain no
-        # trailing whitespace and are never empty).
-        lines = result.lines.map(&.rstrip)
-        lines.reject!(&.empty?)
-        cleaned = lines.join("\n").strip
-
-        # Restore protected template literals verbatim. Bounds-guard the index
-        # so an adversarial literal `\x00JSPLn\x00` sequence in the source (NUL
-        # is not valid JS) can't raise IndexError — emit it unchanged instead.
-        return cleaned if protected_spans.empty?
-        cleaned.gsub(/\x00JSPL(\d{1,9})\x00/) do
-          # to_i? guards against a counterfeit token whose index overflows
-          # Int32 — return $0 unchanged rather than raising ArgumentError.
-          idx = $1.to_i?
-          idx && idx < protected_spans.size ? protected_spans[idx] : $0
+        if js.ascii_only?
+          scan_source(js) || js
+        else
+          scan_source(js.chars) || js
         end
       end
 
-      # Single scanning pass over `chars` — a String when the input is
-      # ascii-only, an Array(Char) otherwise. Untyped parameter so each
-      # concrete type gets its own instantiation (no union dispatch in the
-      # hot loop). Emits minified source; template literals are stashed
-      # verbatim into `protected_spans` behind NUL placeholders.
-      private def scan_source(chars, protected_spans : Array(String)) : String?
-        String.build do |io|
+      # Keep the end of the last non-blank line in bytes. On each LF,
+      # rewind trailing whitespace (including CR) and leave one newline.
+      # A second blank line rewinds to the same offset, so no line array,
+      # stripped copies or final join are needed.
+      private class LineWriter
+        @content_end = 0
+
+        def initialize(@io : String::Builder)
+        end
+
+        @[AlwaysInline]
+        def <<(char : Char) : self
+          write(char)
+          self
+        end
+
+        # The scanner also needs this classification for slash handling.
+        @[AlwaysInline]
+        def write(char : Char) : Bool
+          if char == '\n'
+            trim
+            @io << char unless @io.empty?
+          elsif char.whitespace?
+            @io << char unless @io.empty?
+          else
+            @io << char
+            @content_end = @io.bytesize
+            return true
+          end
+          false
+        end
+
+        # Template text, including nested interpolations, bypasses all
+        # line cleanup. It can contain significant whitespace and NULs.
+        def template(&) : Int32?
+          stop = yield @io
+          @content_end = @io.bytesize
+          stop
+        end
+
+        def trim : Nil
+          @io.back(@io.bytesize - @content_end)
+        end
+      end
+
+      # The scanner is specialized for String and Array(Char).
+      private def scan_source(chars) : String?
+        # Most bundles retain much of their source. Bound the initial
+        # reservation for large comments and early ambiguity bailouts.
+        String.build({chars.size, 128 * 1024}.min) do |builder|
+          io = LineWriter.new(builder)
           i = 0
           len = chars.size
           # The last significant source character before `i` — whitespace
@@ -90,41 +108,19 @@ module Hwaro
 
             # String literals — pass through unchanged
             if c == '"' || c == '\''
-              quote = c
-              io << c
-              i += 1
-              while i < len
-                sc = chars[i]
-                io << sc
-                if sc == '\\' && i + 1 < len
-                  i += 1
-                  io << chars[i]
-                elsif sc == quote
-                  break
-                end
-                i += 1
-              end
-              last_sig = i
+              i = scan_quoted(chars, i, len, io)
+              last_sig = i - 1
               after_value = true
               after_head = false
-              i += 1
               next
             end
 
-            # Template literals — captured verbatim into a placeholder so the
-            # trailing line-cleanup pass can't alter newlines/whitespace that
-            # belong to the literal's value. The scan must track string state,
-            # balanced braces, and nested template literals inside `${...}`
-            # interpolations (see scan_template_literal); a naive single-depth
-            # counter terminated the literal early on `${ '}' }`, `${ {a:1} }`,
-            # or nested templates and stripped the rest as comments.
+            # Track balanced braces, strings and nested templates inside
+            # interpolations so comment removal resumes at the right byte.
             if c == '`'
-              lit = String.build do |lb|
-                return unless stop = scan_template_literal(chars, i, len, lb)
-                i = stop
-              end
-              protected_spans << lit
-              io << "\x00JSPL#{protected_spans.size - 1}\x00"
+              stop = io.template { |raw| scan_template_literal(chars, i, len, raw) }
+              return unless stop
+              i = stop
               last_sig = i - 1
               after_value = true
               after_head = false
@@ -165,9 +161,8 @@ module Hwaro
                 end
                 if had_newline
                   # Always re-emit the line break: adjacent spaces do not
-                  # preserve ASI semantics. The later per-line cleanup
-                  # rstrips and drops blank lines but never joins lines,
-                  # so the separation survives.
+                  # preserve ASI semantics. LineWriter preserves
+                  # the break even when it drops adjacent blank lines.
                   io << '\n'
                 else
                   # A single space, and only when both neighbours are
@@ -202,8 +197,7 @@ module Hwaro
               end
             end
 
-            io << c
-            unless c.whitespace?
+            if io.write(c)
               possible_of_end = i + 1 if c == 'o' && possible_for_of?(chars, i, last_sig)
               if c == 'a' && i + 5 <= len && word_at?(chars, i, 5, "await") &&
                  last_sig >= 0 && keyword_before?(chars, last_sig, FOR_KEYWORD)
@@ -220,6 +214,7 @@ module Hwaro
             end
             i += 1
           end
+          io.trim
         end
       end
 
@@ -315,10 +310,10 @@ module Hwaro
         start = last
         while start > 0 && (chars[start - 1].alphanumeric? || chars[start - 1] == '_' || chars[start - 1] == '$')
           start -= 1
+          return false if last - start >= 10 # longer than any keyword above
         end
         return false if start > 0 && chars[start - 1] == '#'
         size = last - start + 1
-        return false if size > 10 # longer than any keyword above
         return false unless keywords.any? { |kw| word_at?(chars, start, size, kw) }
         k = start - 1
         while k >= 0 && chars[k].whitespace?
@@ -460,7 +455,7 @@ module Hwaro
       # Scan a quoted string beginning at chars[i] (a `"` or `'`). Appends it
       # verbatim (honoring backslash escapes) and returns the index just past
       # the closing quote.
-      private def scan_quoted(chars, i : Int32, len : Int32, lb : String::Builder) : Int32
+      private def scan_quoted(chars, i : Int32, len : Int32, lb) : Int32
         quote = chars[i]
         lb << quote
         i += 1
@@ -488,7 +483,7 @@ module Hwaro
       # swallowed the rest of the line. A line break always ends the scan — a
       # regex literal cannot contain one — so a misclassified division can
       # never run on past its own line.
-      private def scan_regex(chars, i : Int32, len : Int32, lb : String::Builder) : Int32
+      private def scan_regex(chars, i : Int32, len : Int32, lb) : Int32
         lb << chars[i] # opening /
         i += 1
         in_class = false
