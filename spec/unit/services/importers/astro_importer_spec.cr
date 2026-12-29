@@ -3,6 +3,28 @@ require "../../../../src/services/importers/astro_importer"
 
 describe Hwaro::Services::Importers::AstroImporter do
   describe "#run" do
+    it "keeps assets with colliding bundles and resets suffixes between runs" do
+      Dir.mktmpdir do |dir|
+        %w[guide-1 guide guide guide].each_with_index do |name, i|
+          bundle = File.join(dir, "src/content/blog", i.to_s, name)
+          FileUtils.mkdir_p(bundle)
+          File.write(File.join(bundle, "index.md"), "Body #{i}")
+          File.write(File.join(bundle, "cover.png"), "Cover #{i}")
+        end
+        importer = Hwaro::Services::Importers::AstroImporter.new
+        2.times do |run|
+          output = File.join(dir, "out-#{run}")
+          importer.run(Hwaro::Config::Options::ImportOptions.new(
+            source_type: "astro", path: dir, output_dir: output)).imported_count.should eq(4)
+          %w[guide-1 guide guide-2 guide-3].each_with_index do |name, i|
+            folder = File.join(output, "blog", name)
+            File.read(File.join(folder, "index.md")).should contain("Body #{i}")
+            File.read(File.join(folder, "cover.png")).should eq("Cover #{i}")
+          end
+        end
+      end
+    end
+
     it "keeps nested assets with an MDX page bundle" do
       Dir.mktmpdir do |dir|
         bundle = File.join(dir, "src/content/blog/guide")

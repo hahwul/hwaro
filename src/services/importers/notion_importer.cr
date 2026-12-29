@@ -12,9 +12,6 @@ module Hwaro
         # Notion exported markdown uses YAML frontmatter or embedded metadata
         # Notion export structure: folder per page, with .md files and assets
 
-        # Slugs written this run, to disambiguate collisions.
-        @used_slugs = Set(String).new
-
         # Final slug of every file in this run, by source path, and by the
         # 32-hex id Notion appends to each export filename. Links between
         # pages carry that id, and the slug a page ends up with depends on
@@ -26,7 +23,6 @@ module Hwaro
           path = options.path
           output_dir = options.output_dir
 
-          @used_slugs.clear
           @file_slugs.clear
           @slug_by_id.clear
           reset_written_paths(options)
@@ -133,19 +129,11 @@ module Hwaro
         # page can be written before that page is. Same-titled pages get `-1`,
         # `-2`, … suffixes; the first in walk order keeps the plain slug.
         private def assign_slugs(files : Array(String)) : Nil
+          claims = {} of String => Int32
           files.each do |file_path|
-            slug = slug_from_notion_filename(file_path)
-            unless @used_slugs.add?(slug)
-              base_slug = slug
-              n = 1
-              loop do
-                candidate = "#{base_slug}-#{n}"
-                if @used_slugs.add?(candidate)
-                  slug = candidate
-                  break
-                end
-                n += 1
-              end
+            base_slug = slug_from_notion_filename(file_path)
+            slug = claim_slug(claims, base_slug)
+            if slug != base_slug
               Logger.warn "Slug collision: #{base_slug} already used, renamed to #{slug}"
             end
             @file_slugs[file_path] = slug

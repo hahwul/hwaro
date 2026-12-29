@@ -285,7 +285,36 @@ module Hwaro
           carried
         end
 
-        # Convert title to a URL-safe slug
+        # Track both ownership and the last numbered suffix per scoped slug.
+        # A suffix may already be an authored slug, or the dated fallback of
+        # a Jekyll post. Keep checking those claims, but never retry a number
+        # that was taken earlier in the same walk.
+        protected def claim_slug(claims : Hash(String, Int32), slug : String, section : String = "", date : Time? = nil) : String
+          key = section.empty? ? slug : "#{section}/#{slug}"
+          unless last = claims[key]?
+            claims[key] = 0
+            return slug
+          end
+
+          if date
+            stamp = date.to_s("%Y-%m-%d")
+            dated = "#{key}-#{stamp}"
+            unless claims.has_key?(dated)
+              claims[dated] = 0
+              return "#{slug}-#{stamp}"
+            end
+          end
+
+          loop do
+            last += 1
+            candidate = "#{key}-#{last}"
+            next if claims.has_key?(candidate)
+            claims[key] = last
+            claims[candidate] = 0
+            return "#{slug}-#{last}"
+          end
+        end
+
         # If the imported body's first non-blank line is an H1 matching the
         # front-matter title, drop it. Hwaro page templates render
         # `<h1>{{ page.title }}</h1>` themselves, so keeping the body H1

@@ -24,7 +24,7 @@ module Hwaro
         CONFIG_FILES = {"eleventy.config.js", "eleventy.config.cjs", "eleventy.config.mjs", "eleventy.config.ts", ".eleventy.js"}
 
         # Paths (section/slug) written this run, to disambiguate collisions.
-        @used_paths = Set(String).new
+        @used_paths = Hash(String, Int32).new
 
         def run(options : Config::Options::ImportOptions) : ImportResult
           # Strip trailing separators once: "site/" otherwise broke the
@@ -334,20 +334,10 @@ module Hwaro
                  end
 
           # Avoid collision on section/slug path
-          path_key = "#{section}/#{slug}"
-          unless @used_paths.add?(path_key)
-            base_slug = slug
-            n = 1
-            loop do
-              candidate = "#{base_slug}-#{n}"
-              path_key = "#{section}/#{candidate}"
-              if @used_paths.add?(path_key)
-                slug = candidate
-                break
-              end
-              n += 1
-            end
-            Logger.warn "Slug collision: #{section}/#{base_slug} already used, renamed to #{section}/#{slug}"
+          claimed = claim_slug(@used_paths, slug, section)
+          if claimed != slug
+            Logger.warn "Slug collision: #{section}/#{slug} already used, renamed to #{section}/#{claimed}"
+            slug = claimed
           end
 
           frontmatter = generate_frontmatter(fields)

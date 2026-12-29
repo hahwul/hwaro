@@ -18,11 +18,14 @@ module Hwaro
           "image", "cover", "author", "slug",
         }
 
+        @bundle_suffixes = Hash(String, Int32).new
+
         def run(options : Config::Options::ImportOptions) : ImportResult
           path = options.path
           output_dir = options.output_dir
 
           reset_written_paths(options)
+          @bundle_suffixes.clear
 
           unless Dir.exists?(path)
             return ImportResult.new(
@@ -206,13 +209,17 @@ module Hwaro
           # its relative `./cover.png` references pointing at nothing, and
           # the images would never be copied. Asset-less bundles stay flat.
           if bundle && BundleAssets.has_assets?(source_dir, BUNDLE_MARKDOWN_EXTENSIONS)
-            dir_slug = slug
-            n = 1
-            while (index_path = resolve_content_path(output_dir, "#{section}/#{dir_slug}", "index", quiet: true)) && destination_claimed?(index_path)
-              dir_slug = "#{slug}-#{n}"
+            # Recheck the last candidate, since a failed write can leave
+            # it free. Earlier destinations were claimed for this run.
+            stem = "#{section}/#{slug}"
+            n = @bundle_suffixes[stem]? || 0
+            dir = n.zero? ? stem : "#{stem}-#{n}"
+            while (index_path = resolve_content_path(output_dir, dir, "index", quiet: true)) && destination_claimed?(index_path)
               n += 1
+              dir = "#{stem}-#{n}"
             end
-            written, dest_path = write_content_file_to(output_dir, "#{section}/#{dir_slug}", "index", frontmatter, body.strip, verbose, force)
+            @bundle_suffixes[stem] = n unless n.zero?
+            written, dest_path = write_content_file_to(output_dir, dir, "index", frontmatter, body.strip, verbose, force)
             if dest_path
               copy_bundle_assets(source_dir, File.dirname(dest_path), output_dir, verbose, force,
                 recursive: true, markdown_extensions: BUNDLE_MARKDOWN_EXTENSIONS)
