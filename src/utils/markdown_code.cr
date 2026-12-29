@@ -46,11 +46,16 @@ module Hwaro
 
           # Match spans and comment openers in source order. A backtick in
           # a comment cannot open a code span that consumes rendered text.
-          options = line.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
+          valid = line.valid_encoding?
+          if valid && !line.includes?('`') && !line.includes?("<!--")
+            result.write(line.to_slice[offset..])
+            next
+          end
+          options = valid ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
           spans = CodeSpans.new(line.to_slice)
           while match = ESCAPE_CODE_OR_COMMENT_RE.match_at_byte_index(line, offset, options)
             start = match.byte_begin(0)
-            result << line.byte_slice(offset, start - offset)
+            result.write(line.to_slice[offset, start - offset])
             offset = match.byte_end(0)
             unless match[0] == "<!--"
               ticks = match[0].bytesize
@@ -74,7 +79,7 @@ module Hwaro
           if in_comment
             result << '\n'
           else
-            result << line.byte_slice(offset)
+            result.write(line.to_slice[offset..])
           end
         end
 

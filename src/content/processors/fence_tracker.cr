@@ -237,6 +237,23 @@ module Hwaro
             @footnote_body = false
           end
 
+          # At the document root a line starting with a letter can only
+          # open or continue a paragraph. Keep its state for the next line
+          # (notably indented text and HTML), without parsing containers.
+          if !@in_fence && !@in_raw_html_code && !@in_indented_code && @html_block.zero? &&
+             @open_quote_depth.zero? && @list_items.empty? && !@empty_item_open
+            if line.empty? || line == "\n" || line == "\r\n"
+              @prev_blank = true
+              return false
+            elsif line[0].letter?
+              @prev_blank = false
+              @paragraph_open = true
+              @paragraph_depth = 0
+              @paragraph_column = 0
+              return false
+            end
+          end
+
           if @in_fence
             content, depth = strip_blockquote_markers(line, @fence_bq_depth)
             # A non-blank line left of the list item's content ends the item
