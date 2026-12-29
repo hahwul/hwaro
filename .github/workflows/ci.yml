@@ -62,7 +62,7 @@ jobs:
   # ~5 minutes per system and build-docker ~4 per arch, and running all five on
   # every PR made packaging the critical path. A source PR runs one of each.
   # The full matrices run on every push to main and on PRs that edit the
-  # packaging inputs. A spec-only PR still runs lint and every test shard.
+  # packaging inputs. A test-only PR still runs lint and every test shard.
   plan:
     runs-on: ubuntu-latest
     permissions:
@@ -105,13 +105,13 @@ jobs:
             # any of them gets its full matrix back. A `gh` failure widens both:
             # losing coverage must never be the quiet outcome of an API hiccup.
             # Check both sides of renames and reject truncated lists (the
-            # API caps results at 3,000 files). No package consumes spec/.
+            # API caps results at 3,000 files). Packages do not consume the specs or their runner.
             if files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate |
               jq -ers --argjson expected "$CHANGED" '
                 add | select(length > 0 and length == $expected)
                 | .[] | .filename, (.previous_filename // empty)
               '); then
-              if ! grep -qv '^spec/' <<<"$files"; then
+              if ! grep -qEv '^(spec/|scripts/(test_)?spec_shards\.py$|\.github/actions/test-shard/action\.yml$)' <<<"$files"; then
                 package=false
               fi
               native='src/ext/.+\.(c|h)'
