@@ -69,7 +69,9 @@ module Hwaro
         # dropping the whole file with a cryptic error. This is the single
         # choke point, so scrubbing here protects every importer.
         protected def read_text(path : String) : String
-          text = Utils::TextUtils.strip_bom(File.read(path).scrub)
+          text = File.read(path)
+          text = text.scrub unless text.valid_encoding?
+          text = Utils::TextUtils.strip_bom(text)
           text.includes?('\r') ? text.gsub("\r\n", "\n") : text
         end
 
@@ -213,28 +215,29 @@ module Hwaro
         # toml.cr misreads before a hex digit), which made the imported file
         # break the user's own build.
         protected def generate_frontmatter(fields : Hash(String, FieldValue)) : String
-          lines = [] of String
-          lines << "+++"
-
-          fields.each do |key, value|
-            k = Hwaro::Utils::FrontmatterWriter.format_toml_key(key)
-            case value
-            when Nil
-              next
-            when Bool, Int64
-              lines << "#{k} = #{value}"
-            when String
-              next if value.empty?
-              lines << "#{k} = \"#{Hwaro::Utils::FrontmatterWriter.escape_toml_string(value)}\""
-            when Array(String)
-              next if value.empty?
-              formatted = value.map { |v| "\"#{Hwaro::Utils::FrontmatterWriter.escape_toml_string(v)}\"" }.join(", ")
-              lines << "#{k} = [#{formatted}]"
+          String.build do |io|
+            io << "+++\n"
+            fields.each do |key, value|
+              next if value.nil?
+              next if value.responds_to?(:empty?) && value.empty?
+              io << Utils::FrontmatterWriter.format_toml_key(key) << " = "
+              case value
+              when String
+                io << '"' << Utils::FrontmatterWriter.escape_toml_string(value) << '"'
+              when Array(String)
+                io << '['
+                value.each_with_index do |item, i|
+                  io << ", " unless i.zero?
+                  io << '"' << Utils::FrontmatterWriter.escape_toml_string(item) << '"'
+                end
+                io << ']'
+              else
+                io << value
+              end
+              io << '\n'
             end
+            io << "+++"
           end
-
-          lines << "+++"
-          lines.join("\n")
         end
 
         # hwaro front-matter keys the source generators give no meaning of

@@ -94,13 +94,18 @@ module Hwaro
       # `\v`) and leaves non-ASCII text raw (`\u` is exactly four digits —
       # ext/toml_unicode_escape_fix.cr — so a following hex digit is literal).
       def self.escape_toml_string(str : String) : String
-        str
-          .gsub("\\", "\\\\")
-          .gsub("\"", "\\\"")
-          .gsub("\n", "\\n")
-          .gsub("\t", "\\t")
-          .gsub("\r", "\\r")
-          .gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/) { |s| "\\u%04X" % s[0].ord }
+        # Match the original bytes once so replacement backslashes never
+        # pass through another escape step.
+        str.gsub(/[\x00-\x1F\x7F"\\]/) do |s|
+          case s
+          when "\\" then "\\\\"
+          when "\"" then "\\\""
+          when "\n" then "\\n"
+          when "\t" then "\\t"
+          when "\r" then "\\r"
+          else           "\\u%04X" % s.byte_at(0)
+          end
+        end
       end
 
       # Convert a parsed TOML value into the YAML::Any tree the emitters
