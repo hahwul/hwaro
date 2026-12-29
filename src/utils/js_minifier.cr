@@ -41,12 +41,14 @@ module Hwaro
         def initialize(@io : String::Builder)
         end
 
+        @[AlwaysInline]
         def <<(char : Char) : self
           write(char)
           self
         end
 
         # The scanner also needs this classification for slash handling.
+        @[AlwaysInline]
         def write(char : Char) : Bool
           if char == '\n'
             trim
