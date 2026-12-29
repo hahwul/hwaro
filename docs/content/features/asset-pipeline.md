@@ -196,12 +196,13 @@ The built-in minifiers are conservative and safe:
 - Tightens spacing around `{`, `}`, `:`, `;`, `,` while preserving descendant combinators, including after hexadecimal escapes and in `@supports selector()` tests
 - Preserves escaped characters in `url()` values, including closing parentheses and spaces in unquoted URLs
 - Strips trailing semicolons before `}`
+- Keeps literal NUL bytes distinct from protected strings and URLs
 
 **JS:**
 - Removes single-line comments (`// ...`) outside strings
 - Removes block comments (`/* ... */`), keeping a newline when the comment contains a JavaScript line terminator, including U+2028 and U+2029
 - Preserves string literals (single, double, and template)
-- Removes blank lines
+- Removes blank lines outside template literals. Inside templates, blank lines and trailing spaces are part of the value and stay intact.
 - Keeps the original bundle when a slash could start a regex or divide an expression, including inside a template interpolation
 
 For more aggressive minification, use [build hooks](/features/build-hooks/) with external tools like `esbuild` or `terser`.
