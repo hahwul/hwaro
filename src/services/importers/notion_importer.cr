@@ -92,11 +92,9 @@ module Hwaro
 
           # Extract title from Notion's H1 heading if not in frontmatter
           unless fields.has_key?("title")
-            title = extract_title_from_body(body)
-            if title
-              fields["title"] = title
-              # Remove the H1 from body since it's now in frontmatter
-              body = body.sub(/\A#\s+.+\n*/, "")
+            if heading = /\A#\s+(.+)\n*/.match(body)
+              fields["title"] = heading[1].strip
+              body = body.byte_slice(heading.byte_end(0))
             else
               # Fall back to filename-based title
               fields["title"] = title_from_filename(file_path)
@@ -146,12 +144,6 @@ module Hwaro
         # The 32-hex page id a Notion export filename ends with, lowercased.
         private def notion_id(name : String) : String?
           name[/[0-9a-fA-F]{32}\z/]?.try(&.downcase)
-        end
-
-        private def extract_title_from_body(body : String) : String?
-          if match = /\A#\s+(.+)/.match(body)
-            match[1].strip
-          end
         end
 
         private def title_from_filename(file_path : String) : String
@@ -220,7 +212,10 @@ module Hwaro
           end
           return body if consumed.empty?
           consumed.reverse_each { |i| lines.delete_at(i) }
-          lines.join + body.byte_slice(offset)
+          String.build do |io|
+            lines.each { |line| io << line }
+            io.write(body.to_slice[offset..])
+          end
         end
 
         # A Notion date property: `October 10, 2022`, optionally with a time,
@@ -235,6 +230,8 @@ module Hwaro
         CALLOUT_PREFIX = /\A> [\p{So}]\x{FE0F}?[ \t]+/
 
         private def clean_notion_content(body : String) : String
+          return body unless body.includes?('[') || body.includes?("> ")
+
           tracker = Content::Processors::FenceTracker.new
           String.build do |io|
             body.each_line(chomp: false) do |line|
@@ -243,7 +240,7 @@ module Hwaro
               else
                 # Convert Notion callout blocks (> emoji text) to plain
                 # blockquotes. Example: '> 💡 Some tip' -> '> Some tip'
-                line = line.sub(CALLOUT_PREFIX, "> ")
+                line = line.sub(CALLOUT_PREFIX, "> ") if line.starts_with?("> ")
                 io << clean_notion_text(line)
               end
             end
@@ -270,7 +267,7 @@ module Hwaro
           end
 
           # Rewrite internal subpage links (relative targets ending in .md containing a 32-hex suffix)
-          code = code_spans(result)
+          code = code_spans(result) unless result.same?(line)
           result.gsub(/\[([^\[\]]+)\]\(([^)]+)\)/) do |match|
             next match if Utils::TextUtils.covered?(code, $~.byte_begin(0))
             text = $1

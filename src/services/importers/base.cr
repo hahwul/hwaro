@@ -54,7 +54,7 @@ module Hwaro
 
         # Regex matching YAML frontmatter: opening `---` on the first line and a
         # closing `---` on its own line (multiline mode so ^ matches line starts).
-        YAML_FM_REGEX = /\A---[ \t]*\n(.*?\n?)^---[ \t]*$\n?(.*)\z/m
+        YAML_FM_REGEX = /\A---[ \t]*\n(.*?\n?)^---[ \t]*$\n?/m
 
         # Read a content file for import, stripping a UTF-8 BOM and
         # normalizing CRLF line endings. Windows-authored sources (or
@@ -80,9 +80,9 @@ module Hwaro
         # empty or whitespace-only block (`---\n---`) counts as absent, since
         # `YAML.parse("")` yields a nil document whose `[]?` raises.
         protected def split_yaml_frontmatter(content : String) : {String?, String}
-          if match = YAML_FM_REGEX.match(content)
+          if content.starts_with?("---") && (match = YAML_FM_REGEX.match(content))
             fm = match[1].strip
-            return {fm.empty? ? nil : fm, match[2].strip}
+            return {fm.empty? ? nil : fm, content.byte_slice(match.byte_end(0)).strip}
           end
           {nil, content.strip}
         end

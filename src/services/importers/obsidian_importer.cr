@@ -102,7 +102,9 @@ module Hwaro
           files.each do |file_path|
             raw = read_text(file_path)
             content_cache[file_path] = raw
-            fm_yaml, _ = split_yaml_frontmatter(raw)
+            # The link index only needs the header. Don't copy the body
+            # until this note is actually converted.
+            fm_yaml = YAML_FM_REGEX.match(raw).try { |match| match[1].strip.presence }
 
             # Section mirrors `import_file`'s computation so the URL we
             # emit lands at the same path the file will be written to.
@@ -175,8 +177,7 @@ module Hwaro
           # of an actual vault path. Titles and aliases are fallbacks.
           relative = link_map.by_path[Path.posix(note_dir.downcase, key).normalize.to_s]? unless key.empty?
           url = if key.includes?('/')
-                  link_map.by_path[key]? || relative ||
-                    link_map.by_path.find { |path, _| path.ends_with?("/#{key}") }.try(&.[1])
+                  link_map.by_path[key]? || relative || lookup_suffix(link_map, key)
                 else
                   relative
                 end
@@ -191,6 +192,11 @@ module Hwaro
           anchor.empty? ? slug : "#{slug}##{Utils::TextUtils.slugify(anchor.lchop('#').lchop('^'))}"
         end
 
+        private def lookup_suffix(link_map : LinkTargets, key : String) : String?
+          suffix = "/#{key}"
+          link_map.by_path.find { |path, _| path.ends_with?(suffix) }.try(&.[1])
+        end
+
         private def import_file(
           file_path : String,
           base_path : String,
@@ -201,7 +207,7 @@ module Hwaro
           link_map : LinkTargets,
           content_cache : Hash(String, String) = {} of String => String,
         ) : Symbol
-          raw = content_cache[file_path]? || read_text(file_path)
+          raw = content_cache.delete(file_path) || read_text(file_path)
           frontmatter_yaml, body = split_yaml_frontmatter(raw)
           body = strip_comments(body)
 
@@ -397,6 +403,7 @@ module Hwaro
           if line.includes?('$')
             line.scan(MATH_SPAN_PATTERN) { |math| ranges << (math.byte_begin(0)..(math.byte_end(0) - 1)) }
           end
+          return ranges if ranges.size < 2
           merged = [] of Range(Int32, Int32)
           ranges.sort_by!(&.begin).each do |range|
             last = merged.last?
@@ -444,9 +451,13 @@ module Hwaro
         end
 
         private def convert_obsidian_syntax(body : String, link_map : LinkTargets, note_dir : String) : String
+          unless body.includes?('#') || body.includes?("[[")
+            return body.gsub(/\n{3,}/, "\n\n")
+          end
+
           tracker = Content::Processors::FenceTracker.new
           in_math_block = false
-          lines = body.split("\n").map do |line|
+          lines = body.split("\n").map! do |line|
             if in_math_block
               in_math_block = false if line.strip == "$$"
               line
