@@ -142,19 +142,31 @@ module Hwaro
           # Follow links that stay within that resolved source root as well as
           # links within the project; reject links that escape both boundaries
           # or lead to a file no build publishes (`.git/`, `.hwaro/`, dotenv).
-          if follow_symlinks && link_escapes_roots?(full, source_root_real, project_root_real)
+          # lstat supplies the type for every ordinary file. Only follow
+          # a link once its resolved target has passed the boundary check.
+          entry_info = begin
+            File.info?(full, follow_symlinks: false)
+          rescue ex : File::Error | IO::Error
+            # Preserve the source walk's failure on an unreadable entry.
+            # A no-follow destination walk skips it as before.
+            raise ex if follow_symlinks
+            next
+          end
+          next unless entry_info
+          link = entry_info.symlink?
+          if follow_symlinks && link && link_escapes_roots?(full, source_root_real, project_root_real)
             skipped ? skipped << full : Logger.warn("Skipped symlink outside project and deploy source roots or at a protected target: #{full}")
             next
           end
           # info? follows symlinks; broken links and ELOOP entries are
           # skipped instead of crashing the deploy mid-walk.
           info = begin
-            File.info?(full, follow_symlinks: follow_symlinks)
+            follow_symlinks && link ? File.info?(full) : entry_info
           rescue File::Error | IO::Error
             nil
           end
           next unless info
-          if !follow_symlinks && info.symlink?
+          if !follow_symlinks && link
             # Report the link itself so the delete pass can unlink a stale
             # one, without ever reading through it.
             return true if block.call(full)
@@ -181,7 +193,7 @@ module Hwaro
             end
             next if visited.includes?(real)
             visited << real
-            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, linked || File.symlink?(full), skipped, &block)
+            matched = walk_project_files(full, source_root_real, project_root_real, visited, follow_symlinks, dot_dirs, linked || link, skipped, &block)
             visited.delete(real)
             return true if matched
           elsif info.file?
@@ -191,19 +203,24 @@ module Hwaro
         false
       end
 
-      # A copy of `source_dir` a provider CLI may upload whole, or nil when it
-      # may upload `source_dir` itself. aws, gsutil and az walk the tree on
-      # their own and follow its links, so they would publish what
-      # `each_project_file` leaves out. A tree with nothing to leave out
-      # (every tree Hwaro writes) needs no copy. The files keep their times,
-      # which the CLIs compare. The caller removes the copy.
-      private def stage_uploadable_tree(source_dir : String, dry_run : Bool) : String?
+      # Both the metadata pass and staging need the same source walk.
+      private def uploadable_files(source_dir : String) : {Array(String), Array(String)}
         skipped = [] of String
         files = [] of String
         any_project_file?(source_dir, skipped: skipped) do |file|
           files << file
           false
         end
+        {files, skipped}
+      end
+
+      # A copy of `source_dir` a provider CLI may upload whole, or nil when it
+      # may upload `source_dir` itself. aws, gsutil and az walk the tree on
+      # their own and follow its links, so they would publish what
+      # `each_project_file` leaves out. A tree with nothing to leave out
+      # (every tree Hwaro writes) needs no copy. The files keep their times,
+      # which the CLIs compare. The caller removes the copy.
+      private def stage_uploadable_tree(source_dir : String, dry_run : Bool, files : Array(String), skipped : Array(String)) : String?
         return if skipped.empty?
 
         Logger.warn "Leaving out #{skipped.size} path(s) of #{source_dir} that must not be published: #{skipped.first(5).join(", ")}#{", …" if skipped.size > 5}"
@@ -238,7 +255,6 @@ module Hwaro
       # through to the `File.info?` check below and are skipped silently, as
       # they always were, instead of being reported as escaping the project.
       private def link_escapes_roots?(path : String, source_root_real : String, project_root_real : String) : Bool
-        return false unless File.symlink?(path)
         real = begin
           File.realpath(path)
         rescue File::Error | IO::Error

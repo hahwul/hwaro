@@ -3,6 +3,17 @@ require "../../../../src/services/importers/notion_importer"
 
 describe Hwaro::Services::Importers::NotionImporter do
   describe "#run" do
+    it "leaves an apparent property in prose when the next line continues it" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "Trip.md"), "# Trip\n\nTags: maps\nare useful.\n\nTail\n")
+        output = File.join(dir, "output")
+        Hwaro::Services::Importers::NotionImporter.new.run(Hwaro::Config::Options::ImportOptions.new(
+          source_type: "notion", path: dir, output_dir: output))
+
+        File.read(File.join(output, "posts", "trip.md")).should contain("Tags: maps\nare useful.\n\nTail")
+      end
+    end
+
     it "maps a database page's Created/Tags properties to front matter and keeps the rest" do
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "Trip abcdefabcdefabcdefabcdefabcdefab.md"),

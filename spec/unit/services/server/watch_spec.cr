@@ -63,7 +63,14 @@ private class WatchBatchSpecServer < Hwaro::Services::Server
   rescue Finished
   end
 
-  private def sleep(_duration : Time::Span)
+  getter waits = [] of Time::Span
+
+  def settle(before : Snapshot, edited : Snapshot, hint : String?)
+    debounce_changes(detect_changes(before, edited), before, edited, hint)
+  end
+
+  private def sleep(duration : Time::Span)
+    @waits << duration
     raise Finished.new if @snapshots.empty?
   end
 
@@ -213,6 +220,31 @@ describe "serve: watcher snapshots" do
 end
 
 describe "serve: debounced watcher batches" do
+  it "shortens only the first wait for a confirmed page save and rescans a later edit" do
+    path = "content/page.md"
+    before = WatchBatchSpecServer.snapshot(path, 10_i64)
+    edited = {path => Hwaro::Services::Server::FileStamp.new(Time::UNIX_EPOCH, 20_i64, "digest", nil)}
+    final = WatchBatchSpecServer.snapshot(path, 30_i64)
+    server = WatchBatchSpecServer.new([final, final] of WatchBatchSpecServer::Snapshot?)
+    changes, settled = server.settle(before, edited, path)
+    server.waits.should eq([Hwaro::Services::Server::PAGE_SAVE_INTERVAL, Hwaro::Services::Server::DEBOUNCE_INTERVAL])
+    settled.should eq(final)
+    changes.modified_content.should eq([path])
+  end
+
+  it "keeps the full debounce for an unrelated hint, truncated file, failed read or mixed batch" do
+    path = "content/page.md"
+    before = WatchBatchSpecServer.snapshot(path, 10_i64)
+    edited = {path => Hwaro::Services::Server::FileStamp.new(Time::UNIX_EPOCH, 20_i64, "digest", nil)}
+    empty = {path => Hwaro::Services::Server::FileStamp.new(Time::UNIX_EPOCH, 0_i64, "empty", nil)}
+    mixed = edited.merge(WatchBatchSpecServer.snapshot("static/a.css", 42_i64))
+    [{edited, nil}, {edited, "content/other.md"}, {empty, path}, {WatchBatchSpecServer.snapshot(path, 20_i64), path}, {mixed, path}].each do |snapshot, hint|
+      server = WatchBatchSpecServer.new([snapshot] of WatchBatchSpecServer::Snapshot?)
+      server.settle(before, snapshot, hint)
+      server.waits.should eq([Hwaro::Services::Server::DEBOUNCE_INTERVAL])
+    end
+  end
+
   it "reports a tracked file removed after a brief replacement" do
     path = "content/page.md"
     before = WatchBatchSpecServer.snapshot(path, 10_i64)

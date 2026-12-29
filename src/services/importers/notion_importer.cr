@@ -192,14 +192,23 @@ module Hwaro
         # moment the export was unzipped. Only mapped lines are removed;
         # other properties (`Status: Done`) stay in the body.
         private def apply_properties(body : String, fields : Hash(String, FieldValue)) : String
-          lines = body.lines(chomp: false)
-          first = lines.index { |line| !line.strip.empty? }
-          return body unless first
-          last = first
-          while last < lines.size && lines[last].rstrip.matches?(PROPERTY_LINE)
-            last += 1
+          # Stop at the end of the leading property block. A nonblank
+          # continuation makes the entire block ordinary prose.
+          lines = [] of String
+          first = 0
+          offset = 0
+          body.each_line(chomp: false) do |line|
+            if line.strip.empty?
+              break if lines.size > first
+              first += 1
+            elsif !line.rstrip.matches?(PROPERTY_LINE)
+              return body
+            end
+            lines << line
+            offset += line.bytesize
           end
-          return body if last == first || (last < lines.size && !lines[last].strip.empty?)
+          last = lines.size
+          return body if last == first
 
           consumed = [] of Int32
           (first...last).each do |i|
@@ -221,8 +230,9 @@ module Hwaro
             end
             consumed << i
           end
+          return body if consumed.empty?
           consumed.reverse_each { |i| lines.delete_at(i) }
-          lines.join
+          lines.join + body.byte_slice(offset)
         end
 
         # A Notion date property: `October 10, 2022`, optionally with a time,
@@ -263,6 +273,7 @@ module Hwaro
         # literal text; one that merely contains a span (`[`code` page](x.md)`)
         # is still a link.
         private def clean_notion_text(line : String) : String
+          return line unless line.includes?('[')
           code = code_spans(line)
 
           # Convert Notion bookmark embeds to links

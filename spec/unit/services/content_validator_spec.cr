@@ -235,6 +235,27 @@ describe Hwaro::Services::ContentValidator do
       end
     end
 
+    it "checks images and links in prose only, preserving diagnostic order" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "mixed.md"), <<-MD
+          +++
+          title = "Post"
+          description = "Example ![](header.png) [hidden](@/header.md)"
+          +++
+
+          `![](example.png) [example](@/example.md)`
+          <!-- ![](hidden.png) [hidden](@/hidden.md) -->
+          [Broken](  <@/missing page.md> "Title"  )
+          ![](photo.png)
+          MD
+        )
+        issues = Hwaro::Services::ContentValidator.new(dir).run
+        issues.map(&.id).should eq(%w[content-alt-text-missing content-internal-link-broken])
+        issues.first.message.should contain("photo.png")
+        issues.last.message.should contain("@/missing page.md")
+      end
+    end
+
     it "detects broken internal links" do
       Dir.mktmpdir do |dir|
         content_dir = File.join(dir, "content")

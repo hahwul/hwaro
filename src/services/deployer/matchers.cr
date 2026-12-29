@@ -61,9 +61,17 @@ module Hwaro
 
       # ---- cloud targets (s3:// gs:// az://) ----
 
+      private def each_metadata_file(source_dir : String, files : Array(String)?, &block : String ->) : Nil
+        if files
+          files.each(&block)
+        else
+          each_project_file(source_dir, &block)
+        end
+      end
+
       # Every source file a metadata matcher claims, sorted. The main sync
       # already uploaded them; the second pass re-uploads each with headers.
-      private def metadata_uploads(url : String, source_dir : String, matchers : Array(CompiledMatcher)) : Array(MetadataUpload)
+      private def metadata_uploads(url : String, source_dir : String, matchers : Array(CompiledMatcher), files : Array(String)? = nil) : Array(MetadataUpload)
         uploads = [] of MetadataUpload
         return uploads if matchers.none? { |compiled| sets_metadata?(compiled.matcher) }
         gs = URI.parse(url).scheme == "gs"
@@ -74,12 +82,12 @@ module Hwaro
         end
         wildcards = [] of String
 
-        each_project_file(source_dir) do |path|
+        each_metadata_file(source_dir, files) do |path|
           rel = relative_to(path, source_dir)
           next if rel.empty? || ignored_file?(rel)
           next unless matcher = metadata_matcher(rel, matchers)
           # `gzip = false` alone claims the file but sets no header.
-          next if metadata_headers(matcher).empty?
+          next unless matcher.cache_control || matcher.content_type || matcher.gzip
           if gs && GSUTIL_WILDCARD.matches?(rel)
             wildcards << rel
             next
@@ -105,8 +113,7 @@ module Hwaro
       # The CLI argv that uploads `file` as `rel` under `url` with the
       # matcher's headers. `file` is what gets sent: for aws/az with gzip it
       # is an already-compressed copy; gsutil compresses itself (`-Z`).
-      private def metadata_upload_argv(url : String, file : String, rel : String, matcher : Models::DeploymentMatcher) : Array(String)
-        uri = URI.parse(url)
+      private def metadata_upload_argv(url : String, file : String, rel : String, matcher : Models::DeploymentMatcher, uri : URI = URI.parse(url)) : Array(String)
         case uri.scheme
         when "s3"
           argv = ["aws", "s3", "cp", file, cloud_object_url(url, rel)]
@@ -135,11 +142,6 @@ module Hwaro
         end
       end
 
-      # aws and az upload bytes as-is, so gzip means compressing first.
-      private def compresses_locally?(url : String, matcher : Models::DeploymentMatcher) : Bool
-        matcher.gzip == true && URI.parse(url).scheme != "gs"
-      end
-
       # The argv as one shell command line. Every argument goes through
       # `#shell_escape`; the program name is a fixed literal, left bare so
       # cmd.exe still resolves the `.cmd` shims (`az.cmd`, `gsutil.cmd`).
@@ -151,7 +153,9 @@ module Hwaro
       # path or header value is judged like one a placeholder brought in.
       # Returns the warning naming the first offending file, or nil.
       private def metadata_percent_warning(url : String, uploads : Array(MetadataUpload)) : String?
-        upload = uploads.find { |candidate| metadata_upload_argv(url, candidate.source, candidate.rel, candidate.matcher).any?(&.includes?('%')) }
+        return if uploads.empty?
+        uri = URI.parse(url)
+        upload = uploads.find { |candidate| metadata_upload_argv(url, candidate.source, candidate.rel, candidate.matcher, uri).any?(&.includes?('%')) }
         return unless upload
         "Metadata upload of #{upload.rel} contains '%', which cmd.exe expands even inside quotes."
       end
@@ -168,20 +172,22 @@ module Hwaro
       private def run_metadata_uploads(target : Models::DeploymentTarget, uploads : Array(MetadataUpload), env : Hash(String, String)) : Nil
         return if uploads.empty?
         url = target.url
+        uri = URI.parse(url)
         Logger.info "  Uploading #{uploads.size} file(s) with metadata"
         tmp_dir = nil
         begin
           uploads.each_with_index do |upload, idx|
             Logger.progress(idx + 1, uploads.size, "Uploading ")
             file = upload.source
-            if compresses_locally?(url, upload.matcher)
+            # aws and az upload bytes as-is. gsutil compresses with -Z.
+            if upload.matcher.gzip && uri.scheme != "gs"
               dir = tmp_dir ||= File.join(Dir.tempdir, "hwaro-deploy-#{Random::Secure.hex(8)}").tap { |path| Dir.mkdir(path) }
               # Same basename as the original: aws and az guess the
               # Content-Type from the local file name.
               file = File.join(dir, File.basename(upload.source))
               classify_io_errors(target) { gzip_file(upload.source, file) }
             end
-            command = shell_join(metadata_upload_argv(url, file, upload.rel, upload.matcher))
+            command = shell_join(metadata_upload_argv(url, file, upload.rel, upload.matcher, uri))
             status, stderr = run_deploy_command(command, env)
             raise_command_failed!(status, stderr, command) unless status.success?
           end

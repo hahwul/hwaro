@@ -75,11 +75,19 @@ module Hwaro
         @term_metadata ||= compute_term_metadata(config)
       end
 
+      private def content_files : Array(String)
+        @content_files ||= ContentWalk.find_content_files(@content_dir, @content_ignore)
+      end
+
+      private def content_listing(config : Models::Config) : Array(ContentInfo)
+        @content_listing ||= Doctor.listed_content(@content_dir, config, @content_ignore, content_files)
+      end
+
       # Keep language cascades and generated pages on the same environment
       # as the schema, translation and taxonomy checks that consume them.
-      protected def self.listed_content(content_dir : String, config : Models::Config, ignore : ContentWalk::Ignore) : Array(ContentInfo)
+      protected def self.listed_content(content_dir : String, config : Models::Config, ignore : ContentWalk::Ignore, files : Array(String)? = nil) : Array(ContentInfo)
         generated = GeneratedContent.infos(content_dir, ignore.rules, config: config)
-        ContentLister.new(content_dir, generated, ignore, config: config).list_all
+        ContentLister.new(content_dir, generated, ignore, config: config).list_content(ContentFilter::All, files: files)
       end
 
       # The build collects cascades before filtering by publication date
@@ -106,7 +114,16 @@ module Hwaro
       private def compute_term_metadata(config : Models::Config) : TermMetadata
         none = TermMetadata.new(Set(String).new, [] of StrayTermFile)
         return none if config.taxonomies.empty? || !Dir.exists?(@content_dir)
-        listed = Doctor.listed_content(@content_dir, config, @content_ignore)
+        # Most sites have no authored term pages. Only an _index file or
+        # a generated page can supply one, so avoid parsing every header
+        # just to rule out that case.
+        if config.content_generate.empty?
+          candidate = content_files.any? do |file|
+            file.includes?("_index.") && Content::Taxonomies.term_metadata_path?(Path[file].relative_to(@content_dir).to_s, config)
+          end
+          return none unless candidate
+        end
+        listed = content_listing(config)
         infos = listed.select(&.published?)
         relative = ->(info : ContentInfo) { info.generated_from ? info.path : Path[info.path].relative_to(@content_dir).to_s }
         return none unless infos.any? { |info| Content::Taxonomies.term_metadata_path?(relative.call(info), config) }
@@ -416,7 +433,7 @@ module Hwaro
         # glob skipped `Post.MD`, so doctor reported a clean site the build
         # then failed on), and lstat-first so a symlink cycle
         # (`ln -s loop.md content/loop.md`) can't raise ELOOP out of the run.
-        files = ContentWalk.find_content_files(@content_dir, @content_ignore)
+        files = content_files
         return if files.empty?
 
         menus = MenuScope.new(config)
@@ -434,8 +451,9 @@ module Hwaro
 
       # `[[content.schema]]` violations, one error per violation.
       private def check_content_schema(issues : Array(Issue), config : Models::Config)
-        Doctor.content_schema_results(@content_dir, config, @content_ignore, File.dirname(File.expand_path(@config_path))).each do |_, result|
-          issues.concat(result.violations.map { |v| Doctor.schema_issue(v) })
+        results = Doctor.check_schema_pages(@content_dir, config, File.dirname(File.expand_path(@config_path))) { content_listing(config) }
+        results.each do |_, result|
+          result.violations.each { |v| issues << Doctor.schema_issue(v) }
         end
       end
 
@@ -451,6 +469,10 @@ module Hwaro
       # `build_cascade_map` / `merged_cascade_for`. {file, result} per
       # checked page, in path order. Shared by doctor and `tool validate`.
       def self.content_schema_results(content_dir : String, config : Models::Config, ignore : ContentWalk::Ignore = ContentWalk.ignore_rules(content_dir), project_root : String = File.dirname(File.expand_path(content_dir))) : Array({String, Content::FrontMatterSchema::Result})
+        check_schema_pages(content_dir, config, project_root) { listed_content(content_dir, config, ignore) }
+      end
+
+      protected def self.check_schema_pages(content_dir : String, config : Models::Config, project_root : String, & : -> Array(ContentInfo))
         results = [] of {String, Content::FrontMatterSchema::Result}
         return results if config.content_schema.empty? || !Dir.exists?(content_dir)
 
@@ -461,37 +483,44 @@ module Hwaro
         begin
           menus = MenuScope.new(config)
           sections = [] of Models::Section
-          pages = [] of {Models::Page, String, String, Hash(String, Models::ExtraValue), Bool}
-          listed_content(content_dir, config, ignore).each do |info|
+          pages = [] of {Models::Page, String, String, Hash(String, Models::ExtraValue), Bool, Models::ContentSchemaConfig}
+          listing = yield
+          listing.each do |info|
             generated = !info.generated_from.nil?
             relative = generated ? info.path : Path[info.path].relative_to(content_dir).to_s
             file = generated ? File.join(content_dir, info.path) : info.path
-            source = generated ? (info.generated_source || next) : File.read(info.path)
-            data = begin
-              Processor::Markdown.parse(source, file)
-            rescue Hwaro::HwaroError
-              next # doctor's parse check and the build report it
-            end
 
             # Section / language placement, as ReadContent assigns it.
             language = menus.filename_language(file)
             basename = File.basename(relative)
             ext = File.extname(basename).downcase
             clean = language ? "#{basename.rchop(".#{language}#{ext}")}#{ext}" : basename
-            parts = Path[relative].parts
-            if clean == "_index#{ext}"
+            # Only matched pages need their source retained for line
+            # numbers. Section cascades still apply across schema boundaries.
+            unless clean == "_index#{ext}"
+              next unless info.published?
+              parts = Path[relative].parts
+              depth = clean == "index#{ext}" ? 2 : 1
+              section_path = parts.size > depth ? parts[0..-(depth + 1)].join("/") : ""
+              rule = Content::FrontMatterSchema.rule_for(config, section_path) || next
+            end
+            source = generated ? (info.generated_source || next) : File.read(info.path)
+            data = begin
+              Processor::Markdown.parse(source, file)
+            rescue Hwaro::HwaroError
+              next # doctor's parse check and the build report it
+            end
+            unless rule && section_path
               section = Models::Section.new(relative)
               section.cascade = data[:cascade]
               section.language = language == config.default_language ? nil : language
               sections << section
               next
             end
-            next unless info.published?
             page = Models::Page.new(relative)
-            depth = clean == "index#{ext}" ? 2 : 1
-            page.section = parts.size > depth ? parts[0..-(depth + 1)].join("/") : ""
+            page.section = section_path
             page.language = language == config.default_language ? nil : language
-            pages << {page, file, source, data[:extra], generated}
+            pages << {page, file, source, data[:extra], generated, rule}
           end
 
           builder = Core::Build::Builder.new
@@ -502,12 +531,10 @@ module Hwaro
           end
           # Never raises inside the map (which would drop the page); see
           # Phases::ParseContent#apply_content_schemas.
-          checked = Hwaro::Core::Build::ParallelHelper.map(pages.sort_by!(&.[1])) do |page, file, source, extra, generated|
+          checked = Hwaro::Core::Build::ParallelHelper.map(pages.sort_by!(&.[1])) do |page, file, source, extra, generated, rule|
             result = begin
-              Content::FrontMatterSchema.rule_for(config, page.section).try do |rule|
-                cascade = builder.merged_cascade_for(page, cascade_map)
-                Content::FrontMatterSchema.check(rule, file, source, extra, cascade, locate: !generated, taxonomies: taxonomies, author_ids: author_ids)
-              end
+              cascade = builder.merged_cascade_for(page, cascade_map)
+              Content::FrontMatterSchema.check(rule, file, source, extra, cascade, locate: !generated, taxonomies: taxonomies, author_ids: author_ids)
             rescue ex
               ex
             end
@@ -540,7 +567,7 @@ module Hwaro
         # build (`products/blue.ko.md` ↔ generated `products/blue.md`), so they
         # count as originals; they have no file to report as untranslated.
         generated = {} of String => String
-        listed = Doctor.listed_content(@content_dir, config, @content_ignore)
+        listed = content_listing(config)
         entries = listed.select(&.published?).sort_by!(&.path).map do |info|
           relative = info.generated_from ? info.path : Path[info.path].relative_to(@content_dir).to_s
           file = info.generated_from ? File.join(@content_dir, info.path) : info.path

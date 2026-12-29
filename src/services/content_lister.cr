@@ -360,13 +360,15 @@ module Hwaro
         sort : ContentSort = ContentSort::Date,
         reverse : Bool = false,
         limit : Int32? = nil,
+        *,
+        files : Array(String)? = nil,
       ) : Array(ContentInfo)
         unless Dir.exists?(@content_dir)
           Logger.error "Content directory '#{@content_dir}' not found"
           return [] of ContentInfo
         end
 
-        files = find_content_files
+        files ||= find_content_files
         contents = [] of ContentInfo
         cascade = collect_cascade_drafts(files)
         now = Time.utc
