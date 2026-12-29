@@ -779,14 +779,14 @@ describe Hwaro::Utils::JsMinifier do
       Hwaro::Utils::JsMinifier.minify("class A { #in = 4; h() { return this.#in / 2 / 1 } }\nok()").should contain("ok()")
     end
 
-    it "leaves a counterfeit out-of-range JSPL placeholder token intact" do
-      # A real template literal makes protected_spans non-empty so the restore
-      # gsub actually runs; the bogus \x00JSPL999\x00 token has an out-of-range
-      # index, so the bounds guard emits it unchanged rather than raising.
-      # If the guard regressed, minify would raise IndexError here and fail.
-      result = Hwaro::Utils::JsMinifier.minify("var t = `hi`; var s = \"\u{0}JSPL999\u{0}\";")
-      result.should contain("\u{0}JSPL999\u{0}") # bogus token survives verbatim
-      result.should contain("`hi`")              # real template literal restored
+    it "trims around multiline templates without touching their whitespace" do
+      js = "  \t\n  const a = `한  \r\n  \n  글 `;  \r\n \t\n  b();  // end"
+      Hwaro::Utils::JsMinifier.minify(js).should eq("const a = `한  \r\n  \n  글 `;\n  b();")
+    end
+
+    it "never substitutes a template into a quoted string" do
+      js = "var t = `hi`; var s = \"\0JSPL0\0\0JSPL999\0\";"
+      Hwaro::Utils::JsMinifier.minify(js).should eq(js)
     end
   end
 end
