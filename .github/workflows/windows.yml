@@ -39,12 +39,22 @@ jobs:
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: 1.22.3
-      - name: Install dependencies
-        run: shards install --without-development
+      # Crystal defaults to %LOCALAPPDATA%/crystal/cache on Windows.
+      # As on Linux, only main publishes objects for future PRs.
+      - name: Restore Crystal cache
+        id: crystal-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/AppData/Local/crystal/cache
+            lib
+          key: crystal-${{ runner.os }}-${{ runner.arch }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**', 'spec/**') }}
+          restore-keys: |
+            crystal-${{ runner.os }}-${{ runner.arch }}-1.22.3-${{ hashFiles('shard.lock') }}-
       - name: Build
         # --static, as the release ships it: a static-CRT link failure shows
         # up here rather than at release time.
-        run: shards build --static
+        run: shards build --production --static --no-debug
       - name: Smoke test
         # Build a scaffold and the docs site, then make sure no Windows
         # separator leaked into a generated URL.
@@ -62,4 +72,14 @@ jobs:
             fi
           done
       - name: Run specs
-        run: crystal spec
+        # Keep file discovery in Crystal to avoid the Windows command-line
+        # length limit. Limit concurrent LLVM modules as in Linux CI.
+        run: crystal spec --no-debug --threads 1
+      - name: Save Crystal cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/AppData/Local/crystal/cache
+            lib
+          key: ${{ steps.crystal-cache.outputs.cache-primary-key }}

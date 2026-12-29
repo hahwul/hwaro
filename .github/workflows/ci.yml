@@ -32,7 +32,7 @@ on:
       # that decide what the macOS tarball contains -- the script itself and
       # the workflow that chooses its arguments. (This list gates the whole
       # workflow, not the package-macos job alone, so that job also runs on
-      # the `**/*.cr` PRs above; that is deliberate -- a source change can
+      # the source PRs above; that is deliberate -- a source change can
       # alter what the binary links.)
       - scripts/package-macos.sh
       - .github/workflows/release-binary.yml
@@ -57,16 +57,16 @@ concurrency:
 jobs:
   # Which slice of the two heavy matrices this event needs. build-nix costs
   # ~5 minutes per system and build-docker ~4 per arch, and running all five on
-  # every PR made packaging -- not compiling or testing -- the critical path. A
-  # PR runs one of each, which still proves the packaging compiles, links and
-  # runs; the full matrices run on every push to main, before anything can be
-  # released from it, and on the PRs that edit the packaging inputs themselves.
+  # every PR made packaging the critical path. A source PR runs one of each.
+  # The full matrices run on every push to main and on PRs that edit the
+  # packaging inputs. A spec-only PR still runs lint and both test jobs.
   plan:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     outputs:
+      package: ${{ steps.matrices.outputs.package }}
       nix: ${{ steps.matrices.outputs.nix }}
       docker: ${{ steps.matrices.outputs.docker }}
     steps:
@@ -76,6 +76,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
         run: |
           set -euo pipefail
 
@@ -86,6 +87,7 @@ jobs:
 
           # Anything that is not a PR -- a push to main, a manual dispatch --
           # gets everything.
+          package=true
           nix="$nix_all"
           docker="$docker_all"
 
@@ -98,7 +100,16 @@ jobs:
             # arrives through the files each one is built from. A PR that edits
             # any of them gets its full matrix back. A `gh` failure widens both:
             # losing coverage must never be the quiet outcome of an API hiccup.
-            if files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename'); then
+            # Check both sides of renames and reject truncated lists (the
+            # API caps results at 3,000 files). No package consumes spec/.
+            if files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate |
+              jq -ers --argjson expected "$CHANGED" '
+                add | select(length > 0 and length == $expected)
+                | .[] | .filename, (.previous_filename // empty)
+              '); then
+              if ! grep -qv '^spec/' <<<"$files"; then
+                package=false
+              fi
               native='src/ext/.+\.(c|h)'
               grep -qE "^($native|flake\.nix|flake\.lock|packaging/nix/[^/]+\.nix|shard\.lock|shard\.yml|\.github/workflows/ci\.yml)$" <<<"$files" && nix="$nix_all"
               grep -qE "^($native|packaging/docker/[^/]+|action\.yml|shard\.lock|shard\.yml|\.github/workflows/ci\.yml)$" <<<"$files" && docker="$docker_all"
@@ -109,10 +120,12 @@ jobs:
             fi
           fi
 
+          echo "package=$package" >> "$GITHUB_OUTPUT"
           echo "nix=$nix" >> "$GITHUB_OUTPUT"
           echo "docker=$docker" >> "$GITHUB_OUTPUT"
   build-docker:
     needs: plan
+    if: needs.plan.outputs.package == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.docker) }}
@@ -239,48 +252,45 @@ jobs:
       # programs -- baked_file_system's loader (via tartrazine) and ecr's
       # processor (via HTTP::StaticFileHandler) -- which cost ~8s of every cold
       # compile and are cached per macro program, so `shards build` and
-      # `crystal spec` share one copy. The per-module .o/.bc files then let
+      # the spec build share one copy. The per-module .o/.bc files then let
       # codegen skip everything the commit did not touch (measured: >99% reuse
       # after a one-file edit). Only pushes to main write the cache; PRs read
-      # it, so no PR can poison what the next one restores.
+      # it. Key by build inputs so unrelated pushes reuse the same archive.
+      # Save with the restore step's key: compiling creates src/ext/stb_impl.o.
+      # Crystal replaces each module's .bc/.o pair on change. Its mtime can
+      # stay old across many cache hits, so age-based pruning evicts hot files.
       - name: Restore Crystal cache
+        id: crystal-cache
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/crystal
             lib
-          key: crystal-${{ runner.os }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-${{ github.sha }}
+          key: crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**', 'spec/**') }}
           restore-keys: |
-            crystal-${{ runner.os }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-
+            crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-
       # ameba is a development dependency and the lint job brings its own; not
       # cloning it here also keeps the cached lib/ to what this job compiles.
-      - name: Install dependencies
-        run: shards install --without-development
       - name: Build binary
-        run: shards build
-      # --no-export-dynamic: see `spec_link_flags` in the justfile (the spec
-      # binary overflows GNU ld's symbol-version limit with -rdynamic).
-      - name: Run tests
-        run: crystal spec --link-flags=-Wl,--no-export-dynamic
-      # Cached object files are named after a content hash, so a changed module
-      # adds a file rather than replacing one and the directory only grows.
-      # Dropping the ones a week of pushes has not regenerated bounds it without
-      # throwing away the entries that make the next restore worth downloading.
-      - name: Trim the Crystal cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        continue-on-error: true
+        run: shards build --production --no-debug
+      # `crystal spec` keeps the compiler resident until the last example
+      # exits. Build one binary from the same glob and release the compiler
+      # before running it. Limit simultaneous LLVM modules to keep peak
+      # RSS down. Keep the GNU ld workaround from the justfile.
+      - name: Compile tests
         run: |
-          find ~/.cache/crystal -type f -mtime +7 -delete
-          find ~/.cache/crystal -type d -empty -delete
-          du -sh ~/.cache/crystal
+          shopt -s globstar
+          crystal build --no-debug --threads 1 --link-flags=-Wl,--no-export-dynamic -o bin/hwaro-spec spec/**/*_spec.cr
+      - name: Run tests
+        run: bin/hwaro-spec
       - name: Save Crystal cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             ~/.cache/crystal
             lib
-          key: crystal-${{ runner.os }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-${{ github.sha }}
+          key: ${{ steps.crystal-cache.outputs.cache-primary-key }}
   build-nix:
     # One runner per system flake.nix declares: a bad tarball hash or a
     # platform-specific link failure must not reach a user's `nix profile
@@ -290,6 +300,7 @@ jobs:
     # an ordinary source PR, where the release-mode compile and the link are
     # what is actually at risk and x86_64-linux proves both.
     needs: plan
+    if: needs.plan.outputs.package == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.nix) }}
@@ -318,6 +329,8 @@ jobs:
           mv shards.nix packaging/nix/shards.nix
           git diff --exit-code -- packaging/nix/shards.nix
   package-macos:
+    needs: plan
+    if: needs.plan.outputs.package == 'true'
     # scripts/package-macos.sh rewrites dylib load paths with install_name_tool,
     # which invalidates the code signature of every Mach-O it touches. The
     # linker-signed main binary is re-signed automatically; Homebrew's plainly
@@ -338,16 +351,17 @@ jobs:
       # runners are the slowest in the matrix and this job compiles the whole
       # program just to look at what it links.
       - name: Restore Crystal cache
+        id: crystal-cache
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/crystal
             lib
-          key: crystal-${{ runner.os }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ github.sha }}
+          key: crystal-${{ runner.os }}-${{ runner.arch }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**') }}
           restore-keys: |
-            crystal-${{ runner.os }}-1.22.3-${{ hashFiles('shard.lock') }}-
+            crystal-${{ runner.os }}-${{ runner.arch }}-1.22.3-${{ hashFiles('shard.lock') }}-
       - name: Install shards
-        run: shards install --without-development
+        run: shards check --production --local || shards install --production
       # Not --release: this job is about linkage and signatures, which are
       # identical either way, and a release build would triple the runtime.
       - name: Build binary
@@ -359,21 +373,14 @@ jobs:
           export CRYSTAL_LIBRARY_PATH="$(brew --prefix pcre2)/lib:$(brew --prefix libyaml)/lib:$(crystal env CRYSTAL_LIBRARY_PATH)"
           mkdir -p build
           crystal build src/main.cr -o build/hwaro --no-debug
-      - name: Trim the Crystal cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        continue-on-error: true
-        run: |
-          find ~/.cache/crystal -type f -mtime +7 -delete
-          find ~/.cache/crystal -type d -empty -delete
-          du -sh ~/.cache/crystal
       - name: Save Crystal cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             ~/.cache/crystal
             lib
-          key: crystal-${{ runner.os }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ github.sha }}
+          key: ${{ steps.crystal-cache.outputs.cache-primary-key }}
       # The runtime half of this job only means anything on arm64: x86_64
       # happily executes a stale signature. `macos-latest` is arm64 today but
       # it is an alias GitHub has re-pointed before, and a silent move would

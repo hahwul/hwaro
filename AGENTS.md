@@ -31,7 +31,9 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   `CRYSTAL_CACHE_DIR` yourself to override.
 - On Linux a bare `crystal spec` dies at load ("symbol lookup error … version
   <garbage>"): pass `--link-flags=-Wl,--no-export-dynamic`, as the `just`
-  recipes and CI do (the justfile's `spec_link_flags` says why).
+  recipes and CI do (the justfile's `spec_link_flags` says why). Linux CI
+  compiles the same `spec/**/*_spec.cr` glob into one binary with
+  `crystal build` and runs it separately so the compiler exits first.
 - `spec/functional/**` spawns `bin/hwaro`; rebuild it (`shards build`) before
   trusting a functional run, or the specs test the old binary (the serve
   specs mark themselves pending when it is missing).
@@ -48,8 +50,9 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   the inputs a matrix exists to protect — `flake.*`/`packaging/nix/*.nix`
   for nix, `packaging/docker/`/`action.yml` for the image, `shard.lock`/`shard.yml`/the workflow
   for both. Widen those file lists rather than the matrices when a new input
-  can break packaging. `tests` and `package-macos` restore
-  `~/.cache/crystal`; only pushes to main write it back.
+  can break packaging. PRs confined to `spec/` skip Docker, Nix and macOS
+  packaging. Linux, macOS and Windows restore the Crystal cache and `lib/`
+  by build inputs. Only pushes to main write them back.
 - Parallelism comes from Crystal's execution contexts: `src/main.cr` sizes the
   default `Fiber::ExecutionContext::Parallel` (honours `CRYSTAL_WORKERS`).
   **Never reintroduce `-Dpreview_mt`** — its legacy scheduler can spin forever
@@ -137,8 +140,8 @@ registration-order spec tells you if a merge broke it.
   silently wins, so duplicates are a trap).
 - Specs that need a private method reopen the class in the spec file
   (`class Hwaro::Core::Build::Builder … def test_x`).
-- Logger output is captured (`Logger.io = IO::Memory.new` in spec_helper);
-  `with_captured_log { }` returns it. No fixtures directory — inline data in
+- Logger output is discarded by default in spec_helper.
+  `with_captured_log { }` captures and returns it. No fixtures directory — inline data in
   `Dir.mktmpdir`.
 
 ## Changelog and docs
