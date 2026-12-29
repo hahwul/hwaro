@@ -7,15 +7,23 @@
 module Hwaro
   module Services
     class Deployer
+      # One sync compares files sequentially, including gzip siblings.
+      # Keep the scratch space local to that sync and allocate it only
+      # when at least one same-size pair needs a byte comparison.
+      private class ComparisonBuffers
+        getter left : Bytes { Bytes.new(8192) }
+        getter right : Bytes { Bytes.new(8192) }
+      end
+
       # Compare two files for identical content. Uses size check first,
       # then reads in 8 KiB chunks to avoid loading large files entirely
       # into memory for the common case where files differ early.
-      private def same_file?(a : String, b : String) : Bool
-        return false unless File.exists?(a) && File.exists?(b)
-        return false unless File.info(a).size == File.info(b).size
+      private def same_file?(a : String, b : String, buffers : ComparisonBuffers) : Bool
+        return false unless (source = File.info?(a)) && (dest = File.info?(b))
+        return false unless source.size == dest.size
 
         File.open(a, "rb") do |fa|
-          File.open(b, "rb") { |fb| same_contents?(fa, fb) }
+          File.open(b, "rb") { |fb| same_contents?(fa, fb, buffers) }
         end
       rescue ex : IO::Error | File::Error
         Logger.debug "File comparison failed for #{a} vs #{b}: #{ex.message}"
@@ -25,9 +33,9 @@ module Hwaro
         false
       end
 
-      private def same_contents?(a : IO, b : IO) : Bool
-        buf_a = Bytes.new(8192)
-        buf_b = Bytes.new(8192)
+      private def same_contents?(a : IO, b : IO, buffers : ComparisonBuffers) : Bool
+        buf_a = buffers.left
+        buf_b = buffers.right
         loop do
           # A short IO#read alone does not indicate EOF or different bytes.
           read_a = read_fully(a, buf_a)

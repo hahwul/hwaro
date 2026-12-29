@@ -204,6 +204,29 @@ describe "Deployer matchers" do
   end
 
   describe "file:// gzip siblings" do
+    it "compares the final partial chunk and ignores unused bytes across files" do
+      Dir.mktmpdir do |dir|
+        src = File.join(dir, "public")
+        dest = File.join(dir, "out")
+        Dir.mkdir_p(src)
+        prefix = "a" * 8192
+        File.write(File.join(src, "a.html"), prefix + "x")
+        File.write(File.join(src, "b.html"), "b")
+        File.write(File.join(src, "c.html"), prefix)
+        config = matcher_config("file://#{dest}", [deploy_matcher("\\.html$", gzip: true)])
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: src, targets: ["t"])
+        deployer = Hwaro::Services::Deployer.new
+        with_captured_log { deployer.run(options, config) }
+
+        File.write(File.join(src, "a.html"), prefix + "y")
+        ops = deployer.plan(options, config)
+        ops.map { |op| {op.action, op.path} }.should eq([{"update", "a.html"}, {"gzip", "a.html.gz"}])
+        with_captured_log { deployer.run(options, config) }
+        gunzip(File.join(dest, "a.html.gz")).should eq(prefix + "y")
+        deployer.plan(options, config).should be_empty
+      end
+    end
+
     it "writes a .gz next to each matched file, only when missing or stale" do
       Dir.mktmpdir do |dir|
         src = File.join(dir, "public")
