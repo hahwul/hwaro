@@ -65,8 +65,20 @@ module Hwaro
       # The importers' parser: `parse_lenient` over IMPORT_FORMATS, then the
       # guarded prose formats.
       def parse_import(date_str : String) : Time?
-        parse_lenient(date_str, IMPORT_FORMATS) ||
-          (date_str.strip.matches?(PROSE_DATE_RE) ? parse_lenient(date_str, PROSE_DATE_FORMATS) : nil)
+        str = date_str.strip
+        # A plain post date otherwise raises a dozen format errors per file.
+        # Only bypass the zone-first order for complete, unzoned inputs.
+        if (str.bytesize == 10 || str.bytesize == 19) && str.matches?(/\A[0-9]{4}-[0-9]{2}-[0-9]{2}(?: [0-9]{2}:[0-9]{2}:[0-9]{2})?\z/)
+          format = str.bytesize == 10 ? "%Y-%m-%d" : "%Y-%m-%d %H:%M:%S"
+          begin
+            return Time.parse(str, format, Time::Location::UTC)
+          rescue Time::Format::Error | Time::Error | ArgumentError
+            # Preserve the table's fallback for out-of-range clock values.
+          end
+        end
+
+        parse_lenient(str, IMPORT_FORMATS) ||
+          (str.matches?(PROSE_DATE_RE) ? parse_lenient(str, PROSE_DATE_FORMATS) : nil)
       end
 
       # Parse a date string in common formats, returns nil on failure.
