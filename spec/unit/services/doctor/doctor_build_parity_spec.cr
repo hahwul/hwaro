@@ -53,6 +53,34 @@ private MULTILINGUAL = <<-TOML
   TOML
 
 describe Hwaro::Services::Doctor do
+  it "refreshes the shared content listing between runs on the same doctor" do
+    Dir.mktmpdir do |dir|
+      parity_site(dir, MULTILINGUAL + <<-TOML
+
+        [[taxonomies]]
+        name = "tags"
+
+        [[content.schema]]
+        sections = ["posts"]
+        [content.schema.fields.title]
+        type = "string"
+        required = true
+        TOML
+      )
+      write_file(dir, "content/posts/first.md", "+++\ntitle = \"First\"\n+++\n")
+      write_file(dir, "content/notes/other.md", "Body only")
+      doctor = parity_doctor(dir)
+      initial = doctor.run
+      initial.count(&.id.==("translation-missing")).should eq(2)
+      initial.map(&.id).should_not contain("content-schema-violation")
+
+      write_file(dir, "content/posts/first.ko.md", "Body only")
+      updated = doctor.run
+      updated.count(&.id.==("translation-missing")).should eq(1)
+      updated.select(&.id.==("content-schema-violation")).map(&.file).should eq([File.join(dir, "content/posts/first.ko.md")])
+    end
+  end
+
   describe "required templates" do
     # `load_templates` copies `default` into an absent `page` slot.
     it "accepts default.html in place of page.html" do
