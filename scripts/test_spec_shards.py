@@ -1,0 +1,116 @@
+"""Regression checks for spec discovery, growth and compiler invocation."""
+
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import call, patch
+
+import spec_shards as runner
+
+
+class RepositoryTest(unittest.TestCase):
+    def test_every_spec_runs_once(self):
+        expected = Counter(p.as_posix() for p in Path("spec").glob("**/*_spec.cr"))
+        shards = runner.plan()
+        actual = Counter(p for paths in shards.values() for p in paths)
+        self.assertEqual(actual, expected)
+        # Windows runs its smoke test on the first job, which must build hwaro.
+        self.assertTrue(next(iter(shards)).startswith("cli"))
+
+
+class SpecShardsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(tmp.name)
+
+    def write(self, name, contents="test"):
+        path = Path("spec") / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents, encoding="utf-8")
+        return path.as_posix()
+
+    def test_discovery(self):
+        self.write("support/helper.cr")
+        with self.assertRaises(SystemExit):
+            runner.plan()
+        root = self.write("root_spec.cr")
+        nested = self.write("new/group/example_spec.cr")
+        functional = self.write("functional/example_spec.cr")
+        binary = self.write("new/binary_spec.cr", "run(hwaro_binary)")
+        self.assertEqual(runner.plan(), {"cli": [functional, binary], "library": [nested, root]})
+
+    def test_growth_only_splits_the_overflowing_group(self):
+        cli = self.write("unit/cli/example_spec.cr")
+        paths = [self.write(f"unit/{i}_spec.cr") for i in range(2)]
+        self.assertEqual(runner.plan(8), {"cli": [cli], "library": paths})
+        paths += [self.write(f"unit/{i}_spec.cr") for i in range(2, 31)]
+        shards = runner.plan(8)
+        self.assertEqual(shards, runner.plan(8))
+        self.assertEqual(shards["cli"], [cli])
+        self.assertEqual(Counter(p for files in shards.values() for p in files), Counter(paths + [cli]))
+        for files in shards.values():
+            self.assertTrue(files)
+            self.assertLessEqual(sum(Path(p).stat().st_size for p in files), 8)
+
+    def test_oversized_spec_is_isolated(self):
+        large = self.write("a_spec.cr", "x" * 100)
+        other = self.write("b_spec.cr")
+        self.assertEqual(list(runner.plan(8).values()), [[large], [other]])
+
+    def test_cache_tracks_paths_and_contents_per_shard(self):
+        self.write("functional/example_spec.cr")
+        path = self.write("unit/example_spec.cr")
+        before = runner.matrix(runner.plan())
+        self.write("unit/example_spec.cr", "edit")
+        after = runner.matrix(runner.plan())
+        self.assertEqual(before[0], after[0])
+        self.assertNotEqual(before[1], after[1])
+        Path(path).rename("spec/unit/renamed_spec.cr")
+        self.assertNotEqual(after[1], runner.matrix(runner.plan())[1])
+
+    def test_missing_cli_fails_instead_of_skipping_examples(self):
+        path = self.write("functional/cli_spec.cr")
+        with self.assertRaisesRegex(SystemExit, "shards build"):
+            runner.run("cli-0", [path])
+
+    @patch.dict(os.environ, {}, clear=True)
+    @patch("spec_shards.subprocess.check_output", return_value="untagged: 8\n scaling: 2\n")
+    @patch("spec_shards.subprocess.run")
+    def test_scaling_checks_run_separately_from_the_same_build(self, command, tags):
+        runner.run("library", [self.write("unit/example_spec.cr")])
+        build = command.call_args_list[0].args[0]
+        binary = build[build.index("-o") + 1]
+        tags.assert_called_once_with([binary, "--list-tags"], text=True)
+        self.assertEqual(command.call_args_list[1:], [
+            call([binary, "--tag", "scaling"], check=True, env={"GC_MARKERS": "1"}),
+            call([binary, "--tag", "~scaling"], check=True, env={"GC_MARKERS": "1"}),
+        ])
+
+    @patch.dict(os.environ, {"GC_MARKERS": "2"}, clear=True)
+    @patch("spec_shards.subprocess.check_output", return_value="untagged: 4\n")
+    @patch("spec_shards.subprocess.run")
+    def test_ordinary_shard_runs_once_and_respects_gc_override(self, command, tags):
+        runner.run_binary("bin/spec")
+        command.assert_called_once_with(["bin/spec"], check=True, env={"GC_MARKERS": "2"})
+
+    @patch("spec_shards.subprocess.run")
+    def test_compilation_failure_stops_before_execution(self, command):
+        command.side_effect = subprocess.CalledProcessError(1, "crystal")
+        paths = [self.write("one_spec.cr"), self.write("sub dir/two_spec.cr")]
+        with self.assertRaises(subprocess.CalledProcessError):
+            runner.run("library", paths)
+        command.assert_called_once()
+        self.assertTrue(command.call_args.kwargs["check"])
+        entry = command.call_args.args[0][-1]
+        self.assertEqual([json.loads(line.removeprefix("require ")) for line in entry.read_text().splitlines()],
+                         ["../" + p for p in paths])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,6 +11,8 @@ map** — directory layout, the build pipeline, every registry, and a
 ```bash
 just build              # shards install && shards build → bin/hwaro
 just test               # crystal spec — the whole suite, ONE process
+just test-shards        # CI-sized binaries, sequentially (Python 3.9+)
+just test-shards --matrix  # list current shard names and cache fingerprints
 just test-file PATH     # one spec file (or file:line) in its own compiler cache
 just test-dir DIR       # every spec under a directory, same isolation
 just check              # crystal tool format --check + bin/ameba   (CI gates on both)
@@ -31,9 +33,23 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   `CRYSTAL_CACHE_DIR` yourself to override.
 - On Linux a bare `crystal spec` dies at load ("symbol lookup error … version
   <garbage>"): pass `--link-flags=-Wl,--no-export-dynamic`, as the `just`
-  recipes and CI do (the justfile's `spec_link_flags` says why). Linux CI
-  compiles the same `spec/**/*_spec.cr` glob into one binary with
-  `crystal build` and runs it separately so the compiler exits first.
+  recipes and CI do (the justfile's `spec_link_flags` says why).
+- Linux and Windows CI use `scripts/spec_shards.py` to discover every
+  `spec/**/*_spec.cr` and build one binary per shard. Each compiler exits
+  before its tests start. Use `just test-shards NAME` to reproduce one job
+  or `just test-shards` for all of them in sequence. Keep `just test` for
+  checking the full suite in one process.
+- Functional, CLI and service specs share the CLI build. Specs that use
+  `hwaro_binary` directly join that group too. Other specs run without the
+  CLI in CI. Keep shared helpers under `spec/support/` and require them
+  explicitly. Each group splits by file at 5 MiB of spec source. This is
+  a sizing heuristic. Split large individual files by hand and use CI step
+  summaries (compile/run time, peak child RSS on Linux) to tune the budget.
+  Mark CPU scaling comparisons with `tags: "scaling"` to run them first
+  in a fresh process. CI runs the other examples in a second process using
+  the same binary. The runner defaults to one GC marker thread for tests
+  and honours an explicit `GC_MARKERS`. Check changes with
+  `python3 -B scripts/test_spec_shards.py`.
 - `spec/functional/**` spawns `bin/hwaro`; rebuild it (`shards build`) before
   trusting a functional run, or the specs test the old binary (the serve
   specs mark themselves pending when it is missing).

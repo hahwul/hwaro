@@ -1,0 +1,141 @@
+"""Plan and run the same Crystal spec shards locally and in CI (Python 3.9+)."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+# Source size is a proxy for compiler work, not a hard memory limit. Leave
+# headroom above today's largest group (~4 MiB). Split only the group that
+# outgrows its budget, keeping nearby specs together and other caches stable.
+MAX_BYTES = 5 * 1024 * 1024
+
+
+def split(name, files, budget):
+    total = sum(size for _, size in files)
+    if total <= budget or len(files) == 1:
+        yield name, [path for path, _ in files]
+        return
+
+    # Cut at the file boundary nearest half the bytes. A single oversized
+    # spec stays intact, even when it is the first or last file.
+    accumulated = 0
+    best, cut = total + 1, 1
+    for i, (_, size) in enumerate(files[:-1], 1):
+        accumulated += size
+        difference = abs(total - 2 * accumulated)
+        if difference < best:
+            best = difference
+            cut = i
+    yield from split(name + "-0", files[:cut], budget)
+    yield from split(name + "-1", files[cut:], budget)
+
+
+def plan(budget=MAX_BYTES):
+    # Put the CLI build and subprocess specs opposite the expensive resource
+    # regressions. Services balance the two groups by compile + execution time.
+    groups = {"cli": [], "library": []}
+    for path in sorted(Path("spec").rglob("*_spec.cr"), key=Path.as_posix):
+        name = path.as_posix()
+        cli = name.startswith(("spec/functional/", "spec/unit/cli/", "spec/unit/services/"))
+        if not cli and b"hwaro_binary" in path.read_bytes():
+            cli = True
+        groups["cli" if cli else "library"].append((name, path.stat().st_size))
+
+    shards = {}
+    for name, files in groups.items():
+        if files:
+            shards.update(split(name, files, budget))
+    if not shards:
+        raise SystemExit("No *_spec.cr files under spec/")
+    return shards
+
+
+def matrix(shards):
+    # Include paths as well as contents. Editing a spec should not invalidate
+    # the compiler cache in every other job.
+    jobs = []
+    for name, paths in shards.items():
+        digest = hashlib.sha256()
+        for path in paths:
+            digest.update(path.encode() + b"\0")
+            digest.update(hashlib.sha256(Path(path).read_bytes()).digest())
+        jobs.append({"name": name, "key": digest.hexdigest()})
+    return jobs
+
+
+def run_binary(binary):
+    # The Boehm collector otherwise starts marker threads based on host CPU
+    # count. Coordination can dominate short measurements on shared runners.
+    # Honour an explicit override and leave the compiler environment alone.
+    env = {"GC_MARKERS": "1", **os.environ}
+    # Scaling checks compare CPU times. Give them a fresh heap and no
+    # leftover worker fibers. Both passes reuse the same compiled binary.
+    tags = subprocess.check_output([binary, "--list-tags"], text=True)
+    if any(line.strip().startswith("scaling:") for line in tags.splitlines()):
+        subprocess.run([binary, "--tag", "scaling"], check=True, env=env)
+        subprocess.run([binary, "--tag", "~scaling"], check=True, env=env)
+    else:
+        subprocess.run([binary], check=True, env=env)
+
+
+def run(name, paths):
+    cli = Path("bin/hwaro.exe" if os.name == "nt" else "bin/hwaro")
+    if name.startswith("cli") and not cli.is_file():
+        raise SystemExit(f"Missing {cli}. Run shards build before testing this shard.")
+    if len(paths) == 1 and Path(paths[0]).stat().st_size > MAX_BYTES:
+        print(f"::warning::{paths[0]} exceeds the shard budget. Split this spec file.")
+    # Keep a stable entry point per shard for the compiler cache. Passing
+    # hundreds of paths on the command line eventually overflows Windows argv.
+    entry = Path(f"bin/hwaro-spec-{name}.cr")
+    binary = entry.with_suffix(".exe" if os.name == "nt" else "")
+    entry.parent.mkdir(exist_ok=True)
+    with entry.open("w", encoding="utf-8", newline="\n") as out:
+        for path in paths:
+            print("require", json.dumps("../" + path, ensure_ascii=False), file=out)
+    flags = ["--no-debug", "--threads", "1"]
+    if sys.platform.startswith("linux"):
+        flags.append("--link-flags=-Wl,--no-export-dynamic")
+
+    print(f"{name}: {len(paths)} spec files", flush=True)
+    start = time.monotonic()
+    subprocess.run(["crystal", "build", *flags, "-o", binary, entry], check=True)
+    compiled = time.monotonic()
+    run_binary(binary)
+    summary = (f"{name}: {len(paths)} files, compile {compiled - start:.1f}s, "
+               f"run {time.monotonic() - compiled:.1f}s")
+    if sys.platform.startswith("linux"):
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
+        summary += f", peak child RSS so far {peak} MiB"
+    print(summary, flush=True)
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+            print(summary, file=out)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--matrix", action="store_true", help="print the CI matrix as JSON")
+    parser.add_argument("shard", nargs="?", help="run just this shard (default: all, sequentially)")
+    args = parser.parse_args()
+    shards = plan()
+    if args.matrix:
+        print(json.dumps(matrix(shards)))
+        return
+    if args.shard is not None and args.shard not in shards:
+        parser.error(f"unknown shard {args.shard!r}, expected one of {', '.join(shards)}")
+    for name, paths in shards.items():
+        if args.shard is None or name == args.shard:
+            run(name, paths)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"{error.cmd[0]} failed with status {error.returncode}")

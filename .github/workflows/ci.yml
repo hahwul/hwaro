@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/ci.yml
+      - scripts/spec_shards.py
+      - scripts/test_spec_shards.py
       - shard.yml
       - shard.lock
       - packaging/docker/Dockerfile
@@ -59,13 +61,14 @@ jobs:
   # ~5 minutes per system and build-docker ~4 per arch, and running all five on
   # every PR made packaging the critical path. A source PR runs one of each.
   # The full matrices run on every push to main and on PRs that edit the
-  # packaging inputs. A spec-only PR still runs lint and both test jobs.
+  # packaging inputs. A spec-only PR still runs lint and every test shard.
   plan:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     outputs:
+      shards: ${{ steps.specs.outputs.shards }}
       package: ${{ steps.matrices.outputs.package }}
       nix: ${{ steps.matrices.outputs.nix }}
       docker: ${{ steps.matrices.outputs.docker }}
@@ -123,6 +126,19 @@ jobs:
           echo "package=$package" >> "$GITHUB_OUTPUT"
           echo "nix=$nix" >> "$GITHUB_OUTPUT"
           echo "docker=$docker" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            spec
+      - id: specs
+        name: Plan spec shards
+        run: |
+          set -euo pipefail
+          python3 -B scripts/test_spec_shards.py
+          shards=$(python3 scripts/spec_shards.py --matrix)
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
   build-docker:
     needs: plan
     if: needs.plan.outputs.package == 'true'
@@ -224,14 +240,15 @@ jobs:
       - name: Run Ameba linter
         uses: crystal-ameba/github-action@v1.0.0
   tests:
-    # Also the compile gate. `shards build` here is exactly what a separate
-    # build-only job used to run twice over, and spec/functional spawns the
-    # binary it produces, so a compile break already fails this job before a
-    # single example runs.
+    needs: plan
+    name: tests (${{ matrix.crystal-version }}, ${{ matrix.shard.name }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
+      max-parallel: 4
       matrix:
         crystal-version: [1.21.0, 1.22.3]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v6
       # install-crystal apt-installs its build deps with the image's cached
@@ -266,23 +283,21 @@ jobs:
           path: |
             ~/.cache/crystal
             lib
-          key: crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**', 'spec/**') }}
+          key: crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard.name }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**', 'scripts/spec_shards.py', 'spec/**', '!spec/**/*_spec.cr') }}-${{ matrix.shard.key }}
           restore-keys: |
-            crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-
-      # ameba is a development dependency and the lint job brings its own; not
-      # cloning it here also keeps the cached lib/ to what this job compiles.
+            crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard.name }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-
+      # Only CLI shards spawn bin/hwaro. Keep the build gate on each
+      # compiler version without rebuilding that binary for library specs.
       - name: Build binary
+        if: startsWith(matrix.shard.name, 'cli')
         run: shards build --production --no-debug
-      # `crystal spec` keeps the compiler resident until the last example
-      # exits. Build one binary from the same glob and release the compiler
-      # before running it. Limit simultaneous LLVM modules to keep peak
-      # RSS down. Keep the GNU ld workaround from the justfile.
-      - name: Compile tests
-        run: |
-          shopt -s globstar
-          crystal build --no-debug --threads 1 --link-flags=-Wl,--no-export-dynamic -o bin/hwaro-spec spec/**/*_spec.cr
-      - name: Run tests
-        run: bin/hwaro-spec
+      - name: Install library dependencies
+        if: "!startsWith(matrix.shard.name, 'cli')"
+        run: shards check --production --local || shards install --production
+      - name: Run spec shard
+        env:
+          SHARD: ${{ matrix.shard.name }}
+        run: python3 scripts/spec_shards.py "$SHARD"
       - name: Save Crystal cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4

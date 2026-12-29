@@ -8,6 +8,8 @@ on:
   pull_request:
     paths: &paths
       - .github/workflows/windows.yml
+      - scripts/spec_shards.py
+      - scripts/test_spec_shards.py
       - shard.yml
       - shard.lock
       - "**/*.cr"
@@ -29,7 +31,31 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.specs.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            spec
+      - id: specs
+        name: Plan spec shards
+        run: |
+          set -euo pipefail
+          shards=$(python3 scripts/spec_shards.py --matrix)
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
   build-and-test:
+    needs: plan
+    name: Windows (${{ matrix.shard.name }})
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     runs-on: windows-latest
     defaults:
       run:
@@ -48,14 +74,20 @@ jobs:
           path: |
             ~/AppData/Local/crystal/cache
             lib
-          key: crystal-${{ runner.os }}-${{ runner.arch }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**', 'spec/**') }}
+          key: crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard.name }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**', 'scripts/spec_shards.py', 'spec/**', '!spec/**/*_spec.cr') }}-${{ matrix.shard.key }}
           restore-keys: |
-            crystal-${{ runner.os }}-${{ runner.arch }}-1.22.3-${{ hashFiles('shard.lock') }}-
+            crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard.name }}-1.22.3-${{ hashFiles('shard.lock') }}-
+      - name: Install library dependencies
+        if: "!startsWith(matrix.shard.name, 'cli')"
+        run: shards check --production --local || shards install --production
       - name: Build
+        if: startsWith(matrix.shard.name, 'cli')
         # --static, as the release ships it: a static-CRT link failure shows
         # up here rather than at release time.
         run: shards build --production --static --no-debug
+      # The planner lists CLI shards first. Smoke-test the release link once.
       - name: Smoke test
+        if: strategy.job-index == 0
         # Build a scaffold and the docs site, then make sure no Windows
         # separator leaked into a generated URL.
         run: |
@@ -71,10 +103,10 @@ jobs:
               exit 1
             fi
           done
-      - name: Run specs
-        # Keep file discovery in Crystal to avoid the Windows command-line
-        # length limit. Limit concurrent LLVM modules as in Linux CI.
-        run: crystal spec --no-debug --threads 1
+      - name: Run spec shard
+        env:
+          SHARD: ${{ matrix.shard.name }}
+        run: python scripts/spec_shards.py "$SHARD"
       - name: Save Crystal cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
