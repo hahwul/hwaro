@@ -70,7 +70,7 @@ module Hwaro
           files << file if readable_file?(file)
         end
 
-        files.sort
+        files.sort!
       end
 
       # `[content] ignore` rules bound to the content root they are written
@@ -113,10 +113,10 @@ module Hwaro
         def ignored?(path : String) : Bool
           return false if empty?
           if path.starts_with?(@dir_prefix)
-            rest = path[@dir_prefix.size..]
+            rest = path.byte_slice(@dir_prefix.bytesize)
             if plain?(rest)
               base = @base || return false
-              return @rules.ignored?(base + rest)
+              return @rules.ignored?(base.empty? ? rest : base + rest)
             end
           end
           relative = Path[File.expand_path(path)].relative_to(@root).to_posix.to_s

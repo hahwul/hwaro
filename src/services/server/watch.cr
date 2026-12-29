@@ -688,7 +688,7 @@ module Hwaro
             info = File.info?(path)
             target = File.realpath(path) if info && info.file?
             output_dir ||= @builder.context.try { |ctx| Utils::PathUtils.resolved_real_path(File.expand_path(ctx.options.output_dir)) }
-            if info && target && project_root && Utils::PathUtils.publishable_project_source?(target, project_root) &&
+            if info && target && project_root && Utils::PathUtils.publishable_project_path?(target, project_root) &&
                !(output_dir && Utils::PathUtils.within?(target, output_dir))
               digest = watch_digest(path, info, prev.try(&.[path]?), now_ms, snapshot, target, render_dependency: true)
               mtimes[path] = FileStamp.new(info.modification_time, info.size.to_i64, digest, target, explicit_only: true)
