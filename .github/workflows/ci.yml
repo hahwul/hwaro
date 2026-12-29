@@ -350,10 +350,28 @@ jobs:
           crystal: 1.22.3
       - name: Install build dependencies
         run: brew install openssl@3 pkg-config pcre2 libyaml
-      # Same warm-compile cache as the tests job, on its own key -- macOS
-      # runners are the slowest in the matrix and this job compiles the whole
-      # program just to look at what it links.
+      # Cache the unmodified input only. The packaging script still has to
+      # discover, rewrite, sign and exercise the current Homebrew libraries.
+      - name: Identify macOS build inputs
+        id: macos
+        run: |
+          set -euo pipefail
+          key=$({
+            printf '%s\n' "$ImageOS" "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE"
+            crystal --version
+            shards --version
+            brew list --versions openssl@3 pkgconf pcre2 libyaml | LC_ALL=C sort
+            git ls-files -s -z -- .gitattributes .github/workflows/ci.yml src shard.yml shard.lock
+          } | shasum -a 256 | cut -d' ' -f1)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Cache unpackaged binary
+        id: binary
+        uses: actions/cache@v6
+        with:
+          path: build/hwaro
+          key: macos-cli-${{ steps.macos.outputs.key }}
       - name: Restore Crystal cache
+        if: steps.binary.outputs.cache-hit != 'true'
         id: crystal-cache
         uses: actions/cache/restore@v6
         with:
@@ -364,10 +382,12 @@ jobs:
           restore-keys: |
             crystal-${{ runner.os }}-${{ runner.arch }}-1.22.3-${{ hashFiles('shard.lock') }}-
       - name: Install shards
+        if: steps.binary.outputs.cache-hit != 'true'
         run: shards check --production --local || shards install --production
       # Not --release: this job is about linkage and signatures, which are
       # identical either way, and a release build would triple the runtime.
       - name: Build binary
+        if: steps.binary.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           export PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig"
@@ -377,7 +397,7 @@ jobs:
           mkdir -p build
           crystal build src/main.cr -o build/hwaro --no-debug
       - name: Save Crystal cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outcome == 'success' && steps.crystal-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
