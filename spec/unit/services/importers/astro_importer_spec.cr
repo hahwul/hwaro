@@ -436,6 +436,8 @@ describe "Astro import: unclosed multi-line MDX import" do
       blog_dir = File.join(dir, "src", "content", "blog")
       FileUtils.mkdir_p(blog_dir)
       File.write(File.join(blog_dir, "broken.mdx"), "---\ntitle: Broken\n---\nimport {\n  Card,\n\nThe whole article.\n\nMore text.\n")
+      pending = "소개\n\nimport {\n" + ("  Card,\n" * 512) + "  Last"
+      File.write(File.join(blog_dir, "trailing.mdx"), pending)
       File.write(File.join(blog_dir, "commented.mdx"), "---\ntitle: Commented\n---\nimport {\n  Card, // {legacy}\n  Grid,\n} from './c'\n\nBody here.\n")
       output_dir = File.join(dir, "out")
       Hwaro::Services::Importers::AstroImporter.new.run(
@@ -444,6 +446,7 @@ describe "Astro import: unclosed multi-line MDX import" do
       broken = File.read(File.join(output_dir, "blog", "broken.md"))
       broken.should contain("The whole article.")
       broken.should contain("More text.")
+      File.read(File.join(output_dir, "blog", "trailing.md")).should end_with("#{pending}\n")
       commented = File.read(File.join(output_dir, "blog", "commented.md"))
       commented.should_not contain("Grid,")
       commented.should_not contain("from './c'")
