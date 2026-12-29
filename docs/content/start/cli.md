@@ -484,7 +484,7 @@ A save that also touches `static/` alongside `templates/` or `content/` still ta
 
 The watcher groups rapid saves into a single batch and rebuilds from the final file state. A temporary file created and deleted within the same batch does not trigger a rebuild.
 
-On Linux, saving a file in a watched directory can trigger an early scan. The server still checks for changes every 500 ms when notifications are unavailable or missed. On all platforms, it waits for changes to settle for 300 ms before rebuilding.
+On Linux, saving a file in a watched directory can trigger an early scan. The server still checks for changes every 500 ms when notifications are unavailable or missed. The watcher normally waits 300 ms before checking that the files have settled. On Linux, when a single save notification and the scan agree that only one existing Markdown page changed, the watcher can recheck after 75 ms. Empty pages, failed reads and further changes in the same batch use the full 300 ms wait.
 
 The watcher skips `.git`, `.obsidian`, `.idea` and `.vscode` directories during scans. It still watches files under `static/.well-known/`. If `static/` is a symlink, switching it to a different directory of the project refreshes files even when their sizes and modification times match. A `content/` or `static/` that leads outside the project stops the build.
 

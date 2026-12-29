@@ -160,8 +160,11 @@ four workers each.
 
 On Linux, [WatchSignal](../src/services/watch_signal.cr) uses one descriptor
 to receive save notifications from up to 1,024 directories. The server
-waits 25 ms to coalesce writes, then runs the existing snapshot comparison
-and 300 ms debounce. It never relies on the event for the changed paths.
+waits 25 ms to coalesce writes, then compares snapshots. If a single
+close or rename matches the sole modified Markdown page and the scan
+hashed a nonempty file, the first rescan follows after 75 ms. Other cases
+and subsequent changes in the batch wait 300 ms. Only the snapshot diff
+determines which paths to rebuild.
 The 500 ms poll covers missed events, directory limits and unsupported
 platforms.
 
