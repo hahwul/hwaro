@@ -8,6 +8,7 @@ on:
   pull_request:
     paths: &paths
       - .github/workflows/windows.yml
+      - .github/actions/test-shard/action.yml
       - scripts/spec_shards.py
       - scripts/test_spec_shards.py
       - shard.yml
@@ -62,29 +63,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
-      - uses: crystal-lang/install-crystal@v1
+      - uses: ./.github/actions/test-shard
         with:
           crystal: 1.22.3
-      # Crystal defaults to %LOCALAPPDATA%/crystal/cache on Windows.
-      # As on Linux, only main publishes objects for future PRs.
-      - name: Restore Crystal cache
-        id: crystal-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/AppData/Local/crystal/cache
-            lib
-          key: crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard.name }}-1.22.3-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**', 'scripts/spec_shards.py', 'spec/**', '!spec/**/*_spec.cr') }}-${{ matrix.shard.key }}
-          restore-keys: |
-            crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard.name }}-1.22.3-${{ hashFiles('shard.lock') }}-
-      - name: Install library dependencies
-        if: "!startsWith(matrix.shard.name, 'cli')"
-        run: shards check --production --local || shards install --production
-      - name: Build
-        if: startsWith(matrix.shard.name, 'cli')
-        # --static, as the release ships it: a static-CRT link failure shows
-        # up here rather than at release time.
-        run: shards build --production --static --no-debug
+          shard: ${{ matrix.shard.name }}
+          shard-key: ${{ matrix.shard.key }}
       # The planner lists CLI shards first. Smoke-test the release link once.
       - name: Smoke test
         if: strategy.job-index == 0
@@ -103,15 +86,3 @@ jobs:
               exit 1
             fi
           done
-      - name: Run spec shard
-        env:
-          SHARD: ${{ matrix.shard.name }}
-        run: python scripts/spec_shards.py "$SHARD"
-      - name: Save Crystal cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/AppData/Local/crystal/cache
-            lib
-          key: ${{ steps.crystal-cache.outputs.cache-primary-key }}

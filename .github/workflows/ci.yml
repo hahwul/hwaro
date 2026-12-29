@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/ci.yml
+      - .github/actions/test-shard/action.yml
       - scripts/spec_shards.py
       - scripts/test_spec_shards.py
       - shard.yml
@@ -260,71 +261,11 @@ jobs:
       # compare it bit for bit (they mark themselves pending without it).
       - name: Install the WebP reference decoder
         run: sudo apt-get install -y -q webp
-      - uses: crystal-lang/install-crystal@v1
+      - uses: ./.github/actions/test-shard
         with:
           crystal: ${{ matrix.crystal-version }}
-      # An exact executable hit still runs every spec. Include the runner
-      # image, compiler, checkout path (Crystal embeds __DIR__), flags and
-      # tracked inputs. Git's index includes names, modes and blob IDs.
-      # PR writes stay under refs/pull/<n>/merge, invisible to main.
-      - name: Identify Linux build inputs
-        id: inputs
-        run: |
-          set -euo pipefail
-          build=$({
-            printf '%s\n' "$ImageOS" "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE"
-            crystal --version
-            git ls-files -s -z -- src shard.yml shard.lock .github/workflows/ci.yml
-          } | sha256sum | cut -d' ' -f1)
-          helpers=$(git ls-files -s -z -- scripts/spec_shards.py spec ':(exclude,glob)spec/**/*_spec.cr' | sha256sum | cut -d' ' -f1)
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "helpers=$helpers" >> "$GITHUB_OUTPUT"
-      - name: Cache CLI binary
-        if: startsWith(matrix.shard.name, 'cli')
-        id: cli
-        uses: actions/cache@v4
-        with:
-          path: bin/hwaro
-          key: linux-cli-${{ steps.inputs.outputs.build }}
-      - name: Cache spec binary
-        id: specs
-        uses: actions/cache@v4
-        with:
-          path: bin/hwaro-spec-${{ matrix.shard.name }}
-          key: linux-spec-${{ matrix.shard.name }}-${{ steps.inputs.outputs.build }}-${{ steps.inputs.outputs.helpers }}-${{ matrix.shard.key }}
-      # On misses, keep incremental compilation across source changes.
-      # Only main publishes the larger compiler cache and installed shards.
-      - name: Restore Crystal cache
-        id: crystal-cache
-        if: steps.specs.outputs.cache-hit != 'true' || (startsWith(matrix.shard.name, 'cli') && steps.cli.outputs.cache-hit != 'true')
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cache/crystal
-            lib
-          key: crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard.name }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-${{ hashFiles('shard.yml', 'src/**', 'scripts/spec_shards.py', 'spec/**', '!spec/**/*_spec.cr') }}-${{ matrix.shard.key }}
-          restore-keys: |
-            crystal-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard.name }}-${{ matrix.crystal-version }}-${{ hashFiles('shard.lock') }}-
-      # Only CLI shards spawn bin/hwaro. Keep the build gate on each
-      # compiler version without rebuilding that binary for library specs.
-      - name: Build binary
-        if: startsWith(matrix.shard.name, 'cli') && steps.cli.outputs.cache-hit != 'true'
-        run: shards build --production --no-debug
-      - name: Install dependencies for the spec compiler
-        if: steps.specs.outputs.cache-hit != 'true' && (!startsWith(matrix.shard.name, 'cli') || steps.cli.outputs.cache-hit == 'true')
-        run: shards check --production --local || shards install --production
-      - name: Run spec shard
-        env:
-          SHARD: ${{ matrix.shard.name }}
-        run: python3 scripts/spec_shards.py "$SHARD" ${{ steps.specs.outputs.cache-hit == 'true' && '--prebuilt' || '' }}
-      - name: Save Crystal cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outcome == 'success' && steps.crystal-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/crystal
-            lib
-          key: ${{ steps.crystal-cache.outputs.cache-primary-key }}
+          shard: ${{ matrix.shard.name }}
+          shard-key: ${{ matrix.shard.key }}
   build-nix:
     # One runner per system flake.nix declares: a bad tarball hash or a
     # platform-specific link failure must not reach a user's `nix profile
@@ -353,7 +294,7 @@ jobs:
           echo "key=${out##*/}" >> "$GITHUB_OUTPUT"
       - name: Cache Nix runtime closure
         id: closure
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/hwaro.nar
           key: nix-runtime-${{ matrix.system }}-${{ steps.package.outputs.key }}
@@ -414,7 +355,7 @@ jobs:
       # program just to look at what it links.
       - name: Restore Crystal cache
         id: crystal-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/crystal
@@ -437,7 +378,7 @@ jobs:
           crystal build src/main.cr -o build/hwaro --no-debug
       - name: Save Crystal cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/crystal

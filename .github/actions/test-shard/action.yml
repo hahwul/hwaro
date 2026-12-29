@@ -1,0 +1,98 @@
+name: Test a Crystal shard
+description: Build only missing executables and always run the selected specs.
+inputs:
+  crystal:
+    description: Crystal release
+    required: true
+  shard:
+    description: Shard name from the planner
+    required: true
+  shard-key:
+    description: Fingerprint of the spec paths and contents in this shard
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: crystal-lang/install-crystal@v1
+      with:
+        crystal: ${{ inputs.crystal }}
+
+    # Git's index covers names, modes and blob IDs. Crystal embeds __DIR__,
+    # so the absolute checkout path matters too. Include the build flags
+    # (this action), compiler and runner image for native compatibility.
+    - name: Identify build inputs
+      id: keys
+      shell: bash
+      run: |
+        set -euo pipefail
+        build=$({
+          printf '%s\n' "$RUNNER_OS" "$ImageOS" "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE"
+          crystal --version
+          shards --version
+          git ls-files -s -z -- .gitattributes .github/actions/test-shard src shard.yml shard.lock
+        } | sha256sum | cut -d' ' -f1)
+        helpers=$(git ls-files -s -z -- scripts/spec_shards.py spec ':(exclude,glob)spec/**/*_spec.cr' | sha256sum | cut -d' ' -f1)
+        echo "build=$build" >> "$GITHUB_OUTPUT"
+        echo "helpers=$helpers" >> "$GITHUB_OUTPUT"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          echo "ext=.exe" >> "$GITHUB_OUTPUT"
+          echo "cache=~/AppData/Local/crystal/cache" >> "$GITHUB_OUTPUT"
+        else
+          echo "cache=~/.cache/crystal" >> "$GITHUB_OUTPUT"
+        fi
+
+    # Never fall back to a partial match for executables. GitHub scopes PR
+    # writes to refs/pull/<n>/merge, invisible to main and other PRs.
+    - name: Cache CLI binary
+      if: startsWith(inputs.shard, 'cli')
+      id: cli
+      uses: actions/cache@v6
+      with:
+        path: bin/hwaro${{ steps.keys.outputs.ext }}
+        key: hwaro-cli-${{ steps.keys.outputs.build }}
+    - name: Cache spec binary
+      id: specs
+      uses: actions/cache@v6
+      with:
+        path: bin/hwaro-spec-${{ inputs.shard }}${{ steps.keys.outputs.ext }}
+        key: hwaro-spec-${{ inputs.shard }}-${{ steps.keys.outputs.build }}-${{ steps.keys.outputs.helpers }}-${{ inputs.shard-key }}
+
+    # On misses, use main's larger incremental compiler cache and installed
+    # shards. Keep separate caches per shard and compiler version.
+    - name: Restore Crystal cache
+      id: objects
+      if: steps.specs.outputs.cache-hit != 'true' || (startsWith(inputs.shard, 'cli') && steps.cli.outputs.cache-hit != 'true')
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ${{ steps.keys.outputs.cache }}
+          lib
+        key: crystal-${{ runner.os }}-${{ runner.arch }}-${{ inputs.shard }}-${{ inputs.crystal }}-${{ hashFiles('shard.lock') }}-${{ steps.keys.outputs.build }}-${{ steps.keys.outputs.helpers }}-${{ inputs.shard-key }}
+        restore-keys: |
+          crystal-${{ runner.os }}-${{ runner.arch }}-${{ inputs.shard }}-${{ inputs.crystal }}-${{ hashFiles('shard.lock') }}-
+
+    - name: Build CLI
+      if: startsWith(inputs.shard, 'cli') && steps.cli.outputs.cache-hit != 'true'
+      shell: bash
+      # Match the Windows release to catch static CRT link failures.
+      run: shards build --production --no-debug ${{ runner.os == 'Windows' && '--static' || '' }}
+    - name: Install dependencies for the spec compiler
+      if: steps.specs.outputs.cache-hit != 'true' && (!startsWith(inputs.shard, 'cli') || steps.cli.outputs.cache-hit == 'true')
+      shell: bash
+      run: shards check --production --local || shards install --production
+
+    - name: Run spec shard
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/spec_shards.py "$SHARD" ${{ steps.specs.outputs.cache-hit == 'true' && '--prebuilt' || '' }}
+
+    - name: Save Crystal cache
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.objects.outcome == 'success' && steps.objects.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ${{ steps.keys.outputs.cache }}
+          lib
+        key: ${{ steps.objects.outputs.cache-primary-key }}
