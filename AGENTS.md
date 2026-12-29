@@ -50,6 +50,12 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   the same binary. The runner defaults to one GC marker thread for tests
   and honours an explicit `GC_MARKERS`. Check changes with
   `python3 -B scripts/test_spec_shards.py`.
+- Linux CI sets `HWARO_SPEC_JOBS=2`. This allows two LLVM workers up to
+  two thirds of the shard budget and one above it. After the scaling pass,
+  the isolated `resource` group can run alongside the other examples in a
+  second process. Keep examples that share files or ports out of this group.
+  Windows and local runs default to one worker. Use
+  `HWARO_SPEC_JOBS=2 just test-shards library` to reproduce Linux CI.
 - `spec/functional/**` spawns `bin/hwaro`; rebuild it (`shards build`) before
   trusting a functional run, or the specs test the old binary (the serve
   specs mark themselves pending when it is missing).
@@ -77,7 +83,10 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   Local runs rebuild by default. Reserve `--prebuilt` for verified hits.
 - Nix jobs key the package and its runtime dependencies by the derivation's
   output path. They still run `nix build`, smoke tests and flake checks.
-  GitHub scopes executable and Nix caches written by a PR to that PR.
+  The macOS package job caches the unmodified executable by build inputs,
+  runner image and Homebrew versions. It always bundles and signs the
+  libraries again and tests the extracted archive. GitHub scopes executable
+  and Nix caches written by a PR to that PR.
 - Parallelism comes from Crystal's execution contexts: `src/main.cr` sizes the
   default `Fiber::ExecutionContext::Parallel` (honours `CRYSTAL_WORKERS`).
   **Never reintroduce `-Dpreview_mt`** — its legacy scheduler can spin forever

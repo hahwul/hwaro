@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import ANY, call, patch
 
 import spec_shards as runner
 
@@ -99,6 +99,47 @@ class SpecShardsTest(unittest.TestCase):
     def test_ordinary_shard_runs_once_and_respects_gc_override(self, command, tags):
         runner.run_binary("bin/spec")
         command.assert_called_once_with(["bin/spec"], check=True, env={"GC_MARKERS": "2"})
+
+    @patch.dict(os.environ, {"HWARO_SPEC_JOBS": "2"}, clear=True)
+    @patch("spec_shards.MAX_BYTES", 12)
+    @patch("spec_shards.subprocess.run")
+    def test_only_small_shards_use_parallel_codegen(self, command):
+        for size, expected in [(8, "2"), (9, "1")]:
+            paths = [self.write("one_spec.cr", "x" * size)]
+            runner.compile_spec(Path("bin/main.cr"), Path("bin/spec"), paths)
+            args = command.call_args.args[0]
+            self.assertEqual(args[args.index("--threads") + 1], expected)
+
+    @patch.dict(os.environ, {"HWARO_SPEC_JOBS": "2"}, clear=True)
+    @patch("spec_shards.subprocess.check_output", return_value=" scaling: 1\nresource: 3\n")
+    @patch("spec_shards.subprocess.Popen")
+    @patch("spec_shards.subprocess.run")
+    def test_parallel_filters_partition_after_scaling(self, command, spawn, tags):
+        resource = spawn.return_value.__enter__.return_value
+        resource.wait.return_value = 0
+        runner.run_binary("bin/spec")
+        self.assertEqual([c.args[0] for c in command.call_args_list], [
+            ["bin/spec", "--tag", "scaling"],
+            ["bin/spec", "--tag", "~scaling", "--tag", "~resource"],
+        ])
+        spawn.assert_called_once_with(
+            ["bin/spec", "--tag", "~scaling", "--tag", "resource"],
+            env={"GC_MARKERS": "1", "HWARO_SPEC_JOBS": "2"}, stdout=ANY, stderr=subprocess.STDOUT,
+        )
+        resource.wait.assert_called_once()
+        command.return_value.check_returncode.assert_called_once()
+
+    @patch.dict(os.environ, {"HWARO_SPEC_JOBS": "2"}, clear=True)
+    @patch("spec_shards.subprocess.check_output", return_value="resource: 3\n")
+    @patch("spec_shards.subprocess.Popen")
+    @patch("spec_shards.subprocess.run")
+    def test_either_parallel_failure_fails_the_shard(self, command, spawn, tags):
+        for background, foreground in [(7, 0), (0, 8)]:
+            spawn.return_value.__enter__.return_value.wait.return_value = background
+            command.return_value = subprocess.CompletedProcess(["bin/spec"], foreground)
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                runner.run_binary("bin/spec")
+            self.assertEqual(failure.exception.returncode, background or foreground)
 
     def cached_binary(self):
         path = Path("bin/hwaro-spec-library.exe" if os.name == "nt" else "bin/hwaro-spec-library")
