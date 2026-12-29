@@ -5,8 +5,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 # Source size is a proxy for compiler work, not a hard memory limit. Leave
@@ -76,11 +78,27 @@ def run_binary(binary):
     # Scaling checks compare CPU times. Give them a fresh heap and no
     # leftover worker fibers. Both passes reuse the same compiled binary.
     tags = subprocess.check_output([binary, "--list-tags"], text=True)
-    if any(line.strip().startswith("scaling:") for line in tags.splitlines()):
+    present = {line.partition(":")[0].strip() for line in tags.splitlines()}
+    remaining = [binary]
+    if "scaling" in present:
         subprocess.run([binary, "--tag", "scaling"], check=True, env=env)
-        subprocess.run([binary, "--tag", "~scaling"], check=True, env=env)
+        remaining += ["--tag", "~scaling"]
+    if "resource" in present and os.environ.get("HWARO_SPEC_JOBS") == "2":
+        # Only the isolated resource regressions overlap the rest. Spool
+        # their output so a failure cannot get lost in another spec's dots.
+        with tempfile.TemporaryFile() as log:
+            command = remaining + ["--tag", "resource"]
+            with subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT) as child:
+                rest = subprocess.run(remaining + ["--tag", "~resource"], env=env)
+                status = child.wait()
+            log.seek(0)
+            shutil.copyfileobj(log, sys.stdout.buffer)
+            sys.stdout.flush()
+            rest.check_returncode()
+            if status:
+                raise subprocess.CalledProcessError(status, command)
     else:
-        subprocess.run([binary], check=True, env=env)
+        subprocess.run(remaining, check=True, env=env)
 
 
 def compile_spec(entry, binary, paths):
@@ -90,7 +108,11 @@ def compile_spec(entry, binary, paths):
     with entry.open("w", encoding="utf-8", newline="\n") as out:
         for path in paths:
             print("require", json.dumps("../" + path, ensure_ascii=False), file=out)
-    flags = ["--no-debug", "--threads", "1"]
+    # Two codegen workers on Linux CI. Keep LLVM serial for large
+    # shards, where even one additional context costs hundreds of MiB.
+    parallel = os.environ.get("HWARO_SPEC_JOBS") == "2"
+    small = sum(Path(path).stat().st_size for path in paths) <= MAX_BYTES * 2 // 3
+    flags = ["--no-debug", "--threads", "2" if parallel and small else "1"]
     if sys.platform.startswith("linux"):
         flags.append("--link-flags=-Wl,--no-export-dynamic")
     subprocess.run(["crystal", "build", *flags, "-o", binary, entry], check=True)

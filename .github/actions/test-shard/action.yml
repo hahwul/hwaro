@@ -85,6 +85,7 @@ runs:
     - name: Run spec shard
       shell: bash
       env:
+        HWARO_SPEC_JOBS: ${{ runner.os == 'Linux' && '2' || '1' }}
         SHARD: ${{ inputs.shard }}
       run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/spec_shards.py "$SHARD" ${{ steps.specs.outputs.cache-hit == 'true' && '--prebuilt' || '' }}
 

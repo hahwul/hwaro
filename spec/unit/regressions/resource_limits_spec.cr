@@ -42,7 +42,7 @@ class Hwaro::Assets::Sass::Evaluator
   setter imports, started
 end
 
-describe "resource limits on untrusted input" do
+describe "resource limits on untrusted input", tags: "resource" do
   describe "Markdown" do
     it "gives up on a link destination whose parentheses never close" do
       within(2.seconds) { html("[](" * 8000 + " b") }.should contain("[](")
@@ -350,19 +350,23 @@ describe "resource limits on untrusted input" do
     end
 
     it "stops includes that multiply a small file" do
+      # Keep 40 KB per inclusion and the same fan-out. Long lines cross
+      # the byte limit without allocating millions of tiny line strings.
       {"include_md" => "data/b.txt", "include_code" => "data/c.txt"}.each do |call, file|
         expect_raises(Hwaro::HwaroError, "includes bring more than 20 MB into the page") do
           build_site(BASIC_CONFIG,
             {"p.md" => "+++\ntitle = \"p\"\n+++\n" + "{{ #{call}(\"#{file}\") }}\n\n" * (call == "include_md" ? 30 : 600)},
             {"page.html" => "{{ content }}"},
-            data_files: {"b.txt" => "{{ include_md(\"data/c.txt\") }}\n\n" * 30, "c.txt" => "word word\n" * 4_000}) { }
+            data_files: {"b.txt" => "{{ include_md(\"data/c.txt\") }}\n\n" * 30, "c.txt" => ("x" * 999 + "\n") * 40}) { }
         end
       end
     end
   end
 
   it "counts the lines an include brings in, with what is put in front of them" do
-    source = {"big.c" => "line of code\n" * 100_000, "s.txt" => "x\n" * 30_000}
+    # The full files still exceed 20 MB across 60 reads. Only the first
+    # 65 lines can be selected, so keep the rest as a single long line.
+    source = {"big.c" => "line of code\n" * 65 + "x" * 400_000, "s.txt" => "x\n" * 30_000}
     calls = (1..60).join('\n') { |i| "{{ include_code(\"data/big.c\", lines=\"#{i}-#{i + 5}\") }}\n" }
     build_site(BASIC_CONFIG, {"p.md" => "+++\ntitle = \"p\"\n+++\n#{calls}"}, {"page.html" => "{{ content }}"}, data_files: source) do
       File.read("public/p/index.html").scan("<pre").size.should eq(60)
