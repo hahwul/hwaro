@@ -96,12 +96,19 @@ BASIC_CONFIG = <<-TOML
   base_url = "http://localhost"
   TOML
 
+# Give the first build a stable input stamp outside Cache's racy window.
+# A later File.write advances it even on a filesystem with coarse timestamps.
+def backdate_cache_input(path : String)
+  stamp = Time.utc(2020, 1, 1)
+  File.utime(stamp, stamp, path)
+end
+
 # Change only the timestamp: changing the output size itself invalidates
 # a cache hit. A rewrite replaces this old timestamp even on coarse clocks.
 OUTPUT_MARKER_TIME = Time.utc(2020, 1, 1)
 
 def mark_cached_output(path : String)
-  File.touch(path, OUTPUT_MARKER_TIME)
+  File.utime(OUTPUT_MARKER_TIME, OUTPUT_MARKER_TIME, path)
 end
 
 def expect_cached_output(path : String)

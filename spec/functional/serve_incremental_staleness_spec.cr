@@ -1,4 +1,4 @@
-require "../spec_helper"
+require "../support/build_helper"
 require "../../src/services/server/server"
 
 # Regression coverage for the serve lane's "the watcher ran but the browser
@@ -618,11 +618,6 @@ private def write_chrome_site
   end
 end
 
-# Count the output files a rebuild rewrote, by mtime.
-private def rewritten_since(marker : Time) : Int32
-  Dir.glob("public/**/*.html").count { |f| File.info(f).modification_time > marker }
-end
-
 describe "serve listing fan-out proportionality" do
   it "does not re-render the whole site when only the shared nav carries a marker" do
     Dir.mktmpdir do |dir|
@@ -632,17 +627,16 @@ describe "serve listing fan-out proportionality" do
         server = Hwaro::Services::Server.new
         options = staleness_options
         server.staleness_builder.run(options).should be_true
-        total = Dir.glob("public/**/*.html").size
-        total.should be > 5
+        pages = Dir.glob("public/**/*.html")
+        pages.size.should be > 5
+        pages.each { |path| mark_cached_output(path) }
 
-        marker = Time.local
-        sleep 1.1.seconds
         File.write("content/posts/p3.md", "---\ntitle: Post 3 RETITLED\nweight: 13\ntags: [t0]\n---\nbody 3")
         server.staleness_builder.run_incremental(["content/posts/p3.md"], options).should be_true
 
         # The edited post, its reading-order neighbours and the one page that
         # really prints `site.pages` — not the nav on all nine.
-        rewritten_since(marker).should be < total
+        pages.count { |path| File.info(path).modification_time != OUTPUT_MARKER_TIME }.should be < pages.size
         File.read("public/index.html").should contain("Post 3 RETITLED")
       end
     end

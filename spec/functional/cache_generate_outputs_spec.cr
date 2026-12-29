@@ -264,12 +264,11 @@ describe "cache: generated outputs converge on the clean build" do
         shortcode_project
         FileUtils.rm_rf(".hwaro_cache.json")
         run_builder(true, false)
-        before = File.info("public/search.json").modification_time
+        mark_cached_output("public/search.json")
         # Any rewrite of an unchanged index is wasted work; make sure the
         # skip really engages through the hook path.
-        sleep 0.05.seconds
         run_builder(true, false)
-        File.info("public/search.json").modification_time.should eq(before)
+        expect_cached_output("public/search.json")
       end
     end
   end

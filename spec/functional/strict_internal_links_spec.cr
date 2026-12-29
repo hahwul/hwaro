@@ -250,10 +250,10 @@ describe "Broken anchors" do
         File.write("templates/page.html", "{{ content }}")
         File.write("content/a.md", "---\ntitle: A\n---\n[x](@/b.md#real)")
         File.write("content/b.md", "---\ntitle: B\n---\n## Real\n")
+        backdate_cache_input("content/b.md")
         options = Hwaro::Config::Options::BuildOptions.new(output_dir: "public", cache: true, stream: true)
         Hwaro::Core::Build::Builder.new.run(options)
 
-        sleep 1.1.seconds
         File.write("content/b.md", "---\ntitle: B\n---\n## Renamed\n")
         ex = expect_raises(Hwaro::HwaroError) { Hwaro::Core::Build::Builder.new.run(options) }
         ex.message.not_nil!.should contain(%(a.md → @/b.md#real → missing id "real"))
