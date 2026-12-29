@@ -493,7 +493,10 @@ module Hwaro
                   # around that block.
                   if next_pre < pos
                     next_pre = start_tag(lower, "pre", pos) || Int32::MAX
-                    next_pre_end = nil
+                    # A later opener can share the same closer, including
+                    # the end-of-input sentinel. Search again only once we
+                    # have passed that closer.
+                    next_pre_end = nil if next_pre_end && next_pre_end < next_pre
                   end
                   if next_pre < close[0]
                     next_pre_end ||= end_tag(lower, "pre", next_pre).try(&.[0]) || Int32::MAX if name == "code"
