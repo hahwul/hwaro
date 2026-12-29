@@ -66,9 +66,18 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   the inputs a matrix exists to protect — `flake.*`/`packaging/nix/*.nix`
   for nix, `packaging/docker/`/`action.yml` for the image, `shard.lock`/`shard.yml`/the workflow
   for both. Widen those file lists rather than the matrices when a new input
-  can break packaging. PRs confined to `spec/` skip Docker, Nix and macOS
-  packaging. Linux, macOS and Windows restore the Crystal cache and `lib/`
-  by build inputs. Only pushes to main write them back.
+  can break packaging. PRs confined to `spec/` and the shard runner skip
+  Docker, Nix and macOS packaging. Only main publishes the incremental
+  Crystal cache and `lib/`.
+- `.github/actions/test-shard` reuses Linux and Windows executables only
+  on exact matches. A change to a spec rebuilds its shard. A change to a
+  shared helper rebuilds every spec binary. Source, toolchain, runner image
+  or build flag changes invalidate the CLI and spec binaries. Keep new
+  compile-time inputs in the corresponding key. CI always runs the tests.
+  Local runs rebuild by default. Reserve `--prebuilt` for verified hits.
+- Nix jobs key the package and its runtime dependencies by the derivation's
+  output path. They still run `nix build`, smoke tests and flake checks.
+  GitHub scopes executable and Nix caches written by a PR to that PR.
 - Parallelism comes from Crystal's execution contexts: `src/main.cr` sizes the
   default `Fiber::ExecutionContext::Parallel` (honours `CRYSTAL_WORKERS`).
   **Never reintroduce `-Dpreview_mt`** — its legacy scheduler can spin forever

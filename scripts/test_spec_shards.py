@@ -76,8 +76,9 @@ class SpecShardsTest(unittest.TestCase):
 
     def test_missing_cli_fails_instead_of_skipping_examples(self):
         path = self.write("functional/cli_spec.cr")
-        with self.assertRaisesRegex(SystemExit, "shards build"):
-            runner.run("cli-0", [path])
+        for prebuilt in (False, True):
+            with self.assertRaisesRegex(SystemExit, "shards build"):
+                runner.run("cli-0", [path], prebuilt=prebuilt)
 
     @patch.dict(os.environ, {}, clear=True)
     @patch("spec_shards.subprocess.check_output", return_value="untagged: 8\n scaling: 2\n")
@@ -99,8 +100,34 @@ class SpecShardsTest(unittest.TestCase):
         runner.run_binary("bin/spec")
         command.assert_called_once_with(["bin/spec"], check=True, env={"GC_MARKERS": "2"})
 
+    def cached_binary(self):
+        path = Path("bin/hwaro-spec-library.exe" if os.name == "nt" else "bin/hwaro-spec-library")
+        path.parent.mkdir()
+        path.touch()
+        return path
+
+    @patch.dict(os.environ, {}, clear=True)
+    @patch("spec_shards.compile_spec")
+    @patch("spec_shards.run_binary")
+    def test_cache_hit_still_runs_tests_and_default_rebuilds(self, execute, compile_spec):
+        binary = self.cached_binary()
+        paths = [self.write("example_spec.cr")]
+        runner.run("library", paths, prebuilt=True)
+        compile_spec.assert_not_called()
+        execute.assert_called_once_with(binary)
+        runner.run("library", paths)
+        compile_spec.assert_called_once_with(binary.with_suffix(".cr"), binary, paths)
+        self.assertEqual(execute.call_args_list, [call(binary), call(binary)])
+
+    @patch("spec_shards.run_binary")
+    def test_missing_cached_binary_fails_closed(self, execute):
+        with self.assertRaisesRegex(SystemExit, "Missing cached binary"):
+            runner.run("library", [self.write("example_spec.cr")], prebuilt=True)
+        execute.assert_not_called()
+
     @patch("spec_shards.subprocess.run")
     def test_compilation_failure_stops_before_execution(self, command):
+        self.cached_binary()  # A failed rebuild must never execute the old binary.
         command.side_effect = subprocess.CalledProcessError(1, "crystal")
         paths = [self.write("one_spec.cr"), self.write("sub dir/two_spec.cr")]
         with self.assertRaises(subprocess.CalledProcessError):
