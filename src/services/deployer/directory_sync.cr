@@ -48,22 +48,28 @@ module Hwaro
         desired = build_desired_map(source_dir, target)
         existing = list_existing_files(dest_dir)
 
-        validate_strip_index_html_for_filesystem(target, desired.keys)
+        desired_paths = desired.keys
+        validate_strip_index_html_for_filesystem(target, desired_paths)
 
-        stems = gzip_stems(desired, source_dir, matchers, target)
-        siblings = stems.map { |rel| "#{rel}.gz" }
-        to_delete = compute_deletes(existing, desired.keys, target, dest_dir, siblings.to_set)
-        orphans = orphan_gzip_siblings(existing, to_delete, desired, siblings.to_set, matchers, target, dest_dir)
+        to_gzip = gzip_stems(desired, source_dir, matchers, target)
+        siblings = to_gzip.map { |rel| "#{rel}.gz" }
+        keep = siblings.to_set
+        to_delete = compute_deletes(existing, desired, desired_paths, target, dest_dir, keep)
+        orphans = orphan_gzip_siblings(existing, to_delete, desired, keep, matchers, target, dest_dir)
         to_delete = (to_delete + orphans).sort! unless orphans.empty?
         # Siblings are written like desired files, so a stale directory
         # standing at `X.gz` is cleared (or refused) the same way.
-        clear_first = validate_destination_paths(dest_dir, desired.keys + siblings, to_delete.to_set)
+        desired_paths.concat(siblings)
+        clear_first = validate_destination_paths(dest_dir, desired_paths, to_delete.to_set)
         check_empty_selection!(desired, to_delete, target, effective)
         check_max_deletes!(to_delete.size - stale_gzip_siblings(to_delete, matchers, target, dest_dir), effective)
 
-        to_copy, skipped = compute_copies(desired, source_dir, dest_dir, effective.force, force_patterns(matchers))
-        copied = to_copy.map(&.[0]).to_set
-        to_gzip = stems.select { |rel| copied.includes?(rel) || gzip_sibling_stale?(File.join(dest_dir, rel)) }
+        buffers = ComparisonBuffers.new
+        to_copy, skipped = compute_copies(desired, source_dir, dest_dir, effective.force, buffers, force_patterns(matchers))
+        unless to_gzip.empty?
+          copied = to_copy.each.map(&.[0]).to_set
+          to_gzip.select! { |rel| copied.includes?(rel) || gzip_sibling_stale?(File.join(dest_dir, rel), buffers) }
+        end
 
         DirectorySync.new(dest_dir, desired, to_copy, to_delete, skipped, clear_first, to_gzip)
       end
@@ -253,7 +259,8 @@ module Hwaro
         source_dir : String,
         dest_dir : String,
         force : Bool,
-        force_patterns : Array(Regex) = [] of Regex,
+        buffers : ComparisonBuffers,
+        force_patterns : Array(Regex),
       ) : {Array({String, String}), Int32}
         to_copy = [] of {String, String}
         skipped = 0
@@ -265,12 +272,13 @@ module Hwaro
           # way include/exclude do: under strip_index_html the documented
           # `^.+\.html$` never matched the stripped `foo`, so every page but
           # the root silently lost its `force`.
-          forced = force || force_match?(dest_rel, force_patterns) ||
-                   force_match?(relative_to(src_path, source_dir), force_patterns)
+          forced = force || (!force_patterns.empty? &&
+                             (force_match?(dest_rel, force_patterns) ||
+                              force_match?(relative_to(src_path, source_dir), force_patterns)))
           if !forced &&
              File.exists?(dest_path) &&
              !traverses_symlink?(dest_dir, dest_rel, symlink_memo) &&
-             same_file?(src_path, dest_path)
+             same_file?(src_path, dest_path, buffers)
             skipped += 1
             next
           end
@@ -329,12 +337,13 @@ module Hwaro
 
       private def compute_deletes(
         existing : Array(String),
+        desired : Hash(String, String),
         desired_paths : Array(String),
         target : Models::DeploymentTarget,
         dest_dir : String,
-        keep : Set(String) = Set(String).new,
+        keep : Set(String),
       ) : Array(String)
-        desired_set = desired_paths.to_set
+        return [] of String if existing.empty?
         # A destination symlink at a directory prefix of a desired path is
         # never stale. Links are listed as leaf entries (see
         # `#list_existing_files`), so `out/sub -> …` with a desired
@@ -343,16 +352,15 @@ module Hwaro
         # deleting it afterwards failed with EPERM. A real *file* there (the
         # `foo` a `strip_index_html` deploy wrote, now wanted as
         # `foo/index.html`) is stale, and is cleared before the copy pass.
-        ancestors = desired_ancestors(desired_paths)
-
+        ancestors = nil
         stale = existing.select do |rel|
-          next false if ignored_file?(rel)
-          next false if keep.includes?(rel)
+          next false if desired.has_key?(rel) || keep.includes?(rel) || ignored_file?(rel)
+          ancestors ||= desired_ancestors(desired_paths)
           next false if ancestors.includes?(rel) && symlink?(File.join(dest_dir, rel))
-          next false unless delete_candidate?(rel, target, dest_dir)
-          !desired_set.includes?(rel)
+          delete_candidate?(rel, target, dest_dir)
         end
-        reject_case_aliases(stale, desired_paths + keep.to_a, dest_dir)
+        return stale if stale.empty?
+        reject_case_aliases(stale, keep.empty? ? desired_paths : desired_paths + keep.to_a, dest_dir)
       end
 
       # On a case-insensitive destination a case-only rename (`Docs/Intro.html`

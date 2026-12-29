@@ -110,8 +110,7 @@ module Hwaro
         end
         chars = 0
         text.each_grapheme do |g|
-          n = 0
-          g.to_s.each_char { n += 1 }
+          n = g.size
           return chars if chars + n > idx && chars > 0
           return chars + n if chars + n > idx
           chars += n

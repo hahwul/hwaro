@@ -234,7 +234,7 @@ module Hwaro
       # or is older than the file it compresses. A newer timestamp alone
       # cannot prove a match after a restore or a clock change. Compare
       # decompressed bytes in bounded chunks before skipping the sibling.
-      private def gzip_sibling_stale?(dest_path : String) : Bool
+      private def gzip_sibling_stale?(dest_path : String, buffers : ComparisonBuffers) : Bool
         sibling_path = "#{dest_path}.gz"
         gz = File.info?(sibling_path, follow_symlinks: false)
         return true unless gz && gz.file?
@@ -243,7 +243,7 @@ module Hwaro
 
         File.open(dest_path, "rb") do |original|
           File.open(sibling_path, "rb") do |compressed|
-            Compress::Gzip::Reader.open(compressed) { |reader| !reader.header || !same_contents?(original, reader) }
+            Compress::Gzip::Reader.open(compressed) { |reader| !reader.header || !same_contents?(original, reader, buffers) }
           end
         end
       rescue File::Error | IO::Error | Compress::Gzip::Error | Compress::Deflate::Error

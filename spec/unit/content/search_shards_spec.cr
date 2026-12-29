@@ -502,6 +502,12 @@ describe "Hwaro::Content::Search shards" do
       Hwaro::Content::Search.truncate_words("short text", 100).should eq("short text")
     end
 
+    it "keeps PCRE whitespace boundaries for ASCII controls and Unicode spaces" do
+      [" ", "\t", "\n", "\v", "\f", "\r", "\u00a0", "\u3000"].each do |space|
+        Hwaro::Content::Search.truncate_words("abc#{space}defghi", 6).should eq("abc")
+      end
+    end
+
     it "cuts hard when the prefix holds no whitespace" do
       Hwaro::Content::Search.truncate_words("abcdefghijklmnop", 5).should eq("abcde")
       Hwaro::Content::Search.truncate_words("abcdefghij klm", 5).should eq("abcde")

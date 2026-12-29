@@ -9,6 +9,7 @@ module Hwaro
       # `/`, and on Windows `C:/`, which stripped to `C:` would name that
       # drive's current directory instead of its root.
       def chomp_separator(path : String) : String
+        return path unless path.ends_with?(File::SEPARATOR)
         return path if path == File::SEPARATOR_STRING
         {% if flag?(:windows) %}
           return path if path.matches?(/\A[A-Za-z]:\/+\z/)
@@ -61,6 +62,7 @@ module Hwaro
       #   sanitize_path("....//etc/passwd")  # => "etc/passwd"
       #   sanitize_path("notes/v1..v2")      # => "notes/v1..v2"
       def sanitize_path(path : String, *, decode_percent : Bool = true) : String
+        return path.strip('/') if simple_segments?(path)
         if decode_percent
           split_safe_segments(normalize_separators(path))[0].join("/")
         else
@@ -425,14 +427,24 @@ module Hwaro
 
       # Both arguments are already resolved by the caller.
       def publishable_project_path?(path : String, root : String) : Bool
-        relative = relative_path(path, root)
-        return false unless relative
-
-        relative.split(/[\/\\]/).none? { |part| protected_name?(part) }
+        relative_path(path, root) do |normalized, offset|
+          # Protected names begin with a dot at a component boundary.
+          # Ordinary extensions need neither a split nor case folding.
+          bytes = normalized.to_slice
+          cursor = offset
+          while dot = bytes.index('.'.ord.to_u8, cursor)
+            if dot == offset || bytes[dot - 1].in?('/'.ord, '\\'.ord)
+              return normalized.byte_slice(offset).split(/[\/\\]/).none? { |part| protected_name?(part) }
+            end
+            cursor = dot + 1
+          end
+          true
+        end || false
       end
 
       # A path segment nothing is published from or copied out of.
       def protected_name?(segment : String) : Bool
+        return false unless segment.starts_with?('.')
         name = segment.downcase
         name == ".git" || name == ".hwaro" || dotenv_name?(name)
       end

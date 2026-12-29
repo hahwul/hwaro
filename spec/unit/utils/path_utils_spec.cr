@@ -2,6 +2,20 @@ require "../../spec_helper"
 require "../../../src/utils/path_utils"
 
 describe Hwaro::Utils::PathUtils do
+  describe ".publishable_project_path?" do
+    it "checks hidden components only below the root, with either separator" do
+      paths = Hwaro::Utils::PathUtils
+      root = "/.git/문서/"
+      ["", "a.b/c.min.css", ".well-known/x", "docs/.env.example", "v1.2/글.md"].each do |name|
+        paths.publishable_project_path?(root + name, root).should be_true
+      end
+      [".GIT/config", "v1.2/글/.Hwaro/cache", "a.b\\.ENV.local", ".well-known/.envrc"].each do |name|
+        paths.publishable_project_path?(root + name, root).should be_false
+      end
+      paths.publishable_project_path?("/.git/문서2/x", root).should be_false
+    end
+  end
+
   describe ".joined_safe_segments" do
     it "matches the segment policy for simple, encoded and ambiguous paths" do
       ["", "/", "post", "a/b_1-2/", "/a//b", "a/..", "a/. ./b", "한글/b",
