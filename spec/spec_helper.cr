@@ -1,3 +1,4 @@
+require "io/multi_writer"
 require "spec"
 require "../src/hwaro"
 require "./support/config_helper"
@@ -8,8 +9,10 @@ require "./support/image_hooks_helper"
 require "./support/platform_helper"
 require "./support/timing_helper"
 
-# Suppress Logger output during tests
-Hwaro::Logger.io = IO::Memory.new
+# Discard uncaptured output instead of retaining a suite's worth of logs.
+# with_captured_log and specs with their own IO still capture normally.
+private SPEC_LOG_SINK = IO::MultiWriter.new([] of IO)
+Hwaro::Logger.io = SPEC_LOG_SINK
 
 # [highlight] settings propagate into SyntaxHighlighter module state during
 # builds (Initialize phase: server_mode / default_line_numbers /
@@ -26,6 +29,7 @@ Spec.after_each do
   # blackhole every later example's log assertions. Reset both here rather
   # than in each such example.
   Hwaro::CLI::Runner.json_mode = false
+  Hwaro::Logger.io = SPEC_LOG_SINK
   Hwaro::Logger.quiet = false
   Hwaro::Logger.color_enabled = nil
   Hwaro::CLI::Prompt.interactive = nil

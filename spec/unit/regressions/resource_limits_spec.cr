@@ -98,10 +98,14 @@ describe "resource limits on untrusted input" do
 
   describe "Sass" do
     it "refuses a mixin or function that calls itself twice" do
-      mixin = "@mixin m($n) { @if $n > 0 { @include m($n - 1); @include m($n - 1); } }\na { @include m(60); }"
-      function = "@function f($n) { @if $n > 0 { @return f($n - 1) + f($n - 1); } @return 1; }\na { b: f(60); }"
+      mixin = "@mixin m($n) { @if $n > 0 { @include m($n - 1); @include m($n - 1); } }\na { @include m(7); }"
+      function = "@function f($n) { @if $n > 0 { @return f($n - 1) + f($n - 1); } @return 1; }\na { b: f(7); }"
       {mixin, function}.each do |scss|
-        ex = expect_raises(Hwaro::Assets::Sass::SyntaxError, "runaway recursion") { compile(scss) }
+        # The binary call tree has 2**8 - 1 calls. Count both branches.
+        Hwaro::Assets::Sass::Evaluator.evaluate_with_budget(scss, calls: 255)
+        ex = expect_raises(Hwaro::Assets::Sass::SyntaxError, "500000 calls") do
+          Hwaro::Assets::Sass::Evaluator.evaluate_with_budget(scss, calls: 254)
+        end
         ex.line.should be > 0
       end
     end
@@ -148,13 +152,26 @@ describe "resource limits on untrusted input" do
 
     # Loops and calls were counted, but not what each of them holds.
     it "limits what loops, imports and nested media queries add up to" do
-      error = ->(scss : String, message : String) do
-        expect_raises(Hwaro::Assets::Sass::SyntaxError, message) { within(10.seconds) { compile(scss) } }
+      evaluator_class = Hwaro::Assets::Sass::Evaluator
+      output_error = "writes more than 300 MB"
+      within(10.seconds) do
+        # Enough room for the loop overhead, but not the repeated text.
+        comments = "@for $i from 1 through 100 {\n  /* #{"x" * 5_000} */ }"
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, output_error) do
+          evaluator_class.evaluate_with_budget(comments, output_bytes: 1_000_000)
+        end.line.should eq(2)
+        media = "#{(1..8_000).join(",") { |i| ".a#{i}" }} { @for $i from 1 through 10 { @media (x) { b: c } } }"
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, output_error) do
+          evaluator_class.evaluate_with_budget(media, output_bytes: 1_000_000)
+        end
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, "combine to more than 8192 queries") do
+          compile("#{"@media (a), (b) {" * 20}x { c: d }#{"}" * 20}")
+        end
+        condition = "@for $i from 1 through 100 { @if str-length(\"#{"x" * 50_000}\") == 1 { a { b: c } } }"
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, "too many steps") do
+          evaluator_class.evaluate_with_budget(condition, steps: 100_000)
+        end
       end
-      error.call("@for $i from 1 through 1000000 {\n  /* #{"x" * 5_000} */ }", "writes more than 300 MB").line.should eq(2)
-      error.call("#{(1..8_000).map { |i| ".a#{i}" }.join(",")} { @for $i from 1 through 1000000 { @media (x) { b: c } } }", "writes more than 300 MB")
-      error.call("#{"@media (a), (b) {" * 20}x { c: d }#{"}" * 20}", "combine to more than 8192 queries")
-      error.call("@for $i from 1 through 1000000 { @if str-length(\"#{"x" * 50_000}\") == 1 { a { b: c } } }", "too many steps")
       compile("@media (a), (b) { @media (c), (d) { x { e: f } } }").should contain("@media (a) and (c), (a) and (d), (b) and (c), (b) and (d) {")
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "_a.scss"), "x { y: $z }")
@@ -284,7 +301,7 @@ describe "resource limits on untrusted input" do
     it "refuses extends that multiply the size of the stylesheet" do
       rules = String.build { |io| 100.times { |i| io << ".b .c" << i << "{x:y}" } }
       expect_raises(Hwaro::Assets::Sass::SyntaxError, "@extend went through more than 100 MB") do
-        compile("#{rules}.#{"l" * 1_200_000}{@extend .b;}")
+        Hwaro::Assets::Sass::Evaluator.evaluate_with_budget("#{rules}.#{"l" * 1_200}{@extend .b;}", extend_bytes: 100_000)
       end
     end
 
