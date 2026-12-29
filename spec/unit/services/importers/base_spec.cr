@@ -273,6 +273,13 @@ end
 # gh#525 fix for `hwaro new`.
 describe Hwaro::Services::Importers::Base do
   describe "#strip_redundant_title_h1" do
+    it "preserves the exact prefix, trailing whitespace and final unterminated line" do
+      importer = TestImporter.new
+      body = "\u3000\n# 제목 ##\n \t\n\nbody  \n끝"
+      importer.test_strip_redundant_title_h1(body, "제목").should eq("\u3000\n\nbody  \n끝")
+      importer.test_strip_redundant_title_h1("# 제목", "제목").should eq("")
+    end
+
     it "drops a leading H1 that matches the front-matter title" do
       importer = TestImporter.new
       body = "# My Post\n\nBody paragraph.\n\n## Heading 2\n"
