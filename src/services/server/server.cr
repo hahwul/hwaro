@@ -275,6 +275,9 @@ module Hwaro
       # additional changes to settle before triggering a rebuild.
       DEBOUNCE_INTERVAL = 300.milliseconds
 
+      # First rescan after a confirmed save of one existing page.
+      PAGE_SAVE_INTERVAL = 75.milliseconds
+
       # Maximum number of debounce iterations before forcing a rebuild.
       # Prevents indefinite blocking when files are being written continuously.
       MAX_DEBOUNCE_ITERATIONS = 10

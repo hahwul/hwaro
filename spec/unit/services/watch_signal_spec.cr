@@ -33,6 +33,9 @@ describe Hwaro::Services::WatchSignal do
           signal.wait.should be_false
           File.write(path, "changed")
           signal.wait.should be_true
+          signal.saved_path.should eq(path)
+          signal.wait.should be_false
+          signal.saved_path.should be_nil
           tmp = File.join(dir, "tmp.md")
           File.write(tmp, "replaced")
           File.rename(tmp, path)

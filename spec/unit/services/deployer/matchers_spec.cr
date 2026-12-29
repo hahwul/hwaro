@@ -111,6 +111,23 @@ describe "Deployer matchers" do
   end
 
   describe "cloud plan" do
+    it "keeps first-match opt-outs and sorted uploads on the staging walk" do
+      Dir.mktmpdir do |dir|
+        %w[b.html skip.html a.html].each { |file| File.write(File.join(dir, file), "page") }
+        config = matcher_config("s3://bucket", [
+          deploy_matcher("^skip", gzip: false),
+          deploy_matcher("\\.html$", cache_control: "no-cache"),
+        ])
+        options = Hwaro::Config::Options::DeployOptions.new(source_dir: dir, targets: ["t"], dry_run: true)
+        deployer = Hwaro::Services::Deployer.new
+        deployer.plan(options, config).select(&.action.==("upload")).map(&.path).should eq(["a.html", "b.html"])
+        log = with_captured_log { deployer.run(options, config) }
+        log.should contain("would upload 2 file(s)")
+        log.index!("a.html").should be < log.index!("b.html")
+        log.should_not contain("skip.html")
+      end
+    end
+
     it "lists a metadata upload with headers for each matched file" do
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "index.html"), "<p>")

@@ -59,7 +59,7 @@ module Hwaro
 
             changeset = detect_changes(last_mtimes, current_mtimes)
             unless changeset.empty?
-              changeset, current_mtimes = debounce_changes(changeset, last_mtimes, current_mtimes)
+              changeset, current_mtimes = debounce_changes(changeset, last_mtimes, current_mtimes, signal.try(&.saved_path))
             end
 
             # Keep the baseline intact through the last debounce scan. Only
@@ -100,9 +100,11 @@ module Hwaro
         initial : ChangeSet,
         previous_mtimes : Hash(String, FileStamp),
         current_mtimes : Hash(String, FileStamp),
+        saved_path : String? = nil,
       ) : {ChangeSet, Hash(String, FileStamp)}
         removed = initial.removed_files.to_set
-        settled_mtimes = debounce_mtimes(current_mtimes, removed)
+        interval = first_debounce_interval(initial, current_mtimes, saved_path)
+        settled_mtimes = debounce_mtimes(current_mtimes, removed, interval)
         return {initial, settled_mtimes} if settled_mtimes.same?(current_mtimes)
 
         # A file removed and re-created during the batch is an addition even
@@ -116,10 +118,22 @@ module Hwaro
         {detect_changes(previous_mtimes, settled_mtimes), settled_mtimes}
       end
 
-      # Wait for rapid successive changes to settle and return the final scan.
-      private def debounce_mtimes(current_mtimes : Hash(String, FileStamp), removed : Set(String)) : Hash(String, FileStamp)
-        MAX_DEBOUNCE_ITERATIONS.times do
-          sleep DEBOUNCE_INTERVAL
+      # Only shorten the first wait when the close/rename notification
+      # agrees with the snapshot. A truncated file, another changed path
+      # or a failed digest still gets the full quiet period.
+      private def first_debounce_interval(changes : ChangeSet, stamps : Hash(String, FileStamp), saved_path : String?) : Time::Span
+        return DEBOUNCE_INTERVAL unless saved_path && changes.content_incremental?
+        return DEBOUNCE_INTERVAL unless changes.modified_content.size == 1 && changes.modified_content.first == saved_path
+        return DEBOUNCE_INTERVAL unless changes.modified_static.empty? && changes.modified_content_files.empty?
+        stamp = stamps[saved_path]?
+        stamp && stamp.size > 0 && stamp.digest ? PAGE_SAVE_INTERVAL : DEBOUNCE_INTERVAL
+      end
+
+      # Always rescan the entire tree. Any further edit restores the
+      # ordinary delay for the remainder of this batch.
+      private def debounce_mtimes(current_mtimes : Hash(String, FileStamp), removed : Set(String), first_interval : Time::Span) : Hash(String, FileStamp)
+        MAX_DEBOUNCE_ITERATIONS.times do |iteration|
+          sleep(iteration == 0 ? first_interval : DEBOUNCE_INTERVAL)
           new_mtimes = scan_mtimes(current_mtimes)
           return current_mtimes if new_mtimes.same?(current_mtimes) || new_mtimes == current_mtimes
           current_mtimes.each_key { |path| removed << path unless new_mtimes.has_key?(path) }

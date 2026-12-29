@@ -104,6 +104,9 @@ module Hwaro
       # The loaded config's `[content] ignore` rules (set by `run`): the
       # content checks skip what the build never reads.
       @content_ignore = ContentWalk::Ignore.none
+      # One check run shares a walk and one publication decision per page.
+      @content_files : Array(String)?
+      @content_listing : Array(ContentInfo)?
 
       def initialize(@content_dir : String = "content", @config_path : String = "config.toml", @templates_dir : String = "templates", @static_dir : String = "static", @env : String? = nil)
       end
@@ -147,7 +150,11 @@ module Hwaro
             Logger.warn "[doctor] ignore entry '#{id}' does not match any doctor rule id and has no effect."
           end
         end
-        issues.reject { |i| i.level != :error && ignore.includes?(i.id) }
+        issues.reject! { |i| i.level != :error && ignore.includes?(i.id) } unless ignore.empty?
+        issues
+      ensure
+        @content_files = nil
+        @content_listing = nil
       end
 
       # Reusable Crinja env for parse-only checks. We never render, so

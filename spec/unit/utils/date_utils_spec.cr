@@ -1,6 +1,27 @@
 require "../../spec_helper"
 
 describe Hwaro::Utils::DateUtils do
+  describe ".parse_import" do
+    it "reads plain post dates and unzoned WordPress timestamps in UTC" do
+      Hwaro::Utils::DateUtils.parse_import(" 2024-02-29 ").should eq(Time.utc(2024, 2, 29))
+      Hwaro::Utils::DateUtils.parse_import("2024-02-29 23:59:58").should eq(Time.utc(2024, 2, 29, 23, 59, 58))
+    end
+
+    it "keeps the format table's offset handling and fallback for invalid dates and clocks" do
+      [
+        "2023-02-29",
+        "2024-02-29 25:00:00",
+        "2024-02-29 23:59:61",
+        "2024-02-29 23:59:58 +0530",
+        "2024-02-29T23:59:58.125-04:00",
+        "2024-02-29 23:59 +03:00",
+      ].each do |input|
+        expected = Hwaro::Utils::DateUtils.parse_lenient(input, Hwaro::Utils::DateUtils::IMPORT_FORMATS)
+        Hwaro::Utils::DateUtils.parse_import(input).should eq(expected)
+      end
+    end
+  end
+
   describe ".parse_content_date" do
     # +05:30 so the result differs from the local reading in every zone but
     # the one 5.5 hours off UTC the machine happens to be in.

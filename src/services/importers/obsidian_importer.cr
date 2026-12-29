@@ -411,6 +411,7 @@ module Hwaro
 
         private def extract_inline_tags(body : String) : Array(String)
           tags = [] of String
+          return tags unless body.includes?('#')
           # Skip code blocks (and `$$` display math) when extracting tags
           tracker = Content::Processors::FenceTracker.new
           in_math_block = false
@@ -424,6 +425,7 @@ module Hwaro
               in_math_block = true
               next
             end
+            next unless line.includes?('#')
             # Skip headings (all markdown heading levels)
             next if line.matches?(/^\s*\#{1,6}\s/)
 
@@ -454,6 +456,9 @@ module Hwaro
               in_math_block = true
               line
             else
+              # Always advance fence and math state, but ordinary prose
+              # needs no code-span scan, substitutions or link lookup.
+              next line unless line.includes?('#') || line.includes?("[[")
               if line.starts_with?('\t') || line.match(/^ {4,}/)
                 line
               else
@@ -501,6 +506,7 @@ module Hwaro
                   end
                 end
 
+                next line unless line.includes?('#')
                 # Headings can contain links and embeds, but their tags stay
                 # in the heading text, just as in extract_inline_tags.
                 next line if line.matches?(/^\s*\#{1,6}\s/)

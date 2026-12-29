@@ -21,7 +21,11 @@ module Hwaro::Services
 
     @buffer = Bytes.new(8192)
 
-    private def initialize(@io : IO::FileDescriptor)
+    # Only a hint for choosing a debounce interval. The scanner always
+    # determines the paths to rebuild, including after a lost notification.
+    getter saved_path : String?
+
+    private def initialize(@io : IO::FileDescriptor, @directories : Hash(Int32, String))
     end
 
     def self.open?(paths : Iterator(String), interval : Time::Span) : self?
@@ -34,7 +38,7 @@ module Hwaro::Services
         # would wake the watcher continually. Bound kernel resources even
         # when every page has its own directory.
         seen = Set(String).new
-        watched = false
+        directories = {} of Int32 => String
         last = ""
         paths.each do |path|
           next unless slash = path.to_slice.rindex('/'.ord.to_u8)
@@ -44,10 +48,10 @@ module Hwaro::Services
           last = dir
           next if dir == "." || !seen.add?(dir)
           result = LibInotify.inotify_add_watch(fd, dir, MASK)
-          watched = true if result >= 0
+          directories[result] = dir if result >= 0
           break if seen.size >= MAX_DIRS
         end
-        unless watched
+        if directories.empty?
           LibC.close(fd)
           return
         end
@@ -59,7 +63,7 @@ module Hwaro::Services
         IO::FileDescriptor.set_blocking(fd, false)
         io.read_timeout = interval
         io.close_on_finalize = true
-        new(io)
+        new(io, directories)
       {% end %}
     rescue IO::Error
       {% if flag?(:linux) %}
@@ -69,11 +73,34 @@ module Hwaro::Services
     end
 
     def wait : Bool
-      raise IO::EOFError.new if @io.read(@buffer) == 0
+      @saved_path = nil
+      size = @io.read(@buffer)
+      raise IO::EOFError.new if size == 0
+      {% if flag?(:linux) %}
+        @saved_path = single_save(@buffer[0, size])
+      {% end %}
       true
     rescue IO::TimeoutError
       false
     end
+
+    {% if flag?(:linux) %}
+      # inotify_event is four native 32-bit fields (wd, mask, cookie,
+      # padded name length), then a NUL-terminated name. A batch of events,
+      # queue overflow or stale watch gets the ordinary debounce.
+      private def single_save(event : Bytes) : String?
+        return unless event.size > 16
+        length = IO::ByteFormat::SystemEndian.decode(UInt32, event[12, 4])
+        return unless length == event.size - 16
+        mask = IO::ByteFormat::SystemEndian.decode(UInt32, event[4, 4])
+        return unless mask == CLOSE_WRITE || mask == MOVED_TO
+        wd = IO::ByteFormat::SystemEndian.decode(Int32, event[0, 4])
+        return unless dir = @directories[wd]?
+        name = event[16..]
+        return unless size = name.index(0_u8)
+        File.join(dir, String.new(name[0, size])) if size > 0
+      end
+    {% end %}
 
     def close : Nil
       @io.close

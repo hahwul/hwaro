@@ -62,10 +62,10 @@ module Hwaro
           force : Bool,
         ) : Symbol
           raw = read_text(file_path)
-          fm_data, body = extract_frontmatter(raw)
+          local_keys = Set(String).new
+          fm_data, body = extract_frontmatter(raw, local_keys)
           source_data = fm_data
           fm_data = fm_data.try { |data| downcase_keys(data) }
-          local_keys = toml_local_datetime_keys(raw)
 
           # Check draft status (only if frontmatter exists)
           is_draft = fm_data.try { |d| d["draft"]?.try { |v| truthy?(v) } } || false
@@ -383,16 +383,17 @@ module Hwaro
         # (YAML frontmatter reuses the inherited Base::YAML_FM_REGEX.)
         TOML_FM_REGEX = /\A\+\+\+[ \t]*\n(.*?\n?)^\+\+\+[ \t]*$\n?(.*)\z/m
 
-        private def extract_frontmatter(raw : String) : {Hash(String, TOML::Any)?, String} | {Hash(String, YAML::Any)?, String}
+        private def extract_frontmatter(raw : String, local_keys : Set(String)? = nil) : {Hash(String, TOML::Any)?, String} | {Hash(String, YAML::Any)?, String}
           if raw.starts_with?("+++")
             if match = TOML_FM_REGEX.match(raw)
-              toml_str = match[1].strip
+              toml_str = match[1]
+              collect_local_datetime_keys(toml_str, local_keys) if local_keys
               body = match[2].lstrip('\n')
               # Raised, not swallowed: `+++` can only open front matter, so a
               # parse failure is a broken page. Returning the raw text
               # imported it with an empty front matter and the TOML printed
               # in its body, and the run reported success.
-              return {TOML.parse(toml_str), body}
+              return {TOML.parse(toml_str.strip), body}
             end
           elsif raw.starts_with?("{")
             # Hugo also reads JSON front matter: a JSON object at the top of
@@ -541,17 +542,14 @@ module Hwaro
         # value is a local date-time. Empty for YAML/JSON front matter: JSON
         # dates are strings, and a zone-less YAML timestamp parses in the local
         # zone, which `serialize_time` already writes zone-less.
-        private def toml_local_datetime_keys(raw : String) : Set(String)
-          keys = Set(String).new
-          return keys unless raw.starts_with?("+++") && (match = TOML_FM_REGEX.match(raw))
-          match[1].each_line do |line|
+        private def collect_local_datetime_keys(header : String, keys : Set(String)) : Nil
+          header.each_line do |line|
             # Keys after the first `[table]` header aren't top-level fields.
             break if line.lstrip.starts_with?('[')
             if m = LOCAL_DATETIME_LINE_RE.match(line)
               keys << m[1].downcase
             end
           end
-          keys
         end
 
         private def time_value(data : Hash(String, TOML::Any), key : String) : Time?

@@ -69,7 +69,8 @@ module Hwaro
         # dropping the whole file with a cryptic error. This is the single
         # choke point, so scrubbing here protects every importer.
         protected def read_text(path : String) : String
-          Utils::TextUtils.strip_bom(File.read(path).scrub).gsub("\r\n", "\n")
+          text = Utils::TextUtils.strip_bom(File.read(path).scrub)
+          text.includes?('\r') ? text.gsub("\r\n", "\n") : text
         end
 
         # Split YAML frontmatter from a document body. Returns {frontmatter, body}
@@ -127,36 +128,32 @@ module Hwaro
 
           entries.each do |entry|
             full_path = File.join(dir, entry)
-            # `File.directory?` follows a symlink and RAISES when it cannot
-            # resolve one (a self-loop `ln -s a.md a.md`: ELOOP), which
-            # aborted the whole import with HWARO_E_IO over one entry.
-            is_dir = begin
-              File.directory?(full_path)
+            # Classify ordinary files and directories with a single lstat.
+            # Only links need a second lookup (which can fail on a cycle).
+            begin
+              entry_info = File.info?(full_path, follow_symlinks: false)
+              next unless entry_info
+              if entry_info.symlink? && File.directory?(full_path)
+                Logger.warn "Skipped symlinked directory: #{full_path}"
+                next
+              end
             rescue ex : File::Error
               Logger.warn "Skipped unresolvable entry: #{full_path} (#{ex.message})"
               next
             end
-            if is_dir
-              # A symlinked directory can close a cycle (`ln -s .. sub`), and
-              # following it raises ELOOP straight out of this walk — killing
-              # the whole import before a single file is read. It can also
-              # point outside the source tree entirely. Skip, don't descend.
-              if File.symlink?(full_path)
-                Logger.warn "Skipped symlinked directory: #{full_path}"
-                next
-              end
+            if entry_info.directory?
               next if Utils::PathUtils.protected_name?(entry)
               next if skip_dir && skip_dir.call(entry)
               next if output_directory?(full_path)
               walk_files_into(full_path, source_root, files, extensions, skip_dir)
             elsif extensions.any? { |ext| entry.ends_with?(ext) }
-              if File.symlink?(full_path) && !Utils::PathUtils.publishable_project_source?(full_path, source_root)
+              if entry_info.symlink? && !Utils::PathUtils.publishable_project_source?(full_path, source_root)
                 Logger.warn "Skipped symlinked file outside source directory or at a protected target: #{full_path}"
                 @outside_source_skips += 1
                 next
               end
               # A FIFO would block the importer's `File.read` forever.
-              files << full_path if ContentWalk.readable_file?(full_path)
+              files << full_path if entry_info.file? || (entry_info.symlink? && ContentWalk.readable_file?(full_path))
             end
           end
         end
@@ -301,30 +298,27 @@ module Hwaro
           # Match `# Title`, ATX-style only — setext H1 (`=====` underline)
           # is rare in imported content and ambiguous to detect without a
           # second-line peek. Authors using setext can clean up by hand.
-          normalized_title = title.strip
-          # `chomp: false` keeps the trailing `\n` on each line so joining
-          # afterwards reproduces the original byte sequence exactly — the
-          # default behavior strips newlines and would smash paragraphs
-          # together when we rejoin.
-          lines = body.lines(chomp: false)
-          # Skip leading blank lines so a body that begins with `\n# Title` works.
-          idx = 0
-          while idx < lines.size && lines[idx].strip.empty?
-            idx += 1
+          # Only the first nonblank line and its successor matter. Keep
+          # byte offsets so the leading blanks and untouched tail survive
+          # verbatim, without splitting and joining the entire document.
+          start = 0
+          finish = nil
+          body.each_line(chomp: false) do |line|
+            if finish
+              finish += line.bytesize if line.strip.empty?
+              break
+            end
+            if line.strip.empty?
+              start += line.bytesize
+              next
+            end
+            return body unless line.matches?(/\A#\s/)
+            return body unless line.lchop('#').strip.rstrip('#').rstrip == title.strip
+            finish = start + line.bytesize
           end
-          return body if idx >= lines.size
-
-          first = lines[idx]
-          if first.matches?(/\A#\s/)
-            # Not one regex: `\s+(.+?)\s*#*\s*\z` is cubic in a run of spaces.
-            return body if first.lchop('#').strip.rstrip('#').rstrip != normalized_title
-            # Drop the H1 line and exactly one trailing blank line if present,
-            # so the body doesn't gain a leading blank gap.
-            lines.delete_at(idx)
-            lines.delete_at(idx) if idx < lines.size && lines[idx].strip.empty?
-            return lines.join
-          end
-          body
+          return body unless finish
+          tail = body.byte_slice(finish)
+          start == 0 ? tail : body.byte_slice(0, start) + tail
         end
 
         # Destinations already claimed by this importer instance. Two source
@@ -543,41 +537,38 @@ module Hwaro
           path = claim_path(resolved)
           dir = File.dirname(path)
 
-          # Resolve the deepest existing ancestor before creating children.
-          # An external symlink at `output_dir/posts` can make `mkdir_p` create
-          # `outside/bundle` even though the later write is refused.
-          unless Utils::PathUtils.destination_within?(dir, output_dir)
-            Logger.warn "Skipped (destination directory resolves outside the output directory): #{dir}"
-            return {false, nil}
+          # Existing directories only need the final realpath check.
+          # Before mkdir_p (or simulating it), check the deepest existing
+          # ancestor too, so an external link cannot receive new children.
+          exists = Dir.exists?(dir)
+          unless exists
+            unless Utils::PathUtils.destination_within?(dir, output_dir)
+              Logger.warn "Skipped (destination directory resolves outside the output directory): #{dir}"
+              return {false, nil}
+            end
+            Hwaro::Utils::FileSafe.mkdir_p(dir) unless @dry_run
           end
-
-          Hwaro::Utils::FileSafe.mkdir_p(dir) unless @dry_run || Dir.exists?(dir)
-
-          # `within_output_dir?` above is lexical. If the section directory
-          # (or any ancestor) is a symlink pointing out of the tree, that
-          # check still passes and `File.write` follows the link straight out
-          # of `output_dir`. Re-check after creation in case the path changed
-          # while mkdir_p ran.
-          if Dir.exists?(dir) && !Utils::PathUtils.resolves_within?(dir, output_dir)
+          if (exists || !@dry_run) && !Utils::PathUtils.resolves_within?(dir, output_dir)
             Logger.warn "Skipped (destination directory resolves outside the output directory): #{dir}"
             return {false, nil}
           end
 
           # `--force` overwrites a file, never what a symlink points at:
           # `File.write` follows the link out of `output_dir`.
-          if File.symlink?(path)
+          existing = File.info?(path, follow_symlinks: false)
+          if existing.try(&.symlink?)
             Logger.warn "Skipped (destination is a symlink): #{path}"
             @file_actions << FileAction.new(path, "skipped")
             return {false, path}
           end
 
-          if File.exists?(path) && !force
+          if existing && !force
             Logger.warn "Skipped (already exists): #{path}" if verbose
             @file_actions << FileAction.new(path, "skipped")
             return {false, path}
           end
 
-          action = File.exists?(path) ? "overwritten" : "imported"
+          action = existing ? "overwritten" : "imported"
 
           unless @dry_run
             content = "#{frontmatter}\n\n#{body}\n"
@@ -649,8 +640,11 @@ module Hwaro
         # and the split regex raises ArgumentError on an invalid byte
         # sequence — scrubbing here protects every caller.
         protected def safe_filename_component(value : String) : String
-          value.scrub
-            .delete(Char::ZERO)
+          value = value.scrub
+          unless value.includes?('/') || value.includes?('\\') || value.includes?(Char::ZERO)
+            return value.in?(".", "..") ? "" : value
+          end
+          value.delete(Char::ZERO)
             .split(/[\/\\]/)
             .reject { |seg| seg.empty? || seg == "." || seg == ".." }
             .last? || ""

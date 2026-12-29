@@ -116,11 +116,11 @@ module Hwaro
         # tag convention check (mixed-case warning)
         check_tag_conventions(file_path, tags, issues) unless tags.empty?
 
-        # image alt text check
-        check_image_alt(file_path, content, issues)
-
-        # internal link check
-        check_internal_links(file_path, content, issues)
+        # Both checks inspect the same prose. Strip front matter, code and
+        # comments once, and keep image diagnostics before broken links.
+        body = Utils::MarkdownCode.strip(Utils::FrontmatterScanner.strip_frontmatter(content))
+        check_image_alt(file_path, body, issues)
+        check_internal_links(file_path, body, issues) if body.includes?("@/")
       rescue ex : IO::Error | File::Error
         issues << Issue.new(id: "content-read-error", level: :error, category: "content", file: file_path,
           message: "Failed to read file: #{ex.message}")
@@ -285,8 +285,7 @@ module Hwaro
       # `<img>` elements with no `alt` attribute at all. An explicit
       # `alt=""` (or a bare `alt`) is the HTML/WCAG way to mark an image
       # decorative, so only a MISSING attribute is reported for raw HTML.
-      private def check_image_alt(file_path : String, content : String, issues : Array(Issue))
-        body = Utils::MarkdownCode.strip(extract_body(content))
+      private def check_image_alt(file_path : String, body : String, issues : Array(Issue))
         body.scan(/!\[\s*\]\([^\)]+\)/) do |match|
           issues << Issue.new(id: "content-alt-text-missing", level: :warning, category: "content", file: file_path,
             message: "Image missing alt text: #{match[0]}")
@@ -326,11 +325,10 @@ module Hwaro
       # Resolved through the build's own exact content-path lookup (see
       # InternalLinkIndex), so this agrees with both `hwaro build` and
       # `tool check-links`.
-      private def check_internal_links(file_path : String, content : String, issues : Array(Issue))
-        body = Utils::MarkdownCode.strip(extract_body(content))
+      private def check_internal_links(file_path : String, body : String, issues : Array(Issue))
         body.scan(INTERNAL_LINK_RE) do |match|
           raw_url = match[2].strip
-          key = InternalLinkIndex.key(link_destination(match[2])) || next
+          key = InternalLinkIndex.key(link_destination(raw_url)) || next
           reason = link_index.unresolved_reason(key) || next
 
           message = "Possible broken internal link: #{raw_url}"
@@ -355,18 +353,13 @@ module Hwaro
       # checking the Hwaro @/ content-root prefix; otherwise valid titled
       # links were looked up with the title appended and angle-wrapped broken
       # links were silently skipped.
-      private def link_destination(raw_url : String) : String
-        destination = raw_url.strip
+      private def link_destination(destination : String) : String
         if destination.starts_with?('<')
           closing = destination.index('>') || return destination
           destination[1...closing]
         else
           destination.split(/\s/, 2).first
         end
-      end
-
-      private def extract_body(content : String) : String
-        Utils::FrontmatterScanner.strip_frontmatter(content)
       end
     end
   end
