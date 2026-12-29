@@ -147,8 +147,8 @@ module Hwaro
               # Unterminated literal: emit verbatim, like the old regex pass.
             when 'u'.ord, 'U'.ord
               if url = scan_url(bytes, i, url_end)
-                i, value = url
-                stash(io, preserves, value.to_slice)
+                stash(io, preserves, url.compact(bytes, i))
+                i = url.stop
                 last = 0_u8
                 stmt_start = false
                 next
@@ -225,7 +225,7 @@ module Hwaro
             end
           when 'u'.ord, 'U'.ord
             if url = scan_url(bytes, i, url_end)
-              i = url[0]
+              i = url.stop
               next
             end
           when '('.ord
@@ -338,6 +338,27 @@ module Hwaro
       # Read a standalone url() for minification or bundle URL rebasing.
       # Keep the raw escapes and the quoting context for the caller.
       def read_url(bytes : Bytes, start : Int32, n : Int32) : UrlToken?
+        return unless url = scan_url(bytes, start, n)
+        UrlToken.new(url.stop, url.quote, String.new(url.value))
+      end
+
+      # Minification can borrow the entire token when there is no
+      # padding. Only URL rebasing needs the inner value as a String.
+      private record UrlSpan, stop : Int32, quote : UInt8, value : Bytes do
+        def compact(bytes : Bytes, start : Int32) : Bytes
+          length = 5 + value.size + (quote == 0 ? 0 : 2)
+          return bytes[start, length] if length == stop - start
+          String.build(length) do |io|
+            io.write(bytes[start, 4])
+            io.write_byte(quote) unless quote == 0
+            io.write(value)
+            io.write_byte(quote) unless quote == 0
+            io << ')'
+          end.to_slice
+        end
+      end
+
+      private def scan_url(bytes : Bytes, start : Int32, n : Int32) : UrlSpan?
         return unless start + 4 <= n
         return unless lower(bytes[start]) == 'u'.ord &&
                       lower(bytes[start + 1]) == 'r'.ord &&
@@ -355,7 +376,7 @@ module Hwaro
           stop = scan_string_end(bytes, i, n)
           return if stop < 0
           quote = bytes[i]
-          inner = String.new(bytes[i + 1, stop - i - 2])
+          inner = bytes[i + 1, stop - i - 2]
           i = stop
         else
           j = i
@@ -372,7 +393,7 @@ module Hwaro
             j += 1
           end
           return if j >= n
-          inner = String.new(bytes[i, content_end - i])
+          inner = bytes[i, content_end - i]
           i = j
         end
 
@@ -381,14 +402,7 @@ module Hwaro
         end
         return unless i < n && bytes[i] == ')'.ord
         return if inner.empty?
-        UrlToken.new(i + 1, quote, inner)
-      end
-
-      private def scan_url(bytes : Bytes, start : Int32, n : Int32) : {Int32, String}?
-        return unless token = read_url(bytes, start, n)
-        q = token.quote == 0_u8 ? "" : token.quote.unsafe_chr.to_s
-        # Keep the author's casing of the function name (`URL(` stays `URL(`).
-        {token.stop, "#{String.new(bytes[start, 3])}(#{q}#{token.value}#{q})"}
+        UrlSpan.new(i + 1, quote, inner)
       end
 
       private def lower(b : UInt8) : Int32
