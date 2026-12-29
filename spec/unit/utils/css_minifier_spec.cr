@@ -842,13 +842,14 @@ describe Hwaro::Utils::CssMinifier do
       result.should contain("URL('a b.png')")
     end
 
-    it "leaves a counterfeit out-of-range PRESERVE placeholder token intact" do
-      # The counterfeit token sits inside a real string literal so Step 2 stashes
-      # the surrounding string; Step 7's restore regex then re-matches the embedded
-      # \x00PRESERVE_999\x00 with an out-of-range index. The bounds guard emits it
-      # unchanged rather than raising IndexError (which would crash the pipeline).
-      result = Hwaro::Utils::CssMinifier.minify("a{content:\"\u{0}PRESERVE_999\u{0}\"}")
-      result.should contain("PRESERVE_999") # bogus token survives verbatim
+    it "only drops a structural semicolon at the end of a nested block" do
+      css = "@media (width : 1px) { a { x: one\\; } b { y : two; } }"
+      Hwaro::Utils::CssMinifier.minify(css).should eq("@media (width:1px){a{x:one\\;}b{y:two}}")
+    end
+
+    it "keeps literal NULs distinct from stashed tokens" do
+      css = "a{content:'ok';x:\0PRESERVE_0\0;y:\\\0;z:'\0PRESERVE_999\0'}"
+      Hwaro::Utils::CssMinifier.minify(css).should eq(css)
     end
 
     # Regression: a comment is a token separator, so dropping it between two

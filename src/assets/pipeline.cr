@@ -151,9 +151,8 @@ module Hwaro
               next
             end
             content = Utils::TextUtils.strip_bom(File.read(source))
-            # Sass, url() rebasing and both minifiers are regex-based, and
-            # PCRE2 rejects the whole subject over one legacy (Latin-1) byte,
-            # failing the build.
+            # Sass and CSS processing use PCRE2, which rejects the whole
+            # subject over one legacy (Latin-1) byte. Keep bundles UTF-8.
             unless content.valid_encoding?
               Logger.warn "Asset pipeline: '#{file}' is not valid UTF-8; invalid bytes were replaced with U+FFFD. Re-save it as UTF-8."
               content = content.scrub
@@ -249,60 +248,65 @@ module Hwaro
         return css if source_dir == bundle_dir
         bytes = css.to_slice
         n = bytes.size
-        String.build(css.bytesize) do |io|
-          i = 0
-          copied = 0
-          # At the start of an import or image candidate, a CSS string is
-          # a URL. Strings in image-set type() descriptors and nested
-          # function arguments keep their ordinary meaning.
-          reference_start = -1
-          depth = 0
-          image_set_depths = [] of Int32
-          url_end = Utils::CssMinifier.url_end(bytes)
-          while i < n
-            b = bytes[i]
-            if css_import_at?(bytes, i)
-              i = reference_start = skip_css_trivia(css, i + 7)
-            elsif css_quote?(b)
-              start = i
-              i, closed = css_string_end(bytes, start, n)
-              if start == reference_start && closed &&
-                 (ref = rebase_css_reference(String.new(bytes[start + 1, i - start - 2]), b, source_dir, bundle_dir))
-                io.write(bytes[copied, start - copied])
-                io << ref
-                copied = i
-              end
-            elsif b == '/'.ord && bytes[i + 1]? == '*'.ord
-              i = css_comment_end(css, i)
-            elsif b == '\\'.ord
-              i += 2
-            elsif (b == 'u'.ord || b == 'U'.ord) && (url = Utils::CssMinifier.read_url(bytes, i, url_end))
-              if ref = rebase_css_reference(url.value, url.quote, source_dir, bundle_dir)
-                io.write(bytes[copied, i - copied])
-                io << "url(" << ref << ')'
-                copied = url.stop
-              end
-              i = url.stop
-            elsif b == '('.ord
-              depth += 1
-              if css_image_set_open?(bytes, i)
-                image_set_depths << depth
-                reference_start = skip_css_trivia(css, i + 1)
-              end
-              i += 1
-            elsif b == ')'.ord
-              image_set_depths.pop if image_set_depths.last? == depth
-              depth -= 1 if depth > 0
-              i += 1
-            elsif b == ','.ord && image_set_depths.last? == depth
-              reference_start = skip_css_trivia(css, i + 1)
-              i += 1
-            else
-              i += 1
+        # Most sheets have no references to rewrite. Allocate the copy
+        # only when the first local reference actually changes.
+        io : String::Builder? = nil
+        i = 0
+        copied = 0
+        # At the start of an import or image candidate, a CSS string is
+        # a URL. Strings in image-set type() descriptors and nested
+        # function arguments keep their ordinary meaning.
+        reference_start = -1
+        depth = 0
+        image_set_depths = [] of Int32
+        url_end = Utils::CssMinifier.url_end(bytes)
+        while i < n
+          b = bytes[i]
+          if css_import_at?(bytes, i)
+            i = reference_start = skip_css_trivia(css, i + 7)
+          elsif css_quote?(b)
+            start = i
+            i, closed = css_string_end(bytes, start, n)
+            if start == reference_start && closed &&
+               (ref = rebase_css_reference(String.new(bytes[start + 1, i - start - 2]), b, source_dir, bundle_dir))
+              io ||= String::Builder.new(n)
+              io.write(bytes[copied, start - copied])
+              io << ref
+              copied = i
             end
+          elsif b == '/'.ord && bytes[i + 1]? == '*'.ord
+            i = css_comment_end(css, i)
+          elsif b == '\\'.ord
+            i += 2
+          elsif (b == 'u'.ord || b == 'U'.ord) && (url = Utils::CssMinifier.read_url(bytes, i, url_end))
+            if ref = rebase_css_reference(url.value, url.quote, source_dir, bundle_dir)
+              io ||= String::Builder.new(n)
+              io.write(bytes[copied, i - copied])
+              io << "url(" << ref << ')'
+              copied = url.stop
+            end
+            i = url.stop
+          elsif b == '('.ord
+            depth += 1
+            if css_image_set_open?(bytes, i)
+              image_set_depths << depth
+              reference_start = skip_css_trivia(css, i + 1)
+            end
+            i += 1
+          elsif b == ')'.ord
+            image_set_depths.pop if image_set_depths.last? == depth
+            depth -= 1 if depth > 0
+            i += 1
+          elsif b == ','.ord && image_set_depths.last? == depth
+            reference_start = skip_css_trivia(css, i + 1)
+            i += 1
+          else
+            i += 1
           end
-          io.write(bytes[copied, n - copied])
         end
+        return css unless io
+        io.write(bytes[copied, n - copied])
+        io.to_s
       end
 
       private def css_image_set_open?(bytes : Bytes, i : Int32) : Bool
@@ -401,6 +405,7 @@ module Hwaro
       # True when a stylesheet holds an @import rule outside strings and comments.
       private def css_import?(css : String) : Bool
         bytes = css.to_slice
+        return false unless bytes.index('@'.ord.to_u8)
         n = bytes.size
         i = 0
         while i < n

@@ -29,53 +29,15 @@ module Hwaro
     module CssMinifier
       extend self
 
-      # Sentinel wrapper for stashed strings/urls. `\x00` cannot appear in
-      # a stylesheet, so the placeholder can't collide with author content.
-      private PRESERVE_PREFIX = "\x00PRESERVE_"
-      private PRESERVE_SUFFIX = "\x00"
-
-      private WS_RUN        = /[ \t\r\n\f]+/
-      private WS_STRUCTURAL = /[ \t\r\n\f]*([{};,])[ \t\r\n\f]*/
-      private WS_COLON      = /[ \t\r\n\f]*:[ \t\r\n\f]*/
-      private PAREN_GROUP   = /\(([^)]*)\)/
       private SELECTOR_TEST = /(?<![\w-])selector\(/i
-      private RESTORE_TOKEN = /\x00PRESERVE_(\d{1,9})\x00/
       # Bytes the passes after extract_tokens treat as structure.
       private STRUCTURAL_ESCAPES = {'{'.ord.to_u8, '}'.ord.to_u8, ';'.ord.to_u8, ','.ord.to_u8}
 
       # Perform conservative CSS minification
       def minify(css : String) : String
-        preserves = [] of String
-
-        # ── Step 1: strip comments, stash strings and url() values ────────
-        result = extract_tokens(css, preserves)
-
-        # ── Step 2: Collapse whitespace ───────────────────────────────────
-        result = result.gsub(WS_RUN, " ")
-
-        # ── Step 3: Remove space around structural characters ─────────────
-        # Single pass for `{`, `}`, `;`, `,` — these targets are disjoint
-        # (none can appear inside another's match) so one scan is equivalent
-        # to four sequential gsubs but allocates only one string.
-        result = result.gsub(WS_STRUCTURAL) { $1 }
-
-        # ── Step 4: Collapse `:` spacing, structurally ────────────────────
-        result = collapse_colons(result)
-
-        # ── Step 5: Strip trailing semicolons before } ────────────────────
-        result = result.gsub(";}", "}")
-
-        # ── Step 6: Restore preserved tokens (single-pass) ────────────────
-        unless preserves.empty?
-          result = result.gsub(RESTORE_TOKEN) do
-            # to_i? guards against a counterfeit token whose index overflows
-            # Int32 — return $0 unchanged rather than raising ArgumentError.
-            idx = $1.to_i?
-            idx && idx < preserves.size ? preserves[idx] : $0
-          end
-        end
-
-        result.strip
+        preserves = [] of Bytes
+        tokens = extract_tokens(css, preserves)
+        collapse_rules(tokens, preserves, css.bytesize).strip
       end
 
       # Single scan that drops comments and protects strings, `url(...)`
@@ -84,7 +46,7 @@ module Hwaro
       # byte is always >= 0x80, so a byte scan can never mistake part of a
       # multi-byte character for a delimiter — and it avoids the O(n²) that
       # `String#[](Int32)` random access costs on non-ASCII input.
-      private def extract_tokens(css : String, preserves : Array(String)) : String
+      private def extract_tokens(css : String, preserves : Array(Bytes)) : String
         bytes = css.to_slice
         n = bytes.size
         url_end = url_end(bytes)
@@ -104,7 +66,7 @@ module Hwaro
             b = bytes[i]
             if stmt_start && ((b == '-'.ord && bytes[i + 1]? == '-'.ord) || lower(b) == 'r'.ord) &&
                (stop = raw_brace_value_end(bytes, i, n, url_end))
-              stash(io, preserves, String.new(bytes[i, stop - i]))
+              stash(io, preserves, bytes[i, stop - i])
               last = 0_u8
               stmt_start = false
               i = stop
@@ -117,9 +79,9 @@ module Hwaro
                 # CSS consumes one whitespace after a hex escape. A second
                 # space can be a descendant combinator, so collapse only
                 # the whitespace after the escape. Keep the backslash
-                # visible to collapse_prelude's escaped selector check.
+                # visible to the prelude's escaped selector check.
                 io.write_byte(b)
-                stash(io, preserves, String.new(bytes[i + 1, stop - i - 1]))
+                stash(io, preserves, bytes[i + 1, stop - i - 1])
                 last = bytes[stop - 1]
                 stmt_start = false
                 i = stop
@@ -138,7 +100,7 @@ module Hwaro
               # An escaped space or tab is also part of the identifier.
               if i + 1 < n && (STRUCTURAL_ESCAPES.includes?(bytes[i + 1]) || bytes[i + 1].in?(' '.ord, '\t'.ord))
                 io.write_byte(b)
-                stash(io, preserves, bytes[i + 1].unsafe_chr.to_s)
+                stash(io, preserves, bytes[i + 1, 1])
                 last = bytes[i + 1]
                 stmt_start = false
                 i += 2
@@ -176,7 +138,7 @@ module Hwaro
               end
             when '"'.ord, '\''.ord
               if (stop = scan_string_end(bytes, i, n)) >= 0
-                stash(io, preserves, String.new(bytes[i, stop - i]))
+                stash(io, preserves, bytes[i, stop - i])
                 last = 0_u8
                 stmt_start = false
                 i = stop
@@ -185,14 +147,18 @@ module Hwaro
               # Unterminated literal: emit verbatim, like the old regex pass.
             when 'u'.ord, 'U'.ord
               if url = scan_url(bytes, i, url_end)
-                i, value = url
-                stash(io, preserves, value)
+                stash(io, preserves, url.compact(bytes, i))
+                i = url.stop
                 last = 0_u8
                 stmt_start = false
                 next
               end
             end
-            io.write_byte(b)
+            if b == 0
+              stash(io, preserves, bytes[i, 1])
+            else
+              io.write_byte(b)
+            end
             last = b
             if !escaped && (b == '{'.ord || b == '}'.ord || b == ';'.ord)
               stmt_start = true
@@ -259,7 +225,7 @@ module Hwaro
             end
           when 'u'.ord, 'U'.ord
             if url = scan_url(bytes, i, url_end)
-              i = url[0]
+              i = url.stop
               next
             end
           when '('.ord
@@ -325,10 +291,12 @@ module Hwaro
         {n, 0_u8}
       end
 
-      # Append `text` to `preserves` and write its placeholder to `io`.
-      private def stash(io : IO, preserves : Array(String), text : String) : Nil
+      # Runs never reorder or remove tokens. A single NUL per token is
+      # enough to restore the original slices in order. Stash literal NULs
+      # too, including ones following a backslash, so none can alias a token.
+      private def stash(io : IO, preserves : Array(Bytes), text : Bytes) : Nil
         preserves << text
-        io << PRESERVE_PREFIX << (preserves.size - 1) << PRESERVE_SUFFIX
+        io.write_byte(0_u8)
       end
 
       # Index just past the closing `*/`, or `n` when the comment is
@@ -370,6 +338,27 @@ module Hwaro
       # Read a standalone url() for minification or bundle URL rebasing.
       # Keep the raw escapes and the quoting context for the caller.
       def read_url(bytes : Bytes, start : Int32, n : Int32) : UrlToken?
+        return unless url = scan_url(bytes, start, n)
+        UrlToken.new(url.stop, url.quote, String.new(url.value))
+      end
+
+      # Minification can borrow the entire token when there is no
+      # padding. Only URL rebasing needs the inner value as a String.
+      private record UrlSpan, stop : Int32, quote : UInt8, value : Bytes do
+        def compact(bytes : Bytes, start : Int32) : Bytes
+          length = 5 + value.size + (quote == 0 ? 0 : 2)
+          return bytes[start, length] if length == stop - start
+          String.build(length) do |io|
+            io.write(bytes[start, 4])
+            io.write_byte(quote) unless quote == 0
+            io.write(value)
+            io.write_byte(quote) unless quote == 0
+            io << ')'
+          end.to_slice
+        end
+      end
+
+      private def scan_url(bytes : Bytes, start : Int32, n : Int32) : UrlSpan?
         return unless start + 4 <= n
         return unless lower(bytes[start]) == 'u'.ord &&
                       lower(bytes[start + 1]) == 'r'.ord &&
@@ -387,7 +376,7 @@ module Hwaro
           stop = scan_string_end(bytes, i, n)
           return if stop < 0
           quote = bytes[i]
-          inner = String.new(bytes[i + 1, stop - i - 2])
+          inner = bytes[i + 1, stop - i - 2]
           i = stop
         else
           j = i
@@ -404,7 +393,7 @@ module Hwaro
             j += 1
           end
           return if j >= n
-          inner = String.new(bytes[i, content_end - i])
+          inner = bytes[i, content_end - i]
           i = j
         end
 
@@ -413,14 +402,7 @@ module Hwaro
         end
         return unless i < n && bytes[i] == ')'.ord
         return if inner.empty?
-        UrlToken.new(i + 1, quote, inner)
-      end
-
-      private def scan_url(bytes : Bytes, start : Int32, n : Int32) : {Int32, String}?
-        return unless token = read_url(bytes, start, n)
-        q = token.quote == 0_u8 ? "" : token.quote.unsafe_chr.to_s
-        # Keep the author's casing of the function name (`URL(` stays `URL(`).
-        {token.stop, "#{String.new(bytes[start, 3])}(#{q}#{token.value}#{q})"}
+        UrlSpan.new(i + 1, quote, inner)
       end
 
       private def lower(b : UInt8) : Int32
@@ -455,60 +437,86 @@ module Hwaro
       # inside `@media screen{.card :hover{…}}` the first `{`…`}` span
       # reaches into the *nested* selector, and `.card :hover` was being
       # rewritten to the (differently-matching) compound `.card:hover`.
-      private def collapse_colons(css : String) : String
-        return css unless css.includes?(':')
-        String.build(css.bytesize) do |io|
-          run = String::Builder.new
-          depth = 0
-          css.each_char do |ch|
-            case ch
-            when '{'
-              io << collapse_prelude(run.to_s)
-              io << ch
-              run = String::Builder.new
+      private def collapse_rules(css : String, preserves : Array(Bytes), capacity : Int32) : String
+        bytes = css.to_slice
+        String.build(capacity) do |io|
+          depth = start = 0
+          semicolon = -1
+          bytes.each_with_index do |b, i|
+            next unless b.in?('{'.ord, '}'.ord, ';'.ord)
+            write_run(io, bytes[start, i - start], preserves, declaration: depth > 0 && b != '{'.ord)
+            if b == '{'.ord
               depth += 1
-            when '}', ';'
-              io << (depth > 0 ? collapse_declaration(run.to_s) : collapse_prelude(run.to_s))
-              io << ch
-              run = String::Builder.new
-              depth -= 1 if ch == '}' && depth > 0
-            else
-              run << ch
+            elsif b == '}'.ord
+              depth -= 1 if depth > 0
+              # Only drop a structural semicolon, never one from a
+              # restored escape or string.
+              io.back(1) if semicolon == io.bytesize
             end
+            io.write_byte(b)
+            semicolon = b == ';'.ord ? io.bytesize : -1
+            start = i + 1
           end
-          io << collapse_prelude(run.to_s)
+          write_run(io, bytes[start..], preserves, declaration: false)
+        end
+      end
+
+      # Runs already end at a structural delimiter. Hold whitespace until
+      # the next byte so neither edge, nor either side of a comma or a
+      # declaration colon, needs a second pass.
+      private def write_run(io : String::Builder, run : Bytes, preserves : Array(Bytes), *, declaration : Bool) : Nil
+        first = 0
+        while first < run.size && space_byte?(run[first])
+          first += 1
+        end
+        return if first == run.size
+        run = run[first..]
+        # As in the original parenthesised feature test, only tighten
+        # from an opening parenthesis through the next closing one.
+        last_close = -1
+        if !declaration && run[0] == '@'.ord && run.includes?(':'.ord.to_u8) && feature_tests?(String.new(run))
+          last_close = run.rindex(')'.ord.to_u8) || -1
+        end
+        feature = false
+
+        space = false
+        tight = true
+        last = 0_u8
+        run.each_with_index do |b, i|
+          if space_byte?(b)
+            space = !tight
+            next
+          end
+          if i <= last_close
+            feature = true if b == '('.ord
+            feature = false if b == ')'.ord
+          end
+          tight = b == ','.ord || ((declaration || feature) && b == ':'.ord)
+          io.write_byte(' '.ord.to_u8) if space && !tight
+          if b == 0
+            io.write(preserves.shift)
+          else
+            io.write_byte(b)
+          end
+          last = b
+          space = false
+        end
+
+        # Empty custom properties need a space for older engines and Sass.
+        if declaration && last == ':'.ord && run[0] == '-'.ord && run[1]? == '-'.ord
+          io.write_byte(' '.ord.to_u8)
         end
       end
 
       # Selector / at-rule condition: only an at-rule's parenthesised
       # feature tests get their colons tightened.
-      private def collapse_prelude(run : String) : String
-        return run unless run.includes?(':')
-        prelude = run.lstrip(" \t\r\n\f")
-        return run unless prelude.starts_with?('@')
+      private def feature_tests?(run : String) : Bool
         # `@scope (.card :hover)` and `@supports selector(.card :hover)`
         # use parentheses for selectors, where a space can be a combinator.
-        return run if prelude[1, 5].compare("scope", case_insensitive: true) == 0
+        return false if run[1, 5].compare("scope", case_insensitive: true) == 0
         # Either name can contain CSS escapes, e.g. `s\65 lector(…)`.
-        return run if prelude.includes?('\\')
-        return run if prelude.matches?(SELECTOR_TEST)
-        run.gsub(PAREN_GROUP) { "(" + $1.gsub(WS_COLON, ":") + ")" }
-      end
-
-      # Declaration: every `:` is a property/value separator.
-      #
-      # A custom property with an empty value keeps one space after its
-      # colon. `--tw-pan-x: ;` is the "empty value" Tailwind emits on
-      # purpose; `--tw-pan-x:;` is a parse error to every engine predating
-      # the spec relaxation (and to dart-sass), which drops the declaration
-      # and with it every `var(--tw-pan-x)` that relies on it.
-      private def collapse_declaration(run : String) : String
-        return run unless run.includes?(':')
-        collapsed = run.gsub(WS_COLON, ":")
-        if collapsed.ends_with?(':') && collapsed.lstrip(" \t\r\n\f").starts_with?("--")
-          collapsed += " "
-        end
-        collapsed
+        return false if run.includes?('\\')
+        !run.matches?(SELECTOR_TEST)
       end
     end
   end
