@@ -1,4 +1,5 @@
 require "./hwaro"
+require "./ext/regex_lazy_jit"
 
 # Tune the Boehm GC before the Crystal runtime initializes it.
 #

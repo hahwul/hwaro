@@ -257,9 +257,14 @@ module Hwaro
         # whitespace inside the cut. A first cluster kept whole can reach the
         # end of the text.
         unless (next_char = text[max]?).nil? || next_char.whitespace?
-          if idx = cut.rindex(/\s/)
-            cut = cut[0, idx] if idx > 0
-          end
+          # For ASCII, byte and character offsets agree and PCRE2's
+          # whitespace set is exactly space and bytes 9 through 13.
+          idx = if cut.ascii_only?
+                  cut.to_slice.rindex(&.unsafe_chr.ascii_whitespace?)
+                else
+                  cut.rindex(/\s/)
+                end
+          cut = cut[0, idx] if idx && idx > 0
         end
         cut.rstrip
       end
