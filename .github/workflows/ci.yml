@@ -263,21 +263,40 @@ jobs:
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: ${{ matrix.crystal-version }}
-      # Crystal keys its cache by absolute source path and the runner workspace
-      # path is stable, so a restored ~/.cache/crystal gives this job both
-      # halves of a warm compile. The expensive half is the two `macro run`
-      # programs -- baked_file_system's loader (via tartrazine) and ecr's
-      # processor (via HTTP::StaticFileHandler) -- which cost ~8s of every cold
-      # compile and are cached per macro program, so `shards build` and
-      # the spec build share one copy. The per-module .o/.bc files then let
-      # codegen skip everything the commit did not touch (measured: >99% reuse
-      # after a one-file edit). Only pushes to main write the cache; PRs read
-      # it. Key by build inputs so unrelated pushes reuse the same archive.
-      # Save with the restore step's key: compiling creates src/ext/stb_impl.o.
-      # Crystal replaces each module's .bc/.o pair on change. Its mtime can
-      # stay old across many cache hits, so age-based pruning evicts hot files.
+      # An exact executable hit still runs every spec. Include the runner
+      # image, compiler, checkout path (Crystal embeds __DIR__), flags and
+      # tracked inputs. Git's index includes names, modes and blob IDs.
+      # PR writes stay under refs/pull/<n>/merge, invisible to main.
+      - name: Identify Linux build inputs
+        id: inputs
+        run: |
+          set -euo pipefail
+          build=$({
+            printf '%s\n' "$ImageOS" "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE"
+            crystal --version
+            git ls-files -s -z -- src shard.yml shard.lock .github/workflows/ci.yml
+          } | sha256sum | cut -d' ' -f1)
+          helpers=$(git ls-files -s -z -- scripts/spec_shards.py spec ':(exclude,glob)spec/**/*_spec.cr' | sha256sum | cut -d' ' -f1)
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "helpers=$helpers" >> "$GITHUB_OUTPUT"
+      - name: Cache CLI binary
+        if: startsWith(matrix.shard.name, 'cli')
+        id: cli
+        uses: actions/cache@v4
+        with:
+          path: bin/hwaro
+          key: linux-cli-${{ steps.inputs.outputs.build }}
+      - name: Cache spec binary
+        id: specs
+        uses: actions/cache@v4
+        with:
+          path: bin/hwaro-spec-${{ matrix.shard.name }}
+          key: linux-spec-${{ matrix.shard.name }}-${{ steps.inputs.outputs.build }}-${{ steps.inputs.outputs.helpers }}-${{ matrix.shard.key }}
+      # On misses, keep incremental compilation across source changes.
+      # Only main publishes the larger compiler cache and installed shards.
       - name: Restore Crystal cache
         id: crystal-cache
+        if: steps.specs.outputs.cache-hit != 'true' || (startsWith(matrix.shard.name, 'cli') && steps.cli.outputs.cache-hit != 'true')
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -289,17 +308,17 @@ jobs:
       # Only CLI shards spawn bin/hwaro. Keep the build gate on each
       # compiler version without rebuilding that binary for library specs.
       - name: Build binary
-        if: startsWith(matrix.shard.name, 'cli')
+        if: startsWith(matrix.shard.name, 'cli') && steps.cli.outputs.cache-hit != 'true'
         run: shards build --production --no-debug
-      - name: Install library dependencies
-        if: "!startsWith(matrix.shard.name, 'cli')"
+      - name: Install dependencies for the spec compiler
+        if: steps.specs.outputs.cache-hit != 'true' && (!startsWith(matrix.shard.name, 'cli') || steps.cli.outputs.cache-hit == 'true')
         run: shards check --production --local || shards install --production
       - name: Run spec shard
         env:
           SHARD: ${{ matrix.shard.name }}
-        run: python3 scripts/spec_shards.py "$SHARD"
+        run: python3 scripts/spec_shards.py "$SHARD" ${{ steps.specs.outputs.cache-hit == 'true' && '--prebuilt' || '' }}
       - name: Save Crystal cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.crystal-cache.outcome == 'success' && steps.crystal-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -323,13 +342,41 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: cachix/install-nix-action@v31
-      # Builds the package and runs its `hwaro --help` install check. shards.nix
-      # is consumed offline inside the sandbox, so a dependency missing from it
-      # fails here rather than in a user's `nix profile install`.
+      # Cache just the installed package and its runtime dependencies.
+      # Nix computes the exact output path from all derivation inputs.
+      # Each PR can reuse its own results without publishing to main.
+      - name: Resolve Nix package
+        id: package
+        run: |
+          set -euo pipefail
+          out=$(nix eval --raw .#packages.${{ matrix.system }}.hwaro.outPath)
+          echo "key=${out##*/}" >> "$GITHUB_OUTPUT"
+      - name: Cache Nix runtime closure
+        id: closure
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/hwaro.nar
+          key: nix-runtime-${{ matrix.system }}-${{ steps.package.outputs.key }}
+      - name: Import cached package
+        if: steps.closure.outputs.cache-hit == 'true'
+        run: |
+          nix-store --import < "$RUNNER_TEMP/hwaro.nar" > /dev/null ||
+            echo "::warning::Could not import cached closure, falling back to nix build"
+      # Always resolve through Nix, including on cache hits. A missing
+      # store path still triggers the release build and install check.
       - name: Build flake package
         run: nix build --print-build-logs .#packages.${{ matrix.system }}.hwaro
+      - name: Export Nix runtime closure
+        if: steps.closure.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          paths=$(nix-store --query --requisites ./result)
+          nix-store --export $paths > "$RUNNER_TEMP/hwaro.nar"
+          du -h "$RUNNER_TEMP/hwaro.nar"
       - name: Smoke test
-        run: ./result/bin/hwaro --version
+        run: |
+          ./result/bin/hwaro --help > /dev/null
+          ./result/bin/hwaro --version
       - name: Check flake outputs
         run: nix flake check --print-build-logs
       # A stale shards.nix still builds -- it just builds against the wrong

@@ -83,16 +83,9 @@ def run_binary(binary):
         subprocess.run([binary], check=True, env=env)
 
 
-def run(name, paths):
-    cli = Path("bin/hwaro.exe" if os.name == "nt" else "bin/hwaro")
-    if name.startswith("cli") and not cli.is_file():
-        raise SystemExit(f"Missing {cli}. Run shards build before testing this shard.")
-    if len(paths) == 1 and Path(paths[0]).stat().st_size > MAX_BYTES:
-        print(f"::warning::{paths[0]} exceeds the shard budget. Split this spec file.")
+def compile_spec(entry, binary, paths):
     # Keep a stable entry point per shard for the compiler cache. Passing
     # hundreds of paths on the command line eventually overflows Windows argv.
-    entry = Path(f"bin/hwaro-spec-{name}.cr")
-    binary = entry.with_suffix(".exe" if os.name == "nt" else "")
     entry.parent.mkdir(exist_ok=True)
     with entry.open("w", encoding="utf-8", newline="\n") as out:
         for path in paths:
@@ -100,13 +93,28 @@ def run(name, paths):
     flags = ["--no-debug", "--threads", "1"]
     if sys.platform.startswith("linux"):
         flags.append("--link-flags=-Wl,--no-export-dynamic")
+    subprocess.run(["crystal", "build", *flags, "-o", binary, entry], check=True)
 
+
+def run(name, paths, *, prebuilt=False):
+    cli = Path("bin/hwaro.exe" if os.name == "nt" else "bin/hwaro")
+    if name.startswith("cli") and not cli.is_file():
+        raise SystemExit(f"Missing {cli}. Run shards build before testing this shard.")
+    if len(paths) == 1 and Path(paths[0]).stat().st_size > MAX_BYTES:
+        print(f"::warning::{paths[0]} exceeds the shard budget. Split this spec file.")
+    entry = Path(f"bin/hwaro-spec-{name}.cr")
+    binary = entry.with_suffix(".exe" if os.name == "nt" else "")
     print(f"{name}: {len(paths)} spec files", flush=True)
     start = time.monotonic()
-    subprocess.run(["crystal", "build", *flags, "-o", binary, entry], check=True)
+    if prebuilt:
+        if not binary.is_file():
+            raise SystemExit(f"Missing cached binary {binary}")
+    else:
+        compile_spec(entry, binary, paths)
     compiled = time.monotonic()
     run_binary(binary)
-    summary = (f"{name}: {len(paths)} files, compile {compiled - start:.1f}s, "
+    build = "cached binary" if prebuilt else f"compile {compiled - start:.1f}s"
+    summary = (f"{name}: {len(paths)} files, {build}, "
                f"run {time.monotonic() - compiled:.1f}s")
     if sys.platform.startswith("linux"):
         import resource
@@ -120,9 +128,12 @@ def run(name, paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prebuilt", action="store_true", help="CI only: use an exact binary cache hit")
     parser.add_argument("--matrix", action="store_true", help="print the CI matrix as JSON")
     parser.add_argument("shard", nargs="?", help="run just this shard (default: all, sequentially)")
     args = parser.parse_args()
+    if args.prebuilt and (not args.shard or args.matrix):
+        parser.error("--prebuilt requires a single shard")
     shards = plan()
     if args.matrix:
         print(json.dumps(matrix(shards)))
@@ -131,7 +142,7 @@ def main():
         parser.error(f"unknown shard {args.shard!r}, expected one of {', '.join(shards)}")
     for name, paths in shards.items():
         if args.shard is None or name == args.shard:
-            run(name, paths)
+            run(name, paths, prebuilt=args.prebuilt)
 
 
 if __name__ == "__main__":
