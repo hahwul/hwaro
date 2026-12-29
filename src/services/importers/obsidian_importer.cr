@@ -104,7 +104,7 @@ module Hwaro
             content_cache[file_path] = raw
             # The link index only needs the header. Don't copy the body
             # until this note is actually converted.
-            fm_yaml = YAML_FM_REGEX.match(raw).try { |match| match[1].strip.presence }
+            fm_yaml = YAML_FM_REGEX.match(raw).try(&.[1].strip.presence)
 
             # Section mirrors `import_file`'s computation so the URL we
             # emit lands at the same path the file will be written to.
