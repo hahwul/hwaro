@@ -205,9 +205,11 @@ module Hwaro::Content::MarkdownEngine
       return false unless node.value.try(&.starts_with?('[')) ||
                           (node.first >= 0 && @source.byte_at?(node.first) == '['.ord)
       original = node.text(@source)
-      rest = @links.definitions(original + "\n")
-      return false if rest.bytesize > original.bytesize
-      node.value = rest.chomp
+      # Links accepts end of input as a line ending. No sentinel or
+      # second copy of a paragraph starting with an ordinary link.
+      rest = @links.definitions(original)
+      return false if rest.same?(original)
+      node.value = rest
       rest.each_char.all?(&.ascii_whitespace?)
     end
 

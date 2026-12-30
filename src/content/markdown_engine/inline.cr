@@ -13,7 +13,6 @@ module Hwaro::Content::MarkdownEngine
 
     @text = ""
     @pos = 0
-    @valid = true
     @tokens = [] of Token
     @brackets = [] of Bracket
     @targets = [] of Link
@@ -59,13 +58,12 @@ module Hwaro::Content::MarkdownEngine
         end
       end
       @text = node.text(source).strip
-      @valid = @text.valid_encoding?
       @pos = @instruction_end = @comment_end = 0
       @last_bracket = @active_after = -1
       @last_tag = @last_cdata = -1
       @unicode_spaces = nil
       clear_tokens
-      @links.start(@text, @valid)
+      @links.start(@text)
       while @pos < @text.bytesize
         scan
       end
@@ -142,7 +140,7 @@ module Hwaro::Content::MarkdownEngine
       when '<'
         @tokens << Token.new(:text, start, 1) unless angle(start)
       when '&'
-        if match = Lexical.match_at(Entities::INLINE, @text, start, @valid)
+        if match = Lexical.match_at(Entities::INLINE, @text, start, @links.valid?)
           @pos = match.byte_end(0)
           @tokens << Token.new(:text, value: Entities.decode(match[0]))
         else
@@ -241,8 +239,8 @@ module Hwaro::Content::MarkdownEngine
     private def angle(start) : Bool
       @last_tag = @text.to_slice.rindex('>'.ord.to_u8) || -2 if @last_tag == -1
       return false if start >= @last_tag
-      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @valid)
-      if match = email || Lexical.match_at(Lexical::AUTO_LINK, @text, start, @valid)
+      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @links.valid?)
+      if match = email || Lexical.match_at(Lexical::AUTO_LINK, @text, start, @links.valid?)
         @pos = match.byte_end(0)
         value = @text.byte_slice(start + 1, @pos - start - 2)
         @tokens << Token.new(:link_open, index: @targets.size)
@@ -271,7 +269,7 @@ module Hwaro::Content::MarkdownEngine
         end
         return false if @last_cdata <= start
       end
-      length = Lexical.html_tag_length(@text, start, @valid) do
+      length = Lexical.html_tag_length(@text, start, @links.valid?) do
         @unicode_spaces = Lexical.non_ascii_space?(@text) if @unicode_spaces.nil?
         !!@unicode_spaces
       end

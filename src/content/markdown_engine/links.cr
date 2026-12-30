@@ -9,7 +9,7 @@ module Hwaro::Content::MarkdownEngine
     @references = {} of String => Link
     @text = ""
     @pos = 0
-    @valid = true
+    @valid : Bool?
     @tables = {} of UInt8 => Array(Int32)
 
     def clear
@@ -21,11 +21,18 @@ module Hwaro::Content::MarkdownEngine
       @references.size > 256
     end
 
-    def start(text : String, valid = text.valid_encoding?)
+    def start(text : String)
       @tables.clear
       @text = text
-      @valid = valid
+      @valid = nil
       @pos = 0
+    end
+
+    # Regex probes in both scanners share the same leaf. Only validate
+    # when one is actually needed, caching a negative result as well.
+    def valid? : Bool
+      @valid = @text.valid_encoding? if @valid.nil?
+      !!@valid
     end
 
     # Return the body after any leading reference definitions. Only the
@@ -41,8 +48,10 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def definition : Bool
-      key = label
-      return false if !key || key.empty? || !take(':')
+      raw_key = label
+      return false unless raw_key && take(':')
+      key = normalize(raw_key)
+      return false if key.empty?
       spaces
       raw = destination || return false
       return false if raw.empty? && @text.byte_at?(@pos - 1) != '>'.ord
@@ -71,7 +80,7 @@ module Hwaro::Content::MarkdownEngine
       end
       return if @references.empty?
       @pos = after
-      key = label
+      key = label.try { |raw_key| normalize(raw_key) }
       if key.nil? || key.empty? && @pos == after + 2
         return if nested
         key = normalize(@text.byte_slice(start + 1, after - start - 2))
@@ -113,6 +122,8 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def normalize(key)
+      # Single ASCII words need no Unicode trimming or space folding.
+      return key.downcase(:ascii) if key.to_slice.all? { |b| 0x21 <= b < 0x80 }
       key.strip.downcase(:fold).gsub(/[ \t\r\n]+/, ' ')
     end
 
@@ -124,7 +135,7 @@ module Hwaro::Content::MarkdownEngine
         @pos = start
         return
       end
-      normalize(raw)
+      raw
     end
 
     private def read_title : String?
@@ -139,14 +150,16 @@ module Hwaro::Content::MarkdownEngine
       byte = close.ord.to_u8
       first = @pos + 1
       i = first
-      # A short unescaped value needs no paragraph-sized allocation.
+      # Bound direct lookahead even when the label contains escapes.
       while i - first < 64 && (b = @text.byte_at?(i))
         if b == byte
           @pos = i + 1
           return @text.byte_slice(first, i - first)
         end
         return if stops.includes?(b)
-        break if b == '\\'.ord
+        if b == '\\'.ord && (escaped = @text.byte_at?(i + 1)) && Lexical::ESCAPABLE_BYTES.includes?(escaped)
+          i += 1
+        end
         i += 1
       end
       return if i == @text.bytesize
@@ -159,7 +172,7 @@ module Hwaro::Content::MarkdownEngine
     private def destination : String?
       first = @pos
       if current == '<'.ord
-        match = Lexical.match_at(Lexical::LINK_DESTINATION_BRACES, @text, first, @valid) || return
+        match = Lexical.match_at(Lexical::LINK_DESTINATION_BRACES, @text, first, valid?) || return
         @pos = match.byte_end(0)
         return @text.byte_slice(first + 1, @pos - first - 2)
       end
