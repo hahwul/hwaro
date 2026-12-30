@@ -69,6 +69,18 @@ module Hwaro
         # PREFIX/SUFFIX so the two can't drift).
         SHORTCODE_PLACEHOLDER_RE = Content::Processors::InlineMarkdown::SHORTCODE_PLACEHOLDER_RE
 
+        # With raw HTML tracking off, FenceTracker can only enter code at
+        # a triple delimiter or an indent of at least four columns. Leave
+        # tabs and quote/list containers with '>' to the tracker, which
+        # computes their columns. Inline backticks still need CodeSpans.
+        private def may_have_code_blocks?(content : String) : Bool
+          Utils::ByteScan.includes?(content, "```") ||
+            Utils::ByteScan.includes?(content, "~~~") ||
+            Utils::ByteScan.includes?(content, "\t") ||
+            Utils::ByteScan.includes?(content, ">") ||
+            content.includes?("    ")
+        end
+
         # Fast pre-filter used by the render hot path (see render.cr).
         # Returns true only when {{ or {% appear *outside* fenced code blocks
         # (``` / ~~~) and *outside* inline code spans. This lets us skip the
@@ -78,6 +90,8 @@ module Hwaro
         def content_may_contain_shortcodes?(content : String) : Bool
           # Whole-document probes: memchr-anchored, not the stdlib's Rabin-Karp.
           return false unless Utils::ByteScan.includes?(content, "{{") || Utils::ByteScan.includes?(content, "{%")
+
+          return true unless Utils::ByteScan.includes?(content, "`") || may_have_code_blocks?(content)
 
           # FenceTracker (shared with the table/definition/math walkers and,
           # critically, process_shortcodes_jinja below) so the skip decision
@@ -91,8 +105,8 @@ module Hwaro
             next if tracker.fence_line?(line)
 
             # Outside fence: check whether any {{ or {% survives inline-code stripping
-            if line.includes?("{{") || line.includes?("{%")
-              if has_shortcode_token_outside_inline_code?(line)
+            if Utils::ByteScan.includes?(line, "{{") || Utils::ByteScan.includes?(line, "{%")
+              if !Utils::ByteScan.includes?(line, "`") || has_shortcode_token_outside_inline_code?(line)
                 return true
               end
             end
@@ -144,52 +158,56 @@ module Hwaro
         # fence lines pass through verbatim, every run of lines between them
         # is replaced by the block's result.
         private def map_shortcode_chunks(content : String, & : String -> String) : String
-          String.build do |io|
-            tracker = Content::Processors::FenceTracker.new(raw_html_code: false, footnote_bodies: true)
-            buffer = String::Builder.new
-            # Lines that live inside a block-shortcode body. While inside one
-            # we must NOT treat a fence line as a buffer boundary, otherwise a
-            # block shortcode whose body contains a fenced code block gets
-            # split across chunks and its `{% name %}` / `{% end %}` tags leak
-            # as literal text.
-            #
-            # The map is computed up front because the answer needs
-            # look-ahead: only a MATCHED opener/closer pair opens a body. The
-            # running depth counter this replaced had no way to know, so an
-            # opener the author never closed pinned the depth above zero for
-            # the rest of the page — the tracker was never fed again, every
-            # later fenced `{{ … }}` example expanded, and the parser escaped the
-            # resulting placeholder comment inside `<pre><code>` where the
-            # post-Markdown restore pass can no longer find it (the raw
-            # HWARO-SHORTCODE-PLACEHOLDER token then shipped in the HTML,
-            # the feed and the search index).
-            body_lines = block_body_lines(content)
-            raw_lines = raw_block_lines(content)
-            line_no = 0
+          return yield content unless may_have_code_blocks?(content)
 
-            content.each_line(chomp: false) do |line|
-              in_body = body_lines[line_no]? || false
-              in_raw_region = raw_lines[line_no]? || false
-              line_no += 1
+          # Keep byte ranges into the original source until a fence
+          # actually splits it. A single chunk needs no output buffer.
+          output = nil
+          start = offset = 0
+          tracker = Content::Processors::FenceTracker.new(raw_html_code: false, footnote_bodies: true)
+          # Lines that live inside a block-shortcode body. While inside one
+          # we must NOT treat a fence line as a buffer boundary, otherwise a
+          # block shortcode whose body contains a fenced code block gets
+          # split across chunks and its `{% name %}` / `{% end %}` tags leak
+          # as literal text.
+          #
+          # The map is computed up front because the answer needs
+          # look-ahead: only a MATCHED opener/closer pair opens a body. The
+          # running depth counter this replaced had no way to know, so an
+          # opener the author never closed pinned the depth above zero for
+          # the rest of the page — the tracker was never fed again, every
+          # later fenced `{{ … }}` example expanded, and the parser escaped the
+          # resulting placeholder comment inside `<pre><code>` where the
+          # post-Markdown restore pass can no longer find it (the raw
+          # HWARO-SHORTCODE-PLACEHOLDER token then shipped in the HTML,
+          # the feed and the search index).
+          body_lines = block_body_lines(content)
+          raw_lines = raw_block_lines(content)
+          line_no = 0
 
-              # Fence lines flush the pending chunk and pass through
-              # verbatim. The tracker is only fed outside block-shortcode
-              # bodies: a fence inside a block body is part of the body, not
-              # a chunk boundary (block_body_lines already guarantees the
-              # fences inside a body are balanced, so the tracker resumes in
-              # the same state on the far side).
-              if !in_body && tracker.fence_line?(line) && !in_raw_region
-                io << yield buffer.to_s
-                buffer = String::Builder.new
-                io << line
-                next
-              end
+          content.each_line(chomp: false) do |line|
+            in_body = body_lines[line_no]? || false
+            in_raw_region = raw_lines[line_no]? || false
+            line_no += 1
 
-              buffer << line
+            # Fence lines flush the pending chunk and pass through
+            # verbatim. The tracker is only fed outside block-shortcode
+            # bodies: a fence inside a block body is part of the body, not
+            # a chunk boundary (block_body_lines already guarantees the
+            # fences inside a body are balanced, so the tracker resumes in
+            # the same state on the far side).
+            if !in_body && tracker.fence_line?(line) && !in_raw_region
+              output ||= String::Builder.new(content.bytesize)
+              output << yield content.byte_slice(start, offset - start)
+              output << line
+              start = offset + line.bytesize
             end
-
-            io << yield buffer.to_s
+            offset += line.bytesize
           end
+
+          return yield content unless output
+          output << yield content.byte_slice(start)
+          output.to_s
         end
 
         # Line map for the fence loop above: `true` for every line inside a
@@ -393,7 +411,7 @@ module Hwaro
         GLOSSARY_CALL_RE = /\{\{\s*(?:glossary\b|shortcode\s*\(\s*["']glossary["']).*?\}\}/
 
         private def mask_glossary_code_examples(content : String, spans : Array(String)) : String
-          return content unless content.includes?("glossary") && content.includes?('<')
+          return content unless Utils::ByteScan.includes?(content, "glossary") && content.includes?('<')
           content.gsub(GLOSSARY_CODE_RE) do |code|
             code.gsub(GLOSSARY_CALL_RE) do |call|
               spans << call
@@ -428,7 +446,7 @@ module Hwaro
         # spans may start inside a fence line and hide it from the tracker;
         # lines ride the shared span array with their newline left outside.
         private def mask_body_fences(content : String, spans : Array(String)) : String
-          return content unless content.includes?("```") || content.includes?("~~~")
+          return content unless Utils::ByteScan.includes?(content, "```") || Utils::ByteScan.includes?(content, "~~~")
           body_lines = block_body_lines(content)
           return content if body_lines.empty?
           tracker = Content::Processors::FenceTracker.new(raw_html_code: false, footnote_bodies: true)
@@ -504,7 +522,7 @@ module Hwaro
         private def mask_raw_blocks(content : String, spans : Array(String)) : String
           # Substring probe first: raw blocks are rare and this runs on every
           # chunk of every page.
-          return content unless content.includes?("raw")
+          return content unless Utils::ByteScan.includes?(content, "raw")
           content.gsub(RAW_BLOCK_RE) do |region|
             # Same token shape `mask_inline_code` emits, so INLINE_CODE_MASK_RE
             # restores both kinds through `unmask_inline_code`.
@@ -528,7 +546,7 @@ module Hwaro
         # has a closer either): a regex retried from every unclosed `<!--`
         # and scanned to the end of the page each time.
         private def mask_html_comments(content : String, spans : Array(String)) : String
-          return content unless start = content.byte_index("<!--")
+          return content unless start = Utils::ByteScan.byte_index(content, "<!--")
           last = 0
           String.build(content.bytesize) do |io|
             while start && (stop = content.byte_index("-->", start + 4))
@@ -542,7 +560,7 @@ module Hwaro
                 io << "\x00HWARO-INLINE-CODE-" << spans.size - 1 << "\x00"
               end
               last = stop
-              start = content.byte_index("<!--", stop)
+              start = Utils::ByteScan.byte_index(content, "<!--", stop)
             end
             io.write(content.to_slice[last, content.bytesize - last])
           end
@@ -774,7 +792,7 @@ module Hwaro
           # through) and inline code spans arrive masked, so a placeholder
           # the author is deliberately DISPLAYING still renders literally;
           # what's dropped is only an invisible HTML comment.
-          if content.includes?(SHORTCODE_PLACEHOLDER_PREFIX)
+          if Utils::ByteScan.includes?(content, SHORTCODE_PLACEHOLDER_PREFIX)
             stripped = content.gsub(SHORTCODE_PLACEHOLDER_RE, "")
             # Dropping it is the cheap correct fix for the injection, but it is
             # still a silent mutation of the author's text — the exact class of
@@ -785,6 +803,10 @@ module Hwaro
             end
             content = stripped
           end
+
+          # Stripping a reserved comment above can itself join two parts
+          # of a tag. Check the resulting text before copying it.
+          return content unless Utils::ByteScan.includes?(content, "{%")
 
           close_re = BLOCK_CLOSE_RE
           match_opts = utf_checked_once(content)
