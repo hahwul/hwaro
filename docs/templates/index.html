@@ -19,6 +19,7 @@
         <link rel="preload" href="/fonts/GeistMonoVF.woff2" as="font" type="font/woff2" crossorigin>
         <link rel="preload" href="/fonts/Silkscreen-Regular.woff2" as="font" type="font/woff2" crossorigin>
         {{ auto_includes_css }}
+        <script src="/landing/embers.js" defer></script>
         <!-- Progressive enhancement: scroll reveals only apply with JS, so a
              no-JS visitor sees every section at full opacity. -->
         <script>
@@ -27,12 +28,13 @@
     </head>
     <body class="landing-body">
         <header class="landing-header">
-            <a href="{{ base_url }}/" class="logo">
-                <img src="/hwaro-wide.webp" alt="Hwaro" />
+            <a href="{{ base_url }}{{ lang_prefix }}/" class="logo">
+                <img src="/hwaro.png" alt="" width="29" height="29" />Hwaro
             </a>
             <nav>
                 <a href="{{ base_url }}{{ lang_prefix }}/start/">{{ "nav.docs" | t }}</a>
-                <a href="https://examples.hwaro.hahwul.com" target="_blank" rel="noopener">{{ "nav.examples" | t }}</a>
+                <a class="nav-examples" href="https://examples.hwaro.hahwul.com" target="_blank" rel="noopener">{{ "nav.examples" | t }}</a>
+                <a class="nav-install" href="#install-hwaro">{{ "landing.install" | t }}</a>
                 {% if page.translations %}
                 <details class="lang-switch">
                     <summary class="lang-switch-btn" aria-label="{{ "header.language_aria" | t }}">
@@ -56,29 +58,41 @@
         </header>
 
         <main class="landing">
-            <!-- ============================================================
-                 HERO - centered copy over the pixel hearth
-                 ============================================================ -->
             <section class="hero">
-                <canvas id="hearth" class="hero-fire" aria-hidden="true"></canvas>
                 <div class="hero-content">
-                    <p class="hero-eyebrow">Hwaro{% if page.language != "ko" %} <span lang="ko">화로</span>{% endif %} · {{ "landing.hero_eyebrow" | t }}</p>
-                    <h1>
-                        {{ "landing.hero_title_1" | t }}<br />
-                        <span class="highlight">{{ "landing.hero_title_2" | t }}</span>
-                    </h1>
+                    <p class="hero-eyebrow" lang="en">Static site generator</p>
+                    <h1>Hwaro</h1>
                     <p class="hero-sub">
-                        {{ "landing.hero_sub" | t }}
+                        {{ "landing.hero_lead" | t }}
+                        <span>{{ "landing.hero_sub" | t }}</span>
                     </p>
+                    <button type="button" class="hero-install" id="hero-install" data-command="brew install hahwul/hwaro/hwaro">
+                        <code>brew install hahwul/hwaro/hwaro</code>
+                        <svg class="copy-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V5a2 2 0 0 1 2-2h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                        <svg class="check-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12.5l5 5 11-11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <span class="visually-hidden">{{ "landing.copy_install" | t }}</span>
+                    </button>
                     <div class="hero-actions">
-                        <a href="{{ base_url }}{{ lang_prefix }}/start/" class="btn btn-primary">{{ "landing.get_started" | t }}</a>
-                        <button type="button" class="hero-install" id="hero-install" data-command="brew install hahwul/hwaro/hwaro">
-                            <code>$ brew install hahwul/hwaro/hwaro</code>
-                            <svg class="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V5a2 2 0 0 1 2-2h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                            <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12.5l5 5 11-11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                            <span class="visually-hidden">{{ "landing.copy_install" | t }}</span>
-                        </button>
+                        <a href="{{ base_url }}{{ lang_prefix }}/start/first-site/" class="btn btn-primary">
+                            {{ "landing.get_started" | t }}
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+                        </a>
+                        <a href="https://examples.hwaro.hahwul.com" target="_blank" rel="noopener" class="hero-examples">
+                            {{ "landing.examples" | t }}
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+                        </a>
                     </div>
+                </div>
+                <div class="hearth">
+                    <img src="/landing/embers.webp" width="312" height="312" alt="" fetchpriority="high" />
+                    <canvas width="312" height="312" aria-hidden="true" hidden></canvas>
+                    <button type="button" class="hearth-toggle" hidden
+                            data-play="{{ "landing.play_embers" | t }}" data-pause="{{ "landing.pause_embers" | t }}">
+                        <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
+                            <path class="pause" d="M4 3h3v10H4zM9 3h3v10H9z"/>
+                            <path class="play" d="M4 2v12l10-6z"/>
+                        </svg>
+                    </button>
                 </div>
             </section>
 
@@ -349,101 +363,6 @@
             </div>
         </main>
         {{ auto_includes_js }}
-        <script>
-        // Pixel hearth: a cellular fire shaped into a mound and drawn as a
-        // grid of square cells, echoing the pixel logo. One settled frame
-        // under prefers-reduced-motion; paused while the hero is off screen.
-        (function() {
-            var canvas = document.getElementById('hearth');
-            if (!canvas || !canvas.getContext) return;
-            var ctx = canvas.getContext('2d');
-            var hero = canvas.parentElement;
-            var reduce = window.matchMedia &&
-                window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            var CELL = 9, HOT = 36;
-            var cols = 0, rows = 0, heat = null, raf = 0, last = 0, visible = true;
-
-            // Ember ramp, cold to white-hot, interpolated to HOT + 1 steps.
-            var STOPS = [[7, 7, 9], [52, 14, 13], [132, 38, 27], [204, 93, 75],
-                         [236, 122, 102], [255, 198, 142], [255, 241, 216]];
-            var palette = [];
-            for (var i = 0; i <= HOT; i++) {
-                var t = i / HOT * (STOPS.length - 1);
-                var k = Math.min(t | 0, STOPS.length - 2), f = t - k;
-                palette.push('rgb(' +
-                    Math.round(STOPS[k][0] + (STOPS[k + 1][0] - STOPS[k][0]) * f) + ',' +
-                    Math.round(STOPS[k][1] + (STOPS[k + 1][1] - STOPS[k][1]) * f) + ',' +
-                    Math.round(STOPS[k][2] + (STOPS[k + 1][2] - STOPS[k][2]) * f) + ')');
-            }
-
-            // Each cell cools a little and drifts sideways as it rises.
-            function step() {
-                for (var x = 0; x < cols; x++) {
-                    for (var y = 1; y < rows; y++) {
-                        var src = y * cols + x, h = heat[src];
-                        if (!h) { heat[src - cols] = 0; continue; }
-                        var dst = src - cols - (Math.random() * 3 | 0) + 1;
-                        if (dst >= 0) heat[dst] = Math.max(0, h - (Math.random() * 3.4 | 0));
-                    }
-                }
-            }
-
-            function draw() {
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-                for (var y = 0; y < rows; y++) {
-                    for (var x = 0; x < cols; x++) {
-                        var h = heat[y * cols + x];
-                        if (h > 1) {
-                            ctx.fillStyle = palette[h];
-                            ctx.fillRect(x * CELL, y * CELL, CELL - 1, CELL - 1);
-                        }
-                    }
-                }
-            }
-
-            // The fuel row is a parabola, hottest at the center: a mound of
-            // coals rather than a wall of flame.
-            function seed() {
-                var w = hero.clientWidth;
-                var c = Math.ceil(w / CELL);
-                if (!w || c === cols) return;
-                cols = c;
-                rows = w < 700 ? 28 : 34;
-                canvas.width = cols * CELL;
-                canvas.height = rows * CELL;
-                heat = new Uint8Array(cols * rows);
-                for (var x = 0; x < cols; x++) {
-                    var d = (x - cols / 2) / (cols * 0.47);
-                    heat[(rows - 1) * cols + x] = Math.max(0, Math.round(HOT * (1 - d * d)));
-                }
-                for (var i = 0; i < 80; i++) step();
-                draw();
-            }
-
-            function loop(ts) {
-                raf = requestAnimationFrame(loop);
-                if (ts - last < 60) return;
-                last = ts;
-                step();
-                draw();
-            }
-
-            function play() {
-                cancelAnimationFrame(raf);
-                if (!reduce && visible && heat) raf = requestAnimationFrame(loop);
-            }
-
-            seed();
-            play();
-            window.addEventListener('resize', seed);
-            if ('IntersectionObserver' in window) {
-                new IntersectionObserver(function(entries) {
-                    visible = entries[0].isIntersecting;
-                    play();
-                }).observe(hero);
-            }
-        })();
-        </script>
         <script>
         // Header picks up its glass once the page leaves the very top.
         (function() {

@@ -338,10 +338,9 @@ ul.page-list li {
 }
 
 /* =============================================================================
-   Pixel outlines remain on the landing page and the 404 link.
+   Pixel outline on the 404 link.
    ============================================================================= */
 
-.landing-header .lang-switch-btn,
 .error-home {
     border: 0;
     box-shadow:
@@ -355,16 +354,6 @@ ul.page-list li {
         background var(--transition);
 }
 
-.landing-header .lang-switch-btn:hover {
-    --ring: var(--text-muted);
-}
-
 .error-home:hover {
     --ring: var(--primary);
-}
-
-@media (max-width: 768px) {
-    .landing-header .lang-switch-btn {
-        box-shadow: none;
-    }
 }
