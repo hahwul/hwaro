@@ -54,6 +54,13 @@ describe Hwaro::Content::MarkdownEngine do
     Native.to_html(source, Native::Options.new(smart: true)).should eq(html.sub("--", "–"))
   end
 
+  it "copies soft breaks together and trims only at paragraph boundaries" do
+    input = "One\n둘\u3000\n# Title\nThree\nFour\n\nFive  "
+    Native::Prose.render(input).should eq("<p>One\n둘</p>\n<h1>Title</h1>\n<p>Three\nFour</p>\n<p>Five</p>\n")
+    Native::Prose.render("One  \nTwo").should be_nil
+    Native.to_html("One  \nTwo").should eq("<p>One<br />\nTwo</p>\n")
+  end
+
   it "trims Unicode edges before writing prose and assigning heading IDs" do
     input = "# \u3000제목\u00a0\n\n한글 문장\u3000\n\n## \n"
     html = Native::Prose.render(input) { |title| title.empty? ? "empty" : title }

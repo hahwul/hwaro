@@ -26,16 +26,18 @@ module Hwaro::Content::MarkdownEngine::Prose
     bytes = content.to_slice
 
     size = Math.min(content.bytesize, 1_048_576)
-    output = String::Builder.new(size + size // 16 + 64)
-    paragraph = false
-    trimmed = false
+    output = String::Builder.new(size + size // 16 + 16)
+    paragraph = -1
+    finish = 0
     start = 0
     while start < content.bytesize
       stop = bytes.index('\n'.ord.to_u8, start) || bytes.size
       line = bytes[start...stop]
       if line.empty? || line[0] == '#'.ord
-        output << "</p>\n" if paragraph
-        paragraph = false
+        if paragraph >= 0
+          write_paragraph(output, bytes, paragraph, finish)
+          paragraph = -1
+        end
         unless line.empty?
           level = 1
           while line[level]? == '#'.ord
@@ -56,25 +58,30 @@ module Hwaro::Content::MarkdownEngine::Prose
           output << "</h" << level << ">\n"
         end
       else
-        return unless Char::Reader.new(content, start).current_char.letter?
-        # The general parser handles trailing spaces differently on an interior
-        # line (two spaces make a hard break) and at a block end.
-        return if paragraph && trimmed
-        output << (paragraph ? "\n" : "<p>")
-        paragraph = true
-        if Lexical.trailing_space?(line)
-          text = String.new(line).rstrip
-          trimmed = text.bytesize != line.size
-          output << text
+        first = line[0]
+        if first < 128
+          return unless first.unsafe_chr.ascii_letter?
         else
-          trimmed = false
-          output.write(line)
+          return unless Char::Reader.new(content, start).current_char.letter?
         end
+        # Borrow the whole paragraph, including soft line breaks. If a
+        # trimmed line turns out to be interior, the general parser must
+        # decide whether the spaces make a hard break.
+        return if paragraph >= 0 && finish != start - 1
+        paragraph = start if paragraph < 0
+        finish = Lexical.trailing_space?(line) ? start + String.new(line).rstrip.bytesize : stop
       end
       break if stop == content.bytesize
       start = stop + 1
     end
-    output << "</p>\n" if paragraph
+    write_paragraph(output, bytes, paragraph, finish) if paragraph >= 0
     output.to_s
+  end
+
+  @[AlwaysInline]
+  private def self.write_paragraph(output, bytes, first, finish)
+    output << "<p>"
+    output.write(bytes[first...finish])
+    output << "</p>\n"
   end
 end
