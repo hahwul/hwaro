@@ -83,9 +83,12 @@ thematic breaks after reference definitions and escaped trailing table pipes.
 Revision `markdown:4` refreshes table boundaries, footnotes and task lists.
 Revision `markdown:5` refreshes wrapped code spans and escaped footnotes in
 tables and definition lists.
+Revision `markdown:6` refreshes link and image attributes, footnotes and
+nested emphasis. Tables, definition lists and footnotes use the paragraph
+engine's delimiter resolver for emphasis.
 The page processor normalizes line endings before the extensions run.
-For potential multiline code spans with inline extensions, the processor checks
-the original block ranges and uses the engine's inline scanner. The list
+For wrapped code and links the processor uses the engine's inline scanner
+and records source ranges for reference definitions before they are removed. The list
 pass consults the block parser for ambiguous task markers.
 The [migration test](../spec/functional/markdown_cache_migration_spec.cr)
 checks hits across restarts. A separate [policy test](../spec/functional/security_policy_cache_spec.cr)
