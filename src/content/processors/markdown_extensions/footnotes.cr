@@ -132,8 +132,8 @@ module Hwaro
             end
           end
 
-          if (key = pending_key) && body
-            footnotes[key] = body.to_s
+          if (last_key = pending_key) && body
+            footnotes[last_key] = body.to_s
           end
           return cleaned if footnotes.empty?
 
