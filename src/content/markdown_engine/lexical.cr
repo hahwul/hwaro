@@ -16,17 +16,18 @@ module Hwaro::Content::MarkdownEngine
       valid_utf8?(text) ? text : text.scrub
     end
 
-    # Only decode the edge characters for non-ASCII text. Callers pass
-    # nonempty UTF-8 spans delimited by ASCII syntax or line breaks.
-    def self.trailing_space?(bytes : Bytes) : Bool
-      last = bytes.last
-      last < 128 ? last.unsafe_chr.ascii_whitespace? : Char::Reader.new(at_end: bytes).current_char.whitespace?
+    # Use byte offsets in the original string. Crystal 1.21's reader
+    # accepts strings only, and copying a span just to read its edges
+    # would allocate for every non-ASCII list item and heading.
+    def self.trailing_space?(source : String, limit : Int32) : Bool
+      last = source.byte_at(limit - 1)
+      last < 128 ? last.unsafe_chr.ascii_whitespace? : Char::Reader.new(source, limit).previous_char.whitespace?
     end
 
-    def self.space_at_edge?(bytes : Bytes) : Bool
-      first = bytes.first
-      leading = first < 128 ? first.unsafe_chr.ascii_whitespace? : Char::Reader.new(bytes).current_char.whitespace?
-      leading || trailing_space?(bytes)
+    def self.space_at_edge?(source : String, start : Int32, limit : Int32) : Bool
+      first = source.byte_at(start)
+      leading = first < 128 ? first.unsafe_chr.ascii_whitespace? : Char::Reader.new(source, start).current_char.whitespace?
+      leading || trailing_space?(source, limit)
     end
 
     # Possessive repetition bounds stack use on long attribute lists.

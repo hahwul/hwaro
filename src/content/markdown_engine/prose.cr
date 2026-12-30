@@ -49,7 +49,7 @@ module Hwaro::Content::MarkdownEngine::Prose
           return unless level <= 6 && line[level]? == ' '.ord
           title = line[level + 1..]
           return if title.index('#'.ord.to_u8)
-          if !title.empty? && Lexical.space_at_edge?(title)
+          if !title.empty? && Lexical.space_at_edge?(content, start + level + 1, stop)
             title = String.new(title).strip.to_slice
           end
           output << "<h" << level
@@ -72,7 +72,7 @@ module Hwaro::Content::MarkdownEngine::Prose
         # decide whether the spaces make a hard break.
         return if paragraph >= 0 && finish != start - 1
         paragraph = start if paragraph < 0
-        finish = Lexical.trailing_space?(line) ? start + String.new(line).rstrip.bytesize : stop
+        finish = Lexical.trailing_space?(content, stop) ? start + String.new(line).rstrip.bytesize : stop
       end
       break if stop == content.bytesize
       start = stop + 1

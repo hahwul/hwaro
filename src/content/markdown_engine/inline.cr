@@ -57,7 +57,7 @@ module Hwaro::Content::MarkdownEngine
       if !node.value && node.first >= 0
         bytes = source.to_slice[node.first...node.limit]
         return if bytes.empty?
-        if !Lexical.space_at_edge?(bytes)
+        if !Lexical.space_at_edge?(source, node.first, node.limit)
           if !@smart && bytes.none? { |b| TRIGGER[b] }
             sink.text(bytes)
             return
