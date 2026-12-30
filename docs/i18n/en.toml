@@ -40,9 +40,9 @@ back_home = "Back to home"
 
 [landing]
 title_tag = "Fast & Lightweight Static Site Generator"
-hero_lead = "Your Markdown,"
-hero_accent = "on the web."
-hero_sub = "Hwaro turns your posts and docs into a static site you can host anywhere."
+hero_lead = "Fast by default."
+hero_accent = "Yours by design."
+hero_sub = "Hwaro builds static sites from Markdown. Use your own HTML and CSS without a theme."
 install = "Install"
 examples = "Examples"
 play_embers = "Play ember animation"

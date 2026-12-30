@@ -192,7 +192,6 @@ html:not(.js) .landing-header,
 }
 
 .hero-content h1:lang(ko) {
-    font-size: min(6.25vw, 7.5rem);
     letter-spacing: -0.02em;
     line-height: 1.14;
 }
@@ -1018,10 +1017,6 @@ html.js .speed-fill {
 
     .hero-content h1 {
         font-size: min(11vw, 4rem);
-    }
-
-    .hero-content h1:lang(ko) {
-        font-size: min(13vw, 4.75rem);
     }
 
     .hero-sub {
