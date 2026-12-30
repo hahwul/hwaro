@@ -442,9 +442,8 @@ module Hwaro
         # Check before splitting or truncating cells. A new block can
         # itself contain pipes, including in a fence's info string.
         private def starts_block?(line : String, original : String, tracker : FenceTracker, quoted : Bool) : Bool
-          return false if line.starts_with?('|')
           offset = 0
-          if line.starts_with?(' ') || line.starts_with?('\t')
+          if line.byte_at(0).in?(' '.ord, '\t'.ord)
             indent, offset = tracker.block_indent(original, line, quoted ? 1 : 0)
             return true if indent >= 4
           end
@@ -453,8 +452,17 @@ module Hwaro
             true
           when '#'.ord
             FenceTracker::ATX_HEADING_RE.matches?(line.byte_slice(offset..))
-          when '-'.ord, '+'.ord, '*'.ord, '0'.ord..'9'.ord
-            FenceTracker::LIST_MARKER_RE.matches?(line.byte_slice(offset..))
+          when '-'.ord, '+'.ord, '*'.ord
+            line.byte_at(offset + 1).in?(' '.ord, '\t'.ord)
+          when '0'.ord..'9'.ord
+            # A pipe follows the marker, so neither the digit run nor
+            # the optional marker punctuation can reach the line end.
+            # A numeric cell needs at most nine digits of lookahead.
+            pos = offset + 1
+            while pos - offset < 9 && line.byte_at(pos).unsafe_chr.ascii_number?
+              pos += 1
+            end
+            line.byte_at(pos).in?('.'.ord, ')'.ord) && line.byte_at(pos + 1).in?(' '.ord, '\t'.ord)
           when '`'.ord, '~'.ord
             MarkdownEngine::Lexical::CODE_FENCE.matches?(line.byte_slice(offset..))
           when '<'.ord
