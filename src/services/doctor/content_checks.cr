@@ -47,7 +47,9 @@ module Hwaro
         # Nor is a taxonomy directory (`content/tags/`): the build generates
         # `/tags/` itself and replaces an authored `tags/_index.md`, warning.
         config.taxonomies.each { |taxonomy| version_parents << taxonomy.name }
-        walk_section_dirs(@content_dir, issues, index_names(config), version_parents)
+        names = index_names(config)
+        dirs = section_directories(names)
+        walk_section_dirs(@content_dir, issues, names, version_parents, dirs)
 
         # A `tags/<dir>/_index.md` no term page takes (usually `<dir>` spelled
         # as the term rather than its URL slug) quietly publishes as a section.
@@ -292,83 +294,62 @@ module Hwaro
         names
       end
 
-      private def walk_section_dirs(root : String, issues : Array(Issue), index_names : Set(String), version_parents : Set(String))
+      # Reuse the front-matter walk for the structure check. A directory
+      # needs an index if it has a loose page or an immediate subdirectory
+      # with a page (including a bundle index). Higher ancestors are visited
+      # to reach that directory, but the page alone does not flag them.
+      private def section_directories(index_names : Set(String)) : Hash(String, Bool)
+        dirs = {} of String => Bool
+        @content_files = ContentWalk.find_content_files(@content_dir, @content_ignore) do |path|
+          dir = File.dirname(path)
+          ancestor = dir
+          until dirs.has_key?(ancestor)
+            dirs[ancestor] = false
+            ancestor = File.dirname(ancestor)
+          end
+          dirs[File.dirname(dir)] = true
+          unless dirs[dir] || index_names.includes?(markdown_stem(File.basename(path)))
+            dirs[dir] = true
+          end
+        end
+        dirs
+      end
+
+      private def walk_section_dirs(root : String, issues : Array(Issue), index_names : Set(String), version_parents : Set(String), dirs : Hash(String, Bool))
+        # Preserve the native directory order of findings. There is no need
+        # to stat every page or search an attachment-only tree again.
         Dir.each_child(root) do |entry|
           next if entry.starts_with?(".") || entry.starts_with?("_")
           child = File.join(root, entry)
+          candidate = dirs[child]?
+          next if candidate.nil? && Logger.level != Logger::Level::Debug
           next if content_ignored?(child)
-          # A symlinked directory can close a cycle (`ln -s .. content/x/y`),
-          # and this walk follows it: `File.directory?` resolves the link, so
-          # the recursion only stops when the kernel gives up at MAXSYMLINKS
-          # and `File.info?` raises ELOOP — which used to escape the whole
-          # doctor run, printing a raw filesystem error and zero diagnostics.
-          # Skip, don't descend, exactly like Importers::Base#walk_files_into.
-          # `Dir.glob` (used by the markdown probes below) never follows
-          # symlinked directories either, so this keeps the two consistent.
-          if File.symlink?(child)
+          info = File.info?(child, follow_symlinks: false)
+          if info.try(&.symlink?)
             Logger.debug "Doctor: skipping symlinked content entry #{child}"
             next
           end
-          next unless File.directory?(child)
-          next unless dir_contains_markdown?(child)
+          next if candidate.nil? || !info.try(&.directory?)
 
-          has_index = section_index?(child, index_names)
-
-          # Many documentation sites use page bundles (index.md directly in
-          # a folder) for individual guides rather than true sections with
-          # _index.md. Only warn when the folder actually contains other
-          # markdown content beneath it (suggesting it intends to be a section).
-          has_nested_content = dir_has_markdown_in_subdirs?(child, index_names)
-
-          relative = child.lchop(@content_dir).lchop(File::SEPARATOR)
-          if !has_index && has_nested_content && !version_parents.includes?(relative.gsub(File::SEPARATOR, '/'))
-            issues << Issue.new(id: "structure-missing-index", level: :info, category: "structure", file: child,
-              message: "Section directory missing _index.md: #{relative}/")
+          if candidate && !section_index?(child, index_names)
+            relative = child.lchop(@content_dir).lchop(File::SEPARATOR)
+            unless version_parents.includes?(relative.gsub(File::SEPARATOR, '/'))
+              issues << Issue.new(id: "structure-missing-index", level: :info, category: "structure", file: child,
+                message: "Section directory missing _index.md: #{relative}/")
+            end
           end
 
-          walk_section_dirs(child, issues, index_names, version_parents)
+          walk_section_dirs(child, issues, index_names, version_parents, dirs)
         end
       rescue ex : File::Error
-        # Belt and braces: an unreadable (or concurrently removed) directory
-        # must not take the whole doctor run down. This check is advisory
-        # (`:info` level), so a missing sub-branch is far better than no
-        # report at all.
+        # An unreadable or concurrently removed directory is not fatal.
         Logger.debug "Doctor: cannot walk #{root}: #{ex.message}"
-      end
-
-      # Quick "is there content under here?" check used to filter out
-      # plain attachment directories. Returns on the first hit so we
-      # don't enumerate the entire subtree. Extensions compare
-      # case-insensitively, like `ReadContent`: a `*.{md,markdown}` glob
-      # missed `Post.MD`, which the build publishes.
-      private def dir_contains_markdown?(dir : String) : Bool
-        Dir.glob(File.join(Utils::PathUtils.glob_escape(dir), "**", "*")) { |path| return true if ContentWalk.markdown?(path) && !content_ignored?(path) }
-        false
       end
 
       # Hidden by the site's `[content] ignore`: never a page, so never a
       # finding either.
       private def content_ignored?(path : String) : Bool
         @content_ignore.ignored?(path)
-      end
-
-      # Returns true if the directory contains markdown files anywhere
-      # besides a direct top-level index page (page bundle), counting the
-      # per-language spellings in `index_names`. This helps avoid noisy
-      # warnings on documentation-style sites that organize guides as page
-      # bundles rather than true sections.
-      private def dir_has_markdown_in_subdirs?(dir : String, index_names : Set(String)) : Bool
-        # Any markdown deeper than direct children of this dir?
-        Dir.glob(File.join(Utils::PathUtils.glob_escape(dir), "*", "*")) { |path| return true if ContentWalk.markdown?(path) && !content_ignored?(path) }
-
-        # Any direct markdown file that is *not* an index page?
-        Dir.glob(File.join(Utils::PathUtils.glob_escape(dir), "*")) do |path|
-          next unless ContentWalk.markdown?(path)
-          next if content_ignored?(path)
-          return true unless index_names.includes?(markdown_stem(File.basename(path)))
-        end
-
-        false
       end
 
       # True when `dir` holds a section index (`_index.md`, or a declared
