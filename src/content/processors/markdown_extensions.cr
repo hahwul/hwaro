@@ -114,7 +114,9 @@ module Hwaro
 
               if do_task_lists && !tracker.html_block_line? &&
                  (scan.includes?(transformed, "[ ]") || scan.includes?(transformed, "[x]") || scan.includes?(transformed, "[X]"))
-                item = tracker.list_item_line?
+                # A top-level bullet can always interrupt a paragraph.
+                # Ordered and nested markers depend on the enclosing blocks.
+                item = tracker.list_item_line? && line.byte_at(0).in?('-'.ord, '+'.ord, '*'.ord)
                 if !item && (marker = TASK_LIST_RE.match(line))
                   starts = item_starts ||= list_item_starts(result)
                   item = starts.includes?(offset + marker.byte_end(1))

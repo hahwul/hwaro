@@ -21,10 +21,10 @@ module Hwaro
         # was no fence then, and the HTML it showed was live.
         LONE_TASK_RE = /\A(?:[ \t]{0,3}>[ \t]?)*+([ \t]*+)(?:[-*+]|[0-9]{1,9}[.)])[ \t]{1,4}\[[ xX]\][ \t]*+\r?\n(?:[ \t]{0,3}>[ \t]?)*\1[ \t]{2,}+\S/
 
-        # A non-1 ordered marker cannot interrupt a paragraph. The fence
-        # tracker can still have one open after a Setext underline or a
-        # thematic break. Resolve only ambiguous markers against the actual
-        # list items, once per document.
+        # The fence tracker approximates paragraph boundaries. A non-1
+        # ordered marker inside a paragraph can look like a new item, and
+        # a real list after a thematic break can look like plain text.
+        # Resolve ambiguous markers against the block parser once per page.
         private def list_item_starts(content : String) : Set(Int32)
           blocks = MarkdownEngine::Blocks.new
           # Temporary math tokens use NUL. Keep their byte offsets when

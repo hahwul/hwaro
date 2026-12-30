@@ -11,6 +11,14 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
       end
     end
 
+    it "keeps subsequent markers literal after an ordered marker failed to open a list" do
+      config = Hwaro::Models::MarkdownConfig.new
+      ["Text\n2. [x] a\n3. [x] b", "Text\n2. ordinary\n3. [x] item", "> Text\n> 2. [x] a\n> 3. [ ] b", "Text\n2. [x] a\n    - [ ] b"].each do |md|
+        html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+        html.should_not contain("<input")
+      end
+    end
+
     it "does not insert checkbox markup in a raw HTML block" do
       md = "<div>\n- [x] example\n</div>"
       html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)
