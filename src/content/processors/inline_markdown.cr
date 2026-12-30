@@ -165,8 +165,10 @@ module Hwaro
         # `raw_html` lets the author's inline HTML tags through as markup, as
         # the parser does in a paragraph. Off by default: only a caller that knows
         # safe mode is off may set it (see `ESCAPED_HTML_TAG_RE`).
+        # `footnotes` means that a later pass will read references from
+        # the generated HTML. Footnote bodies themselves skip that pass.
         record Flags, math : Bool = false, ins : Bool = false, mark : Bool = false, sub : Bool = false, sup : Bool = false,
-          raw_html : Bool = false
+          raw_html : Bool = false, footnotes : Bool = false
 
         # Math span patterns — canonical home for the whole pipeline
         # (MarkdownExtensions aliases these, mirroring INLINE_STRIKETHROUGH_RE).
@@ -458,7 +460,7 @@ module Hwaro
             result = result.gsub(LINK_TAG_TOKEN_RE) { link_tags[$1.to_i]?.try(&.itself) || $0 }
           end
 
-          result = restore_escapes(result, escapes)
+          result = restore_escapes(result, escapes, footnotes: flags.footnotes)
 
           # One pass per token kind, not one `gsub` per span: the per-span
           # loop rescanned the whole string for every span, so a cell or
@@ -627,9 +629,28 @@ module Hwaro
           text.gsub(LINK_TAG_TOKEN_RE) { sources[$1.to_i]? || $0 }
         end
 
-        private def restore_escapes(text : String, escapes : Array(String)) : String
+        private def restore_escapes(text : String, escapes : Array(String), *, footnotes : Bool = false) : String
           return text if escapes.empty? || !text.includes?('\u{0}')
-          text.gsub(ESCAPE_TOKEN_RE) { escapes[$1.to_i]? || $0 }
+          bracket_end = -1
+          text.gsub(ESCAPE_TOKEN_RE) do |token|
+            value = escapes[$1.to_i]? || token
+            next value unless footnotes
+            # The footnote pass still runs over pre-rendered cells and
+            # definitions. Keep escaped punctuation distinct from source
+            # syntax there, including the last literal slash in `\\[^a]`.
+            start = $~.byte_begin(0)
+            finish = $~.byte_end(0)
+            case value
+            when "["
+              bracket_end = finish
+              next "&#91;" if text.byte_at?(finish) == '^'.ord
+            when "^"
+              next "&#94;" if start == bracket_end || (start > 0 && text.byte_at(start - 1) == '['.ord)
+            when "\\"
+              next "&#92;" if bytes_at?(text.to_slice, finish, "[^")
+            end
+            value
+          end
         end
 
         # CommonMark strips ONE leading and ONE trailing space from a code

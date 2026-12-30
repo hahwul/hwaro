@@ -40,6 +40,30 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
       end
     end
 
+    it "distinguishes escaped footnote markers from escaped backslashes in tables and definitions" do
+      config = Hwaro::Models::MarkdownConfig.new
+      [false, true].each do |safe|
+        config.safe = safe
+        (1..4).each do |count|
+          sample = "#{"\\" * count}[^a] [^a]"
+          ["A | B\n- | -\n#{sample} | end", "Term\n: #{sample}"].each do |body|
+            md = "#{body}\n\n[^a]: note"
+            html, _ = Hwaro::Processor::Markdown.render(md, safe: safe, markdown_config: config)
+            html.scan("footnote-backref").size.should eq(count.odd? ? 1 : 2)
+            HTML.unescape(html).should contain(("\\" * (count // 2)) + (count.odd? ? "[^a] <sup" : "<sup"))
+          end
+        end
+      end
+    end
+
+    it "keeps escaped carets literal in table cells alongside code, links and real notes" do
+      md = "A | B\n- | -\n[\\^a] \\[\\^a] `[^a]` | [go](/a) [^a]\n\n[^a]: note"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)
+      HTML.unescape(html).should contain("<td>[^a] [^a] <code>[^a]</code></td>")
+      html.should contain(%(<a href="/a">go</a> <sup))
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
     it "leaves a reference inside a multiline code span literal and counts the real one" do
       md = "``line ` one\n[^a]`` then [^a]\n\n[^a]: real"
       html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)

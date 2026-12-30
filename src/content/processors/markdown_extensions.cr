@@ -48,7 +48,12 @@ module Hwaro
           trusted = config.safe
           result = preprocess_containers(result, flags: inline_flags(config), trusted: trusted) if config.containers
           result = preprocess_definition_lists(result, flags: inline_flags(config), trusted: trusted) if config.definition_lists
-          result = preprocess_footnotes(result, trusted: trusted) if config.footnotes
+          with_wrapped_code(result, config) { |masked, fragments| preprocess_inline(masked, config, fragments) }
+        end
+
+        private def preprocess_inline(result : String, config : Models::MarkdownConfig, fragments : Array(String)?) : String
+          trusted = config.safe
+          result = process_footnotes(result, trusted) if config.footnotes
 
           # Math spans become opaque placeholders before the combined pass —
           # `$~~x~~$` must reach KaTeX verbatim, not as `$<del>x</del>$`.
@@ -61,7 +66,6 @@ module Hwaro
           # (task_lists + strikethrough + heading_ids + F10 inline markup) —
           # reduces full document walks (#559).
           do_task_lists = config.task_lists
-          do_strikethrough = true
           do_heading_ids = config.heading_ids
           do_ins = config.ins
           do_mark = config.mark
@@ -81,11 +85,8 @@ module Hwaro
           # memchr through `String#index(Char)`.
           scan = Utils::ByteScan
           markers_present = (do_task_lists && (scan.includes?(result, "[ ]") || scan.includes?(result, "[x]") || scan.includes?(result, "[X]"))) ||
-                            (do_strikethrough && scan.includes?(result, "~~")) ||
-                            (do_heading_ids && (scan.includes?(result, "{#") || scan.includes?(result, "<!--HID:"))) ||
-                            (do_ins && scan.includes?(result, "++")) || (do_mark && scan.includes?(result, "==")) ||
-                            (do_sub && result.includes?('~')) || (do_sup && result.includes?('^')) ||
-                            (image_attributes?(config) && (result.includes?('{') || scan.includes?(result, "<!--HATTR:")))
+                            (do_heading_ids && scan.includes?(result, "{#")) ||
+                            inline_markers?(result, config)
 
           if markers_present
             item_starts = nil
@@ -132,7 +133,7 @@ module Hwaro
                 end
               end
 
-              if do_strikethrough && scan.includes?(transformed, "~~")
+              if scan.includes?(transformed, "~~")
                 transformed = rewrite_strikethrough_line(transformed, trusted: trusted)
               end
 
@@ -219,9 +220,121 @@ module Hwaro
 
           # Expand the stashed math spans into final HTML now that the
           # transforming passes are done.
-          result = expand_math(result, math_store, trusted: trusted) if math_store
+          result = expand_math(result, math_store, trusted: trusted, fragments: fragments) if math_store
 
           result
+        end
+
+        private def inline_markers?(text : String, config : Models::MarkdownConfig) : Bool
+          scan = Utils::ByteScan
+          scan.includes?(text, "~~") ||
+            (config.heading_ids && scan.includes?(text, "<!--HID:")) ||
+            (config.ins && scan.includes?(text, "++")) || (config.mark && scan.includes?(text, "==")) ||
+            (config.sub && text.includes?('~')) || (config.sup && text.includes?('^')) ||
+            (image_attributes?(config) && (text.includes?('{') || scan.includes?(text, "<!--HATTR:")))
+        end
+
+        # A nil config means the standalone footnote pass. Skip the
+        # block scan unless an enabled marker occurs and a paragraph
+        # could contain backticks on two different lines.
+        private def wrapped_code_candidate?(content : String, config : Models::MarkdownConfig?) : Bool
+          return false unless first = content.byte_index('`')
+          return false unless newline = content.byte_index('\n', first)
+          return false if newline + 1 == content.bytesize || !content.byte_index('`', newline + 1)
+          notes = config.nil? || config.footnotes
+          return false unless (notes && Utils::ByteScan.includes?(content, "[^")) ||
+                              (config && (inline_markers?(content, config) || (config.math && content.includes?('$'))))
+
+          start = newline + 1
+          tick = true
+          while start < content.bytesize
+            stop = content.byte_index('\n', start) || content.bytesize
+            if stop == start
+              tick = false
+            elsif content.to_slice[start...stop].includes?('`'.ord)
+              return true if tick
+              tick = true
+            end
+            start = stop + 1
+          end
+          false
+        end
+
+        # Hide both ends of each real wrapped span before any line-local
+        # rewrites. Otherwise a closing tick can pair with the next opener
+        # on its line, hiding the intervening prose instead of the code.
+        private def with_wrapped_code(content : String, config : Models::MarkdownConfig? = nil, & : String, Array(String)? -> String) : String
+          return yield content, nil unless wrapped_code_candidate?(content, config)
+          fragments = [] of String
+          footnotes = !config || config.footnotes
+          blocks = MarkdownEngine::Blocks.new
+          blocks.parse(content)
+          inline = MarkdownEngine::Inline.new(blocks.links)
+          source = blocks.source
+          formulas = math_with_ticks(source) if config.try(&.math) && source.includes?('$')
+          formula_index = 0
+          output = nil
+          copied = 0
+          blocks.entries.each do |node|
+            next unless (node.kind.paragraph? || node.kind.heading?) && node.first >= 0
+            first = node.first
+            bytes = source.to_slice[first...node.limit]
+            next unless bytes.includes?('\n'.ord) && bytes.includes?('`'.ord)
+            paragraph = source.byte_slice(first...node.limit)
+            excluded = definition_lines(paragraph, node.value, footnotes)
+            # Project formula ranges onto this leaf. Display math can
+            # start in a previous block and extend past the current one.
+            if formulas && formula_index < formulas.size
+              while formula = formulas[formula_index]?
+                break if formula.begin >= node.limit
+                if formula.end > first
+                  left = Math.max(first, formula.begin) - first
+                  right = Math.min(node.limit, formula.end) - first
+                  excluded << (left...right)
+                end
+                break if formula.end > node.limit
+                formula_index += 1
+              end
+              excluded.sort_by!(&.begin)
+            end
+            inline.each_code_span(paragraph, excluded) do |start, finish|
+              next unless paragraph.to_slice[start...finish].includes?('\n'.ord)
+              span = paragraph.byte_slice(start...finish)
+              io = output ||= String::Builder.new(source.bytesize)
+              io.write(source.to_slice[copied...first + start])
+              # Keep line breaks, indentation and quote prefixes in place.
+              # Joining lines could make unrelated delimiters match.
+              io << span.gsub(/[^> \t\r\n][^\r\n]*/) do |fragment|
+                fragments << fragment
+                "#{TRUSTED_MARK}W#{fragments.size - 1}Z"
+              end
+              copied = first + finish
+            end
+          end
+          return yield content, nil unless io = output
+          io.write(source.to_slice[copied..])
+          restore_wrapped_code(yield(io.to_s, fragments), fragments)
+        end
+
+        private def restore_wrapped_code(text : String, fragments : Array(String)) : String
+          text.gsub(WRAPPED_CODE_RE) { fragments[$1.to_i] }
+        end
+
+        # Skip leading link definitions stripped by the block parser and
+        # footnote bodies, whose inline markup is rendered separately.
+        private def definition_lines(paragraph : String, value : String?, footnotes : Bool)
+          removed = value ? paragraph.count('\n') - value.count('\n') : 0
+          ranges = [] of Range(Int32, Int32)
+          body = false
+          offset = 0
+          paragraph.each_line(chomp: false) do |line|
+            body = (body && (line.starts_with?("    ") || line.starts_with?('\t'))) || (footnotes && FOOTNOTE_DEF_RE.matches?(line))
+            limit = offset + line.bytesize
+            ranges << (offset...limit) if body || removed > 0
+            removed -= 1
+            offset = limit
+          end
+          ranges
         end
 
         # Post-process HTML after rendering
@@ -249,7 +362,7 @@ module Hwaro
           end
 
           result = postprocess_attributes(result) if image_attributes?(config)
-          result = postprocess_footnotes(result, flags: inline_flags(config)) if config.footnotes
+          result = postprocess_footnotes(result, flags: inline_flags(config).copy_with(footnotes: false)) if config.footnotes
           result = postprocess_mermaid(result) if config.mermaid
           result = postprocess_task_list_classes(result) if config.task_lists && config.task_list_classes
           # Last, so anchors from every producer above (the renderer, table cells,
@@ -292,9 +405,10 @@ module Hwaro
         # (and a close tag balancing one) and omits all other raw HTML;
         # `untrust` then drops the marks from the rendered HTML. Engine
         # comments keep their `ENGINE_MARKER_PREFIX`.
-        TRUSTED_MARK = "hwaro#{Random::Secure.hex(12)}"
-        TRUST_RE     = /<!--HWARO-|<[A-Za-z][A-Za-z0-9-]*+/
-        UNTRUST_RE   = Regex.new(" ?#{TRUSTED_MARK}")
+        TRUSTED_MARK    = "hwaro#{Random::Secure.hex(12)}"
+        WRAPPED_CODE_RE = Regex.new("#{TRUSTED_MARK}W([0-9]+)Z")
+        TRUST_RE        = /<!--HWARO-|<[A-Za-z][A-Za-z0-9-]*+/
+        UNTRUST_RE      = Regex.new(" ?#{TRUSTED_MARK}")
 
         # Marks every open tag and engine comment of `html`, which must be
         # entirely hwaro-generated (any author text in it already escaped).
@@ -417,6 +531,7 @@ module Hwaro
             mark: config.mark,
             sub: config.sub,
             sup: config.sup,
+            footnotes: config.footnotes,
           )
         end
       end

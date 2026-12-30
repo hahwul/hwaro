@@ -18,8 +18,9 @@ describe "Markdown cache migration" do
       [0, 1, 0, 1].each_with_index do |hits, index|
         if index == 2
           cache = File.read(cache_path)
-          cache.should contain("-markdown:4-")
-          File.write(cache_path, cache.gsub("-markdown:4-", "-markdown:3-"))
+          previous = cache.gsub("-markdown:5-", "-markdown:4-")
+          previous.should_not eq(cache)
+          File.write(cache_path, previous)
           File.write(page, "x" * expected.bytesize)
         end
         output = IO::Memory.new

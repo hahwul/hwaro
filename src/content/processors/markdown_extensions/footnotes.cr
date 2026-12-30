@@ -57,6 +57,10 @@ module Hwaro
         end
 
         def preprocess_footnotes(content : String, *, trusted : Bool = false) : String
+          with_wrapped_code(content) { |masked| process_footnotes(masked, trusted) }
+        end
+
+        private def process_footnotes(content : String, trusted : Bool) : String
           # Whole-content marker pre-check (memchr-fast): without `[^` there is
           # no footnote definition or reference to process, and without the
           # HWARO comment markers the neutralization gsubs below are identity —
@@ -81,83 +85,7 @@ module Hwaro
             .gsub("<!--HWARO-FN", "<!-- HWARO-FN")
             .gsub("<!--HWARO-FOOTNOTES-", "<!-- HWARO-FOOTNOTES-")
 
-          masked = protect_wrapped_footnotes(content)
-          result = render_footnotes(masked, trusted)
-          return result if masked.same?(content)
-          result.gsub("[#{TRUSTED_MARK}^", "[^").gsub("\x00#{TRUSTED_MARK}\x00", "`")
-        end
-
-        # Skip the block scan when no paragraph can contain a reference
-        # and backticks on two different lines. No per-line strings.
-        private def wrapped_note_candidate?(content : String) : Bool
-          return false unless content.byte_index('`')
-          bytes = content.to_slice
-          ticks = start = 0
-          note = false
-          while start < bytes.size
-            stop = content.byte_index('\n', start) || bytes.size
-            if stop == start
-              ticks = 0
-              note = false
-            else
-              line = bytes[start...stop]
-              ticks += 1 if line.includes?('`'.ord)
-              note ||= line.includes?('^'.ord)
-              return true if note && ticks > 1
-            end
-            start = stop + 1
-          end
-          false
-        end
-
-        # Both passes below operate on individual lines. Hide a wrapped
-        # span's ticks too: its closer could otherwise pair with the next
-        # opening tick and hide a real note between them.
-        private def protect_wrapped_footnotes(content : String) : String
-          return content unless wrapped_note_candidate?(content)
-
-          blocks = MarkdownEngine::Blocks.new
-          blocks.parse(content)
-          inline = MarkdownEngine::Inline.new(blocks.links)
-          source = blocks.source
-          output = nil
-          copied = 0
-          blocks.entries.each do |node|
-            next unless (node.kind.paragraph? || node.kind.heading?) && node.first >= 0
-            first = node.first
-            bytes = source.to_slice[first...node.limit]
-            next unless bytes.includes?('\n'.ord) && bytes.includes?('`'.ord) && bytes.includes?('^'.ord)
-            paragraph = source.byte_slice(first...node.limit)
-            excluded = definition_lines(paragraph, node.value)
-            inline.each_code_span(paragraph, excluded) do |start, finish|
-              next unless paragraph.to_slice[start...finish].includes?('\n'.ord)
-              span = paragraph.byte_slice(start...finish)
-              io = output ||= String::Builder.new(source.bytesize)
-              io.write(source.to_slice[copied...first + start])
-              io << span.gsub("`", "\x00#{TRUSTED_MARK}\x00").gsub("[^", "[#{TRUSTED_MARK}^")
-              copied = first + finish
-            end
-          end
-          return content unless io = output
-          io.write(source.to_slice[copied..])
-          io.to_s
-        end
-
-        # Skip leading link definitions stripped by the block parser and
-        # footnote bodies, whose inline markup is rendered separately.
-        private def definition_lines(paragraph : String, value : String?)
-          removed = value ? paragraph.count('\n') - value.count('\n') : 0
-          ranges = [] of Range(Int32, Int32)
-          body = false
-          offset = 0
-          paragraph.each_line(chomp: false) do |line|
-            body = (body && (line.starts_with?("    ") || line.starts_with?('\t'))) || FOOTNOTE_DEF_RE.matches?(line)
-            limit = offset + line.bytesize
-            ranges << (offset...limit) if body || removed > 0
-            removed -= 1
-            offset = limit
-          end
-          ranges
+          render_footnotes(content, trusted)
         end
 
         private def render_footnotes(content : String, trusted : Bool) : String
