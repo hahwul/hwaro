@@ -186,8 +186,8 @@ module Hwaro::Core::Build::Phases::Initialize
         # templates' reads (Builder#record_taxonomy_render_reads) before a
         # warm build may keep the term pages they render.
         config_hash = "#{config_hash}-taxonomy-reads:1"
-        # Refresh table boundaries, footnote anchors and task list markup.
-        config_hash = "#{config_hash}-markdown:4"
+        # Refresh wrapped code spans and escaped footnotes in pre-rendered HTML.
+        config_hash = "#{config_hash}-markdown:5"
         # Refresh cached glossary heading IDs, popover markup, and calls
         # restored inside author-written HTML attributes.
         config_hash = "#{config_hash}-glossary-render:3"

@@ -108,7 +108,7 @@ This is a statement[^1] with multiple references[^note].
 [^note]: Named footnote content.
 ```
 
-Write `\[^note]` to display `[^note]` literally. References inside code spans also stay literal when the span wraps onto the next line. `[^note](/page/)` is an ordinary link.
+Write `\[^note]` to display `[^note]` literally. This works in table cells and definition lists too. With `\\[^note]`, the two backslashes produce one visible backslash followed by a footnote link. `[^note](/page/)` is an ordinary link.
 
 Each reference gets its own return link. If two labels produce the same anchor, for example `[^my note]` and `[^my-note]`, Hwaro adds a suffix to keep the targets distinct. An empty note still links back to its reference.
 
@@ -243,6 +243,8 @@ out and write your own. The manual equivalent:
 
 Four opt-in inline styles, each behind its own flag. All are off by default, so
 turning one on never affects the others.
+
+Inline code keeps these delimiters, strikethrough, math, footnote references and image attributes literal even when the code spans several lines in a paragraph. Formatting resumes after the closing backticks.
 
 ### Syntax
 

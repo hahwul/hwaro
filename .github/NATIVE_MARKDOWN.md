@@ -81,8 +81,10 @@ Tabs separate link components, and escapes and entities are consumed once.
 Revision `markdown:3` refreshes pages once for quoted setext headings,
 thematic breaks after reference definitions and escaped trailing table pipes.
 Revision `markdown:4` refreshes table boundaries, footnotes and task lists.
+Revision `markdown:5` refreshes wrapped code spans and escaped footnotes in
+tables and definition lists.
 The page processor normalizes line endings before the extensions run.
-For potential multiline code spans with footnotes, the extension checks
+For potential multiline code spans with inline extensions, the processor checks
 the original block ranges and uses the engine's inline scanner. The list
 pass consults the block parser for ambiguous task markers.
 The [migration test](../spec/functional/markdown_cache_migration_spec.cr)
