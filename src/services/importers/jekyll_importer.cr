@@ -12,7 +12,7 @@ module Hwaro
         LIQUID_TAG_PATTERN = /\{[%{].*?[%}]\}/
 
         # Slugs written this run, to disambiguate date-prefix-strip collisions.
-        @used_slugs = Set(String).new
+        @used_slugs = Hash(String, Int32).new
 
         def run(options : Config::Options::ImportOptions) : ImportResult
           path = options.path
@@ -262,18 +262,10 @@ module Hwaro
           # Stripping the unique `YYYY-MM-DD-` prefix can collide two posts
           # (`2023-01-01-recap.md` + `2024-01-01-recap.md` → `recap.md`);
           # re-attach the date to the later one instead of losing it.
-          scoped_slug = file_info[:section].empty? ? slug : "#{file_info[:section]}/#{slug}"
-          unless @used_slugs.add?(scoped_slug)
-            candidate = filename_date ? "#{slug}-#{filename_date.to_s("%Y-%m-%d")}" : slug
-            scoped_candidate = file_info[:section].empty? ? candidate : "#{file_info[:section]}/#{candidate}"
-            n = 1
-            until @used_slugs.add?(scoped_candidate)
-              candidate = "#{slug}-#{n}"
-              scoped_candidate = file_info[:section].empty? ? candidate : "#{file_info[:section]}/#{candidate}"
-              n += 1
-            end
-            Logger.warn "Slug collision after date-prefix strip: writing #{candidate} for #{file_info[:path]}"
-            slug = candidate
+          claimed = claim_slug(@used_slugs, slug, file_info[:section], filename_date)
+          if claimed != slug
+            Logger.warn "Slug collision after date-prefix strip: writing #{claimed} for #{file_info[:path]}"
+            slug = claimed
           end
 
           frontmatter = generate_frontmatter(fields)

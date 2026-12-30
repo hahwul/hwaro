@@ -18,11 +18,14 @@ module Hwaro
           "image", "cover", "author", "slug",
         }
 
+        @bundle_suffixes = Hash(String, Int32).new
+
         def run(options : Config::Options::ImportOptions) : ImportResult
           path = options.path
           output_dir = options.output_dir
 
           reset_written_paths(options)
+          @bundle_suffixes.clear
 
           unless Dir.exists?(path)
             return ImportResult.new(
@@ -206,13 +209,17 @@ module Hwaro
           # its relative `./cover.png` references pointing at nothing, and
           # the images would never be copied. Asset-less bundles stay flat.
           if bundle && BundleAssets.has_assets?(source_dir, BUNDLE_MARKDOWN_EXTENSIONS)
-            dir_slug = slug
-            n = 1
-            while (index_path = resolve_content_path(output_dir, "#{section}/#{dir_slug}", "index", quiet: true)) && destination_claimed?(index_path)
-              dir_slug = "#{slug}-#{n}"
+            # Recheck the last candidate, since a failed write can leave
+            # it free. Earlier destinations were claimed for this run.
+            stem = "#{section}/#{slug}"
+            n = @bundle_suffixes[stem]? || 0
+            dir = n.zero? ? stem : "#{stem}-#{n}"
+            while (index_path = resolve_content_path(output_dir, dir, "index", quiet: true)) && destination_claimed?(index_path)
               n += 1
+              dir = "#{stem}-#{n}"
             end
-            written, dest_path = write_content_file_to(output_dir, "#{section}/#{dir_slug}", "index", frontmatter, body.strip, verbose, force)
+            @bundle_suffixes[stem] = n unless n.zero?
+            written, dest_path = write_content_file_to(output_dir, dir, "index", frontmatter, body.strip, verbose, force)
             if dest_path
               copy_bundle_assets(source_dir, File.dirname(dest_path), output_dir, verbose, force,
                 recursive: true, markdown_extensions: BUNDLE_MARKDOWN_EXTENSIONS)
@@ -236,10 +243,17 @@ module Hwaro
         # a statement after all, and the held lines are kept, so an
         # unclosed `import {` can't swallow the rest of the article.
         private def strip_mdx_imports(body : String) : String
+          return body unless body.includes?("import")
+
           tracker = Content::Processors::FenceTracker.new
-          pending : String? = nil
+          # Keep a byte offset into the source so each specifier in a long
+          # import doesn't copy all the preceding lines.
+          pending : Int32? = nil
+          offset = 0
           String.build do |io|
             body.each_line(chomp: false) do |line|
+              start = offset
+              offset += line.bytesize
               fenced = tracker.fence_line?(line)
               if held = pending
                 code = line.sub(%r{//.*}, "").strip
@@ -247,10 +261,9 @@ module Hwaro
                   pending = nil
                   next
                 elsif !fenced && code.matches?(/\A[\w$\s,]+\z/)
-                  pending = held + line
                   next
                 end
-                io << held
+                io.write(body.to_slice[held, start - held])
                 pending = nil
               end
 
@@ -258,13 +271,13 @@ module Hwaro
                 io << line
               elsif line.matches?(/\Aimport[ \t]/)
                 code = line.sub(%r{//.*}, "")
-                pending = line if code.includes?('{') && !code.includes?('}')
+                pending = start if code.includes?('{') && !code.includes?('}')
               else
                 io << line
               end
             end
             # Never closed: not a statement, keep it.
-            pending.try { |held| io << held }
+            pending.try { |held| io.write(body.to_slice[held..]) }
           end
         end
       end

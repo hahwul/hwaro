@@ -24,7 +24,7 @@ module Hwaro
         CONFIG_FILES = {"eleventy.config.js", "eleventy.config.cjs", "eleventy.config.mjs", "eleventy.config.ts", ".eleventy.js"}
 
         # Paths (section/slug) written this run, to disambiguate collisions.
-        @used_paths = Set(String).new
+        @used_paths = Hash(String, Int32).new
 
         def run(options : Config::Options::ImportOptions) : ImportResult
           # Strip trailing separators once: "site/" otherwise broke the
@@ -127,8 +127,7 @@ module Hwaro
             # Skip symlinked directories: a cycle would raise ELOOP out of
             # this walk and abort the whole import (same guard as
             # `Base#walk_files_into`).
-            next if File.symlink?(full_path)
-            if File.directory?(full_path) && !entry.starts_with?(".") && entry != "node_modules" && entry != "_site"
+            if File.info?(full_path, follow_symlinks: false).try(&.directory?) && !entry.starts_with?(".") && entry != "node_modules" && entry != "_site"
               next if output_directory?(full_path)
               scan_data_files(full_path, base_path, data)
             end
@@ -204,10 +203,10 @@ module Hwaro
           is_collection_index = basename == "index" && !relative_dir.empty? && !relative_dir.includes?('/')
 
           template_data = read_json_data(File.join(File.dirname(file_path), "#{basename}.11tydata.json"), base_path)
-          merged_yaml = merge_file_data(dir_data, relative_dir, template_data, frontmatter_yaml)
+          merged_yaml = merge_file_data(dir_data, relative_dir, template_data, frontmatter_yaml).try { |text| YAML.parse(text) }
 
           if merged_yaml
-            if yaml_hash = YAML.parse(merged_yaml).as_h?
+            if yaml_hash = merged_yaml.as_h?
               # Title
               if (title = yaml_hash["title"]?) && (title_text = yaml_title(title))
                 fields["title"] = title_text
@@ -334,25 +333,15 @@ module Hwaro
                  end
 
           # Avoid collision on section/slug path
-          path_key = "#{section}/#{slug}"
-          unless @used_paths.add?(path_key)
-            base_slug = slug
-            n = 1
-            loop do
-              candidate = "#{base_slug}-#{n}"
-              path_key = "#{section}/#{candidate}"
-              if @used_paths.add?(path_key)
-                slug = candidate
-                break
-              end
-              n += 1
-            end
-            Logger.warn "Slug collision: #{section}/#{base_slug} already used, renamed to #{section}/#{slug}"
+          claimed = claim_slug(@used_paths, slug, section)
+          if claimed != slug
+            Logger.warn "Slug collision: #{section}/#{slug} already used, renamed to #{section}/#{claimed}"
+            slug = claimed
           end
 
           frontmatter = generate_frontmatter(fields)
-          if merged_yaml && (merged = YAML.parse(merged_yaml)).as_h?
-            frontmatter = append_frontmatter(frontmatter, unmapped_fields(merged, fields, MAPPED_KEYS))
+          if merged_yaml && merged_yaml.as_h?
+            frontmatter = append_frontmatter(frontmatter, unmapped_fields(merged_yaml, fields, MAPPED_KEYS))
           end
           body = strip_redundant_title_h1(body, fields["title"]?.as?(String))
           written = write_content_file(output_dir, section, slug, frontmatter, body.strip, verbose, force)
@@ -366,6 +355,8 @@ module Hwaro
           template_data : Hash(String, YAML::Any)?,
           frontmatter_yaml : String?,
         ) : String?
+          return frontmatter_yaml if dir_data.empty? && !template_data
+
           # 11ty applies a directory's data file to every file below it, the
           # nearest directory winning: `blog/blog.json` also covers
           # `blog/2023/post.md`. Merge the chain from the root down.

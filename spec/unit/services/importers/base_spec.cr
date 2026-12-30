@@ -15,6 +15,10 @@ class TestImporter < Hwaro::Services::Importers::Base
     format_date(time)
   end
 
+  def test_claim_slug(claims, slug, section = "", date = nil)
+    claim_slug(claims, slug, section, date)
+  end
+
   def test_write_content_file(output_dir, section, slug, frontmatter, body, verbose = false, force = false)
     write_content_file(output_dir, section, slug, frontmatter, body, verbose, force)
   end
@@ -29,6 +33,22 @@ class TestImporter < Hwaro::Services::Importers::Base
 end
 
 describe Hwaro::Services::Importers::Base do
+  describe "#claim_slug" do
+    it "respects authored suffixes, preferred dates and separate sections" do
+      importer = TestImporter.new
+      claims = {} of String => Int32
+      date = Time.utc(2024, 4, 1)
+      importer.test_claim_slug(claims, "post-1", "blog").should eq("post-1")
+      importer.test_claim_slug(claims, "post", "blog", date).should eq("post")
+      importer.test_claim_slug(claims, "post", "blog", date).should eq("post-2024-04-01")
+      importer.test_claim_slug(claims, "post", "blog", date).should eq("post-2")
+      importer.test_claim_slug(claims, "post-3", "blog").should eq("post-3")
+      importer.test_claim_slug(claims, "post", "blog").should eq("post-4")
+      importer.test_claim_slug(claims, "post", "news").should eq("post")
+      importer.test_claim_slug(claims, "post-2", "blog").should eq("post-2-1")
+    end
+  end
+
   describe "#walk_files" do
     it "skips markdown symlinks that resolve outside the source tree" do
       Dir.mktmpdir do |dir|
