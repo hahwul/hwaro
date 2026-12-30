@@ -70,6 +70,11 @@ Task markers are also converted in ordered lists (`1. [ ] First step`) and insid
 </ul>
 ```
 
+A blank line between a paragraph and a link reference definition in the
+same list item makes the list loose. Its paragraphs get `<p>` tags even
+if the definition is the last block. A blank line marked with `>` inside
+a nested blockquote only affects the contents of that quote.
+
 ## Definition Lists
 
 Render terms with their definitions using `<dl>`, `<dt>`, and `<dd>` elements.
@@ -299,6 +304,8 @@ shorthand that also sets classes and arbitrary attributes, and extends to
 images. Heading attributes also work inside blockquotes and lists.
 If the image description or title wraps onto another line, keep the
 attribute block on one line immediately after the closing `)`.
+In inline HTML `<code>` examples and footnote bodies, an image’s
+attribute block stays literal.
 
 In `## ![Icon](icon.png){.icon} Setup {#setup .section}`, the image gets the `icon` class and the heading gets the `setup` ID and `section` class. When the image ends a heading, attach the block directly to `)` to style the image. Leave a space before the block to style the heading. Quoted attribute values keep Markdown syntax such as `~~old~~` as literal text.
 

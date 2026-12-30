@@ -201,12 +201,12 @@ module Hwaro
 
         # An image inside an image label becomes plain alt text. Mask the
         # outer label before the line pass can insert a marker for the inner
-        # image. The parser distinguishes these from images inside links.
-        private def nested_image_candidate?(bytes : Bytes) : Bool
+        # image. Also inspect examples inside inline HTML code elements.
+        private def complex_image_candidate?(bytes : Bytes) : Bool
           return false unless bytes.includes?('{'.ord)
           bang = '!'.ord.to_u8
           first = bytes.index(bang)
-          !!(first && bytes.index(bang, first + 1))
+          !!(first && (bytes.includes?('<'.ord) || bytes.index(bang, first + 1)))
         end
 
         # Hide both ends of a wrapped code span and any link data that
@@ -214,7 +214,7 @@ module Hwaro
         private def with_protected_inlines(content : String, config : Models::MarkdownConfig? = nil, & : String, Array(String)? -> String) : String
           first = content.byte_index('`')
           return yield content, nil unless first || content.includes?('\n') ||
-                                           (config && image_attributes?(config) && nested_image_candidate?(content.to_slice))
+                                           (config && image_attributes?(config) && complex_image_candidate?(content.to_slice))
           notes = (config.nil? || config.footnotes) && Utils::ByteScan.includes?(content, "[^")
           math = !!config.try(&.math) && content.includes?('$')
           return yield content, nil unless notes || math || (config && inline_markers?(content, config))
@@ -282,7 +282,7 @@ module Hwaro
             bytes = source.to_slice[first...node.limit]
             ticks = bytes.includes?('`'.ord)
             next unless ticks || (bytes.includes?(']'.ord) &&
-                        (references || bytes.includes?('\n'.ord) || (footnotes && bytes.includes?('^'.ord)) || nested_image_candidate?(bytes)))
+                        (references || bytes.includes?('\n'.ord) || (footnotes && bytes.includes?('^'.ord)) || complex_image_candidate?(bytes)))
             paragraph = source.byte_slice(first...node.limit)
             # The engine reads a leaf without its quote prefixes. Leave
             # spaces of equal byte length so offsets still index source.
@@ -307,11 +307,9 @@ module Hwaro
             end
             # Raw code examples do not receive image attributes. Keep
             # scanning inside them for link data and wrapped backticks.
-            html_code = nil
-            if config && image_attributes?(config) && paragraph.includes?('{') && Utils::ByteScan.includes?(paragraph, "<code")
-              html_code = [] of Range(Int32, Int32)
-              paragraph.scan(HTML_CODE_SPAN_RE) { |match| html_code << (match.byte_begin(0)...match.byte_end(0)) }
-            end
+            html_code = if config && image_attributes?(config) && paragraph.includes?('{')
+                          code_element_ranges(paragraph, inline, excluded)
+                        end
             scanned = 0
             last_break = -1
             label_start = nil
@@ -335,19 +333,23 @@ module Hwaro
                 end
                 scanned = finish
                 if image
-                  if last_break >= label_start && kind == :destination && image_attributes?(config) &&
-                     bytes[finish + 1]? === '{' && !(html_code && Utils::TextUtils.covered?(html_code, finish + 1)) &&
-                     (attr = image_attribute_at(paragraph, finish + 1, config.safe, nil))
-                    range = first + finish + 1...first + attr[0]
-                    ranges << range
-                    (wrapped ||= {} of Range(Int32, Int32) => String)[range] = attr[1]
+                  brace = finish + 1
+                  if kind == :destination && image_attributes?(config) && bytes[brace]? === '{'
+                    example = html_code && Utils::TextUtils.covered?(html_code, brace)
+                    if (example || last_break >= label_start) && (attr = image_attribute_match(paragraph, brace))
+                      range = first + brace...first + attr.byte_end(0)
+                      ranges << range
+                      # Keep the entire example opaque. Other attributes
+                      # are resolved after footnote bodies are known.
+                      (wrapped ||= Set(Range(Int32, Int32)).new) << range unless example
+                    end
                   end
                 elsif last_break >= label_start
                   closing = kind == :destination ? start - 2 : start - 1
                   {label_start - 1, closing}.each do |edge|
                     range = first + edge...first + edge + 1
                     ranges << range
-                    (wrapped ||= {} of Range(Int32, Int32) => String)[range] = paragraph.byte_slice(edge, 1)
+                    (wrapped ||= Set(Range(Int32, Int32)).new) << range
                   end
                 end
               end
@@ -412,7 +414,7 @@ module Hwaro
 
         private def mask_inline_ranges(source : String, ranges : Array(Range(Int32, Int32)), fragments : Array(String),
                                        references : Hash(Range(Int32, Int32), String)? = nil,
-                                       wrapped : Hash(Range(Int32, Int32), String)? = nil) : String
+                                       wrapped : Set(Range(Int32, Int32))? = nil) : String
           # Image labels can enclose earlier code spans. Visit ranges
           # in source order and copy each byte only once.
           ranges.each_cons_pair do |a, b|
@@ -424,11 +426,14 @@ module Hwaro
           String.build(source.bytesize) do |io|
             copied = 0
             ranges.each do |range|
-              if range.begin >= copied && (replacement = wrapped.try(&.[range]?))
+              if range.begin >= copied && wrapped.try(&.includes?(range))
                 io.write(source.to_slice[copied...range.begin])
-                fragments << replacement
-                io << WRAPPED_EDGE if replacement == "[" || replacement == "]"
-                io << "#{TRUSTED_MARK}W#{fragments.size - 1}Z"
+                fragments << source.byte_slice(range)
+                if source.byte_at(range.begin) === '{'
+                  io << "#{WRAPPED_IMAGE}#{fragments.size - 1}Z"
+                else
+                  io << "#{WRAPPED_EDGE}#{TRUSTED_MARK}W#{fragments.size - 1}Z"
+                end
                 copied = range.end
                 next
               end
@@ -547,7 +552,9 @@ module Hwaro
         # comments keep their `ENGINE_MARKER_PREFIX`.
         TRUSTED_MARK       = "hwaro#{Random::Secure.hex(12)}"
         WRAPPED_EDGE       = "#{TRUSTED_MARK}B"
-        INLINE_FRAGMENT_RE = Regex.new("(?:#{WRAPPED_EDGE})?#{TRUSTED_MARK}W([0-9]+)Z|\\(#{TRUSTED_MARK}R([0-9]+)Z\\)")
+        WRAPPED_IMAGE      = "#{TRUSTED_MARK}I"
+        WRAPPED_IMAGE_RE   = Regex.new("#{WRAPPED_IMAGE}([0-9]+)Z")
+        INLINE_FRAGMENT_RE = Regex.new("(?:#{WRAPPED_EDGE})?#{TRUSTED_MARK}[WI]([0-9]+)Z|\\(#{TRUSTED_MARK}R([0-9]+)Z\\)")
         TRUST_RE           = /<!--HWARO-|<[A-Za-z][A-Za-z0-9-]*+/
         UNTRUST_RE         = Regex.new(" ?#{TRUSTED_MARK}")
 

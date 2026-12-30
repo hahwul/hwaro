@@ -7,6 +7,7 @@ module Hwaro::Content::MarkdownEngine
     List
     Item
     Paragraph
+    Definition
     Heading
     Code
     Raw
@@ -53,10 +54,12 @@ module Hwaro::Content::MarkdownEngine
       @value || (@first < 0 ? "" : source.byte_slice(@first, @limit - @first))
     end
 
-    # Only complete blank lines are removed. Keep trailing spaces on the
-    # last content line, even for an unterminated raw block.
+    # Only complete blank lines are removed. In a type 1 HTML block
+    # (pre, script, style, textarea) even the final blank lines are data.
+    # Keep interior blanks when a container ends an unclosed raw block.
     def trimmed_text(source : String) : String
       value = text(source)
+      return value if kind.raw? && (number == 0 || @limit < source.bytesize - 1)
       i = limit = value.bytesize
       while i > 0
         i -= 1
@@ -89,9 +92,11 @@ module Hwaro::Content::MarkdownEngine
     @blank = false
     @opened = 0
     @buffer : String::Builder?
+    @lazy_references : Hash(Int32, Int32)?
+    @outside_depth = 0
 
     # An extension pass may need the original ranges even when a
-    # paragraph consists only of definitions and disappears on close.
+    # paragraph consists only of definitions and has no rendered text.
     def initialize(@definition_ranges : Array(Range(Int32, Int32))? = nil)
     end
 
@@ -103,6 +108,7 @@ module Hwaro::Content::MarkdownEngine
       @line = Bytes.empty
       @buffer = nil
       @start = 0
+      @lazy_references = nil
       @links.clear
       while @entries.size > 1
         node = @entries.pop
@@ -156,18 +162,10 @@ module Hwaro::Content::MarkdownEngine
       case node.kind
       when .paragraph?
         finish_text(node)
-        if strip_definitions(node)
-          @entries.pop
-          tip.last_child = node.last_child
-          # The removed paragraph may follow another subtree.
-          previous = index - 1
-          if previous > @open.last
-            while @entries[previous].parent != @open.last
-              previous = @entries[previous].parent
-            end
-            tip.last_child = previous
-          end
-        end
+        # A definition-only paragraph emits nothing, but is still a
+        # direct block for list spacing (CommonMark example 317). Keep
+        # its position so blanks on either side stay at the right depth.
+        node.kind = Kind::Definition if strip_definitions(node)
       when .code?, .raw?
         finish_text(node)
       when .list?, .item?
@@ -198,8 +196,16 @@ module Hwaro::Content::MarkdownEngine
       # Links accepts end of input as a line ending. No sentinel or
       # second copy of a paragraph starting with an ordinary link.
       first = node.first
+      lazy = @lazy_references
+      @lazy_references = nil
+      outside = 0
       rest = @links.definitions(original) do |start, finish|
-        if ranges = @definition_ranges
+        if @definition_ranges || lazy
+          # Only an actual definition can end the item. A bracket
+          # inside a multiline title is still part of the first one.
+          if depth = lazy.try(&.[first]?)
+            outside = depth if outside == 0 || depth < outside
+          end
           # The inline buffer omits quote and list prefixes. Definitions
           # consume whole lines, so advance by source lines, not bytes.
           limit = first
@@ -207,13 +213,15 @@ module Hwaro::Content::MarkdownEngine
             limit = (@source.byte_index('\n', limit) || node.limit) + 1
           end
           limit = node.limit unless original.byte_at(finish - 1) == '\n'.ord
-          ranges << (first...limit)
+          @definition_ranges.try(&.push(first...limit))
           first = limit
         end
       end
       return false if rest.same?(original)
       node.value = rest
-      rest.each_char.all?(&.ascii_whitespace?)
+      return false unless rest.each_char.all?(&.ascii_whitespace?)
+      @outside_depth = outside
+      true
     end
 
     # Consecutive unmodified lines borrow a span. Allocate one builder only
@@ -341,7 +349,7 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def step
-      @pos = @column = @opened = 0
+      @pos = @column = @opened = @outside_depth = 0
       @tab = @blank = false
       depth = 1
       while depth < @open.size
@@ -376,6 +384,11 @@ module Hwaro::Content::MarkdownEngine
             # A lazy continuation omits a container prefix. Its remaining
             # whitespace is data inside a wrapped code span or link title.
             if depth < @open.size && !@blank && tip.kind.paragraph?
+              # Decide whether this was a new definition only once
+              # the whole paragraph has been parsed.
+              if container.kind.list? && @line[@pos]? === '[' && @source.byte_at?(tip.first) === '['
+                (@lazy_references ||= {} of Int32 => Int32)[@start] = depth - 1
+              end
               append_line
               return
             end
@@ -386,13 +399,26 @@ module Hwaro::Content::MarkdownEngine
       end
 
       close_to(depth)
+      if @blank && @outside_depth > 0 && @outside_depth < depth
+        # The paragraph consisted entirely of definitions. A blank
+        # after an outside definition ends the enclosing list, even
+        # when an intervening quote or nested item has just closed.
+        close_to(@outside_depth)
+        container = tip
+      end
       if @blank && container.last_child >= 0
         @entries[container.last_child].blank = true
       end
-      blank = @blank && !container.kind.quote? &&
+      blank = @blank &&
               !(container.kind.code? && container.marker != 0) &&
               !(container.kind.item? && @opened > 0 && container.last_child < 0)
-      @open.each { |i| @entries[i].blank = blank }
+      # A blank with a quote prefix separates blocks inside the quote.
+      # Outside the quote the same line contains a visible marker.
+      @open.reverse_each do |i|
+        node = @entries[i]
+        blank = false if blank && node.kind.quote?
+        node.blank = blank
+      end
       case container.kind
       when .paragraph?, .code?
         append_line
