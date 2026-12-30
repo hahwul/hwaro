@@ -63,7 +63,10 @@ module Hwaro::Content::MarkdownEngine
         case value.byte_at(i)
         when '\n'.ord then limit = i
         when ' '.ord  then next
-        else               break
+        when '\t'.ord
+          break unless kind.code?
+        else
+          break
         end
       end
       limit == value.bytesize ? value : value.byte_slice(0, limit)
@@ -269,6 +272,8 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def skip_indent
+      # Tabs following a quote or list marker use the original tab stops.
+      @column += @indent
       @pos = @nonspace
       @tab = false
     end
@@ -299,11 +304,12 @@ module Hwaro::Content::MarkdownEngine
         return false unless quote?
         consume_quote
       when .item?
-        if @blank
-          return false if node.last_child < 0
-          skip_indent
-        elsif @indent >= node.indent
+        return false if @blank && node.last_child < 0
+        # Code inside an item owns the remaining spaces, even on blank lines.
+        if @indent >= node.indent
           advance(node.indent)
+        elsif @blank
+          skip_indent
         else
           return false
         end
@@ -355,6 +361,9 @@ module Hwaro::Content::MarkdownEngine
           action = start_block(container, depth)
           case action
           when :done
+            # A heading, rule or fence ends a preceding blank inside
+            # the item. Closed siblings keep their own blank flags.
+            @open.each { |i| @entries[i].blank = false }
             return
           when :container
             container = tip
@@ -364,17 +373,18 @@ module Hwaro::Content::MarkdownEngine
             depth = @open.size
             break
           else
+            # A lazy continuation omits a container prefix. Its remaining
+            # whitespace is data inside a wrapped code span or link title.
+            if depth < @open.size && !@blank && tip.kind.paragraph?
+              append_line
+              return
+            end
             skip_indent
             break
           end
         end
       end
 
-      # Lazy continuation across a missing quote or list prefix.
-      if depth < @open.size && !@blank && tip.kind.paragraph?
-        append_line
-        return
-      end
       close_to(depth)
       if @blank && container.last_child >= 0
         @entries[container.last_child].blank = true

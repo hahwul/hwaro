@@ -81,18 +81,20 @@ module Hwaro::Content::MarkdownEngine
         scan
         case marker
         when '`'.ord
-          yield start, @pos, :code if @tokens.last.kind.code?
+          yield start, @pos, @tokens.last.kind.code? ? :code : :unmatched_ticks
         when '<'.ord
           if @pos > start + 1
             yield start, @pos, @tokens.last.kind.raw? ? :tag : :autolink
           end
         when ']'.ord
-          # Only resolved links advance past the closing bracket. Keep
-          # the delimiters themselves available to image attributes.
-          next unless opener && @pos > start + 1
+          # A shortcut reference consumes only the closing bracket.
+          # A resolved link or image always emits a closing token.
+          next unless opener && (@tokens.last.kind.link_close? || @tokens.last.kind.image_close?)
           yield opener.start + 1, start, opener.image ? :image : :label
-          if @text.byte_at(start + 1) == '('.ord
+          if @pos > start + 1 && @text.byte_at(start + 1) == '('.ord
             yield start + 2, @pos - 1, :destination
+          else
+            yield start + 1, @pos, :reference
           end
         end
       end
@@ -208,22 +210,21 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def line_break
+      # Only source whitespace can make a hard break. An entity such
+      # as &#32; is a replacement token with no source span to trim.
       hard = false
-      if (last = @tokens.last?) && last.kind.text?
-        if value = last.value
-          hard = value.ends_with?("  ")
-          @tokens[-1] = last.copy_with(value: value.rstrip(' ')) if value.ends_with?(' ')
-        else
-          size = last.size
-          while size > 0 && @text.byte_at(last.start + size - 1) == ' '.ord
-            size -= 1
-          end
-          hard = last.size - size >= 2
-          @tokens[-1] = last.copy_with(size: size)
+      if (last = @tokens.last?) && last.kind.text? && last.size > 0
+        finish = last.start + last.size
+        hard = last.size >= 2 && @text.byte_at(finish - 1) === ' ' && @text.byte_at(finish - 2) === ' '
+        while finish > last.start && @text.byte_at(finish - 1).in?(' '.ord, '\t'.ord)
+          finish -= 1
+        end
+        if finish < last.start + last.size
+          @tokens[-1] = last.copy_with(size: finish - last.start, value: last.value.try(&.rstrip(" \t")))
         end
       end
       @tokens << Token.new(hard ? TokenKind::Hard : TokenKind::Soft)
-      while @text.byte_at?(@pos) == ' '.ord
+      while @text.byte_at?(@pos).in?(' '.ord, '\t'.ord)
         @pos += 1
       end
     end

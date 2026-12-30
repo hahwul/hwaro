@@ -135,7 +135,7 @@ module Hwaro::Content::MarkdownEngine
     private def normalize(key)
       # Single ASCII words need no Unicode trimming or space folding.
       return key.downcase(:ascii) if key.to_slice.all? { |b| 0x21 <= b < 0x80 }
-      key.strip.downcase(:fold).gsub(/[ \t\r\n]+/, ' ')
+      key.strip(" \t\r\n").downcase(:fold).gsub(/[ \t\r\n]+/, ' ')
     end
 
     private def label : String?
@@ -185,7 +185,9 @@ module Hwaro::Content::MarkdownEngine
       if current == '<'.ord
         match = Lexical.match_at(Lexical::LINK_DESTINATION_BRACES, @text, first, valid?) || return
         @pos = match.byte_end(0)
-        return @text.byte_slice(first + 1, @pos - first - 2)
+        # Trim syntax padding before decoding entities so an explicit
+        # &#32; or %20 at either edge stays part of the destination.
+        return @text.byte_slice(first + 1, @pos - first - 2).strip(" \t")
       end
       depth = 0
       while b = current
