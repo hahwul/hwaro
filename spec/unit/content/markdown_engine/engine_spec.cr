@@ -315,3 +315,17 @@ describe "Mixed emphasis delimiter runs" do
       %(<p><a href="x">__<em>b<strong>b</strong></em></a> <img src="y" alt="__bb" /></p>\n))
   end
 end
+
+describe "Text following a reference definition in a container" do
+  it "retains the indentation of a lazy continuation after removing the definition" do
+    Native.to_html("> [id]: /u\n  Read [id]").should eq(
+      %(<blockquote>\n<p>  Read <a href="/u">id</a></p>\n</blockquote>\n))
+    Native.to_html("- [id]: /u\n next").should eq("<ul>\n<li> next</li>\n</ul>\n")
+    Native.to_html("> [id]: /u\n\tRead\n> ===").should eq("<blockquote>\n<h1>\tRead</h1>\n</blockquote>\n")
+  end
+
+  it "still consumes structural indentation on matched lines" do
+    Native.to_html("> [id]: /u\n>   Read").should eq("<blockquote>\n<p>Read</p>\n</blockquote>\n")
+    Native.to_html("> First\n  Second").should eq("<blockquote>\n<p>First\nSecond</p>\n</blockquote>\n")
+  end
+end

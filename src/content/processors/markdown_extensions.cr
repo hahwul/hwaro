@@ -69,10 +69,6 @@ module Hwaro
           # (task_lists + strikethrough + F10 inline markup) —
           # reduces full document walks (#559).
           do_task_lists = config.task_lists
-          do_ins = config.ins
-          do_mark = config.mark
-          do_sub = config.sub
-          do_sup = config.sup
 
           # Whole-content marker pre-check: with none of the enabled
           # extensions' markers present, the line pass is the identity
@@ -114,39 +110,13 @@ module Hwaro
                 end
               end
 
-              if scan.includes?(transformed, "~~")
-                transformed = rewrite_strikethrough_line(transformed, trusted: trusted)
+              if fragments && scan.includes?(transformed, WRAPPED_EDGE)
+                # Keep delimiter pairs on the same side of a label even
+                # when the other bracket is on another physical line.
+                transformed.split(WRAPPED_EDGE).join(WRAPPED_EDGE) { |part| apply_inline_markup(part, config) }
+              else
+                apply_inline_markup(transformed, config)
               end
-
-              # F10 opt-in inline markup — each flag gets its own guarded
-              # branch (not merged with strikethrough's) so the flags-off
-              # byte path above stays the untouched pre-F10 code exactly.
-              # Fixed order: ins, mark, sub, sup.
-              if do_ins && scan.includes?(transformed, "++")
-                transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
-                  InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::INS) { |m| "#{trust("<ins>", trusted)}#{m[1]}</ins>" }
-                end
-              end
-
-              if do_mark && scan.includes?(transformed, "==")
-                transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
-                  InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::MARK) { |m| "#{trust("<mark>", trusted)}#{m[1]}</mark>" }
-                end
-              end
-
-              if do_sub && transformed.includes?('~')
-                transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
-                  stashed.gsub(InlineMarkdown::INLINE_SUB_RE) { "#{trust("<sub>", trusted)}#{$1}</sub>" }
-                end
-              end
-
-              if do_sup && transformed.includes?('^')
-                transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
-                  stashed.gsub(InlineMarkdown::INLINE_SUP_RE) { "#{trust("<sup>", trusted)}#{$1}</sup>" }
-                end
-              end
-
-              transformed
             end
           end
 
@@ -155,6 +125,44 @@ module Hwaro
           result = expand_math(result, math_store, trusted: trusted, fragments: fragments) if math_store
 
           result
+        end
+
+        private def apply_inline_markup(transformed : String, config : Models::MarkdownConfig) : String
+          scan = Utils::ByteScan
+          trusted = config.safe
+          if scan.includes?(transformed, "~~")
+            transformed = rewrite_strikethrough_line(transformed, trusted: trusted)
+          end
+
+          # F10 opt-in inline markup — each flag gets its own guarded
+          # branch (not merged with strikethrough's) so the flags-off
+          # byte path above stays the untouched pre-F10 code exactly.
+          # Fixed order: ins, mark, sub, sup.
+          if config.ins && scan.includes?(transformed, "++")
+            transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
+              InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::INS) { |m| "#{trust("<ins>", trusted)}#{m[1]}</ins>" }
+            end
+          end
+
+          if config.mark && scan.includes?(transformed, "==")
+            transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
+              InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::MARK) { |m| "#{trust("<mark>", trusted)}#{m[1]}</mark>" }
+            end
+          end
+
+          if config.sub && transformed.includes?('~')
+            transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
+              stashed.gsub(InlineMarkdown::INLINE_SUB_RE) { "#{trust("<sub>", trusted)}#{$1}</sub>" }
+            end
+          end
+
+          if config.sup && transformed.includes?('^')
+            transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
+              stashed.gsub(InlineMarkdown::INLINE_SUP_RE) { "#{trust("<sup>", trusted)}#{$1}</sup>" }
+            end
+          end
+
+          transformed
         end
 
         private def inline_markers?(text : String, config : Models::MarkdownConfig, *, attributes : Bool = true) : Bool
@@ -214,7 +222,7 @@ module Hwaro
           return yield content, nil unless scan || (notes && math)
 
           fragments = [] of String
-          masked = scan ? protect_link_data_and_code(content, fragments, notes, math) : content
+          masked = scan ? protect_link_data_and_code(content, fragments, notes, math, config) : content
           # Decide which notes are inside formulas only after dollars in
           # wrapped code and link titles have become opaque.
           if notes && math && Utils::ByteScan.includes?(masked, "[^")
@@ -228,7 +236,7 @@ module Hwaro
           restore_inline_fragments(yield(masked, fragments), fragments)
         end
 
-        private def protect_link_data_and_code(content : String, fragments : Array(String), notes : Bool, math : Bool) : String
+        private def protect_link_data_and_code(content : String, fragments : Array(String), notes : Bool, math : Bool, config : Models::MarkdownConfig?) : String
           definitions = [] of Range(Int32, Int32)
           blocks = MarkdownEngine::Blocks.new(definitions)
           blocks.parse(content)
@@ -237,16 +245,16 @@ module Hwaro
           # Resolving it as a link can suppress a surrounding real link.
           blocks.links.reject_references!(&.starts_with?('^')) if notes
           ranges = [] of Range(Int32, Int32)
-          if math && source.includes?('`')
+          if math && (source.includes?('`') || source.includes?(']'))
             formulas = [] of Range(Int32, Int32)
             each_math_source(source) do |start, formula|
-              formulas << (start...start + formula.bytesize) if formula.includes?('`')
+              formulas << (start...start + formula.bytesize) if formula.includes?('`') || formula.includes?(']')
             end
           end
           references = {} of Range(Int32, Int32) => String unless definitions.empty?
-          collect_inline_ranges(blocks, ranges, formulas, notes, references)
+          wrapped = collect_inline_ranges(blocks, ranges, formulas, notes, references, config)
           collect_reference_ranges(source, definitions, ranges, notes)
-          ranges.empty? ? content : mask_inline_ranges(source, ranges, fragments, references)
+          ranges.empty? ? content : mask_inline_ranges(source, ranges, fragments, references, wrapped)
         end
 
         # Hide only the caret so other formatting still applies in a
@@ -262,7 +270,9 @@ module Hwaro
         end
 
         private def collect_inline_ranges(blocks : MarkdownEngine::Blocks, ranges : Array(Range(Int32, Int32)),
-                                          formulas : Array(Range(Int32, Int32))?, footnotes : Bool, references : Hash(Range(Int32, Int32), String)?) : Nil
+                                          formulas : Array(Range(Int32, Int32))?, footnotes : Bool, references : Hash(Range(Int32, Int32), String)?,
+                                          config : Models::MarkdownConfig?)
+          wrapped = nil
           source = blocks.source
           inline = MarkdownEngine::Inline.new(blocks.links)
           formula_index = 0
@@ -295,19 +305,56 @@ module Hwaro
               end
               excluded.sort_by!(&.begin)
             end
+            # Raw code examples do not receive image attributes. Keep
+            # scanning inside them for link data and wrapped backticks.
+            html_code = nil
+            if config && image_attributes?(config) && paragraph.includes?('{') && Utils::ByteScan.includes?(paragraph, "<code")
+              html_code = [] of Range(Int32, Int32)
+              paragraph.scan(HTML_CODE_SPAN_RE) { |match| html_code << (match.byte_begin(0)...match.byte_end(0)) }
+            end
+            scanned = 0
+            last_break = -1
             label_start = nil
+            image = false
             unmatched = [] of Range(Int32, Int32) if ticks && references
             inline.each_literal(paragraph, excluded) do |start, finish, kind|
               if kind == :unmatched_ticks
                 unmatched.try(&.push(first + start...first + finish))
                 next
               end
-              label_start = start if kind == :label
-              label_start = nil if kind == :image
+              # The scanner emits a label followed by its destination
+              # or reference. Single-line links use the fast line pass.
+              if kind == :label || kind == :image
+                label_start = start
+                image = kind == :image
+              elsif (kind == :destination || kind == :reference) && label_start && config
+                # Destinations finish in source order, even for nested
+                # images. Inspect each byte for a newline at most once.
+                if newline = bytes[scanned...finish].rindex('\n'.ord.to_u8)
+                  last_break = scanned + newline
+                end
+                scanned = finish
+                if image
+                  if last_break >= label_start && kind == :destination && image_attributes?(config) &&
+                     bytes[finish + 1]? === '{' && !(html_code && Utils::TextUtils.covered?(html_code, finish + 1)) &&
+                     (attr = image_attribute_at(paragraph, finish + 1, config.safe, nil))
+                    range = first + finish + 1...first + attr[0]
+                    ranges << range
+                    (wrapped ||= {} of Range(Int32, Int32) => String)[range] = attr[1]
+                  end
+                elsif last_break >= label_start
+                  closing = kind == :destination ? start - 2 : start - 1
+                  {label_start - 1, closing}.each do |edge|
+                    range = first + edge...first + edge + 1
+                    ranges << range
+                    (wrapped ||= {} of Range(Int32, Int32) => String)[range] = paragraph.byte_slice(edge, 1)
+                  end
+                end
+              end
               # Keep a reference key separate from its formatted label.
               # Shortcut and collapsed links need an explicit key if the
               # visible text changes. Images already have a masked label.
-              if kind == :reference && references && label_start && !bytes[start...finish].includes?('\n'.ord)
+              if kind == :reference && references && label_start && !image && !bytes[start...finish].includes?('\n'.ord)
                 if finish - start <= 2
                   # Plain shortcuts must stay intact, especially a task
                   # marker such as [x] that also names a reference.
@@ -349,6 +396,7 @@ module Hwaro
               ranges << (first + start...first + finish)
             end
           end
+          wrapped
         end
 
         # Reference definitions may have no corresponding leaf left.
@@ -363,7 +411,8 @@ module Hwaro
         end
 
         private def mask_inline_ranges(source : String, ranges : Array(Range(Int32, Int32)), fragments : Array(String),
-                                       references : Hash(Range(Int32, Int32), String)? = nil) : String
+                                       references : Hash(Range(Int32, Int32), String)? = nil,
+                                       wrapped : Hash(Range(Int32, Int32), String)? = nil) : String
           # Image labels can enclose earlier code spans. Visit ranges
           # in source order and copy each byte only once.
           ranges.each_cons_pair do |a, b|
@@ -375,6 +424,14 @@ module Hwaro
           String.build(source.bytesize) do |io|
             copied = 0
             ranges.each do |range|
+              if range.begin >= copied && (replacement = wrapped.try(&.[range]?))
+                io.write(source.to_slice[copied...range.begin])
+                fragments << replacement
+                io << WRAPPED_EDGE if replacement == "[" || replacement == "]"
+                io << "#{TRUSTED_MARK}W#{fragments.size - 1}Z"
+                copied = range.end
+                next
+              end
               # A temporary inline destination lets the same delimiter
               # boundary rules handle reference and inline links.
               if range.begin >= copied && (key = references.try(&.[range]?))
@@ -489,7 +546,8 @@ module Hwaro
         # `untrust` then drops the marks from the rendered HTML. Engine
         # comments keep their `ENGINE_MARKER_PREFIX`.
         TRUSTED_MARK       = "hwaro#{Random::Secure.hex(12)}"
-        INLINE_FRAGMENT_RE = Regex.new("#{TRUSTED_MARK}W([0-9]+)Z|\\(#{TRUSTED_MARK}R([0-9]+)Z\\)")
+        WRAPPED_EDGE       = "#{TRUSTED_MARK}B"
+        INLINE_FRAGMENT_RE = Regex.new("(?:#{WRAPPED_EDGE})?#{TRUSTED_MARK}W([0-9]+)Z|\\(#{TRUSTED_MARK}R([0-9]+)Z\\)")
         TRUST_RE           = /<!--HWARO-|<[A-Za-z][A-Za-z0-9-]*+/
         UNTRUST_RE         = Regex.new(" ?#{TRUSTED_MARK}")
 
