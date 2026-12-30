@@ -60,11 +60,12 @@ module Hwaro::Content::MarkdownEngine
       @links.start(@text)
     end
 
-    # Source offsets including the backticks. Use the same scanner as
-    # rendering so ticks inside HTML tags and link titles stay inert.
+    # Emit source ranges in closing order. A label may contain earlier
+    # spans. The same scanner as rendering decides which brackets close
+    # links and which ticks are data in HTML tags or titles.
     # An excluded source line cannot open a span. A span starting
     # earlier can still consume it, including its closing backticks.
-    def each_code_span(text : String, excluded : Array(Range(Int32, Int32)), & : Int32, Int32 ->) : Nil
+    def each_literal(text : String, excluded : Array(Range(Int32, Int32)), & : Int32, Int32, Symbol ->) : Nil
       @smart = false
       start_leaf(text)
       index = 0
@@ -75,9 +76,24 @@ module Hwaro::Content::MarkdownEngine
           next
         end
         start = @pos
+        marker = @text.byte_at(start)
+        opener = @brackets.last? if marker == ']'.ord
         scan
-        if @text.byte_at(start) == '`'.ord && @tokens.last.kind.code?
-          yield start, @pos
+        case marker
+        when '`'.ord
+          yield start, @pos, :code if @tokens.last.kind.code?
+        when '<'.ord
+          if @pos > start + 1
+            yield start, @pos, @tokens.last.kind.raw? ? :tag : :autolink
+          end
+        when ']'.ord
+          # Only resolved links advance past the closing bracket. Keep
+          # the delimiters themselves available to image attributes.
+          next unless opener && @pos > start + 1
+          yield opener.start + 1, start, opener.image ? :image : :label
+          if @text.byte_at(start + 1) == '('.ord
+            yield start + 2, @pos - 1, :destination
+          end
         end
       end
     end

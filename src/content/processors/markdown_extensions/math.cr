@@ -88,21 +88,17 @@ module Hwaro
 
         # Reuse the math pass's fence, link and single-line code rules.
         # Map the placeholders back to source offsets, accounting for
-        # the length of each earlier substitution. Only formulas with
-        # ticks can open a spurious code span.
-        private def math_with_ticks(content : String) : Array(Range(Int32, Int32))
-          ranges = [] of Range(Int32, Int32)
+        # the length of each earlier substitution.
+        private def each_math_source(content : String, & : Int32, String ->) : Nil
           masked, store = stash_math(content)
-          return ranges if store.empty?
+          return if store.empty?
           delta = 0
           masked.scan(MATH_PLACEHOLDER_RE) do |match|
-            formula = store[match[1].to_i].source
+            next unless span = store[match[1].to_i]?
             start = match.byte_begin(0) + delta
-            finish = start + formula.bytesize
-            ranges << (start...finish) if formula.includes?('`')
-            delta = finish - match.byte_end(0)
+            yield start, span.source
+            delta = start + span.source.bytesize - match.byte_end(0)
           end
-          ranges
         end
 
         private def stash_math_chunk(text : String, store : Array(MathSpan)) : String
@@ -315,7 +311,7 @@ module Hwaro
 
                 # A display formula may cross a Markdown block boundary.
                 # Restore any code fragments before escaping the body.
-                body = fragments ? restore_wrapped_code(span.body, fragments) : span.body
+                body = fragments ? restore_inline_fragments(span.body, fragments) : span.body
                 # In a raw HTML block the body is HTML text: a generated
                 # <td>/<dd> was escaped by InlineMarkdown already, and an
                 # author's `&lt;` means `<` there too. Decode once, so the

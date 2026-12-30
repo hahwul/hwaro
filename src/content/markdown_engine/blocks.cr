@@ -87,6 +87,11 @@ module Hwaro::Content::MarkdownEngine
     @opened = 0
     @buffer : String::Builder?
 
+    # An extension pass may need the original ranges even when a
+    # paragraph consists only of definitions and disappears on close.
+    def initialize(@definition_ranges : Array(Range(Int32, Int32))? = nil)
+    end
+
     MAX_OPEN_PER_LINE = 200
     private PLACEHOLDER_PROSE = /\A(?:<!--HWARO-SHORTCODE-PLACEHOLDER-\d+-->[ \t]*)++[^ \t\r\n]/
 
@@ -189,7 +194,20 @@ module Hwaro::Content::MarkdownEngine
       original = node.text(@source)
       # Links accepts end of input as a line ending. No sentinel or
       # second copy of a paragraph starting with an ordinary link.
-      rest = @links.definitions(original)
+      first = node.first
+      rest = @links.definitions(original) do |start, finish|
+        if ranges = @definition_ranges
+          # The inline buffer omits quote and list prefixes. Definitions
+          # consume whole lines, so advance by source lines, not bytes.
+          limit = first
+          original.to_slice[start...finish].count('\n'.ord.to_u8).times do
+            limit = (@source.byte_index('\n', limit) || node.limit) + 1
+          end
+          limit = node.limit unless original.byte_at(finish - 1) == '\n'.ord
+          ranges << (first...limit)
+          first = limit
+        end
+      end
       return false if rest.same?(original)
       node.value = rest
       rest.each_char.all?(&.ascii_whitespace?)

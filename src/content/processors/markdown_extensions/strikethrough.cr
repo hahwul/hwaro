@@ -305,7 +305,7 @@ module Hwaro
         end
 
         private def skip_link_spaces(slice : Bytes, pos : Int32) : Int32
-          while pos < slice.size && slice[pos] === ' '
+          while pos < slice.size && (slice[pos] === ' ' || slice[pos] === '\t')
             pos += 1
           end
           pos

@@ -17,6 +17,12 @@ module Hwaro::Content::MarkdownEngine
       start("")
     end
 
+    # Let an extension discard labels it owns before scanning the
+    # remaining inline links in this document.
+    def reject_references!(& : String -> Bool) : Nil
+      @references.reject! { |label, _| yield label }
+    end
+
     def oversized?
       @references.size > 256
     end
@@ -38,10 +44,15 @@ module Hwaro::Content::MarkdownEngine
     # Return the body after any leading reference definitions. Only the
     # first definition wins, including when a later one is in another block.
     def definitions(text : String) : String
+      definitions(text) { }
+    end
+
+    def definitions(text : String, & : Int32, Int32 ->) : String
       return text unless text.starts_with?('[')
       start(text)
       consumed = 0
       while current == '['.ord && definition
+        yield consumed, @pos
         consumed = @pos
       end
       consumed == 0 ? text : text.byte_slice(consumed)

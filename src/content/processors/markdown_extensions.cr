@@ -48,7 +48,7 @@ module Hwaro
           trusted = config.safe
           result = preprocess_containers(result, flags: inline_flags(config), trusted: trusted) if config.containers
           result = preprocess_definition_lists(result, flags: inline_flags(config), trusted: trusted) if config.definition_lists
-          with_wrapped_code(result, config) { |masked, fragments| preprocess_inline(masked, config, fragments) }
+          with_protected_inlines(result, config) { |masked, fragments| preprocess_inline(masked, config, fragments) }
         end
 
         private def preprocess_inline(result : String, config : Models::MarkdownConfig, fragments : Array(String)?) : String
@@ -234,16 +234,15 @@ module Hwaro
             (image_attributes?(config) && (text.includes?('{') || scan.includes?(text, "<!--HATTR:")))
         end
 
-        # A nil config means the standalone footnote pass. Skip the
-        # block scan unless an enabled marker occurs and a paragraph
-        # could contain backticks on two different lines.
-        private def wrapped_code_candidate?(content : String, config : Models::MarkdownConfig?) : Bool
-          return false unless first = content.byte_index('`')
-          return false unless newline = content.byte_index('\n', first)
+        # Single-line link tails and code are handled in the line pass.
+        # Use the block parser only when a line may not be self-contained
+        # or there are backticks in link or tag data.
+        private def literal_candidate?(content : String, first : Int32?) : Bool
+          scan = Utils::ByteScan
+          return true if scan.includes?(content, "](") || (first && content.includes?('<'))
+          return true if scan.includes?(content, "]:") && content.matches?(/\[(?!\^)[^\[\]\n]*+\]:/)
+          return false unless first && (newline = content.byte_index('\n', first))
           return false if newline + 1 == content.bytesize || !content.byte_index('`', newline + 1)
-          notes = config.nil? || config.footnotes
-          return false unless (notes && Utils::ByteScan.includes?(content, "[^")) ||
-                              (config && (inline_markers?(content, config) || (config.math && content.includes?('$'))))
 
           start = newline + 1
           tick = true
@@ -260,27 +259,81 @@ module Hwaro
           false
         end
 
-        # Hide both ends of each real wrapped span before any line-local
-        # rewrites. Otherwise a closing tick can pair with the next opener
-        # on its line, hiding the intervening prose instead of the code.
-        private def with_wrapped_code(content : String, config : Models::MarkdownConfig? = nil, & : String, Array(String)? -> String) : String
-          return yield content, nil unless wrapped_code_candidate?(content, config)
+        # Hide both ends of a wrapped code span and any link data that
+        # the later line-local passes cannot recognize on their own.
+        private def with_protected_inlines(content : String, config : Models::MarkdownConfig? = nil, & : String, Array(String)? -> String) : String
+          first = content.byte_index('`')
+          return yield content, nil unless first || content.includes?('\n')
+          notes = (config.nil? || config.footnotes) && Utils::ByteScan.includes?(content, "[^")
+          math = !!config.try(&.math) && content.includes?('$')
+          return yield content, nil unless notes || math || (config && inline_markers?(content, config))
+          scan = literal_candidate?(content, first)
+          return yield content, nil unless scan || (notes && math)
+
           fragments = [] of String
-          footnotes = !config || config.footnotes
-          blocks = MarkdownEngine::Blocks.new
+          masked = scan ? protect_link_data_and_code(content, fragments, notes, math) : content
+          # Decide which notes are inside formulas only after dollars in
+          # wrapped code and link titles have become opaque.
+          if notes && math && Utils::ByteScan.includes?(masked, "[^")
+            ranges = [] of Range(Int32, Int32)
+            each_math_source(masked) do |offset, formula|
+              protect_note_markers(formula.to_slice, offset, ranges)
+            end
+            masked = mask_inline_ranges(masked, ranges, fragments) unless ranges.empty?
+          end
+          return yield content, nil if fragments.empty?
+          restore_inline_fragments(yield(masked, fragments), fragments)
+        end
+
+        private def protect_link_data_and_code(content : String, fragments : Array(String), notes : Bool, math : Bool) : String
+          definitions = [] of Range(Int32, Int32)
+          blocks = MarkdownEngine::Blocks.new(definitions)
           blocks.parse(content)
-          inline = MarkdownEngine::Inline.new(blocks.links)
           source = blocks.source
-          formulas = math_with_ticks(source) if config.try(&.math) && source.includes?('$')
+          # A one-word footnote body also looks like a reference URL.
+          # Resolving it as a link can suppress a surrounding real link.
+          blocks.links.reject_references!(&.starts_with?('^')) if notes
+          ranges = [] of Range(Int32, Int32)
+          if math && source.includes?('`')
+            formulas = [] of Range(Int32, Int32)
+            each_math_source(source) do |start, formula|
+              formulas << (start...start + formula.bytesize) if formula.includes?('`')
+            end
+          end
+          collect_inline_ranges(blocks, ranges, formulas, notes)
+          collect_reference_ranges(source, definitions, ranges, notes)
+          ranges.empty? ? content : mask_inline_ranges(source, ranges, fragments)
+        end
+
+        # Hide only the caret so other formatting still applies in a
+        # link label. A footnote there would nest one anchor in another.
+        private def protect_note_markers(bytes : Bytes, offset : Int32, ranges : Array(Range(Int32, Int32))) : Nil
+          pos = 1
+          while caret = bytes.index('^'.ord.to_u8, pos)
+            if bytes[caret - 1] == '['.ord
+              ranges << (offset + caret...offset + caret + 1)
+            end
+            pos = caret + 1
+          end
+        end
+
+        private def collect_inline_ranges(blocks : MarkdownEngine::Blocks, ranges : Array(Range(Int32, Int32)),
+                                          formulas : Array(Range(Int32, Int32))?, footnotes : Bool) : Nil
+          source = blocks.source
+          inline = MarkdownEngine::Inline.new(blocks.links)
           formula_index = 0
-          output = nil
-          copied = 0
           blocks.entries.each do |node|
             next unless (node.kind.paragraph? || node.kind.heading?) && node.first >= 0
             first = node.first
             bytes = source.to_slice[first...node.limit]
-            next unless bytes.includes?('\n'.ord) && bytes.includes?('`'.ord)
+            ticks = bytes.includes?('`'.ord)
+            next unless ticks || (bytes.includes?(']'.ord) && (bytes.includes?('\n'.ord) || (footnotes && bytes.includes?('^'.ord))))
             paragraph = source.byte_slice(first...node.limit)
+            # The engine reads a leaf without its quote prefixes. Leave
+            # spaces of equal byte length so offsets still index source.
+            if node.value && paragraph.includes?('>')
+              paragraph = paragraph.gsub(/\n[ \t]*+(?:>[ \t]*+)++/) { |prefix| "\n" + " " * (prefix.bytesize - 1) }
+            end
             excluded = definition_lines(paragraph, node.value, footnotes)
             # Project formula ranges onto this leaf. Display math can
             # start in a previous block and extend past the current one.
@@ -297,27 +350,71 @@ module Hwaro
               end
               excluded.sort_by!(&.begin)
             end
-            inline.each_code_span(paragraph, excluded) do |start, finish|
-              next unless paragraph.to_slice[start...finish].includes?('\n'.ord)
-              span = paragraph.byte_slice(start...finish)
-              io = output ||= String::Builder.new(source.bytesize)
-              io.write(source.to_slice[copied...first + start])
+            inline.each_literal(paragraph, excluded) do |start, finish, kind|
+              next if start >= finish
+              span = bytes[start...finish]
+              case kind
+              when :code
+                next unless span.includes?('\n'.ord)
+              when :tag, :autolink
+                # Leave <code> recognizable by the HTML code-span pass.
+                next unless span.includes?('`'.ord)
+                paragraph.byte_slice(start...finish).scan(/`+/) do |run|
+                  ranges << (first + start + run.byte_begin(0)...first + start + run.byte_end(0))
+                end
+                next
+              when :label
+                protect_note_markers(bytes[(start - 1)...finish], first + start - 1, ranges) if footnotes
+                next
+              end
+              ranges << (first + start...first + finish)
+            end
+          end
+        end
+
+        # Reference definitions may have no corresponding leaf left.
+        # Keep the label, and leave footnote definitions to their pass.
+        private def collect_reference_ranges(source : String, definitions : Array(Range(Int32, Int32)),
+                                             ranges : Array(Range(Int32, Int32)), footnotes : Bool) : Nil
+          definitions.each do |range|
+            text = source.byte_slice(range).chomp
+            next unless text.includes?('\n') || text.includes?('`')
+            next if footnotes && FOOTNOTE_DEF_RE.matches?(text)
+            if colon = text.byte_index("]:")
+              ranges << (range.begin + colon + 2...range.begin + text.bytesize)
+            end
+          end
+        end
+
+        private def mask_inline_ranges(source : String, ranges : Array(Range(Int32, Int32)), fragments : Array(String)) : String
+          # Image labels can enclose earlier code spans. Visit ranges
+          # in source order and copy each byte only once.
+          ranges.each_cons_pair do |a, b|
+            if a.begin > b.begin
+              ranges.sort_by!(&.begin)
+              break
+            end
+          end
+          String.build(source.bytesize) do |io|
+            copied = 0
+            ranges.each do |range|
+              left = Math.max(copied, range.begin)
+              next if range.end <= left
+              io.write(source.to_slice[copied...left])
               # Keep line breaks, indentation and quote prefixes in place.
               # Joining lines could make unrelated delimiters match.
-              io << span.gsub(/[^> \t\r\n][^\r\n]*/) do |fragment|
+              io << source.byte_slice(left...range.end).gsub(/[^> \t\r\n][^\r\n]*/) do |fragment|
                 fragments << fragment
                 "#{TRUSTED_MARK}W#{fragments.size - 1}Z"
               end
-              copied = first + finish
+              copied = range.end
             end
+            io.write(source.to_slice[copied..])
           end
-          return yield content, nil unless io = output
-          io.write(source.to_slice[copied..])
-          restore_wrapped_code(yield(io.to_s, fragments), fragments)
         end
 
-        private def restore_wrapped_code(text : String, fragments : Array(String)) : String
-          text.gsub(WRAPPED_CODE_RE) { fragments[$1.to_i] }
+        private def restore_inline_fragments(text : String, fragments : Array(String)) : String
+          text.gsub(INLINE_FRAGMENT_RE) { fragments[$1.to_i] }
         end
 
         # Skip leading link definitions stripped by the block parser and
@@ -405,10 +502,10 @@ module Hwaro
         # (and a close tag balancing one) and omits all other raw HTML;
         # `untrust` then drops the marks from the rendered HTML. Engine
         # comments keep their `ENGINE_MARKER_PREFIX`.
-        TRUSTED_MARK    = "hwaro#{Random::Secure.hex(12)}"
-        WRAPPED_CODE_RE = Regex.new("#{TRUSTED_MARK}W([0-9]+)Z")
-        TRUST_RE        = /<!--HWARO-|<[A-Za-z][A-Za-z0-9-]*+/
-        UNTRUST_RE      = Regex.new(" ?#{TRUSTED_MARK}")
+        TRUSTED_MARK       = "hwaro#{Random::Secure.hex(12)}"
+        INLINE_FRAGMENT_RE = Regex.new("#{TRUSTED_MARK}W([0-9]+)Z")
+        TRUST_RE           = /<!--HWARO-|<[A-Za-z][A-Za-z0-9-]*+/
+        UNTRUST_RE         = Regex.new(" ?#{TRUSTED_MARK}")
 
         # Marks every open tag and engine comment of `html`, which must be
         # entirely hwaro-generated (any author text in it already escaped).

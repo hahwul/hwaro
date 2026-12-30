@@ -1683,6 +1683,100 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
   end
 
   describe "inline markup in link destinations" do
+    it "preserves link data separated by tabs while formatting the label" do
+      md = "[~~old~~](\t/a~~b~~\t\"$x$ [^n]\"\t) and [^n]\n\n[^n]: note"
+      cfg = make_config(math: true, footnotes: true)
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.should contain(%(<a href="/a~~b~~" title="$x$ [^n]"><del>old</del></a> and <sup))
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
+    it "keeps extension syntax in wrapped destinations and titles literal in nested blocks" do
+      cfg = make_config(math: true, footnotes: true, mark: true)
+      md = "> - [한국어 ==표시==](\n>   /~~part~~\n>   \"cost $x$\n>   [^n] ~~old~~\") ~~real~~ [^n]\n\n[^n]: note"
+      [false, true].each do |safe|
+        cfg.safe = safe
+        html, _ = Hwaro::Processor::Markdown.render(md, safe: safe, markdown_config: cfg)
+        html.should contain(%(<a href="/~~part~~" title="cost $x$\n[^n] ~~old~~">한국어 <mark>표시</mark></a> <del>real</del> <sup))
+        html.scan("footnote-backref").size.should eq(1)
+      end
+    end
+
+    it "keeps a footnote-shaped link label when its destination starts on the next line" do
+      cfg = make_config(footnotes: true)
+      md = "[^n](\n/page) and [^n]\n\n[^n]: real"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.should contain(%(<a href="/page">^n</a> and <sup))
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
+    it "keeps a wrapped image label and title free of extension markup" do
+      cfg = make_config(footnotes: true, math: true)
+      md = "![~~caption~~\n$x$ [^n]](img.png\n'~~title~~') and $x$ [^n]\n\n[^n]: real"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.should contain(%(alt="~~caption~~\n$x$ [^n]" title="~~title~~"))
+      html.scan("math-inline").size.should eq(1)
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
+    it "protects wrapped reference definitions without hiding the following paragraph" do
+      cfg = make_config(math: true, footnotes: true)
+      md = "[가]:\n  /a~~part~~\n  \"cost $x$ [^n]\"\n[b]: /b\n  '~~old~~'\n[one][가] [two][b] ~~real~~ [^n]\n\n[^n]: note"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.should contain(%(<a href="/a~~part~~" title="cost $x$ [^n]">one</a>))
+      html.should contain(%(<a href="/b" title="~~old~~">two</a> <del>real</del> <sup))
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
+    it "does not pair a backtick in a title with the opener of a later code example" do
+      cfg = make_config(math: true, footnotes: true)
+      md = "[a](/page \"Use `\") ~~real~~ $x$ [^n] `example`\n\n[^n]: note"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.should contain(%(title="Use `">a</a> <del>real</del> <span class="math math-inline">))
+      html.should contain("</sup> <code>example</code>")
+    end
+
+    it "keeps consecutive footnotes distinct from reference links" do
+      cfg = make_config(footnotes: true)
+      md = "[^a][^b]\n[go](/go)\n\n[^a]: First\n[^b]: Second"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.scan("footnote-backref").size.should eq(2)
+      html.should contain(%(id="fn-a"))
+      html.should contain(%(id="fn-b"))
+    end
+
+    it "still formats the text of a link beginning with a caret" do
+      md = "[^ ~~old~~](url)\nnext"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: make_config(footnotes: true))
+      html.should contain(%(<a href="url">^ <del>old</del></a>))
+    end
+
+    it "keeps HTML code opaque when an attribute contains a backtick" do
+      md = %(<code title="`">~~old~~ [^a]</code> ~~real~~ [^a]\n\n[^a]: note)
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: make_config(footnotes: true))
+      html.should contain(%(<code title="`">~~old~~ [^a]</code> <del>real</del> <sup))
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
+    it "keeps footnote syntax in resolved labels from producing nested links" do
+      cfg = make_config(footnotes: true)
+      ["(/go)", "[id]"].each do |suffix|
+        md = "[~~old~~ [^n]]#{suffix} and [^n]\n\n[id]: /go\n\n[^n]: note"
+        html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+        html.should contain(%(<a href="/go"><del>old</del> [^n]</a> and <sup))
+        html.scan("footnote-backref").size.should eq(1)
+      end
+    end
+
+    it "preserves a footnote-shaped reference link but counts a note before an unresolved label" do
+      cfg = make_config(footnotes: true)
+      md = "[^n][id] [^n][missing]\n\n[id]: /go\n\n[^n]: note"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.should contain(%(<a href="/go">^n</a> <sup))
+      html.should contain("</sup>[missing]")
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
     it "leaves extension delimiters in paragraph destinations unchanged" do
       cfg = make_config(ins: true, mark: true)
       html, _ = Hwaro::Processor::Markdown.render(
@@ -1949,6 +2043,25 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
   end
 
   describe "strikethrough inside math" do
+    it "keeps both references and definition lines in math literal" do
+      cfg = make_config(math: true, footnotes: true)
+      md = "$a[^n]$\n\n$$\n[^n]: example\n$$\n\nReal [^n]\n\n[^n]: actual"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.should contain("a[^n]")
+      html.should contain("\n[^n]: example\n")
+      html.should contain("<p>actual <a")
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
+    it "decides which notes are inside math after protecting link data and wrapped code" do
+      cfg = make_config(math: true, footnotes: true)
+      md = "`use\n$HOME` [^n] `$PWD`\n\n[go](/go \"`\") $a[^n]$ `code` [^n]\n\n[^n]: real"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: cfg)
+      html.should contain("<code>use $HOME</code> <sup")
+      html.should contain("a[^n]")
+      html.scan("footnote-backref").size.should eq(2)
+    end
+
     it "keeps ~~ verbatim inside inline math" do
       result = Hwaro::Content::Processors::MarkdownExtensions.preprocess("$~~x~~$", make_config(math: true))
       result.should contain("math-inline")
