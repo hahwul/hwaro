@@ -46,8 +46,12 @@ module Hwaro
         # in their text group exhausts the JIT stack on long heading lines.
         # Also read by Includes, whose heading lookups must agree with the id.
         def escaped_brace?(line : String, brace : Int32) : Bool
+          backslash_escaped?(line, brace)
+        end
+
+        private def backslash_escaped?(line : String, offset : Int32) : Bool
           run = 0
-          while brace - run > 0 && line.byte_at(brace - run - 1) == '\\'.ord
+          while offset - run > 0 && line.byte_at(offset - run - 1) == '\\'.ord
             run += 1
           end
           run.odd?

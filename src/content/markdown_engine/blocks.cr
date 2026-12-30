@@ -212,6 +212,10 @@ module Hwaro::Content::MarkdownEngine
           io << '\n'
         end
       end
+      # Keep the source range even when the rendered text needs a
+      # buffer. Extension passes can then inspect the original lines.
+      node.first = first if node.first < 0
+      node.limit = last
       if @tab
         @pos += 1
         (4 - @column % 4).times { buf << ' ' }
