@@ -148,11 +148,16 @@ module Hwaro
         overrides = Dir.glob(File.join(Utils::PathUtils.glob_escape(@project_root), "config.*.toml")).sort!
         configs = site_configs(overrides)
 
-        # Folded to NFC on both sides: a reference is typed precomposed while
-        # macOS may store the file decomposed (NFD), and the two spellings
-        # are one name — without the fold `--delete` removed images in use.
-        scanned_text = Utils::PathUtils.nfc(collect_scan_text(overrides, configs))
-        referenced = build_referenced_basenames(scanned_text)
+        # Ordinary basenames are single tokens. Only unusual names (spaces,
+        # parentheses, non-ASCII or URL escapes) need a literal search.
+        # Keep the joined sources for that case, including cross-line names.
+        needs_literals = assets.any? do |path|
+          name = File.basename(path)
+          name.valid_encoding? && !TOKEN_NAME.matches?(name)
+        end
+        literals = String::Builder.new if needs_literals
+        referenced = collect_references(overrides, configs, literals)
+        scanned_text = literals.try(&.to_s)
         configs.each { |config| add_config_references(referenced, config) }
 
         unused = [] of String
@@ -171,23 +176,14 @@ module Hwaro
           next if referenced.includes?(basename)
           # Only the copy at the root of the static dir is served at that URL.
           next if basename.matches?(IMPLICIT_ROOT_ASSET) && File.dirname(asset_path) == File.dirname(File.join(@static_dir, basename))
-          # Safety net against the `delete_unused` data-loss path: the
-          # reference regex only captures filenames built from [\w\-.], so a
-          # referenced asset whose name contains a space or parenthesis (e.g.
-          # `team photo.png`, `logo(1).png`) is NOT in `referenced` and would
-          # be flagged — and deleted — despite being in active use. Before
-          # declaring an asset unused, confirm its basename does not appear in
-          # the scanned source delimited by non-[\w\-.] boundaries — the same
-          # token model the reference regex uses. A boundary-anchored match (not
-          # a raw substring) still rescues the space/paren names while keeping a
-          # genuinely-unused `header.png` flagged when only `page-header.png` is
-          # referenced (their shared suffix is preceded by `-`, inside the token).
-          next if UnusedAssets.boundary_referenced?(scanned_text, basename)
+          if scanned_text && !TOKEN_NAME.matches?(basename) && UnusedAssets.boundary_referenced?(scanned_text, basename)
+            next
+          end
           unused << asset_path
         end
 
         UnusedAssetsResult.new(
-          unused_files: unused.sort,
+          unused_files: unused.sort!,
           total_assets: assets.size,
           referenced_count: assets.size - unused.size,
           unused_count: unused.size,
@@ -203,7 +199,8 @@ module Hwaro
       def self.boundary_referenced?(scanned_text : String, basename : String) : Bool
         return false unless basename.valid_encoding?
         return true if scanned_text.matches?(/(?<![\w\-.])#{Regex.escape(basename)}(?![\w\-.])/)
-        scanned_text.matches?(/(?<![\w\-.])#{Regex.escape(URI.encode_path(basename))}(?![\w\-.])/)
+        encoded = URI.encode_path(basename)
+        encoded != basename && scanned_text.matches?(/(?<![\w\-.])#{Regex.escape(encoded)}(?![\w\-.])/)
       end
 
       def delete_unused(files : Array(String))
@@ -258,10 +255,11 @@ module Hwaro
         assets
       end
 
-      # Concatenate every content/template file we scan for references into a
-      # single blob, so both the regex pass and the literal-substring safety
-      # net in `run` work off the same source text.
-      private def collect_scan_text(overrides : Array(String), configs : Array(Models::Config)) : String
+      # A simple name is unchanged by URI.encode_path. The source index
+      # includes every literal occurrence between token boundaries.
+      TOKEN_NAME = /\A[A-Za-z0-9_.-]+\.[A-Za-z0-9]+\z/
+
+      private def collect_references(overrides : Array(String), configs : Array(Models::Config), literals : String::Builder?) : Set(String)
         scan_files = [] of String
 
         if Dir.exists?(@content_dir)
@@ -316,17 +314,24 @@ module Hwaro
 
         # `include_md`, `include_code`, `load_data` and a stylesheet's imports
         # read any file of the project; what they name is added as it is found.
-        seen = scan_files.map { |file| File.expand_path(file) }.to_set
-        String.build do |sb|
-          scan_files.each do |file|
-            text = readable_scan_source(file) || next
-            named_sources(file, text) { |path| scan_files << path if seen.add?(File.expand_path(path)) }
-            append_source(sb, text)
-            # Keep literal CSS/JS spellings as well as HTML attribute values.
+        seen = Set(String).new
+        refs = Set(String).new
+        scan_files.each do |file|
+          text = readable_scan_source(file) || next
+          named_sources(file, text) do |path|
+            if seen.empty?
+              scan_files.each { |source| seen << File.expand_path(source) }
+            end
+            scan_files << path if seen.add?(File.expand_path(path))
+          end
+          index_source(refs, literals, text)
+          # Keep literal CSS/JS spellings as well as HTML attribute values.
+          if text.includes?('&')
             decoded = HTML.unescape(text)
-            append_source(sb, decoded) if decoded != text
+            index_source(refs, literals, decoded) if decoded != text
           end
         end
+        refs
       end
 
       READING_CALL_RE = /\b(?:include_md|include_code|load_data)\s*+\(((?:[^()"']++|"[^"]*+"|'[^']*+'|\((?:[^()"']++|"[^"]*+"|'[^']*+')*+\))*+)\)/
@@ -363,11 +368,33 @@ module Hwaro
       # Decode before matching extensions and normalizing Unicode. A URL
       # may encode the dot itself, or only part of a filename. An unrelated
       # invalid escape must not make the entire scan corpus invalid UTF-8.
-      private def append_source(sb : String::Builder, text : String) : Nil
-        sb << text << '\n'
+      private def index_source(refs : Set(String), literals : String::Builder?, text : String) : Nil
+        index_names(refs, literals, text)
         return unless text.includes?('%')
         decoded = URI.decode(text)
-        sb << decoded.scrub << '\n' if decoded != text
+        index_names(refs, literals, decoded.scrub) if decoded != text
+      end
+
+      # Anchor at the start of the token to avoid retrying every suffix
+      # of a long word. Preserve the historical extension and % matching.
+      ASSET_NAME = /(?<![\w.%\-])[\w.%\-]+\.(?:png|jpe?g|gif|svg|webp|avif|ico|bmp|tiff?|css|js|woff2?|ttf|eot|otf|mp[34]|webm|ogg|wav|pdf|zip)\b/i
+
+      # The literal check treats % as a separator, while ASSET_NAME can
+      # consume a whole run like "one.png%two.png". Index the complete
+      # tokens too, without matching a suffix such as "two.png" inside
+      # "page-two.png" or a prefix like "two.png" in "two.png-more".
+      BOUNDED_NAME = /(?<![\w.\-])[\w.\-]+\.[A-Za-z0-9]++(?![\w.\-])/
+
+      private def index_names(refs : Set(String), literals : String::Builder?, text : String) : Nil
+        return unless literals || text.includes?('.')
+        # Each source is separated by a newline, so NFC normalization and
+        # token matching can run independently without joining the site.
+        text = Utils::PathUtils.nfc(text)
+        literals.try { |io| io << text << '\n' }
+        text.scan(ASSET_NAME) { |match| refs << match[0] }
+        if text.includes?('%')
+          text.scan(BOUNDED_NAME) { |match| refs << match[0] }
+        end
       end
 
       # The build copies static files regardless of extension case and
@@ -447,17 +474,6 @@ module Hwaro
         File.symlink?(path) && File.info?(path).nil?
       rescue File::Error
         true
-      end
-
-      # Extract referenced asset filenames from content and template files.
-      # Uses regex to find filenames with known asset extensions, avoiding
-      # substring false positives from plain string matching.
-      private def build_referenced_basenames(scanned_text : String) : Set(String)
-        refs = Set(String).new
-        ext_pattern = /[\w\-\.%]+\.(?:png|jpe?g|gif|svg|webp|avif|ico|bmp|tiff?|css|js|woff2?|ttf|eot|otf|mp[34]|webm|ogg|wav|pdf|zip)\b/i
-
-        scanned_text.scan(ext_pattern) { |match| refs << match[0] }
-        refs
       end
 
       private def add_config_references(refs : Set(String), config : Models::Config) : Nil
