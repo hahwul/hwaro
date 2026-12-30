@@ -193,3 +193,12 @@ describe Hwaro::Content::Processors::MarkdownAttributes do
     end
   end
 end
+
+describe "Merging rendered attributes" do
+  it "consumes quoted values and merges single-quoted or unquoted attributes in place" do
+    parsed = Hwaro::Content::Processors::MarkdownAttributes.parse("#new .extra width=240").not_nil!
+    input = %( title='id="other" class="other"' ID='old' class='prior' width=12)
+    Hwaro::Content::Processors::MarkdownAttributes.merge_attrs(input, parsed).should eq(
+      %( title='id="other" class="other"' id="new" class="prior extra" width="240"))
+  end
+end

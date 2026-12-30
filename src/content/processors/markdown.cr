@@ -85,7 +85,7 @@ module Hwaro
           end
 
           # ByteScan, not String#includes? — two whole-document probes per page.
-          has_headers = !headings_done && Utils::ByteScan.includes?(html, "<h")
+          has_headers = !headings_done && has_heading_tags?(html)
           has_images = lazy_loading && Utils::ByteScan.includes?(html, "<img")
 
           # Optimization: If no headers and no images (or lazy loading disabled), don't parse XML

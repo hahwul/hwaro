@@ -7,27 +7,6 @@ module Hwaro
   module Content
     module Processors
       class Markdown
-        # Regex for matching h1-h6 tags with IDs to insert anchor links.
-        # Attribute scans here and below are quote-aware (a `>` inside a
-        # quoted value, e.g. title="a > b", is legal HTML5 and must not end
-        # the tag) and the `id` key uses a `(?<![\w-])` guard so `data-id=`
-        # never counts as the element's id. Possessive, so a long unquoted
-        # value (an inline `data-x=…`) does not exhaust the PCRE JIT stack:
-        # the prefix stops only at an `i` that starts a non-empty `id="…"`,
-        # the first one the lazy `(?:…)*?id="…"` scan would have taken.
-        ANCHOR_LINK_REGEX = /<(h[1-6])((?:[^>"'i]++|(?<![\w-])i(?!d="[^"]++")|(?<=[\w-])i|"[^"]*+"|'[^']*+')*+(?<![\w-])id="([^"]+)"#{Utils::TextUtils::HTML_TAG_ATTRS})>(.*?)<\/\1>/m
-
-        # Regex for post_process_html — lightweight replacements for XML.parse_html
-        # Matches <h1>…</h1> through <h6>…</h6>, capturing tag name, level digit, attributes, and inner HTML
-        # The inner group is `.*?`, not `.+?`: an EMPTY heading (`##` with no
-        # text, or one whose only content was a stripped `{#id}` block) must
-        # still match on its own. With `.+?` the empty `<h2></h2>` could not
-        # match, so the scan slid on and paired that opening tag with the NEXT
-        # heading's `</h2>` — handing the empty heading the following
-        # heading's id and leaving the real one with none, which also broke
-        # the render-hooks convergence invariant (HookedRenderer#heading gets
-        # this right).
-        HEADING_TAG_REGEX = /<(h([1-6]))(\s#{Utils::TextUtils::HTML_TAG_ATTRS})?>(.*?)<\/h\2>/mi
         # Matches <img ...> tags that do NOT already have a loading= attribute
         # (the lookahead is quote-aware too, so a loading= sitting after a
         # quoted `>` is still seen, and `data-loading=` doesn't count).
@@ -37,8 +16,6 @@ module Hwaro
         # at the whitespace / `/` before the closing `>` as the lazy
         # `(?:…)*?\s*\/?>` did.
         IMG_LAZY_REGEX = /<img(?!(?:[^>"'l]++|(?<![\w-])l(?!oading\s*=)|(?<=[\w-])l|"[^"]*+"|'[^']*+')*+(?<![\w-])loading\s*=)((?:[^>"'\s\/]++|\s++(?!\/?>)|\/(?!>)|"[^"]*+"|'[^']*+')*+)\s*\/?>/i
-        # Extracts id="value" from an attribute string
-        ID_ATTR_REGEX = /(?<![\w-])id\s*=\s*["']([^"']+)["']/
 
         # Render with anchor links inserted into headings
         def render_with_anchors(content : String, highlight : Bool = true, safe : Bool = false, anchor_style : String = "heading", lazy_loading : Bool = false, emoji : Bool = false, markdown_config : Models::MarkdownConfig? = nil,
@@ -48,59 +25,28 @@ module Hwaro
           {html_with_anchors, toc}
         end
 
-        # Byte spans covered by `<!-- … -->` comments (and raw-text elements,
-        # see below) in the rendered HTML.
-        #
-        # A heading that lives inside a comment is invisible in the browser, so
-        # the heading passes below must leave it alone: otherwise a
-        # commented-out section shows up in the VISIBLE table of contents and
-        # links to an anchor the reader can never reach, and the comment body
-        # gets an `id=` and a 🔗 anchor injected into it. Headings inside fenced
-        # code blocks and code spans are already immune — the parser entity-escapes
-        # `<` there, so `&lt;h2&gt;` never matches and `&lt;!--` never opens a
-        # span here either.
-        #
-        # One scan finds both, as a browser parses them: a `"<!--"` JS string
-        # opens no comment (a separate comment scan hid every heading up to
-        # the next `-->`), a `<script` inside a comment opens no body, and an
-        # `"<h2>…</h2>"` JS string gets no `id="…"` (which ends the string) or
-        # TOC entry. An UNTERMINATED `<!--` or raw-text element masks nothing
-        # (it is far more likely a stray sequence than a runaway comment).
-        # The spans come sorted and disjoint, so `in_comment?` can
-        # binary-search: a linear scan per heading was quadratic on a page
-        # with thousands of headings and scripts.
-        private def html_comment_spans(html : String) : Array(Range(Int32, Int32))
-          return [] of Range(Int32, Int32) unless Utils::ByteScan.includes?(html, "<!--") || html.matches?(MarkdownExtensions::RAW_TEXT_OPEN_RE)
-          MarkdownExtensions.raw_text_spans(html, comments: true)
+        private def has_heading_tags?(html : String) : Bool
+          Utils::ByteScan.includes?(html, "<h") || Utils::ByteScan.includes?(html, "<H")
         end
 
-        # True when a match starting at `offset` (a BYTE offset, as reported by
-        # `Regex::MatchData#byte_begin`) opens inside one of `spans` (sorted,
-        # disjoint — see `html_comment_spans`).
-        private def in_comment?(spans : Array(Range(Int32, Int32)), offset : Int32) : Bool
-          span = spans.bsearch { |candidate| candidate.end > offset }
-          !span.nil? && span.begin <= offset
-        end
-
-        # Insert anchor links into headings
-        # Note: This modifies the HTML string directly since XML node manipulation is limited
+        # Use the same boundaries and ID spelling as the TOC, even for
+        # raw HTML and headings generated by render hooks.
         private def insert_anchor_links_to_html(html : String, style : String = "heading") : String
           return html unless style == "before" || style == "after"
-          return html unless Utils::ByteScan.includes?(html, "<h")
+          return html unless has_heading_tags?(html)
 
-          comment_spans = html_comment_spans(html)
           before = style == "before"
           copied = 0
           output = nil
-          html.scan(ANCHOR_LINK_REGEX) do |match|
-            next if in_comment?(comment_spans, match.byte_begin(0))
-            at = before ? match.byte_begin(4) : match.byte_end(4)
+          MarkdownExtensions.each_heading(html) do |heading|
+            next unless attr = MarkdownAttributes.find_attribute(heading.attributes(html), "id")
+            id = MarkdownAttributes.attribute_value(attr)
+            next if id.empty?
+            at = before ? heading.body_start : heading.body_end
             io = output ||= String::Builder.new(html.bytesize + 256)
-            io.write(html.to_slice[copied, at - copied])
+            io.write(html.to_slice[copied...at])
             io << ' ' unless before
-            io << %(<a class="anchor" href="#)
-            io.write(html.to_slice[match.byte_begin(3)...match.byte_end(3)])
-            io << %(" aria-hidden="true">🔗</a>)
+            io << %(<a class="anchor" href="##{id}" aria-hidden="true">🔗</a>)
             io << ' ' if before
             copied = at
           end
@@ -109,12 +55,7 @@ module Hwaro
           output.to_s
         end
 
-        HEADING_OPEN_REGEX  = /<h([1-6])(?:\s#{Utils::TextUtils::HTML_TAG_ATTRS})?>/i
-        HEADING_CLOSE_REGEX = /<\/h([1-6])>/i
-
-        # Lightweight regex-based post-processing.
-        # Replaces the previous XML.parse_html approach which constructed a full
-        # DOM tree for every page — very expensive for large sites.
+        # Scan HTML without constructing a DOM for every page.
         private def post_process_html(html : String, has_headers : Bool, process_images : Bool, emoji : Bool, heading_labels : Hash(String, String)?, collect_toc : Bool) : Tuple(String, Array(Models::TocHeader))
           result = html
 
@@ -138,36 +79,24 @@ module Hwaro
             used_ids = Set(String).new
             id_counters = Hash(String, Int32).new(0)
 
-            # Spans are measured against the post-lazy-load `result`, which is
-            # exactly the string the heading scan reads, so the byte offsets line up.
-            comment_spans = html_comment_spans(result)
-
             # Keep the original HTML if every heading already has its ID.
             updated = nil
             copied = 0
-            Utils::TextUtils.scan_headings(result, HEADING_TAG_REGEX, HEADING_OPEN_REGEX, HEADING_CLOSE_REGEX) do |match|
-              # A commented-out heading is invisible: it gets no id, and no TOC
-              # entry (see `html_comment_spans`).
-              next if in_comment?(comment_spans, match.byte_begin(0))
-
-              # Group 1 ends immediately before the attributes, if any.
-              attrs = result.byte_at(match.byte_end(1)) == '>'.ord ? "" : match[3]
-
-              # Use existing id or generate one
-              existing_id = if !attrs.empty? && (id_match = attrs.match(ID_ATTR_REGEX))
-                              id_match[1]
-                            end
+            MarkdownExtensions.each_heading(result) do |heading|
+              attrs = heading.attributes(result)
+              attr = attrs.empty? ? nil : MarkdownAttributes.find_attribute(attrs, "id")
+              existing_id = attr.try { |m| MarkdownAttributes.attribute_value(m).presence }
 
               # The TOC title keeps the escaped form — both consumers
               # (generate_toc_html and Crinja with autoescape off)
               # interpolate it into HTML verbatim; slugify/unescape happen
               # inside HeadingIds.assign.
-              inner_html = match[4] if stack || !existing_id
+              inner_html = heading.inner(result) if stack || !existing_id
               title = inner_html ? heading_text(inner_html, heading_labels) : ""
               id = HeadingIds.assign(title, existing_id, used_ids, id_counters)
 
               if stack
-                level = result.byte_at(match.byte_begin(2)).to_i - '0'.ord
+                level = heading.level
                 permalink = "##{id}"
 
                 # The id slugs the source text (stable anchors); the TOC title
@@ -175,7 +104,7 @@ module Hwaro
                 toc_item = Models::TocHeader.new(
                   level: level,
                   id: id,
-                  title: toc_title(inner_html || match[4], emoji, title),
+                  title: toc_title(inner_html || heading.inner(result), emoji, title),
                   permalink: permalink
                 )
 
@@ -193,22 +122,14 @@ module Hwaro
               end
 
               next if existing_id == id
-              # Even one generated ID makes the result larger than the
-              # input. Leave room for common headings without doubling it.
               io = updated ||= String::Builder.new(result.bytesize + 128)
-              # Copy through the opening tag name. Preserve its spelling
-              # on the closing tag too, including mixed-case raw HTML.
-              io.write(result.to_slice[copied...match.byte_end(1)])
-              if existing_id
-                # The author's ID can contain literal backreferences.
-                io << attrs.sub(ID_ATTR_REGEX, %(id="#{id}"), backreferences: false)
+              io.write(result.to_slice[copied...heading.name_end])
+              if attr
+                io << MarkdownAttributes.set_attribute(attrs, "id", id, attr)
               else
                 io << attrs << %( id=") << id << '"'
               end
-              io << '>' << (inner_html || match[4]) << "</"
-              io.write(result.to_slice[match.byte_begin(1)...match.byte_end(1)])
-              io << '>'
-              copied = match.byte_end(0)
+              copied = heading.body_start - 1
             end
             if updated
               updated.write(result.to_slice[copied..])
@@ -251,23 +172,12 @@ module Hwaro
             end
           end
           String.build(inner_html.bytesize) do |io|
-            in_tag = false
-            quote = nil.as(Char?)
-            inner_html.each_char do |c|
-              if in_tag
-                if quote
-                  quote = nil if c == quote
-                elsif c == '"' || c == '\''
-                  quote = c
-                elsif c == '>'
-                  in_tag = false
-                end
-              elsif c == '<'
-                in_tag = true
-              else
-                io << c
-              end
+            copied = 0
+            MarkdownExtensions.each_markup(inner_html) do |start, finish, _hidden|
+              io.write(inner_html.to_slice[copied...start])
+              copied = finish
             end
+            io.write(inner_html.to_slice[copied..])
           end.strip
         end
 

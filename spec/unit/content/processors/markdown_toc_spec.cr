@@ -198,3 +198,87 @@ describe Hwaro::Content::Processors::Markdown do
     end
   end
 end
+
+describe "Rendered heading boundaries" do
+  renderer = Hwaro::Content::Processors::Markdown.new
+
+  it "uses the actual ID regardless of case, spacing and quoting" do
+    [%(id='real'), %(ID = "real"), "id=real", "Id = 'real'"].each do |attr|
+      md = %(<H2 title='id="other"' #{attr}>Title</H2>)
+      html, toc = renderer.render_with_anchors(md, anchor_style: "before")
+      toc.map(&.permalink).should eq(["#real"])
+      html.should start_with(%(<H2 title='id="other"' #{attr}><a class="anchor" href="#real"))
+    end
+  end
+
+  it "does not take an id from the text of another attribute" do
+    source = %(<h2 title='try id="example"' data-id="test">Real</h2>)
+    html, toc = renderer.render_with_anchors(source, anchor_style: "after")
+    html.should contain(%(title='try id="example"' data-id="test" id="real">Real <a class="anchor" href="#real"))
+    toc.first.id.should eq("real")
+  end
+
+  it "keeps apostrophes in IDs and quotes the target of an anchor" do
+    html, toc = renderer.render_with_anchors(%(<h2 id="it's">One</h2>\n<h2 id='a"b'>Two</h2>), anchor_style: "after")
+    toc.map(&.id).should eq(["it's", "a&quot;b"])
+    html.should contain(%(href="#it's"))
+    html.should contain(%(href="#a&quot;b"))
+  end
+
+  it "replaces an empty ID and deduplicates equivalent anchors" do
+    html, toc = renderer.render_with_anchors(%(<h2 id="">Start</h2>\n<h2 ID=start>Two</h2>\n<h2 id='st&#97;rt'>Three</h2>), anchor_style: "after")
+    html.should contain(%(<h2 id="start">))
+    html.should contain(%(<h2 id="start-1">))
+    toc.map { |item| HTML.unescape(item.id) }.should eq(%w[start start-1 start-2])
+    html.scan(%(class="anchor")).size.should eq(3)
+  end
+
+  it "does not pair a hidden opening tag with the next visible heading" do
+    ["<!-- <h2> -->", "<script>let x = '<h2>'</script>", "<style>/* <h2> */</style>", "<textarea><h2></textarea>", %(<div title="<h2>">X</div>)].each do |hidden|
+      html, toc = renderer.render_with_anchors("#{hidden}\n\n## Real", anchor_style: "after")
+      html.should contain(hidden)
+      html.should contain(%(<h2 id="real">Real <a class="anchor" href="#real"))
+      toc.map(&.title).should eq(["Real"])
+    end
+  end
+
+  it "does not parse heading markup inside a quoted value" do
+    hidden = %(<div title="<h2 id='demo'>sample</h2>">text</div>)
+    html, toc = renderer.render_with_anchors("#{hidden}\n\n## Real", anchor_style: "before")
+    html.should contain(hidden)
+    toc.map(&.title).should eq(["Real"])
+    html.scan(%(class="anchor")).size.should eq(1)
+  end
+
+  it "ignores an entire inline comment when reading the title and locating the closing tag" do
+    ["<!-- don't show -->", "<!-- x > y -->", "<!-- </h2> -->", "<!-- <h2> -->"].each do |hidden|
+      source = "## 하나 #{hidden} 둘"
+      html, toc = renderer.render_with_anchors(source, anchor_style: "after")
+      toc.first.title.should eq("하나  둘")
+      html.should contain(%(<h2 id="하나-둘">하나 #{hidden} 둘 <a class="anchor" href="#하나-둘"))
+      renderer.render_with_anchors(source, anchor_style: "after", collect_toc: false).first.should eq(html)
+    end
+  end
+
+  it "leaves the case and spacing of a raw closing tag intact" do
+    html, toc = renderer.render_with_anchors("<H3>Mixed</h3 >\n", anchor_style: "after")
+    html.should contain(%(<H3 id="mixed">Mixed <a class="anchor" href="#mixed"))
+    html.should end_with("</h3 >\n")
+    toc.first.level.should eq(3)
+  end
+end
+
+describe "Literal HTML inside headings" do
+  it "excludes processing instructions and declarations from heading titles" do
+    ["<? instruction ?>", "<!FOO bar>", "<![CDATA[hide]]>"].each do |markup|
+      _, toc = Hwaro::Processor::Markdown.render("## A #{markup} B")
+      toc.first.title.should eq("A  B")
+      toc.first.id.should eq("a-b")
+    end
+  end
+
+  it "does not decode an entity prefix when comparing IDs" do
+    _, toc = Hwaro::Processor::Markdown.render(%(<h2 id="x&copycat">One</h2>\n<h2 id="x©cat">Two</h2>))
+    toc.map(&.id).should eq(["x&copycat", "x©cat"])
+  end
+end
