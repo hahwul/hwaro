@@ -10,6 +10,7 @@ on:
       - .github/workflows/windows.yml
       - .github/actions/test-shard/action.yml
       - scripts/spec_shards.py
+      - scripts/spec_timings.json
       - scripts/test_spec_shards.py
       - shard.yml
       - shard.lock

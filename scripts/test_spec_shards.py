@@ -58,6 +58,30 @@ class SpecShardsTest(unittest.TestCase):
             self.assertTrue(files)
             self.assertLessEqual(sum(Path(p).stat().st_size for p in files), 8)
 
+    def test_runtime_budget_splits_small_files_without_touching_cli(self):
+        cli = self.write("functional/a_spec.cr")
+        a, b, c = [self.write(f"{i}_spec.cr") for i in range(3)]
+        times = {a: 9, b: 1, c: 2, "spec/deleted_spec.cr": 100}
+        self.assertEqual(runner.plan(seconds=10, timings=times),
+                         {"cli": [cli], "library-0": [a], "library-1": [b, c]})
+        self.assertEqual(runner.plan(seconds=12, timings=times),
+                         {"cli": [cli], "library": [a, b, c]})
+        self.assertEqual(list(runner.plan(4, seconds=2, timings=times).values()),
+                         [[cli], [a], [b], [c]])
+
+    def test_profile_merges_processes_and_normalizes_paths(self):
+        first, second = Path("one.xml"), Path("two.xml")
+        first.write_text(r'''<testsuite>
+            <testcase file="C:\work\spec\unit\a_spec.cr" time="0.6"/>
+            <testcase file="spec/b_spec.cr" time="0.1"/>
+            <testcase file="/work/spec/support/helper.cr" time="10"/>
+        </testsuite>''')
+        second.write_text('<testsuite><testcase file="/work/spec/unit/a_spec.cr" time="0.5"/></testsuite>')
+        self.assertEqual(runner.profile([first, second]), {"spec/unit/a_spec.cr": 2})
+        second.write_text("<testsuite/>")
+        with self.assertRaises(ValueError):
+            runner.profile([second])
+
     def test_oversized_spec_is_isolated(self):
         large = self.write("a_spec.cr", "x" * 100)
         other = self.write("b_spec.cr")
@@ -103,12 +127,18 @@ class SpecShardsTest(unittest.TestCase):
     @patch.dict(os.environ, {"HWARO_SPEC_JOBS": "2"}, clear=True)
     @patch("spec_shards.MAX_BYTES", 12)
     @patch("spec_shards.subprocess.run")
+    @patch("spec_shards.sys.platform", "linux")
     def test_only_small_shards_use_parallel_codegen(self, command):
         for size, expected in [(8, "2"), (9, "1")]:
             paths = [self.write("one_spec.cr", "x" * size)]
             runner.compile_spec(Path("bin/main.cr"), Path("bin/spec"), paths)
             args = command.call_args.args[0]
             self.assertEqual(args[args.index("--threads") + 1], expected)
+            with patch("spec_shards.sys.platform", "win32"):
+                runner.compile_spec(Path("bin/main.cr"), Path("bin/spec.exe"), paths)
+                args = command.call_args.args[0]
+                self.assertEqual(args[args.index("--threads") + 1], "1")
+                self.assertFalse(any(str(arg).startswith("--link-flags") for arg in args))
 
     @patch.dict(os.environ, {"HWARO_SPEC_JOBS": "2"}, clear=True)
     @patch("spec_shards.subprocess.check_output", return_value=" scaling: 1\nresource: 3\n")

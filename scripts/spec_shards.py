@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -10,34 +11,63 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 # Source size is a proxy for compiler work, not a hard memory limit. Leave
 # headroom above today's largest group (~4 MiB). Split only the group that
 # outgrows its budget, keeping nearby specs together and other caches stable.
 MAX_BYTES = 5 * 1024 * 1024
 
+# Use the same checked-in estimates on the planner, workers and local
+# checkouts. Live runner noise must not change shard membership or cache keys.
+TIMINGS = Path(__file__).with_name("spec_timings.json")
+MAX_SECONDS = 240
+BYTES_PER_SECOND = 64 * 1024
 
-def split(name, files, budget):
-    total = sum(size for _, size in files)
-    if total <= budget or len(files) == 1:
-        yield name, [path for path, _ in files]
+
+def profile(reports):
+    """Aggregate one complete run (one JUnit report per process)."""
+    seconds = {}
+    for report in reports:
+        for example in ET.parse(report).iter("testcase"):
+            path = example.get("file", "").replace("\\", "/")
+            # Crystal emits absolute paths, including Windows drive letters.
+            _, sep, suffix = ("/" + path).rpartition("/spec/")
+            if sep and suffix.endswith("_spec.cr"):
+                name = "spec/" + suffix
+                seconds[name] = seconds.get(name, 0) + float(example.get("time", 0))
+    if not seconds:
+        raise ValueError("no spec timings in JUnit reports")
+    # Keep the profile small. Round up the slow files to whole seconds.
+    return {name: math.ceil(t) for name, t in seconds.items() if t >= 1}
+
+
+def split(name, files, budget, seconds):
+    # Bisect on whichever budget is under more pressure. Recheck both
+    # limits in each half, retaining file order and never splitting a file.
+    size = sum(item[1] for item in files)
+    duration = sum(item[2] for item in files)
+    if (size <= budget and duration <= seconds) or len(files) == 1:
+        yield name, [path for path, _, _ in files]
         return
 
-    # Cut at the file boundary nearest half the bytes. A single oversized
-    # spec stays intact, even when it is the first or last file.
+    by_time = duration * budget > size * seconds
+    total = duration if by_time else size
     accumulated = 0
     best, cut = total + 1, 1
-    for i, (_, size) in enumerate(files[:-1], 1):
-        accumulated += size
+    for i, (_, size, duration) in enumerate(files[:-1], 1):
+        accumulated += duration if by_time else size
         difference = abs(total - 2 * accumulated)
         if difference < best:
             best = difference
             cut = i
-    yield from split(name + "-0", files[:cut], budget)
-    yield from split(name + "-1", files[cut:], budget)
+    yield from split(name + "-0", files[:cut], budget, seconds)
+    yield from split(name + "-1", files[cut:], budget, seconds)
 
 
-def plan(budget=MAX_BYTES):
+def plan(budget=MAX_BYTES, seconds=MAX_SECONDS, timings=None):
+    if timings is None:
+        timings = json.loads(TIMINGS.read_text(encoding="utf-8"))
     # Put the CLI build and subprocess specs opposite the expensive resource
     # regressions. Services balance the two groups by compile + execution time.
     groups = {"cli": [], "library": []}
@@ -46,12 +76,16 @@ def plan(budget=MAX_BYTES):
         cli = name.startswith(("spec/functional/", "spec/unit/cli/", "spec/unit/services/"))
         if not cli and b"hwaro_binary" in path.read_bytes():
             cli = True
-        groups["cli" if cli else "library"].append((name, path.stat().st_size))
+        size = path.stat().st_size
+        duration = timings.get(name, size / BYTES_PER_SECOND)
+        if size > budget or duration > seconds:
+            print(f"::warning::{name} exceeds the shard budget. Split this spec file.", file=sys.stderr)
+        groups["cli" if cli else "library"].append((name, size, duration))
 
     shards = {}
     for name, files in groups.items():
         if files:
-            shards.update(split(name, files, budget))
+            shards.update(split(name, files, budget, seconds))
     if not shards:
         raise SystemExit("No *_spec.cr files under spec/")
     return shards
@@ -122,8 +156,6 @@ def run(name, paths, *, prebuilt=False):
     cli = Path("bin/hwaro.exe" if os.name == "nt" else "bin/hwaro")
     if name.startswith("cli") and not cli.is_file():
         raise SystemExit(f"Missing {cli}. Run shards build before testing this shard.")
-    if len(paths) == 1 and Path(paths[0]).stat().st_size > MAX_BYTES:
-        print(f"::warning::{paths[0]} exceeds the shard budget. Split this spec file.")
     entry = Path(f"bin/hwaro-spec-{name}.cr")
     binary = entry.with_suffix(".exe" if os.name == "nt" else "")
     print(f"{name}: {len(paths)} spec files", flush=True)
@@ -153,7 +185,13 @@ def main():
     parser.add_argument("--prebuilt", action="store_true", help="CI only: use an exact binary cache hit")
     parser.add_argument("--matrix", action="store_true", help="print the CI matrix as JSON")
     parser.add_argument("shard", nargs="?", help="run just this shard (default: all, sequentially)")
+    parser.add_argument("--timings", nargs="+", metavar="XML", help="summarize JUnit files as JSON")
     args = parser.parse_args()
+    if args.timings:
+        if args.shard or args.matrix or args.prebuilt:
+            parser.error("--timings cannot be combined with a shard or run options")
+        print(json.dumps(profile(args.timings), indent=2, sort_keys=True))
+        return
     if args.prebuilt and (not args.shard or args.matrix):
         parser.error("--prebuilt requires a single shard")
     shards = plan()

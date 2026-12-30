@@ -7,6 +7,7 @@ on:
       - .github/workflows/ci.yml
       - .github/actions/test-shard/action.yml
       - scripts/spec_shards.py
+      - scripts/spec_timings.json
       - scripts/test_spec_shards.py
       - shard.yml
       - shard.lock
@@ -112,7 +113,7 @@ jobs:
                 | map(.filename, (.previous_filename // empty))
                 | select(all(.[]; length > 0 and (contains("\n") | not))) | .[]
               '); then
-              tests='spec/|scripts/(test_)?spec_shards\.py$|\.github/actions/test-shard/action\.yml$'
+              tests='spec/|scripts/spec_timings\.json$|scripts/(test_)?spec_shards\.py$|\.github/actions/test-shard/action\.yml$'
               if ! grep -qEv "^($tests)" <<<"$files"; then
                 package=false
               fi
