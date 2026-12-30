@@ -26,10 +26,6 @@ module Hwaro
         UNSAFE_PROTOCOL_RE      = /^\s*(javascript|vbscript|file|data):/i
         UNSAFE_DATA_PROTOCOL_RE = /^\s*data:image\/(?:png|gif|jpeg|webp)/i
 
-        # Link/image openers up to and including `(`; the destination and
-        # optional title are read by `scan_link_tail`.
-        INLINE_IMAGE_OPEN_RE = /!\[([^\]]*)\]\(/
-        INLINE_LINK_OPEN_RE  = /\[([^\]]+)\]\(/
         # A backslash before ASCII punctuation (shown HTML-escaped, so `\"`
         # is `\&quot;`) is a CommonMark escape: the character is literal.
         ESCAPE_RE       = /\\(&(?:amp|lt|gt|quot|#39);|[!#$%()*+,\-.\/:;=?@\[\\\]^_`{|}~])/
@@ -42,19 +38,6 @@ module Hwaro
         # `{width=300}` / `{width=300 height=200}` right after an image is its
         # size, the attribute block `![[pic.png|300]]` is rewritten to.
         IMAGE_SIZE_RE = /\x00IMTAG(\d{1,9})\x00(\{width=(\d+)(?: height=(\d+))?\})/
-        # Flanking guards (`(?=\S)` … `(?<=\S)`): a delimiter run that touches
-        # whitespace on the inside must NOT open/close emphasis, so literal
-        # `2 * 3 and 4 * 5` (arithmetic in a table cell or footnote) is left
-        # alone instead of becoming `2 <em> 3 and 4 </em> 5`. This approximates
-        # CommonMark's left/right-flanking rule that the main parser uses.
-        INLINE_BOLD_ASTERISK_RE   = /\*\*(?=\S)(.+?)(?<=\S)\*\*/
-        INLINE_BOLD_UNDERSCORE_RE = /__(?=\S)(.+?)(?<=\S)__/
-        # The italic delimiter must be a LONE `*`/`_` (not part of a `**`/`__`
-        # run) — `(?<!\*)…(?!\*)` and `[^\s*]` neighbours — otherwise a spaced
-        # `2 ** 3 and 4 ** 5` (which the bold regex correctly declines) would be
-        # re-matched across the two `**` runs into `<em>* 3 and 4 *</em>`.
-        INLINE_ITALIC_ASTERISK_RE   = /(?<!\*)\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)/
-        INLINE_ITALIC_UNDERSCORE_RE = /(?<![a-zA-Z0-9_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![a-zA-Z0-9_])/
         # A `~~` right after an unescaped backslash is literal (`\~~not\~~`):
         # rewriting it would leave `\<del>`, which the parser escapes into visible
         # `&lt;del&gt;` text. `\\~~x~~` (escaped backslash) still strikes.
@@ -88,19 +71,9 @@ module Hwaro
         # closing half of `re`, lookarounds included). See `gsub_delimited`.
         record Delimited, re : Regex, delimiter : String, closer : Regex
 
-        BOLD_ASTERISK     = Delimited.new(INLINE_BOLD_ASTERISK_RE, "**", /(?<=\S)\*\*/)
-        BOLD_UNDERSCORE   = Delimited.new(INLINE_BOLD_UNDERSCORE_RE, "__", /(?<=\S)__/)
-        ITALIC_ASTERISK   = Delimited.new(INLINE_ITALIC_ASTERISK_RE, "*", /(?<=[^\s*])\*(?!\*)/)
-        ITALIC_UNDERSCORE = Delimited.new(INLINE_ITALIC_UNDERSCORE_RE, "_", /(?<=[^\s_])_(?![a-zA-Z0-9_])/)
-        STRIKETHROUGH     = Delimited.new(INLINE_STRIKETHROUGH_RE, "~~", /(?<=\S)(?<!(?<!\\)\\)~~/)
-        INS               = Delimited.new(INLINE_INS_RE, "++", /(?<=\S)\+\+/)
-        MARK              = Delimited.new(INLINE_MARK_RE, "==", /(?<=[^\s=])==(?!=)/)
-
-        # `***x***` / `___x___`: em around strong, as CommonMark nests it. Run
-        # before bold, which would pair two of the three delimiters and leave
-        # italic to close across `</strong>` (`<strong><em>x</strong></em>`).
-        STRONG_EM_ASTERISK   = Delimited.new(/\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*/, "***", /(?<=\S)\*\*\*/)
-        STRONG_EM_UNDERSCORE = Delimited.new(/___(?=\S)(.+?)(?<=\S)___/, "___", /(?<=\S)___/)
+        STRIKETHROUGH = Delimited.new(INLINE_STRIKETHROUGH_RE, "~~", /(?<=\S)(?<!(?<!\\)\\)~~/)
+        INS           = Delimited.new(INLINE_INS_RE, "++", /(?<=\S)\+\+/)
+        MARK          = Delimited.new(INLINE_MARK_RE, "==", /(?<=[^\s=])==(?!=)/)
 
         # `text.gsub(d.re) { |_, m| yield m }`, byte for byte, in linear time.
         #
@@ -406,7 +379,7 @@ module Hwaro
           # tag's destination or title goes back to its source text.
           link_tags = [] of String
           image_sources = [] of String
-          result = replace_links(result, INLINE_IMAGE_OPEN_RE) do |alt, url, title, rest|
+          result = replace_links(result, image: true) do |alt, url, title, rest|
             # The image description is plain text. Resolve its code
             # before the final pass emits <code> in element content.
             unless code_spans.empty?
@@ -431,17 +404,22 @@ module Hwaro
             end
           end
 
-          result = replace_links(result, INLINE_LINK_OPEN_RE) do |link_text, url, title, rest|
+          result = replace_links(result, image: false) do |link_text, url, title, rest|
             url = restore_image_sources(url, image_sources)
             title = title.try { |source| restore_image_sources(source, image_sources) }
             url = encode_backticks(restore_escapes(escape_placeholder_tokens(url, placeholders), escapes))
             if safe_url?(url)
+              # The footnote pass still visits generated cells and definitions.
+              # A reference inside this label would nest two anchors.
+              link_text = link_text.gsub("[^", "[&#94;") if flags.footnotes
               link_tags << %(<a href="#{url}"#{title_attribute(title, placeholders, escapes)}>)
               "\x00IMTAG#{link_tags.size - 1}\x00#{link_text}</a>"
             else
               "[#{link_text}](#{escape_placeholder_tokens(rest, placeholders)})"
             end
           end
+
+          link_indices = image_sources.size...link_tags.size
 
           # `<scheme:…>` autolinks, as in a paragraph. The whole anchor rides
           # out the emphasis passes as an escape token, so a `_`/`*` in the
@@ -472,12 +450,7 @@ module Hwaro
             end
           end
 
-          result = gsub_delimited(result, STRONG_EM_ASTERISK) { |m| "<em><strong>#{m[1]}</strong></em>" }
-          result = gsub_delimited(result, STRONG_EM_UNDERSCORE) { |m| "<em><strong>#{m[1]}</strong></em>" }
-          result = gsub_delimited(result, BOLD_ASTERISK) { |m| "<strong>#{m[1]}</strong>" }
-          result = gsub_delimited(result, BOLD_UNDERSCORE) { |m| "<strong>#{m[1]}</strong>" }
-          result = gsub_delimited(result, ITALIC_ASTERISK) { |m| "<em>#{m[1]}</em>" }
-          result = gsub_delimited(result, ITALIC_UNDERSCORE) { |m| "<em>#{m[1]}</em>" }
+          result = render_emphasis(result, link_indices)
           result = gsub_delimited(result, STRIKETHROUGH) { |m| "<del>#{m[1]}</del>" }
 
           result = gsub_delimited(result, INS) { |m| "<ins>#{m[1]}</ins>" } if flags.ins
@@ -532,36 +505,97 @@ module Hwaro
           result
         end
 
-        # Rewrites every `[label](destination "title")` match of `open_re`.
-        # The block gets the label, destination, title (nil when absent) and
-        # the raw text after `](` up to the closing `)`, and returns the
-        # replacement. A tail that is not a well-formed destination falls
-        # back to everything up to the first `)`, as before.
-        private def replace_links(text : String, open_re : Regex, & : String, String, String?, String -> String) : String
+        private record EmphasisSink, io : IO do
+          def emphasis(strong, opening)
+            io << (opening ? "<" : "</") << (strong ? "strong>" : "em>")
+          end
+        end
+
+        # Use the paragraph engine's Unicode flanking and nesting rules.
+        # The only unescaped closing anchors here are ones we generated.
+        # Resolve their labels independently, allowing emphasis around a
+        # whole link but never across one of its boundaries.
+        private def render_emphasis(text : String, links : Range(Int32, Int32)) : String
+          return text unless text.includes?('*') || text.includes?('_')
+          tokens = [] of MarkdownEngine::Token
+          delimiters = MarkdownEngine::Delimiters.new(tokens)
+          # Opaque tokens stand for punctuation-delimited constructs such
+          # as `code`, <tags> and escapes. Preserve the original offsets.
+          edges = text.includes?('\0') ? text.gsub('\0', '!') : text
+          bottom = 0
+          text.scan(/\*++|_++|\x00IMTAG(\d{1,9})\x00|<\/a>/) do |m|
+            start = m.byte_begin(0)
+            case marker = text.byte_at(start).unsafe_chr
+            when '*', '_'
+              delimiters.push(edges, start, marker, m.byte_end(0) - start)
+            when '\0'
+              bottom = delimiters.size if links.includes?(m[1].to_i)
+            else
+              delimiters.resolve(bottom)
+              bottom = 0
+            end
+          end
+          delimiters.finish
+          String.build(text.bytesize) do |io|
+            sink = EmphasisSink.new(io)
+            copied = 0
+            tokens.each do |token|
+              io.write(text.to_slice[copied...token.start])
+              delimiters.emit(token.closes, false, sink)
+              io.write(text.to_slice[token.start, token.size])
+              delimiters.emit(token.opens, true, sink)
+              # The token now holds only the unmatched part of the run.
+              copied = token.start + token.size
+              marker = text.byte_at(token.start)
+              while text.byte_at?(copied) == marker
+                copied += 1
+              end
+            end
+            io.write(text.to_slice[copied..])
+          end
+        end
+
+        # Match brackets after code and escapes have become opaque. Only
+        # closing a real link discards its outer openers. Images are
+        # processed first so they can appear inside a link label.
+        private def replace_links(text : String, *, image : Bool, & : String, String, String?, String -> String) : String
           return text unless text.includes?("](")
+          return text if image && !text.includes?("![")
           bytes = text.to_slice
-          # Validate once: PCRE2 otherwise re-checks the whole text per link.
-          options = text.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
-          String.build do |io|
+          brackets = [] of Int32
+          String.build(text.bytesize) do |io|
+            copied = 0
             pos = 0
-            while m = open_re.match_at_byte_index(text, pos, options)
-              from = m.byte_begin(0)
-              tail_start = m.byte_end(0)
-              io.write bytes[pos, from - pos]
+            while pos < bytes.size
+              char = bytes[pos]
+              pos += 1
+              if char === '['
+                brackets << pos - 1
+                next
+              end
+              next unless char === ']' && (open = brackets.pop?)
+              next unless bytes[pos]? === '('
+              if image
+                next unless open > 0 && bytes[open - 1] === '!'
+              end
+              tail_start = pos + 1
               if tail = scan_link_tail(bytes, tail_start)
                 dest, title, finish = tail
               elsif close = text.byte_index(')', tail_start)
-                dest = String.new(bytes[tail_start, close - tail_start])
+                dest = text.byte_slice(tail_start...close)
                 title = nil
                 finish = close + 1
               else
-                pos = from
                 break
               end
-              io << yield(m[1], dest, title, String.new(bytes[tail_start, finish - 1 - tail_start]))
-              pos = finish
+              from = image ? open - 1 : open
+              io.write bytes[copied...from]
+              label = text.byte_slice(open + 1...pos - 1)
+              io << yield(label, dest, title, text.byte_slice(tail_start...finish - 1))
+              brackets.clear
+              copied = pos = finish
             end
-            io.write bytes[pos, bytes.size - pos]
+            io.write bytes[copied..]
           end
         end
 

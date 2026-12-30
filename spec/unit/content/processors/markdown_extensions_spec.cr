@@ -1768,6 +1768,16 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
       end
     end
 
+    it "keeps notes in table and definition link labels literal" do
+      cfg = make_config(footnotes: true, definition_lists: true)
+      ["a | b\n- | -\n[see [^n]](u) | ![plot [^n]](x)", "term\n: [see [^n]](u) and ![plot [^n]](x)"].each do |example|
+        html, _ = Hwaro::Processor::Markdown.render("#{example}\n\nReal [^n]\n\n[^n]: actual", markdown_config: cfg)
+        HTML.unescape(html).should contain(%(<a href="u">see [^n]</a>))
+        html.should contain(%(alt="plot [^n]"))
+        html.scan("footnote-backref").size.should eq(1)
+      end
+    end
+
     it "preserves a footnote-shaped reference link but counts a note before an unresolved label" do
       cfg = make_config(footnotes: true)
       md = "[^n][id] [^n][missing]\n\n[id]: /go\n\n[^n]: note"

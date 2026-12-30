@@ -51,6 +51,40 @@ describe Hwaro::Content::Processors::InlineMarkdown do
       render.call("![a](/p.png){.big}").should eq(%(<img src="/p.png" alt="a">{.big}))
     end
 
+    it "matches paragraph emphasis on mixed delimiters and Unicode" do
+      rng = Random.new(48167)
+      alphabet = ["*", "_", "**", "__", "a", "é", "한", "字", "9", ".", " ", "　"]
+      3_000.times do
+        text = String.build do |io|
+          io << "start "
+          rng.rand(1..36).times { io << alphabet.sample(rng) }
+          io << " end"
+        end
+        actual = Hwaro::Content::Processors::InlineMarkdown.render(text)
+        "<p>#{actual}</p>\n".should eq(Hwaro::Content::MarkdownEngine.to_html(text)), text.inspect
+      end
+    end
+
+    it "keeps underscores inside words and identifiers literal" do
+      text = "하나_둘_셋 my__function__name 변수___값___형"
+      Hwaro::Content::Processors::InlineMarkdown.render(text).should eq(text)
+    end
+
+    it "closes shared emphasis runs from the inside out" do
+      render = ->(text : String) { Hwaro::Content::Processors::InlineMarkdown.render(text) }
+      render.call("**one *two***").should eq("<strong>one <em>two</em></strong>")
+      render.call("__가 _둘___").should eq("<strong>가 <em>둘</em></strong>")
+      render.call("***a** b*").should eq("<em><strong>a</strong> b</em>")
+      render.call("`x`_t_ __`a`__").should eq("<code>x</code><em>t</em> <strong><code>a</code></strong>")
+    end
+
+    it "resolves emphasis inside each link before the surrounding text" do
+      render = ->(text : String) { Hwaro::Content::Processors::InlineMarkdown.render(text) }
+      render.call("[left *text](u) end*").should eq %(<a href="u">left *text</a> end*)
+      render.call("*begin [label*](u)").should eq %(*begin <a href="u">label*</a>)
+      render.call("*[see **here**](u)*").should eq %(<em><a href="u">see <strong>here</strong></a></em>)
+    end
+
     it "nests a triple-delimited run as em around strong, as in a paragraph" do
       render = ->(text : String) { Hwaro::Content::Processors::InlineMarkdown.render(text) }
       render.call("***a*** and ___b___").should eq("<em><strong>a</strong></em> and <em><strong>b</strong></em>")
@@ -90,6 +124,13 @@ describe Hwaro::Content::Processors::InlineMarkdown do
       flags = Hwaro::Content::Processors::InlineMarkdown::Flags.new(math: true)
       Hwaro::Content::Processors::InlineMarkdown.render("![x $`alt`$](i)", flags: flags)
         .should eq %(<img src="i" alt="x $alt$">)
+    end
+
+    it "pairs balanced label brackets and keeps the innermost link" do
+      render.call("[see [1] and [2]](u)").should eq %(<a href="u">see [1] and [2]</a>)
+      render.call("![plot [a]](x)").should eq %(<img src="x" alt="plot [a]">)
+      render.call("[very [small](a)](b)").should eq %([very <a href="a">small</a>](b))
+      render.call("[![plot [a]](x)](u)").should eq %(<a href="u"><img src="x" alt="plot [a]"></a>)
     end
 
     it "keeps balanced parentheses in the destination" do
@@ -311,9 +352,7 @@ end
 # byte on any input.
 describe "InlineMarkdown.gsub_delimited" do
   im = Hwaro::Content::Processors::InlineMarkdown
-  all = [Hwaro::Content::Processors::InlineMarkdown::BOLD_ASTERISK, Hwaro::Content::Processors::InlineMarkdown::BOLD_UNDERSCORE,
-         Hwaro::Content::Processors::InlineMarkdown::ITALIC_ASTERISK, Hwaro::Content::Processors::InlineMarkdown::ITALIC_UNDERSCORE,
-         Hwaro::Content::Processors::InlineMarkdown::STRIKETHROUGH, Hwaro::Content::Processors::InlineMarkdown::INS,
+  all = [Hwaro::Content::Processors::InlineMarkdown::STRIKETHROUGH, Hwaro::Content::Processors::InlineMarkdown::INS,
          Hwaro::Content::Processors::InlineMarkdown::MARK]
 
   it "gives what gsub gives on random lines of delimiters, escapes and text" do
