@@ -79,10 +79,6 @@ module Hwaro::Content::MarkdownEngine
       # Runs of the same kind can ignore an already exhausted prefix. A
       # different length modulo three can still match an earlier opener.
       floors = StaticArray(Int32, 24).new(-1)
-      marker_floors = StaticArray(Int32, 4).new(-1)
-      # If a later search stops immediately at its floor, preserve the
-      # previous exclusion. A different run length may still match there.
-      odd = false
       (bottom...@runs.size).each do |i|
         run = @runs[i]
         if run.can_close
@@ -93,7 +89,6 @@ module Hwaro::Content::MarkdownEngine
                  when '"' then 12
                  else          18
                  end
-          marker = slot // 6
           slot += (run.can_open ? 3 : 0) + run.length % 3
           if quote
             replace(run.token, run.marker == '"' ? "”" : "’")
@@ -102,10 +97,12 @@ module Hwaro::Content::MarkdownEngine
             j = @active.size - 1
             limit = quote ? Math.max(0, @active.size - 999) : 0
             found = false
-            while j >= limit && @active[j] != floors[slot] && @active[j] != marker_floors[marker]
+            # An opener rejected by the rule of three may match the
+            # next closer. Only reuse a floor for the same slot, even
+            # when an intervening match removed the run at that floor.
+            while j >= limit && @active[j] > floors[slot]
               prev = @runs[@active[j]]
-              odd = odd_match?(prev, run)
-              if prev.marker == run.marker && prev.can_open && !odd
+              if prev.marker == run.marker && prev.can_open && !odd_match?(prev, run)
                 found = true
                 if quote
                   replace(prev.token, run.marker == '"' ? "“" : "‘")
@@ -122,7 +119,6 @@ module Hwaro::Content::MarkdownEngine
             end
             unless found
               floors[slot] = @active.last? || -1
-              marker_floors[marker] = floors[slot] unless odd
             end
             break if quote || !found
           end

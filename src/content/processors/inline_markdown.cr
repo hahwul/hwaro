@@ -412,6 +412,12 @@ module Hwaro
               # The footnote pass still visits generated cells and definitions.
               # A reference inside this label would nest two anchors.
               link_text = link_text.gsub("[^", "[&#94;") if flags.footnotes
+              # A stray marker inside the label cannot close one outside
+              # the link, even when the page pass revisits this cell.
+              if link_text.includes?("~~")
+                link_text = gsub_delimited(link_text, STRIKETHROUGH) { |m| "<del>#{m[1]}</del>" }
+                link_text = link_text.gsub("~~", "&#126;&#126;")
+              end
               link_tags << %(<a href="#{url}"#{title_attribute(title, placeholders, escapes)}>)
               "\x00IMTAG#{link_tags.size - 1}\x00#{link_text}</a>"
             else
@@ -428,7 +434,11 @@ module Hwaro
             result = result.gsub(AUTOLINK_RE) do |match|
               url = restore_escapes(escape_placeholder_tokens($1, placeholders), escapes)
               next match unless safe_url?(url)
-              escapes << %(<a href="#{encode_backticks(url)}">#{url}</a>)
+              # Cells and definitions still pass through the page-level
+              # extensions. Keep the visible URL literal there as well.
+              label = url.gsub("[^", "[&#94;") if flags.footnotes && url.includes?("[^")
+              label = (label || url).gsub("~~", "&#126;&#126;") if url.includes?("~~")
+              escapes << %(<a href="#{encode_backticks(url)}">#{label || url}</a>)
               "\x00ESC#{escapes.size - 1}\x00"
             end
           end
@@ -619,7 +629,7 @@ module Hwaro
               j += 1
             end
             return unless close
-            dest = String.new(bytes[i + 4, close - i - 4]).gsub(' ', "%20")
+            dest = String.new(bytes[i + 4, close - i - 4]).strip(" \t").gsub(' ', "%20")
             i = close + 4
           else
             return unless j = bare_destination_end(bytes, i)

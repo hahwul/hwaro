@@ -117,8 +117,8 @@ describe Hwaro::Content::MarkdownEngine do
     Native.to_html("[foo]: /url\n===\n[foo]").should eq(%(<p>===\n<a href="/url">foo</a></p>\n))
   end
 
-  it "keeps the opener floor across mixed delimiter runs" do
-    Native.to_html("_**a*g**").should eq("<p>_**a*g**</p>\n")
+  it "allows a later strong closer after the rule of three rejects a single star" do
+    Native.to_html("_**a*g**").should eq("<p>_<strong>a*g</strong></p>\n")
   end
 
   it "trims long trailing runs of blank lines without recursive matches" do
@@ -243,5 +243,75 @@ describe Hwaro::Content::MarkdownEngine do
           %(<p>One #{smart ? "–" : "--"} <em><strong>a</strong></em> <a href="a(b)c" title="title"><strong>b</strong></a> <em><code>hi</code></em> #{tag}</p>\n))
       end
     end
+  end
+end
+
+describe "Markdown indentation and inline whitespace" do
+  it "measures tabs after list and quote markers from the line's actual column" do
+    Native.to_html(" -\ta\n    - b").should eq("<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n</ul>\n")
+    Native.to_html(" >\t  a").should eq("<blockquote>\n<p>a</p>\n</blockquote>\n")
+    Native.to_html("  - \té").should eq("<ul>\n<li>\n<pre><code>é\n</code></pre>\n</li>\n</ul>\n")
+  end
+
+  it "keeps the excess indentation of blank lines in code inside a list" do
+    {"- ~~~\n  a\n    \n  b\n  ~~~", "-     a\n        \n      b"}.each do |md|
+      Native.to_html(md).should eq("<ul>\n<li>\n<pre><code>a\n  \nb\n</code></pre>\n</li>\n</ul>\n")
+    end
+  end
+
+  it "drops complete tab-only lines at the end of indented code" do
+    Native.to_html("    a\t\n\t\t").should eq("<pre><code>a\t\n</code></pre>\n")
+    Native.to_html("    a\n\t\t\n    b").should eq("<pre><code>a\n\t\nb\n</code></pre>\n")
+  end
+
+  it "keeps an outer list tight when a nested item has a blank before a heading or rule" do
+    {"# h", "---", "~~~\n    ~~~"}.each do |block|
+      html = Native.to_html("- - a\n\n    #{block}\n- b")
+      html.should contain("<p>a</p>")
+      html.should end_with("</ul>\n</li>\n<li>b</li>\n</ul>\n")
+    end
+  end
+
+  it "keeps lazy continuation indentation inside wrapped code spans" do
+    Native.to_html("> `a\n  b`").should eq("<blockquote>\n<p><code>a   b</code></p>\n</blockquote>\n")
+    Native.to_html("> a\n  b").should eq("<blockquote>\n<p>a\nb</p>\n</blockquote>\n")
+  end
+
+  it "bases a hard break on the final two source spaces and removes trailing tabs" do
+    {"a", "a... "}.each do |s|
+      {false, true}.each do |smart|
+        options = Native::Options.new(smart: smart)
+        text = smart ? s.gsub("...", "…") : s
+        Native.to_html("#{s}\t  \nb", options).should eq("<p>#{text.rstrip}<br />\nb</p>\n")
+        Native.to_html("#{s}  \t\nb", options).should eq("<p>#{text.rstrip}\nb</p>\n")
+      end
+    end
+  end
+
+  it "preserves spaces decoded from entities before a line break" do
+    Native.to_html("a&#32;\nb").should eq("<p>a \nb</p>\n")
+  end
+
+  it "trims only literal edge spaces and tabs inside angle destinations" do
+    Native.to_html("[x](< /a b >)").should eq(%(<p><a href="/a%20b">x</a></p>\n))
+    Native.to_html("[x]\n\n[x]: <\t/a b\t> 't'").should eq(%(<p><a href="/a%20b" title="t">x</a></p>\n))
+    Native.to_html("![x](<&#32;x&#32;>)").should contain(%(src="%20x%20"))
+  end
+
+  it "keeps nonbreaking spaces in reference keys distinct from ASCII whitespace" do
+    Native.to_html("[a] [x][\u00a0a]\n\n[\u00a0a]: /other\n[a]: /a").should eq(
+      %(<p><a href="/a">a</a> <a href="/other">x</a></p>\n))
+  end
+end
+
+describe "Mixed emphasis delimiter runs" do
+  it "retries a skipped opener when a later closer has a different length" do
+    Native.to_html("__*b**b***").should eq("<p>__<em>b<strong>b</strong></em></p>\n")
+    Native.to_html("**_~__!_").should eq("<p>**<em>~__!</em></p>\n")
+  end
+
+  it "keeps independent nesting inside links and images" do
+    Native.to_html("[__*b**b***](x) ![__*b**b***](y)").should eq(
+      %(<p><a href="x">__<em>b<strong>b</strong></em></a> <img src="y" alt="__bb" /></p>\n))
   end
 end

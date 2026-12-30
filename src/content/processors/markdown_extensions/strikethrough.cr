@@ -47,7 +47,7 @@ module Hwaro
 
         private def rewrite_strikethrough_line(line : String, *, trusted : Bool = false) : String
           # Stash inline code spans so a `~~` inside backticks is not rewritten.
-          transform_outside_code_spans(line) do |stashed|
+          transform_outside_code_spans(line, separate_labels: true) do |stashed|
             InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::STRIKETHROUGH) { |m| "#{trust("<del>", trusted)}#{m[1]}</del>" }
           end
         end
@@ -57,7 +57,7 @@ module Hwaro
         # literals like `` `~~x~~` ``, `` `[^1]` ``, and `` `$x$` `` survive
         # the HTML-injecting passes, including after a table cell or
         # definition body has already been rendered to `<code>…</code>`.
-        private def transform_outside_code_spans(text : String, & : String -> String) : String
+        private def transform_outside_code_spans(text : String, *, separate_labels : Bool = false, & : String -> String) : String
           has_backticks = text.includes?('`')
           has_html_code = text.includes?("<code")
           has_link_destinations = text.includes?("](") || text.includes?("]:")
@@ -93,7 +93,11 @@ module Hwaro
             "\x00HT#{html_tags.size - 1}\x00"
           end if has_html_tags
 
-          rewritten = yield stashed
+          rewritten = if separate_labels && !link_destinations.empty? && stashed.includes?("](\x00LD")
+                        transform_link_labels(stashed) { |part| yield part }
+                      else
+                        yield stashed
+                      end
 
           # Tags first: one stashed after a link destination inside its
           # attribute (`title="[a](b)"`) holds that destination's token.
@@ -128,6 +132,29 @@ module Hwaro
             rewritten = replaced
           end
           rewritten
+        end
+
+        # A delimiter pair can surround a whole link or live inside
+        # its label. Never let it open on one side of the label and close
+        # on the other, which would cross the generated HTML tags.
+        private def transform_link_labels(text : String, & : String -> String) : String
+          scanner = MarkdownEngine::Inline.new(MarkdownEngine::Links.new)
+          labels = [] of String
+          copied = 0
+          output = nil
+          # Replace the NULs of the temporary tokens with same-width
+          # ordinary bytes so the scanner can parse stashed destinations.
+          scanner.each_literal(text.gsub('\0', 'x'), [] of Range(Int32, Int32)) do |start, finish, kind|
+            next unless kind == :label
+            io = output ||= String::Builder.new(text.bytesize)
+            io.write(text.to_slice[copied...start])
+            io << "\x00IL#{labels.size}\x00"
+            labels << yield text.byte_slice(start...finish)
+            copied = finish
+          end
+          return yield text unless output
+          output.write(text.to_slice[copied..])
+          yield(output.to_s).gsub(/\x00IL(\d{1,9})\x00/) { |token| labels[$1.to_i]? || token }
         end
 
         # Replaces each image label with a code-span token (see IMAGE_LABEL_RE).
