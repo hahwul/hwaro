@@ -362,7 +362,7 @@ module Hwaro
           end
 
           result = postprocess_attributes(result) if image_attributes?(config)
-          result = postprocess_footnotes(result, flags: inline_flags(config)) if config.footnotes
+          result = postprocess_footnotes(result, flags: inline_flags(config).copy_with(footnotes: false)) if config.footnotes
           result = postprocess_mermaid(result) if config.mermaid
           result = postprocess_task_list_classes(result) if config.task_lists && config.task_list_classes
           # Last, so anchors from every producer above (the renderer, table cells,
@@ -531,6 +531,7 @@ module Hwaro
             mark: config.mark,
             sub: config.sub,
             sup: config.sup,
+            footnotes: config.footnotes,
           )
         end
       end
