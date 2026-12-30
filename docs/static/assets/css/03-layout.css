@@ -24,18 +24,22 @@
 
 .docs-header .logo {
     margin-right: var(--space-6);
-    display: flex;
-    align-items: center;
 }
 
-.docs-header .logo img {
+header .logo {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+header .logo img {
     height: 28px;
     filter: brightness(1.18);
     width: auto;
     transition: opacity var(--transition);
 }
 
-.docs-header .logo:hover img {
+header .logo:hover img {
     opacity: 0.8;
 }
 
@@ -833,7 +837,7 @@ details[open] > summary .sidebar-chevron {
         margin-right: auto;
     }
 
-    .docs-header .logo img {
+    header .logo img {
         height: 25px;
     }
 
