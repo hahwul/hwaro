@@ -3,6 +3,19 @@ require "./grammar"
 
 module Hwaro::Content::MarkdownEngine
   module Lexical
+    # Keep the common ASCII check branch-free so LLVM can vectorize it.
+    def self.valid_utf8?(text : String) : Bool
+      mask = 0_u8
+      text.to_slice.each { |byte| mask |= byte }
+      mask < 128 || text.valid_encoding?
+    end
+
+    # Regexes require UTF-8. Repair the source before collecting byte
+    # offsets so links, rendered text and callbacks see the same bytes.
+    def self.scrub_source(text : String) : String
+      valid_utf8?(text) ? text : text.scrub
+    end
+
     # Only decode the edge characters for non-ASCII text. Callers pass
     # nonempty UTF-8 spans delimited by ASCII syntax or line breaks.
     def self.trailing_space?(bytes : Bytes) : Bool

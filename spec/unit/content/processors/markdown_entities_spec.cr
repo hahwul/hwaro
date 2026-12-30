@@ -11,6 +11,12 @@ private def render(content : String) : String
 end
 
 describe "markdown entity scanning" do
+  it "replaces malformed bytes before the table and extension passes" do
+    html = render("a | b\n- | -\nx\xff | y&amp;z\n")
+    html.should contain("<td>x�</td>")
+    html.should contain("<td>y&amp;z</td>")
+  end
+
   describe "a bare ampersand is literal text" do
     it "keeps parsing emphasis before a later semicolon" do
       render("R & D **bold** here; done.")

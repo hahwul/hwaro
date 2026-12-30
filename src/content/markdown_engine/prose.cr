@@ -22,11 +22,8 @@ module Hwaro::Content::MarkdownEngine::Prose
     # Only pass a full, NUL-terminated Crystal String to libc. An interior
     # NUL also shortens the prefix and takes the normal parser path.
     return if LibString.strcspn(content, PLAIN_UNSAFE) != content.bytesize
-    # Separate the branch-free ASCII check so LLVM can vectorize it.
+    return unless Lexical.valid_utf8?(content)
     bytes = content.to_slice
-    mask = 0_u8
-    bytes.each { |byte| mask |= byte }
-    return if mask >= 128 && !content.valid_encoding?
 
     size = Math.min(content.bytesize, 1_048_576)
     output = String::Builder.new(size + size // 16 + 64)

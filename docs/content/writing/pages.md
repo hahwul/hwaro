@@ -360,6 +360,8 @@ The excerpt costs a second render of every page, so hwaro only builds it when so
 
 ## Markdown Syntax
 
+Save your Markdown as UTF-8. The Markdown renderer replaces invalid byte sequences in the body with the replacement character (`�`).
+
 ### Text
 
 ```markdown

@@ -74,6 +74,14 @@ describe Hwaro::Content::MarkdownEngine do
       %(<p><a href="/path" title="bad�">x</a> <img src="/img" alt="alt" title="a&amp;b�" /></p>\n))
   end
 
+  it "replaces malformed bytes before entity matching and link collection" do
+    source = "x&y\xff [text](/bad\xff?q=1&amp;b=2)"
+    Native.to_html(source).should eq(%(<p>x&amp;y� <a href="/bad%EF%BF%BD?q=1&amp;b=2">text</a></p>\n))
+    urls = [] of String
+    Native.each_target(source, false) { |url, _| urls << url }
+    urls.should eq(["/bad%EF%BF%BD?q=1&b=2"])
+  end
+
   it "handles escaped label closers across the bounded lookahead and at EOF" do
     [1, 62, 63, 64, 65].each do |size|
       key = "x" * size + "\\]"

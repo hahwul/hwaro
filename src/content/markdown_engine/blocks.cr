@@ -105,6 +105,7 @@ module Hwaro::Content::MarkdownEngine
     end
 
     def parse(input : String)
+      input = Lexical.scrub_source(input)
       # Normalize once so offsets in a borrowed multiline span always refer
       # to the same string, including documents with mixed line endings.
       if cr = input.byte_index('\r')
