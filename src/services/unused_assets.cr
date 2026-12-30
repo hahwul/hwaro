@@ -375,15 +375,11 @@ module Hwaro
         index_names(refs, literals, decoded.scrub) if decoded != text
       end
 
-      # Anchor at the start of the token to avoid retrying every suffix
-      # of a long word. Preserve the historical extension and % matching.
-      ASSET_NAME = /(?<![\w.%\-])[\w.%\-]+\.(?:png|jpe?g|gif|svg|webp|avif|ico|bmp|tiff?|css|js|woff2?|ttf|eot|otf|mp[34]|webm|ogg|wav|pdf|zip)\b/i
-
-      # The literal check treats % as a separator, while ASSET_NAME can
-      # consume a whole run like "one.png%two.png". Index the complete
-      # tokens too, without matching a suffix such as "two.png" inside
-      # "page-two.png" or a prefix like "two.png" in "two.png-more".
-      BOUNDED_NAME = /(?<![\w.\-])[\w.\-]+\.[A-Za-z0-9]++(?![\w.\-])/
+      # Start at a token boundary to avoid retrying every suffix of a long
+      # word. Group 1 is the historical asset match. Keep a trailing dot or
+      # dash in group 0 so splitting at % never invents a literal reference
+      # to "two.png" in "one.png%two.png-more" or "one.png%two.png.bak".
+      ASSET_NAME = /(?<![\w.%\-])([\w.%\-]+\.(?:png|jpe?g|gif|svg|webp|avif|ico|bmp|tiff?|css|js|woff2?|ttf|eot|otf|mp[34]|webm|ogg|wav|pdf|zip)\b)[.-]?/i
 
       private def index_names(refs : Set(String), literals : String::Builder?, text : String) : Nil
         return unless literals || text.includes?('.')
@@ -391,9 +387,14 @@ module Hwaro
         # token matching can run independently without joining the site.
         text = Utils::PathUtils.nfc(text)
         literals.try { |io| io << text << '\n' }
-        text.scan(ASSET_NAME) { |match| refs << match[0] }
-        if text.includes?('%')
-          text.scan(BOUNDED_NAME) { |match| refs << match[0] }
+        text.scan(ASSET_NAME) do |match|
+          name = match[1]
+          refs << name
+          # The literal check treats % as a separator. Only split actual
+          # matches, not every dotted word in a script containing a %.
+          if name.includes?('%')
+            match[0].split('%') { |part| refs << part if TOKEN_NAME.matches?(part) }
+          end
         end
       end
 

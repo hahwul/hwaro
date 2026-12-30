@@ -205,13 +205,13 @@ describe Hwaro::Services::UnusedAssets do
       Dir.mktmpdir do |dir|
         static_dir = File.join(dir, "static")
         FileUtils.mkdir_p(static_dir)
-        %w[one.png two.png three.png four.png five.png].each do |name|
+        %w[one.png two.png three.png four.png five.png six.png seven.png eight.svg].each do |name|
           File.write(File.join(static_dir, name), "data")
         end
-        File.write(File.join(static_dir, "a.html"), "one.png%two.png %page-three.png %four.png-more")
+        File.write(File.join(static_dir, "a.html"), "one.png%two.png %page-three.png %four.png-more one.png%six.png.bak seven.png%eight.svg%")
         File.write(File.join(static_dir, "b.html"), "five&#46;png")
         result = Hwaro::Services::UnusedAssets.new(content_dir: File.join(dir, "content"), static_dir: static_dir).run
-        result.unused_files.map { |path| File.basename(path) }.should eq %w[four.png three.png]
+        result.unused_files.map { |path| File.basename(path) }.should eq %w[four.png six.png three.png]
       end
     end
 
