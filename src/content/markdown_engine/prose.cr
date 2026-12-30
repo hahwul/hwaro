@@ -26,7 +26,10 @@ module Hwaro::Content::MarkdownEngine::Prose
     bytes = content.to_slice
 
     size = Math.min(content.bytesize, 1_048_576)
-    output = String::Builder.new(size + size // 16 + 16)
+    # Generated heading IDs can push a page just past the initial
+    # capacity and double the buffer. Keep the larger margin for headings.
+    margin = bytes.index('#'.ord.to_u8) ? 64 : 16
+    output = String::Builder.new(size + size // 16 + margin)
     paragraph = -1
     finish = 0
     start = 0
