@@ -123,25 +123,25 @@ module Hwaro
               # byte path above stays the untouched pre-F10 code exactly.
               # Fixed order: ins, mark, sub, sup.
               if do_ins && scan.includes?(transformed, "++")
-                transformed = transform_outside_code_spans(transformed) do |stashed|
+                transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
                   InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::INS) { |m| "#{trust("<ins>", trusted)}#{m[1]}</ins>" }
                 end
               end
 
               if do_mark && scan.includes?(transformed, "==")
-                transformed = transform_outside_code_spans(transformed) do |stashed|
+                transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
                   InlineMarkdown.gsub_delimited(stashed, InlineMarkdown::MARK) { |m| "#{trust("<mark>", trusted)}#{m[1]}</mark>" }
                 end
               end
 
               if do_sub && transformed.includes?('~')
-                transformed = transform_outside_code_spans(transformed) do |stashed|
+                transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
                   stashed.gsub(InlineMarkdown::INLINE_SUB_RE) { "#{trust("<sub>", trusted)}#{$1}</sub>" }
                 end
               end
 
               if do_sup && transformed.includes?('^')
-                transformed = transform_outside_code_spans(transformed) do |stashed|
+                transformed = transform_outside_code_spans(transformed, separate_labels: true) do |stashed|
                   stashed.gsub(InlineMarkdown::INLINE_SUP_RE) { "#{trust("<sup>", trusted)}#{$1}</sup>" }
                 end
               end
@@ -172,7 +172,7 @@ module Hwaro
         private def literal_candidate?(content : String, first : Int32?) : Bool
           scan = Utils::ByteScan
           return true if scan.includes?(content, "](") || (first && content.includes?('<'))
-          return true if scan.includes?(content, "]:") && content.matches?(/\[(?!\^)[^\[\]\n]*+\]:/)
+          return true if scan.includes?(content, "]:") && content.matches?(/\[(?!\^)/)
           return false unless first && (newline = content.byte_index('\n', first))
           return false if newline + 1 == content.bytesize || !content.byte_index('`', newline + 1)
 
@@ -243,9 +243,10 @@ module Hwaro
               formulas << (start...start + formula.bytesize) if formula.includes?('`')
             end
           end
-          collect_inline_ranges(blocks, ranges, formulas, notes)
+          references = {} of Range(Int32, Int32) => String unless definitions.empty?
+          collect_inline_ranges(blocks, ranges, formulas, notes, references)
           collect_reference_ranges(source, definitions, ranges, notes)
-          ranges.empty? ? content : mask_inline_ranges(source, ranges, fragments)
+          ranges.empty? ? content : mask_inline_ranges(source, ranges, fragments, references)
         end
 
         # Hide only the caret so other formatting still applies in a
@@ -261,7 +262,7 @@ module Hwaro
         end
 
         private def collect_inline_ranges(blocks : MarkdownEngine::Blocks, ranges : Array(Range(Int32, Int32)),
-                                          formulas : Array(Range(Int32, Int32))?, footnotes : Bool) : Nil
+                                          formulas : Array(Range(Int32, Int32))?, footnotes : Bool, references : Hash(Range(Int32, Int32), String)?) : Nil
           source = blocks.source
           inline = MarkdownEngine::Inline.new(blocks.links)
           formula_index = 0
@@ -271,7 +272,7 @@ module Hwaro
             bytes = source.to_slice[first...node.limit]
             ticks = bytes.includes?('`'.ord)
             next unless ticks || (bytes.includes?(']'.ord) &&
-                        (bytes.includes?('\n'.ord) || (footnotes && bytes.includes?('^'.ord)) || nested_image_candidate?(bytes)))
+                        (references || bytes.includes?('\n'.ord) || (footnotes && bytes.includes?('^'.ord)) || nested_image_candidate?(bytes)))
             paragraph = source.byte_slice(first...node.limit)
             # The engine reads a leaf without its quote prefixes. Leave
             # spaces of equal byte length so offsets still index source.
@@ -294,7 +295,41 @@ module Hwaro
               end
               excluded.sort_by!(&.begin)
             end
+            label_start = nil
+            unmatched = [] of Range(Int32, Int32) if ticks && references
             inline.each_literal(paragraph, excluded) do |start, finish, kind|
+              if kind == :unmatched_ticks
+                unmatched.try(&.push(first + start...first + finish))
+                next
+              end
+              label_start = start if kind == :label
+              label_start = nil if kind == :image
+              # Keep a reference key separate from its formatted label.
+              # Shortcut and collapsed links need an explicit key if the
+              # visible text changes. Images already have a masked label.
+              if kind == :reference && references && label_start && !bytes[start...finish].includes?('\n'.ord)
+                if finish - start <= 2
+                  # Plain shortcuts must stay intact, especially a task
+                  # marker such as [x] that also names a reference.
+                  label = paragraph.byte_slice(label_start - 1...start)
+                  next unless label.matches?(/[~^$]|==|\+\+/)
+                  key = label.gsub(/[ \t\r\n]+/, " ")
+                  # Duplicating a shortcut key also duplicates any lone
+                  # backticks. Escape only those in the visible label so
+                  # they cannot pair across the new bracket boundary.
+                  unmatched.try &.reverse_each do |run|
+                    break if run.begin < first + label_start
+                    references[run] = "\\`" * (run.end - run.begin)
+                    ranges << run
+                  end
+                else
+                  key = paragraph.byte_slice(start...finish)
+                end
+                range = first + start...first + finish
+                references[range] = key
+                ranges << range
+                next
+              end
               next if start >= finish
               span = bytes[start...finish]
               case kind
@@ -317,21 +352,18 @@ module Hwaro
         end
 
         # Reference definitions may have no corresponding leaf left.
-        # Keep the label, and leave footnote definitions to their pass.
+        # Hide both the key and its destination from inline formatting.
         private def collect_reference_ranges(source : String, definitions : Array(Range(Int32, Int32)),
                                              ranges : Array(Range(Int32, Int32)), footnotes : Bool) : Nil
           definitions.each do |range|
             text = source.byte_slice(range).chomp
-            next unless text.includes?('\n') || text.includes?('`') ||
-                        (Utils::ByteScan.includes?(text, "![") && text.includes?('{'))
             next if footnotes && FOOTNOTE_DEF_RE.matches?(text)
-            if colon = text.byte_index("]:")
-              ranges << (range.begin + colon + 2...range.begin + text.bytesize)
-            end
+            ranges << (range.begin...range.begin + text.bytesize)
           end
         end
 
-        private def mask_inline_ranges(source : String, ranges : Array(Range(Int32, Int32)), fragments : Array(String)) : String
+        private def mask_inline_ranges(source : String, ranges : Array(Range(Int32, Int32)), fragments : Array(String),
+                                       references : Hash(Range(Int32, Int32), String)? = nil) : String
           # Image labels can enclose earlier code spans. Visit ranges
           # in source order and copy each byte only once.
           ranges.each_cons_pair do |a, b|
@@ -343,6 +375,15 @@ module Hwaro
           String.build(source.bytesize) do |io|
             copied = 0
             ranges.each do |range|
+              # A temporary inline destination lets the same delimiter
+              # boundary rules handle reference and inline links.
+              if range.begin >= copied && (key = references.try(&.[range]?))
+                io.write(source.to_slice[copied...range.begin])
+                fragments << key
+                io << "(#{TRUSTED_MARK}R#{fragments.size - 1}Z)"
+                copied = range.end
+                next
+              end
               left = Math.max(copied, range.begin)
               next if range.end <= left
               io.write(source.to_slice[copied...left])
@@ -359,7 +400,7 @@ module Hwaro
         end
 
         private def restore_inline_fragments(text : String, fragments : Array(String)) : String
-          text.gsub(INLINE_FRAGMENT_RE) { fragments[$1.to_i] }
+          text.gsub(INLINE_FRAGMENT_RE) { fragments[($1? || $2).to_i] }
         end
 
         # Skip leading link definitions stripped by the block parser and
@@ -448,7 +489,7 @@ module Hwaro
         # `untrust` then drops the marks from the rendered HTML. Engine
         # comments keep their `ENGINE_MARKER_PREFIX`.
         TRUSTED_MARK       = "hwaro#{Random::Secure.hex(12)}"
-        INLINE_FRAGMENT_RE = Regex.new("#{TRUSTED_MARK}W([0-9]+)Z")
+        INLINE_FRAGMENT_RE = Regex.new("#{TRUSTED_MARK}W([0-9]+)Z|\\(#{TRUSTED_MARK}R([0-9]+)Z\\)")
         TRUST_RE           = /<!--HWARO-|<[A-Za-z][A-Za-z0-9-]*+/
         UNTRUST_RE         = Regex.new(" ?#{TRUSTED_MARK}")
 
