@@ -41,7 +41,13 @@ module Hwaro::Content::MarkdownEngine
       @tokens.clear
       @targets.clear
       @brackets.clear
-      @ticks.clear
+      # Hash#clear zeros the retained capacity. A large paragraph must
+      # not impose that cost on every later leaf of the document.
+      if @ticks.size > 256
+        @ticks = {} of Int32 => Int32
+      elsif !@ticks.empty?
+        @ticks.clear
+      end
       @delimiters.clear
     end
 
@@ -195,21 +201,24 @@ module Hwaro::Content::MarkdownEngine
       end
     end
 
-    # A successful search consumes the span, so its partial index can
-    # be discarded. The first miss indexes the rest of the leaf in the
-    # same pass. Later unmatched runs then cost one lookup each.
+    # Ordinary spans close at the very next run. On the first mismatch
+    # index the suffix once, so later misses need just a lookup. Keep that
+    # index until the end of the leaf, including across successful spans.
     private def code_closer(count)
-      indexed = !@ticks.empty?
-      return if indexed && (@ticks[count]? || -1) < @pos
+      if @ticks.empty?
+        i = @pos
+        while tick = @text.to_slice.index('`'.ord.to_u8, i)
+          i = end_ticks(tick)
+          length = i - tick
+          return tick if length == count && @ticks.empty?
+          @ticks[length] = tick
+        end
+      end
+      return if (@ticks[count]? || -1) < @pos
       i = @pos
       while tick = @text.to_slice.index('`'.ord.to_u8, i)
         i = end_ticks(tick)
-        length = i - tick
-        if length == count
-          @ticks.clear unless indexed
-          return tick
-        end
-        @ticks[length] = tick unless indexed
+        return tick if i - tick == count
       end
     end
 

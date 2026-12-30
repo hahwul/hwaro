@@ -19,4 +19,10 @@ describe Hwaro::Content::MarkdownEngine::Inline do
     Hwaro::Content::MarkdownEngine.to_html("시작*한글*끝`한글`끝").should eq(
       "<p>시작<em>한글</em>끝<code>한글</code>끝</p>\n")
   end
+
+  it "keeps a mismatched backtick index usable across spans and resets it between paragraphs" do
+    text = "a `one` ``two ` ticks`` ```open `last`\n\n``next``"
+    Hwaro::Content::MarkdownEngine.to_html(text).should eq(
+      "<p>a <code>one</code> <code>two ` ticks</code> ```open <code>last</code></p>\n<p><code>next</code></p>\n")
+  end
 end
