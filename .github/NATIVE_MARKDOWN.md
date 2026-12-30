@@ -80,6 +80,11 @@ HTML entities produce valid Unicode. Link labels cannot cross block boundaries.
 Tabs separate link components, and escapes and entities are consumed once.
 Revision `markdown:3` refreshes pages once for quoted setext headings,
 thematic breaks after reference definitions and escaped trailing table pipes.
+Revision `markdown:4` refreshes table boundaries, footnotes and task lists.
+The page processor normalizes line endings before the extensions run.
+For potential multiline code spans with footnotes, the extension checks
+the original block ranges and uses the engine's inline scanner. The list
+pass consults the block parser for ambiguous task markers.
 The [migration test](../spec/functional/markdown_cache_migration_spec.cr)
 checks hits across restarts. A separate [policy test](../spec/functional/security_policy_cache_spec.cr)
 covers the change from `security-policy:3` to `security-policy:4`. Sites that
