@@ -44,4 +44,12 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
       html.should_not contain("**bold**")
     end
   end
+
+  it "joins a long wrapped definition without copying every prefix" do
+    input = "Term\n: first\n" + "    another word\n" * 2000 + "    : second"
+    before = GC.stats.total_bytes
+    result = Hwaro::Content::Processors::MarkdownExtensions.preprocess_definition_lists(input)
+    (GC.stats.total_bytes - before).should be < 6 * 1024 * 1024
+    result.should eq("<dl>\n<dt>Term</dt>\n<dd>first" + " another word" * 2000 + "</dd>\n<dd>second</dd>\n</dl>")
+  end
 end

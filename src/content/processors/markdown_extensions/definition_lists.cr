@@ -78,10 +78,13 @@ module Hwaro
                   # indented `: …` stays a new definition, and a blank line
                   # still ends the group as before (multi-paragraph <dd> is
                   # deliberately out of scope).
+                  wrapped = nil
                   while i < lines.size && !fenced[i] && dd_continuation?(lines[i])
-                    definition += " #{lines[i].strip}"
+                    wrapped ||= String::Builder.new(definition)
+                    wrapped << ' ' << lines[i].strip
                     i += 1
                   end
+                  definition = wrapped.to_s if wrapped
                   result << "#{indent}#{trust("<dd>#{render_inline_md(definition, flags)}</dd>", trusted)}"
                 end
 
