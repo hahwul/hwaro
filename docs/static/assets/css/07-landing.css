@@ -1,15 +1,11 @@
-/* =============================================================================
-   Hwaro Landing — "pixel hearth", dark-locked
-   The page hardcodes data-theme="dark", so every token resolves to its dark
-   side here. The pixel flame from the logo is the page's one motif: a live
-   pixel fire under the hero, a pixel face for small labels and figures, and
-   stepped ("notched") corners on every filled block. All rules stay scoped
-   to landing classes.
-   ============================================================================= */
-
+/* Hwaro landing. The dark theme and ember artwork share a near-black base. */
 .landing-body {
     /* The landing sits a step deeper than the docs, so the fire carries
        the scene. */
+    --hero-gutter: clamp(24px, 6.4vw, 135px);
+    --header-h: 88px;
+    --hero-ink: #faf4ec;
+    --font-sans: "Geist", "Hwaro Hangul", system-ui, sans-serif;
     --bg: #070709;
     --bg-subtle: #101014;
     --bg-code: #121216;
@@ -67,24 +63,20 @@
    Header
    ============================================================================= */
 
+/* Align the header and hero to the same two margins. */
 .landing-header {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 64px;
-    background: transparent;
-    border-bottom: 1px solid transparent;
+    inset: 0 0 auto;
+    height: var(--header-h);
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 0 var(--space-5);
+    gap: clamp(42px, 6vw, 120px);
+    padding-inline: max(var(--hero-gutter), (100% - 1680px) / 2);
+    border-bottom: 1px solid transparent;
     z-index: 100;
     transition: background 0.3s ease, border-color 0.3s ease;
 }
 
-/* Once the page scrolls, the header picks up its glass. Without JS the
-   is-scrolled hook never lands, so keep the glass as the no-JS default. */
 html:not(.js) .landing-header,
 .landing-header.is-scrolled {
     background: var(--glass);
@@ -96,43 +88,57 @@ html:not(.js) .landing-header,
 .landing-header .logo {
     display: flex;
     align-items: center;
+    gap: 10px;
+    color: var(--hero-ink);
+    font-weight: 680;
+    font-size: 1.5rem;
+    letter-spacing: -0.055em;
 }
 
 .landing-header .logo img {
-    height: 30px;
-    width: auto;
+    image-rendering: pixelated;
+    filter: brightness(1.36) saturate(1.24);
 }
 
 .landing-header nav {
+    flex: 1;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 2rem;
+    font-size: 0.875rem;
+    letter-spacing: -0.025em;
+    font-weight: 530;
 }
 
-.landing-header nav a {
-    font-size: 0.88rem;
-    font-weight: 450;
-    color: var(--text-secondary);
-    padding: 0.35rem 0.8rem;
-    border-radius: var(--radius-sm);
-    transition: color var(--transition), background var(--transition);
+.landing-header nav > a,
+.landing-header .lang-switch-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 40px;
+    color: #cdc9c7;
 }
 
-.landing-header nav a:hover {
-    color: var(--heading);
-    background: var(--bg-subtle);
+.landing-header .nav-install {
+    margin-right: auto;
 }
 
-.landing-header .github-link {
-    display: flex;
-    padding: 0.35rem 0.5rem;
+.landing-header .lang-switch-btn {
+    padding: 0;
+    border: none;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
 }
 
-/* The landing nav's generous link padding would bloat the language menu —
-   restore the compact dropdown rows from 03-layout.css. */
-.landing-header nav .lang-switch-menu a {
-    font-size: 0.82rem;
-    padding: 0.4rem 0.6rem;
+.landing-header .github-link svg {
+    width: 21px;
+}
+
+.landing-header nav > a:hover,
+.landing-header .lang-switch-btn:hover,
+.landing-header .logo:hover {
+    color: var(--primary);
 }
 
 /* =============================================================================
@@ -170,130 +176,98 @@ html:not(.js) .landing-header,
     background: var(--primary-strong);
 }
 
-/* =============================================================================
-   Hero — centered copy over the pixel hearth
-   ============================================================================= */
-
-/* .landing prefix: must outweigh the `.landing section` rhythm below. */
+/* A fixed-resolution ember bed scales with the available half-screen.
+   Reserve its square before the image or animation loads. */
 .landing .hero {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    text-align: center;
-    /* Exactly one screen tall, so the hearth's base rests on the bottom edge
-       of the viewport; the copy centers in what is left above the fire. */
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
+    display: grid;
+    grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+    align-items: center;
+    width: min(1680px, 100% - 2 * var(--hero-gutter));
     min-height: 100vh;
-    min-height: 100svh;
-    padding: calc(64px + clamp(1.5rem, 6vh, 6.5rem)) 0 clamp(230px, 34vh, 300px);
-}
-
-/* The fire's light on the floor: present without JS and under the pixels. */
-.hero::before {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    height: 340px;
-    z-index: -2;
-    background: radial-gradient(
-        ellipse 46% 100% at 50% 100%,
-        color-mix(in srgb, var(--primary) 20%, transparent),
-        transparent 72%
-    );
-}
-
-/* Sized by the page script to a whole number of 9px cells. */
-.hero-fire {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    z-index: -1;
-    max-width: none;
-    image-rendering: pixelated;
-    -webkit-mask-image: linear-gradient(180deg, transparent, #000 30%);
-    mask-image: linear-gradient(180deg, transparent, #000 30%);
+    min-height: min(100svh, max(910px, 68vw));
+    margin: 0 auto;
+    padding-block: calc(var(--header-h) + 12px) 48px;
+    letter-spacing: -0.025em;
 }
 
 .hero-content {
-    padding: 0 var(--space-5);
-    max-width: 960px;
-    margin: 0 auto;
+    padding-right: 1rem;
 }
 
 .hero-eyebrow {
-    margin: 0;
-    font-family: var(--font-pixel);
-    font-size: 0.8rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin: 0 0 22px;
     color: var(--primary);
+    font: 500 0.75rem/1.4 var(--font-mono);
+    letter-spacing: 0.115em;
+    text-transform: uppercase;
 }
 
-.hero-eyebrow [lang="ko"] {
-    font-family: var(--font-sans);
-    font-weight: 600;
-    letter-spacing: 0;
+.hero-eyebrow::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    background: var(--primary);
+    box-shadow: 0 0 12px var(--primary);
 }
 
 .hero-content h1 {
-    font-size: clamp(2.5rem, 6.4vw, 5rem);
-    font-weight: 700;
-    letter-spacing: -0.045em;
+    margin: 0;
+    font-size: clamp(5.25rem, 8.9vw, 10.5rem);
+    font-weight: 590;
+    letter-spacing: -0.051em;
     line-height: 1;
-    color: var(--heading);
-    margin: 1.1rem 0 1.4rem;
-    text-wrap: balance;
-}
-
-/* Hangul wants more leading and none of the Latin tightening. */
-:lang(ko) .hero-content h1 {
-    font-size: clamp(2.2rem, 5.4vw, 4.2rem);
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-}
-
-.hero-content .highlight {
-    color: var(--primary);
+    color: var(--hero-ink);
 }
 
 .hero-sub {
-    font-size: 1.08rem;
-    line-height: 1.65;
-    color: var(--text-secondary);
-    max-width: 46ch;
-    margin: 0 auto 1.9rem;
+    margin: 22px 0 0;
+    max-width: 23em;
+    color: #bfbec3;
+    font-size: clamp(1rem, 1.23vw, 1.375rem);
+    line-height: 1.72;
     text-wrap: pretty;
 }
 
-.hero-actions {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
+.hero-sub span {
+    display: block;
 }
 
 .hero-install {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 0.6rem;
-    min-height: 44px;
-    padding: 0 1rem;
-    background: #131317;
-    border: 1px solid #34343c;
-    clip-path: var(--notch-sm);
-    color: var(--text-muted);
+    gap: 1.75rem;
+    min-height: 48px;
+    max-width: 100%;
+    margin-top: 36px;
+    padding: 0.5rem 1rem;
+    background: #ffffff06;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    color: var(--text-secondary);
     cursor: pointer;
     transition: border-color var(--transition), color var(--transition);
 }
 
 .hero-install code {
-    background: transparent;
     padding: 0;
-    font-size: 0.85rem;
-    color: var(--text);
+    background: transparent;
+    font-size: 0.875rem;
+    line-height: 1.55;
+    text-align: left;
+    color: #f2ded3;
+}
+
+.hero-install code::before {
+    content: "$";
+    margin-right: 0.625rem;
+    color: var(--primary);
+}
+
+.hero-install svg {
+    flex-shrink: 0;
 }
 
 .hero-install:hover {
@@ -301,30 +275,95 @@ html:not(.js) .landing-header,
     color: var(--text);
 }
 
-/* Entry — the copy rises once, only when motion is welcome. */
-@media (prefers-reduced-motion: no-preference) {
-    .hero-content > * {
-        animation: lp-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-    }
-
-    .hero-content > h1 {
-        animation-delay: 0.06s;
-    }
-
-    .hero-content > .hero-sub {
-        animation-delay: 0.14s;
-    }
-
-    .hero-content > .hero-actions {
-        animation-delay: 0.22s;
-    }
+.hero-actions,
+.hero-examples {
+    display: flex;
+    align-items: center;
 }
 
-@keyframes lp-rise {
-    from {
-        opacity: 0;
-        transform: translateY(14px);
-    }
+.hero-actions {
+    flex-wrap: wrap;
+    gap: 12px 28px;
+    margin-top: 20px;
+}
+
+.hero-actions .btn {
+    min-height: 48px;
+    gap: 15px;
+    padding: 0 25px;
+    clip-path: none;
+    border-radius: 2px;
+}
+
+.hero-examples {
+    min-height: 44px;
+    gap: 8px;
+    font-weight: 590;
+    font-size: 0.9375rem;
+    color: var(--hero-ink);
+}
+
+.hero-examples:hover {
+    color: var(--primary);
+}
+
+.hearth {
+    position: relative;
+    justify-self: end;
+    width: 100%;
+    width: min(100%, max(400px, 100svh - var(--header-h) - 60px));
+    aspect-ratio: 1;
+}
+
+.hearth img,
+.hearth canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+}
+
+.hearth canvas {
+    cursor: crosshair;
+}
+
+/* Three registration marks around the iron rim. The fourth corner controls motion. */
+.hearth::after {
+    --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Cpath stroke='%23a69b95' d='M5.5 0v11M0 5.5h11'/%3E%3C/svg%3E");
+    content: "";
+    position: absolute;
+    inset: -5px;
+    background: var(--cross) left top no-repeat, var(--cross) right top no-repeat, var(--cross) left bottom no-repeat;
+    pointer-events: none;
+}
+
+.hearth-toggle {
+    position: absolute;
+    right: -18px;
+    bottom: -18px;
+    padding: 12px;
+    border: none;
+    background: transparent;
+    color: #bfbec3;
+    cursor: pointer;
+}
+
+.hearth-toggle svg {
+    display: block;
+}
+
+.hearth-toggle:hover {
+    color: var(--primary);
+}
+
+.hearth-toggle .play,
+.hearth-toggle.is-paused .pause {
+    display: none;
+}
+
+.hearth-toggle.is-paused .play {
+    display: block;
 }
 
 /* =============================================================================
@@ -334,7 +373,7 @@ html:not(.js) .landing-header,
 .landing section {
     padding-block: var(--space-8);
     /* anchor targets must clear the fixed header */
-    scroll-margin-top: 64px;
+    scroll-margin-top: var(--header-h);
 }
 
 .section-header {
@@ -942,6 +981,155 @@ html.js .speed-fill {
    Responsive
    ============================================================================= */
 
+@media (max-width: 1100px) {
+    .landing-body {
+        --hero-gutter: 5vw;
+        --header-h: 78px;
+    }
+
+    .landing .hero {
+        grid-template-columns: minmax(0, 47fr) minmax(0, 53fr);
+    }
+
+    .hero-content h1 {
+        font-size: 9vw;
+    }
+
+    .hero-install {
+        gap: 0.75rem;
+        margin-top: 24px;
+        padding: 0.5rem 0.625rem;
+    }
+
+    .hero-install code {
+        font-size: clamp(0.6875rem, 3.3vw, 0.75rem);
+    }
+}
+
+@media (min-width: 741px) and (max-width: 840px) {
+    .hero-sub span {
+        display: inline;
+    }
+}
+
+@media (max-width: 740px) {
+    .landing-body {
+        --header-h: 70px;
+        --hero-gutter: 6vw;
+    }
+
+    .landing-header,
+    .landing-header nav {
+        gap: clamp(10px, 4.3vw, 22px);
+    }
+
+    .landing-header .logo {
+        gap: 7px;
+        font-size: 1.3125rem;
+    }
+
+    .landing-header .logo img {
+        width: 24px;
+    }
+
+    .landing-header nav {
+        font-size: 0.8125rem;
+    }
+
+    .landing-header nav > a:first-child {
+        margin-left: auto;
+    }
+
+    .landing-header nav > .nav-examples {
+        display: none;
+    }
+
+    .landing .hero {
+        grid-template-columns: minmax(0, 1fr);
+        align-content: center;
+        gap: 26px;
+        padding-block: calc(var(--header-h) + 16px) 32px;
+    }
+
+    .hero-content {
+        padding-right: 0;
+    }
+
+    .hero-eyebrow {
+        font-size: 0.625rem;
+        margin-bottom: 11px;
+    }
+
+    .hero-content h1 {
+        font-size: clamp(3.875rem, 17vw, 5.5rem);
+    }
+
+    .hero-sub {
+        font-size: clamp(0.8125rem, 3.85vw, 0.875rem);
+        line-height: 1.62;
+        margin-top: 13px;
+    }
+
+    .hero-install {
+        margin-top: 19px;
+        min-height: 43px;
+    }
+
+    .hero-actions {
+        margin-top: 15px;
+    }
+
+    .hero-actions .btn,
+    .hero-examples {
+        min-height: 45px;
+        font-size: 0.875rem;
+    }
+
+    .hero-actions .btn {
+        padding: 0 21px;
+        gap: 9px;
+    }
+
+    .hearth {
+        width: min(98%, clamp(260px, 100svh - 440px, 500px));
+        justify-self: center;
+    }
+}
+
+@media (max-width: 349px) {
+    .landing-header,
+    .landing-header nav {
+        gap: 9px;
+    }
+
+    .hero-actions {
+        column-gap: 16px;
+    }
+
+    .install-tabs [role="tab"] {
+        padding-inline: 0.5rem;
+    }
+}
+
+@media (max-width: 740px) and (max-height: 740px), (max-width: 319px) {
+    .landing-body {
+        --header-h: 59px;
+    }
+
+    .landing .hero {
+        padding-block: calc(var(--header-h) + 9px) 18px;
+        gap: 16px;
+    }
+
+    .hearth {
+        width: min(96%, max(245px, 100svh - 315px));
+    }
+
+    .hero-install {
+        display: none;
+    }
+}
+
 @media (max-width: 960px) {
     .speed-grid {
         grid-template-columns: 1fr;
@@ -958,31 +1146,9 @@ html.js .speed-fill {
         padding-block: var(--space-7);
     }
 
-    .landing .hero {
-        padding: calc(64px + 2rem) 0 240px;
-    }
-
-    .landing-header {
-        padding: 0 var(--space-4);
-    }
-
-    .landing-header nav a {
-        padding: 0.35rem 0.5rem;
-        font-size: 0.82rem;
-    }
-
     .feature-grid,
     .showcase-grid {
         grid-template-columns: 1fr;
-    }
-
-    .hero-actions {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .hero-install {
-        justify-content: center;
     }
 
     /* name + time on one line, the bar beneath; the description would only
