@@ -902,6 +902,14 @@ describe Hwaro::Content::Processors::TableParser do
       html.should end_with("> </table>\n>\n>\n> tail")
     end
 
+    it "resumes after quoted headers with mismatched column counts" do
+      invalid = "> | one |\n> | - | - |\n>\n" * 100
+      html = Hwaro::Content::Processors::TableParser.process(invalid + "> | valid |\n> | - |\n> | cell |")
+      html.should start_with(invalid)
+      html.should contain("> <th>valid</th>")
+      html.should contain("> <td>cell</td>")
+    end
+
     it "stops at the first unquoted row even when it contains pipes" do
       input = "  >| a | b |\n> | - | - |\n > | x | y |\n| outside | quote |\n"
       html = Hwaro::Content::Processors::TableParser.process(input)
