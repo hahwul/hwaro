@@ -1082,7 +1082,7 @@ describe Hwaro::Services::Doctor do
                  "guides/topic/images/picture.jpg" => "image", "private/_parts/page.md" => "Part"}
         issues = run_doctor(base_config, files)
         missing = issues.select { |issue| issue.id == "structure-missing-index" }
-        missing.map { |issue| File.basename(issue.file.not_nil!) }.sort.should eq %w[private topic]
+        missing.map { |issue| File.basename(issue.file.not_nil!) }.sort!.should eq %w[private topic]
       end
 
       it "refreshes section candidates on each run" do
