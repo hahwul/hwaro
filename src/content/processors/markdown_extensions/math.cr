@@ -86,6 +86,25 @@ module Hwaro
           {result, store}
         end
 
+        # Reuse the math pass's fence, link and single-line code rules.
+        # Map the placeholders back to source offsets, accounting for
+        # the length of each earlier substitution. Only formulas with
+        # ticks can open a spurious code span.
+        private def math_with_ticks(content : String) : Array(Range(Int32, Int32))
+          ranges = [] of Range(Int32, Int32)
+          masked, store = stash_math(content)
+          return ranges if store.empty?
+          delta = 0
+          masked.scan(MATH_PLACEHOLDER_RE) do |match|
+            formula = store[match[1].to_i].source
+            start = match.byte_begin(0) + delta
+            finish = start + formula.bytesize
+            ranges << (start...finish) if formula.includes?('`')
+            delta = finish - match.byte_end(0)
+          end
+          ranges
+        end
+
         private def stash_math_chunk(text : String, store : Array(MathSpan)) : String
           return text unless text.includes?('$')
 
@@ -241,7 +260,7 @@ module Hwaro
         #
         # Walk line by line to track the HTML-block state (a type-6 block
         # runs from its opening tag line to the next blank line).
-        private def expand_math(content : String, store : Array(MathSpan), *, trusted : Bool = false) : String
+        private def expand_math(content : String, store : Array(MathSpan), *, trusted : Bool = false, fragments : Array(String)? = nil) : String
           return content if store.empty?
 
           String.build do |io|
@@ -294,7 +313,9 @@ module Hwaro
                 span = $~[1].to_i?.try { |idx| store[idx]? }
                 next match unless span
 
-                body = span.body
+                # A display formula may cross a Markdown block boundary.
+                # Restore any code fragments before escaping the body.
+                body = fragments ? restore_wrapped_code(span.body, fragments) : span.body
                 # In a raw HTML block the body is HTML text: a generated
                 # <td>/<dd> was escaped by InlineMarkdown already, and an
                 # author's `&lt;` means `<` there too. Decode once, so the

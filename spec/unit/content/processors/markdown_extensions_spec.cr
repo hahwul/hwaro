@@ -19,6 +19,85 @@ private def make_config(**opts) : Hwaro::Models::MarkdownConfig
 end
 
 describe Hwaro::Content::Processors::MarkdownExtensions do
+  describe "wrapped inline code" do
+    it "keeps inline extension syntax literal in every part of a wrapped span" do
+      config = make_config(ins: true, mark: true, sub: true, sup: true, math: true)
+      md = "``~~first~~ `\n++add++ ==mark== H~2~ x^2^\n$math$`` and ~~real~~"
+      [false, true].each do |safe|
+        config.safe = safe
+        html, _ = Hwaro::Processor::Markdown.render(md, safe: safe, markdown_config: config)
+        html.should contain("<code>~~first~~ ` ++add++ ==mark== H~2~ x^2^ $math$</code> and <del>real</del>")
+      end
+    end
+
+    it "formats prose between a closing backtick and the next inline example" do
+      config = make_config(math: true)
+      md = "> `한 줄\n> 다음` ~~real~~ $x$ `~~sample~~`"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+      html.should contain("<code>한 줄 다음</code> <del>real</del>")
+      html.should contain(%(<span class="math math-inline">))
+      html.should contain("<code>~~sample~~</code>")
+    end
+
+    it "preserves image attributes written as code and applies the next real ones" do
+      config = make_config(attributes: true)
+      md = "- `example\n  ![a](a.png){.demo}` ![b](b.png){.real}"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+      html.should contain("<code>example ![a](a.png){.demo}</code>")
+      html.should contain(%(class="real"))
+    end
+
+    it "protects math, formatting and footnote syntax together" do
+      config = make_config(footnotes: true, math: true)
+      md = "`start\n[^n]: ~~example~~ $x$` [^n] `tail`\n\n[^n]: note"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+      html.should contain("<code>start [^n]: ~~example~~ $x$</code> <sup")
+      html.scan("footnote-backref").size.should eq(1)
+    end
+
+    it "does not open a wrapped code span at a backtick inside math" do
+      config = make_config(math: true)
+      md = "$\\text{`}$\nRead ~~real~~ `value`"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+      html.should contain(%(<span class="math math-inline">))
+      html.should contain("Read <del>real</del> <code>value</code>")
+    end
+
+    it "escapes display math around backticks even across Markdown block boundaries" do
+      config = make_config(math: true)
+      ["", "# label\n"].each do |prefix|
+        md = "$$\n#{prefix}`a < b\nc & d` x\n$$"
+        html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+        html.should contain("`a &lt; b\nc &amp; d` x")
+      end
+    end
+
+    it "keeps dollar signs in code and link destinations out of math" do
+      config = make_config(math: true, footnotes: true)
+      ["`$HOME`", "[home](/$HOME)"].each do |prefix|
+        md = "#{prefix} and `dir=$HOME\n[^n]: example` [^n]\n\n[^n]: real"
+        html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+        html.should contain("<code>dir=$HOME [^n]: example</code> <sup")
+        html.should contain("<p>real ")
+      end
+    end
+
+    it "recognizes display math across blocks before reading code on the next line" do
+      config = make_config(math: true)
+      md = "$$\n# label\nx = `\n$$\nRead ~~real~~ `sample`"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+      html.should contain(%(class="math math-display"))
+      html.should contain("Read <del>real</del> <code>sample</code>")
+    end
+
+    it "keeps physical line boundaries and leaves unrelated ticks in separate blocks alone" do
+      config = make_config(mark: true)
+      md = "==before `first\nlast` after==\n\nunmatched `\n# ==heading== `\n\n`start\n==code==`"
+      result = Hwaro::Content::Processors::MarkdownExtensions.preprocess(md, config)
+      result.should eq(md.sub("==heading==", "<mark>heading</mark>"))
+    end
+  end
+
   describe "task lists" do
     it "converts unchecked task items" do
       content = "- [ ] Todo item"
