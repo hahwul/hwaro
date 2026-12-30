@@ -28,9 +28,7 @@
     </head>
     <body class="landing-body">
         <header class="landing-header">
-            <a href="{{ base_url }}{{ lang_prefix }}/" class="logo">
-                <img src="/hwaro.png" alt="" width="29" height="29" />Hwaro
-            </a>
+            {% include "logo.html" %}
             <nav>
                 <a href="{{ base_url }}{{ lang_prefix }}/start/">{{ "nav.docs" | t }}</a>
                 <a class="nav-examples" href="https://examples.hwaro.hahwul.com" target="_blank" rel="noopener">{{ "nav.examples" | t }}</a>
@@ -60,12 +58,11 @@
         <main class="landing">
             <section class="hero">
                 <div class="hero-content">
-                    <p class="hero-eyebrow" lang="en">Static site generator</p>
-                    <h1>Hwaro</h1>
-                    <p class="hero-sub">
+                    <h1>
                         {{ "landing.hero_lead" | t }}
-                        <span>{{ "landing.hero_sub" | t }}</span>
-                    </p>
+                        <span>{{ "landing.hero_accent" | t }}</span>
+                    </h1>
+                    <p class="hero-sub">{{ "landing.hero_sub" | t }}</p>
                     <button type="button" class="hero-install" id="hero-install" data-command="brew install hahwul/hwaro/hwaro">
                         <code>brew install hahwul/hwaro/hwaro</code>
                         <svg class="copy-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V5a2 2 0 0 1 2-2h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>

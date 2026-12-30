@@ -40,8 +40,9 @@ back_home = "홈으로 돌아가기"
 
 [landing]
 title_tag = "빠르고 가벼운 정적 사이트 생성기"
-hero_lead = "마크다운에서 웹사이트까지, 실행 파일 하나로."
-hero_sub = "Crystal로 만든 빠른 정적 사이트 생성기입니다."
+hero_lead = "마크다운을"
+hero_accent = "웹사이트로"
+hero_sub = "Hwaro는 명령어 한 줄로 블로그와 문서를 바로 배포할 수 있는 정적 사이트로 만듭니다."
 install = "설치"
 examples = "예제 보기"
 play_embers = "잔불 애니메이션 재생"

@@ -85,19 +85,8 @@ html:not(.js) .landing-header,
     border-bottom-color: var(--border-subtle);
 }
 
-.landing-header .logo {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--hero-ink);
-    font-weight: 680;
-    font-size: 1.5rem;
-    letter-spacing: -0.055em;
-}
-
 .landing-header .logo img {
-    image-rendering: pixelated;
-    filter: brightness(1.36) saturate(1.24);
+    height: 38px;
 }
 
 .landing-header nav {
@@ -136,8 +125,7 @@ html:not(.js) .landing-header,
 }
 
 .landing-header nav > a:hover,
-.landing-header .lang-switch-btn:hover,
-.landing-header .logo:hover {
+.landing-header .lang-switch-btn:hover {
     color: var(--primary);
 }
 
@@ -194,45 +182,33 @@ html:not(.js) .landing-header,
     padding-right: 1rem;
 }
 
-.hero-eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 13px;
-    margin: 0 0 22px;
-    color: var(--primary);
-    font: 500 0.75rem/1.4 var(--font-mono);
-    letter-spacing: 0.115em;
-    text-transform: uppercase;
-}
-
-.hero-eyebrow::before {
-    content: "";
-    width: 7px;
-    height: 7px;
-    background: var(--primary);
-    box-shadow: 0 0 12px var(--primary);
-}
-
 .hero-content h1 {
     margin: 0;
-    font-size: clamp(5.25rem, 8.9vw, 10.5rem);
-    font-weight: 590;
-    letter-spacing: -0.051em;
-    line-height: 1;
+    font-size: min(4.75vw, 5.75rem);
+    font-weight: 620;
+    letter-spacing: -0.045em;
+    line-height: 1.06;
     color: var(--hero-ink);
 }
 
-.hero-sub {
-    margin: 22px 0 0;
-    max-width: 23em;
-    color: #bfbec3;
-    font-size: clamp(1rem, 1.23vw, 1.375rem);
-    line-height: 1.72;
-    text-wrap: pretty;
+.hero-content h1:lang(ko) {
+    font-size: min(6.25vw, 7.5rem);
+    letter-spacing: -0.02em;
+    line-height: 1.14;
 }
 
-.hero-sub span {
+.hero-content h1 span {
     display: block;
+    color: var(--primary);
+}
+
+.hero-sub {
+    margin: 24px 0 0;
+    max-width: 24em;
+    color: #bfbec3;
+    font-size: clamp(1rem, 1.3vw, 1.375rem);
+    line-height: 1.6;
+    text-wrap: balance;
 }
 
 .hero-install {
@@ -991,10 +967,6 @@ html.js .speed-fill {
         grid-template-columns: minmax(0, 47fr) minmax(0, 53fr);
     }
 
-    .hero-content h1 {
-        font-size: 9vw;
-    }
-
     .hero-install {
         gap: 0.75rem;
         margin-top: 24px;
@@ -1003,12 +975,6 @@ html.js .speed-fill {
 
     .hero-install code {
         font-size: clamp(0.6875rem, 3.3vw, 0.75rem);
-    }
-}
-
-@media (min-width: 741px) and (max-width: 840px) {
-    .hero-sub span {
-        display: inline;
     }
 }
 
@@ -1023,13 +989,8 @@ html.js .speed-fill {
         gap: clamp(10px, 4.3vw, 22px);
     }
 
-    .landing-header .logo {
-        gap: 7px;
-        font-size: 1.3125rem;
-    }
-
     .landing-header .logo img {
-        width: 24px;
+        height: 30px;
     }
 
     .landing-header nav {
@@ -1055,17 +1016,16 @@ html.js .speed-fill {
         padding-right: 0;
     }
 
-    .hero-eyebrow {
-        font-size: 0.625rem;
-        margin-bottom: 11px;
+    .hero-content h1 {
+        font-size: min(11vw, 4rem);
     }
 
-    .hero-content h1 {
-        font-size: clamp(3.875rem, 17vw, 5.5rem);
+    .hero-content h1:lang(ko) {
+        font-size: min(13vw, 4.75rem);
     }
 
     .hero-sub {
-        font-size: clamp(0.8125rem, 3.85vw, 0.875rem);
+        font-size: clamp(0.875rem, 3.85vw, 1rem);
         line-height: 1.62;
         margin-top: 13px;
     }
