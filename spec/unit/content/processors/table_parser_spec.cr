@@ -313,6 +313,14 @@ describe Hwaro::Content::Processors::TableParser do
       result.should contain("|")
     end
 
+    it "preserves an escaped final pipe with or without a closing delimiter" do
+      input = "A | B\\|\n- | -\nleft | right\\|\nnext | end\\||\n"
+      html = Hwaro::Content::Processors::TableParser.process(input)
+      html.should contain("<th>B|</th>")
+      html.should contain("<td>right|</td>")
+      html.should contain("<td>end|</td>")
+    end
+
     it "handles a single-column table" do
       content = <<-MD
         | Single |
@@ -881,6 +889,32 @@ describe Hwaro::Content::Processors::TableParser do
       out.should contain("> <table>")
       out.should contain("> <td>1</td>")
       out.each_line(chomp: true, &.should(start_with(">")))
+    end
+
+    it "bounds lookahead for consecutive tables in one long quote" do
+      # The parser used to strip and copy the rest of the quote for each header.
+      table = "> | a | b |\n> | - | - |\n> | one | two |\n>\n"
+      input = table * 300 + "> tail"
+      before = GC.stats.total_bytes
+      html = Hwaro::Content::Processors::TableParser.process(input)
+      (GC.stats.total_bytes - before).should be < 8 * 1024 * 1024
+      html.scan("> <table>").size.should eq(300)
+      html.should end_with("> </table>\n>\n>\n> tail")
+    end
+
+    it "resumes after quoted headers with mismatched column counts" do
+      invalid = "> | one |\n> | - | - |\n>\n" * 100
+      html = Hwaro::Content::Processors::TableParser.process(invalid + "> | valid |\n> | - |\n> | cell |")
+      html.should start_with(invalid)
+      html.should contain("> <th>valid</th>")
+      html.should contain("> <td>cell</td>")
+    end
+
+    it "stops at the first unquoted row even when it contains pipes" do
+      input = "  >| a | b |\n> | - | - |\n > | x | y |\n| outside | quote |\n"
+      html = Hwaro::Content::Processors::TableParser.process(input)
+      html.should contain("  ><td>x</td>\n  ><td>y</td>")
+      html.should end_with("  ></table>\n  >\n| outside | quote |\n")
     end
 
     it "ends the quoted table's HTML block so a following quoted paragraph is still markdown" do

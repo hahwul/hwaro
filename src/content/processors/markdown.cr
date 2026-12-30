@@ -58,6 +58,8 @@ module Hwaro
           # sup) into cell rendering, alongside the existing math flag.
           # Without `safe`, inline HTML tags in a cell are markup, as they
           # are in a paragraph.
+          # The table and extension regexes run before the parser.
+          content = MarkdownEngine::Lexical.scrub_source(content)
           flags = markdown_config ? MarkdownExtensions.inline_flags(markdown_config) : InlineMarkdown::Flags.new
           processed = TableParser.process(
             content,

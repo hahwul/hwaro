@@ -3,6 +3,33 @@ require "./grammar"
 
 module Hwaro::Content::MarkdownEngine
   module Lexical
+    # Keep the common ASCII check branch-free so LLVM can vectorize it.
+    def self.valid_utf8?(text : String) : Bool
+      mask = 0_u8
+      text.to_slice.each { |byte| mask |= byte }
+      mask < 128 || text.valid_encoding?
+    end
+
+    # Regexes require UTF-8. Repair the source before collecting byte
+    # offsets so links, rendered text and callbacks see the same bytes.
+    def self.scrub_source(text : String) : String
+      valid_utf8?(text) ? text : text.scrub
+    end
+
+    # Use byte offsets in the original string. Crystal 1.21's reader
+    # accepts strings only, and copying a span just to read its edges
+    # would allocate for every non-ASCII list item and heading.
+    def self.trailing_space?(source : String, limit : Int32) : Bool
+      last = source.byte_at(limit - 1)
+      last < 128 ? last.unsafe_chr.ascii_whitespace? : Char::Reader.new(source, limit).previous_char.whitespace?
+    end
+
+    def self.space_at_edge?(source : String, start : Int32, limit : Int32) : Bool
+      first = source.byte_at(start)
+      leading = first < 128 ? first.unsafe_chr.ascii_whitespace? : Char::Reader.new(source, start).current_char.whitespace?
+      leading || trailing_space?(source, limit)
+    end
+
     # Possessive repetition bounds stack use on long attribute lists.
     OPEN_TAG = "<#{Grammar::TAG_NAME_STRING}#{Grammar::ATTRIBUTE}*+\\s*/?>"
 

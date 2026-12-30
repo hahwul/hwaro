@@ -72,7 +72,8 @@ module Hwaro
           # labels like link labels, so `[^Note]` finds `[^note]:`.
           labels = {} of String => String
           pending_key = nil.as(String?)
-          pending_store = footnotes
+          body = nil.as(String::Builder?)
+          duplicate = false
           pending_blank = false
           tracker = FenceTracker.new
           cleaned = String.build do |io|
@@ -91,12 +92,19 @@ module Hwaro
                   next
                 elsif line.starts_with?("    ") || line.starts_with?('\t')
                   # A bare `[^1]:` starts its body here, with no separator.
-                  pending_store[key] += pending_blank ? "\n\n" : "\n" unless pending_store[key].empty?
-                  pending_store[key] += line.strip
+                  # Only allocate a builder on the first continuation.
+                  # A duplicate consumes its lines without storing any text.
+                  unless duplicate
+                    buffer = body ||= String::Builder.new(footnotes[key])
+                    buffer << (pending_blank ? "\n\n" : "\n") unless buffer.empty?
+                    buffer << line.strip
+                  end
                   pending_blank = false
                   io << "\n"
                   next
                 end
+                footnotes[key] = body.to_s if body
+                body = nil
                 pending_key = nil
                 pending_blank = false
               end
@@ -109,11 +117,14 @@ module Hwaro
               if m = line.match(FOOTNOTE_DEF_RE)
                 # The first definition of a key wins (cmark-gfm); a later
                 # one is still consumed, with its continuation lines.
-                pending_store = footnotes.has_key?(m[1]) ? {} of String => String : footnotes
-                # rstrip: on CRLF content the captured text carries a trailing \r
-                pending_store[m[1]] = m[2].rstrip
-                labels[footnote_label(m[1])] ||= m[1]
-                pending_key = m[1]
+                key = m[1]
+                duplicate = footnotes.has_key?(key)
+                unless duplicate
+                  # On CRLF input the capture carries a trailing CR.
+                  footnotes[key] = m[2].rstrip
+                  labels[footnote_label(key)] ||= key
+                end
+                pending_key = key
                 io << "\n"
               else
                 io << line
@@ -121,6 +132,9 @@ module Hwaro
             end
           end
 
+          if (last_key = pending_key) && body
+            footnotes[last_key] = body.to_s
+          end
           return cleaned if footnotes.empty?
 
           # Replace references with superscript HTML placeholders — fence-aware

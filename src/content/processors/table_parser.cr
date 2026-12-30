@@ -175,34 +175,25 @@ module Hwaro
             # (FenceTracker already understands quoted fences — `> ```` — so a
             # verbatim example inside a quote never reaches this branch.)
             if quote = blockquote_prefix(lines[i])
-              inner = strip_blockquote(lines[i])
-              if table_row?(inner) && i + 1 < lines.size &&
-                 blockquote_prefix(lines[i + 1]) && separator_row?(strip_blockquote(lines[i + 1]))
-                quoted = [] of String
-                j = i
-                while j < lines.size && blockquote_prefix(lines[j])
-                  quoted << strip_blockquote(lines[j])
-                  j += 1
+              # Read through the same row cursor as an ordinary table. Copying
+              # every remaining quoted line at each header was quadratic, even
+              # when the header and delimiter had different column counts.
+              table, consumed = parse_table(lines, i, quoted: true)
+              if table
+                fillable -= table.missing_cells
+                MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted).each_line(chomp: true) do |html_line|
+                  result << quote << html_line << '\n'
                 end
-                table, consumed = parse_table(quoted, 0)
-                if table
-                  fillable -= table.missing_cells
-                  MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted).each_line(chomp: true) do |html_line|
-                    result << quote << html_line << '\n'
-                  end
-                  # A `<table>` starts a type-6 HTML block that runs until a
-                  # blank line; the bare marker is a blank line inside the
-                  # quote, so a quoted paragraph right after the table is
-                  # parsed as markdown instead of being swallowed verbatim.
-                  result << quote.rstrip
-                  i += consumed
-                  next
-                end
+                # A bare marker ends the type-6 HTML block before any
+                # following Markdown in the same quote.
+                result << quote.rstrip
+                i += consumed
+                next
               end
             end
 
             # Check if this could be the start of a table
-            if i + 1 < lines.size && lines[i + 1].includes?('-')
+            if i + 1 < lines.size
               # Try to parse the table
               table, consumed = parse_table(lines, i)
               if table
@@ -286,8 +277,11 @@ module Hwaro
           BLOCKQUOTE_PREFIX_RE.match(line).try(&.[0])
         end
 
-        private def strip_blockquote(line : String) : String
-          line.sub(BLOCKQUOTE_PREFIX_RE, "")
+        private def table_line(lines, index, quoted)
+          line = lines[index]? || return
+          return line unless quoted
+          prefix = BLOCKQUOTE_PREFIX_RE.match(line) || return
+          line.byte_slice(prefix.byte_end(0))
         end
 
         # Quick check if content might contain tables.
@@ -314,16 +308,16 @@ module Hwaro
         TABLE_SEPARATOR_CHECK = /^[^\S\n]*+(?:> ?)?[^\S\n]*+\|?[^\S\n]*+:?-++:?\s*+\|/m
 
         def has_table?(content : String) : Bool
-          content.includes?('|') && TABLE_SEPARATOR_CHECK.matches?(content)
+          !!content.byte_index('|') && TABLE_SEPARATOR_CHECK.matches?(content)
         end
 
         # Check if a line looks like a table row (contains pipe characters)
         def table_row?(line : String) : Bool
-          line.includes?('|')
+          !!line.byte_index('|')
         end
 
         def separator_row?(line : String) : Bool
-          table_row?(line) && line.includes?('-') && separator_cells?(split_row(line))
+          table_row?(line) && !!line.byte_index('-') && separator_cells?(split_row(line))
         end
 
         private def separator_cells?(cells : Array(String)) : Bool
@@ -368,7 +362,9 @@ module Hwaro
           if bytes.size > 0 && bytes[0] == 0x7C_u8 # leading '|'
             bytes = bytes[1, bytes.size - 1]
           end
-          if bytes.size > 0 && bytes[bytes.size - 1] == 0x7C_u8 # trailing '|'
+          # A final escaped pipe belongs to the last cell. Leave it to
+          # the same escape handling as an interior pipe.
+          if bytes.last? == '|'.ord && bytes[-2]? != '\\'.ord
             bytes = bytes[0, bytes.size - 1]
           end
 
@@ -411,7 +407,7 @@ module Hwaro
             last -= 1
           end
           text = String.new(bytes[first...last])
-          text.includes?('\\') ? text.gsub("\\|", "|") : text
+          text.byte_index('\\') ? text.gsub("\\|", "|") : text
         end
 
         # Size of the backslashes at `start` to copy as they are: without the
@@ -445,15 +441,10 @@ module Hwaro
 
         # Parse a complete table starting at the given line index
         # Returns {Table, lines_consumed} or {nil, 0} if not a valid table
-        private def parse_table(lines : Array(String), start_index : Int32) : Tuple(Table?, Int32)
-          return {nil, 0} if start_index >= lines.size
-
-          header_line = lines[start_index]
-          return {nil, 0} unless table_row?(header_line)
-          return {nil, 0} if start_index + 1 >= lines.size
-
-          separator_line = lines[start_index + 1]
-          return {nil, 0} unless table_row?(separator_line)
+        private def parse_table(lines : Array(String), start_index : Int32, *, quoted = false) : Tuple(Table?, Int32)
+          header_line = table_line(lines, start_index, quoted) || return {nil, 0}
+          separator_line = table_line(lines, start_index + 1, quoted) || return {nil, 0}
+          return {nil, 0} unless table_row?(separator_line) && separator_line.byte_index('-')
           separator_cells = split_row(separator_line)
           return {nil, 0} unless separator_cells?(separator_cells)
 
@@ -470,12 +461,11 @@ module Hwaro
           rows = [] of Array(String)
           i = start_index + 2
 
-          while i < lines.size
-            line = lines[i]
+          while line = table_line(lines, i, quoted)
             break unless table_row?(line)
             # Also break if we hit another separator (new table)
             row = split_row(line)
-            break if i > start_index + 2 && line.includes?('-') && separator_cells?(row)
+            break if i > start_index + 2 && line.byte_index('-') && separator_cells?(row)
 
             # GFM: excess cells beyond the header's count are ignored.
             rows << (row.size > headers.size ? row.first(headers.size) : row)

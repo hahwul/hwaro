@@ -13,7 +13,6 @@ module Hwaro::Content::MarkdownEngine
 
     @text = ""
     @pos = 0
-    @valid = true
     @tokens = [] of Token
     @brackets = [] of Bracket
     @targets = [] of Link
@@ -42,30 +41,37 @@ module Hwaro::Content::MarkdownEngine
       @tokens.clear
       @targets.clear
       @brackets.clear
-      @ticks.clear
+      # Hash#clear zeros the retained capacity. A large paragraph must
+      # not impose that cost on every later leaf of the document.
+      if @ticks.size > 256
+        @ticks = {} of Int32 => Int32
+      elsif !@ticks.empty?
+        @ticks.clear
+      end
       @delimiters.clear
     end
 
     def render(node : Block, source : String, sink, @smart : Bool)
-      # Many list items and headings are plain spans inside a more complex
-      # document. Let the sink escape them straight from the source. Leave
-      # Unicode edges, whitespace trimming and smart punctuation to scan.
-      if !@smart && !node.value && node.first >= 0
+      # Borrow plain leaves, including non-ASCII list items and headings.
+      # Only the two edge characters can make String#strip necessary.
+      if !node.value && node.first >= 0
         bytes = source.to_slice[node.first...node.limit]
         return if bytes.empty?
-        if printable?(bytes.first) && printable?(bytes.last) && bytes.none? { |b| TRIGGER[b] }
-          sink.text(bytes)
-          return
+        if !Lexical.space_at_edge?(source, node.first, node.limit)
+          if !@smart && bytes.none? { |b| TRIGGER[b] }
+            sink.text(bytes)
+            return
+          end
+          text = node.text(source)
         end
       end
-      @text = node.text(source).strip
-      @valid = @text.valid_encoding?
+      @text = text || node.text(source).strip
       @pos = @instruction_end = @comment_end = 0
       @last_bracket = @active_after = -1
       @last_tag = @last_cdata = -1
       @unicode_spaces = nil
       clear_tokens
-      @links.start(@text, @valid)
+      @links.start(@text)
       while @pos < @text.bytesize
         scan
       end
@@ -93,10 +99,6 @@ module Hwaro::Content::MarkdownEngine
         end
         @delimiters.emit(token.opens, true, sink) if token.opens >= 0
       end
-    end
-
-    private def printable?(b)
-      0x21 <= b <= 0x7e
     end
 
     private def scan
@@ -142,7 +144,7 @@ module Hwaro::Content::MarkdownEngine
       when '<'
         @tokens << Token.new(:text, start, 1) unless angle(start)
       when '&'
-        if match = Lexical.match_at(Entities::INLINE, @text, start, @valid)
+        if match = Lexical.match_at(Entities::INLINE, @text, start, @links.valid?)
           @pos = match.byte_end(0)
           @tokens << Token.new(:text, value: Entities.decode(match[0]))
         else
@@ -154,7 +156,12 @@ module Hwaro::Content::MarkdownEngine
           @pos += 1
         end
         size = @pos - start
-        value = smart_text(@text.byte_slice(start, size)) if @smart
+        if @smart
+          span = bytes[start, size]
+          if span.index('-'.ord.to_u8) || span.index('.'.ord.to_u8)
+            value = smart_text(@text.byte_slice(start, size))
+          end
+        end
         @tokens << Token.new(:text, start, size, value)
       end
     end
@@ -194,41 +201,47 @@ module Hwaro::Content::MarkdownEngine
       end
     end
 
+    # Ordinary spans close at the very next run. On the first mismatch
+    # index the suffix once, so later misses need just a lookup. Keep that
+    # index until the end of the leaf, including across successful spans.
+    private def code_closer(count)
+      if @ticks.empty?
+        i = @pos
+        while tick = @text.to_slice.index('`'.ord.to_u8, i)
+          i = end_ticks(tick)
+          length = i - tick
+          return tick if length == count && @ticks.empty?
+          @ticks[length] = tick
+        end
+      end
+      return if (@ticks[count]? || -1) < @pos
+      i = @pos
+      while tick = @text.to_slice.index('`'.ord.to_u8, i)
+        i = end_ticks(tick)
+        return tick if i - tick == count
+      end
+    end
+
     private def code_span(start)
       @pos = end_ticks(start)
       count = @pos - start
-      # Index the last occurrence of each run length once. Unmatched runs
-      # then cost O(1) instead of scanning to the end of the leaf each time.
-      if @ticks.empty?
-        @ticks[count] = start
-        i = @pos
-        while tick = @text.to_slice.index('`'.ord.to_u8, i)
-          i = end_ticks(tick)
-          @ticks[i - tick] = tick
-        end
+      unless tick = code_closer(count)
+        @tokens << Token.new(:text, start, count)
+        return
       end
-      if (@ticks[count]? || -1) >= @pos
-        i = @pos
-        while tick = @text.to_slice.index('`'.ord.to_u8, i)
-          i = end_ticks(tick)
-          next unless i - tick == count
-          # Blocks already normalized CR and CRLF. A single-line span
-          # borrows the leaf, including when a pair of padding spaces goes.
-          bytes = @text.to_slice[@pos...tick]
-          if bytes.includes?('\n'.ord.to_u8)
-            value = @text.byte_slice(@pos, bytes.size).gsub('\n', ' ')
-            bytes = value.to_slice
-          end
-          padded = bytes.first? == ' '.ord && bytes.last? == ' '.ord && bytes.any? { |b| b != ' '.ord }
-          offset = padded ? 1 : 0
-          size = bytes.size - 2 * offset
-          value = value.byte_slice(offset, size) if value && padded
-          @tokens << Token.new(:code, @pos + offset, size, value)
-          @pos = i
-          return
-        end
+      # Blocks already normalized CR and CRLF. A single-line span
+      # borrows the leaf, including when a pair of padding spaces goes.
+      bytes = @text.to_slice[@pos...tick]
+      if bytes.includes?('\n'.ord.to_u8)
+        value = @text.byte_slice(@pos, bytes.size).gsub('\n', ' ')
+        bytes = value.to_slice
       end
-      @tokens << Token.new(:text, start, count)
+      padded = bytes.first? == ' '.ord && bytes.last? == ' '.ord && bytes.any? { |b| b != ' '.ord }
+      offset = padded ? 1 : 0
+      size = bytes.size - 2 * offset
+      value = value.byte_slice(offset, size) if value && padded
+      @tokens << Token.new(:code, @pos + offset, size, value)
+      @pos = tick + count
     end
 
     private def end_ticks(i)
@@ -241,8 +254,8 @@ module Hwaro::Content::MarkdownEngine
     private def angle(start) : Bool
       @last_tag = @text.to_slice.rindex('>'.ord.to_u8) || -2 if @last_tag == -1
       return false if start >= @last_tag
-      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @valid)
-      if match = email || Lexical.match_at(Lexical::AUTO_LINK, @text, start, @valid)
+      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @links.valid?)
+      if match = email || Lexical.match_at(Lexical::AUTO_LINK, @text, start, @links.valid?)
         @pos = match.byte_end(0)
         value = @text.byte_slice(start + 1, @pos - start - 2)
         @tokens << Token.new(:link_open, index: @targets.size)
@@ -271,7 +284,7 @@ module Hwaro::Content::MarkdownEngine
         end
         return false if @last_cdata <= start
       end
-      length = Lexical.html_tag_length(@text, start, @valid) do
+      length = Lexical.html_tag_length(@text, start, @links.valid?) do
         @unicode_spaces = Lexical.non_ascii_space?(@text) if @unicode_spaces.nil?
         !!@unicode_spaces
       end

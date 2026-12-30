@@ -105,10 +105,13 @@ module Hwaro::Content::MarkdownEngine
     end
 
     def parse(input : String)
+      input = Lexical.scrub_source(input)
       # Normalize once so offsets in a borrowed multiline span always refer
       # to the same string, including documents with mixed line endings.
-      input = input.gsub("\r\n", "\n").gsub('\r', '\n') if input.includes?('\r')
-      @source = input.includes?('\0') ? input.gsub('\0', '\uFFFD') : input
+      if cr = input.byte_index('\r')
+        input = normalize_breaks(input, cr)
+      end
+      @source = input.byte_index('\0') ? input.gsub('\0', '\uFFFD') : input
       bytes = @source.to_slice
       while @start < @source.bytesize
         stop = bytes.index('\n'.ord.to_u8, @start) || bytes.size
@@ -119,6 +122,23 @@ module Hwaro::Content::MarkdownEngine
       end
       close_to(1)
       @entries.first.finish = @entries.size
+    end
+
+    # CRLF and bare CR can occur together. Copy each unchanged run once,
+    # without a second document-sized string for the remaining CRs.
+    private def normalize_breaks(input : String, cr : Int32) : String
+      bytes = input.to_slice
+      String.build(input.bytesize) do |io|
+        first = 0
+        loop do
+          io.write(bytes[first...cr])
+          io << '\n'
+          first = cr + 1
+          first += 1 if bytes[first]? == '\n'.ord
+          cr = input.byte_index('\r', first) || break
+        end
+        io.write(bytes[first..])
+      end
     end
 
     private def tip
@@ -186,9 +206,11 @@ module Hwaro::Content::MarkdownEngine
       return false unless node.value.try(&.starts_with?('[')) ||
                           (node.first >= 0 && @source.byte_at?(node.first) == '['.ord)
       original = node.text(@source)
-      rest = @links.definitions(original + "\n")
-      return false if rest.bytesize > original.bytesize
-      node.value = rest.chomp
+      # Links accepts end of input as a line ending. No sentinel or
+      # second copy of a paragraph starting with an ordinary link.
+      rest = @links.definitions(original)
+      return false if rest.same?(original)
+      node.value = rest
       rest.each_char.all?(&.ascii_whitespace?)
     end
 
@@ -219,7 +241,7 @@ module Hwaro::Content::MarkdownEngine
 
     private def finish_text(node)
       if buf = @buffer
-        node.value = buf.to_s.rchop('\n')
+        node.value = buf.chomp!('\n'.ord.to_u8).to_s
         @buffer = nil
       end
     end
@@ -363,7 +385,10 @@ module Hwaro::Content::MarkdownEngine
         append_line
       when .raw?
         append_line
-        if (closer = Grammar::HTML_BLOCK_CLOSE[container.number]?) && closer.matches?(String.new(@line[@pos..]))
+        # Every raw block terminator ends in '>'. Avoid materializing
+        # lines of script, style and comment bodies that cannot close it.
+        if (closer = Grammar::HTML_BLOCK_CLOSE[container.number]?) &&
+           @line.index('>'.ord.to_u8, @pos) && closer.matches?(String.new(@line[@pos..]))
           close
         end
       else
@@ -445,7 +470,9 @@ module Hwaro::Content::MarkdownEngine
           return :leaf
         end
       when '='.ord, '-'.ord
-        if container.kind.paragraph? && !@entries[container.parent].kind.quote? && underline?(b)
+        # Only matched containers reach this paragraph. A missing quote
+        # prefix already moved the underline outside the blockquote.
+        if container.kind.paragraph? && underline?(b)
           finish_text(container)
           unless strip_definitions(container)
             container.kind = Kind::Heading
@@ -453,8 +480,14 @@ module Hwaro::Content::MarkdownEngine
             close
             return :done
           end
-          # No title remains. Restart this leaf at the underline, which
-          # can still be ordinary text or a thematic break.
+          # With only definitions above it, a rule replaces the empty
+          # paragraph. Opening a sibling would emit a spurious <p></p>.
+          if b == '-'.ord && thematic?(b)
+            container.kind = Kind::Rule
+            close
+            return :done
+          end
+          # No title remains. Restart this leaf at the literal underline.
           container.value = nil
           container.first = -1
         end

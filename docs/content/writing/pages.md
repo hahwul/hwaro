@@ -360,6 +360,8 @@ The excerpt costs a second render of every page, so hwaro only builds it when so
 
 ## Markdown Syntax
 
+Save your Markdown as UTF-8. The Markdown renderer replaces invalid byte sequences in the body with the replacement character (`�`).
+
 ### Text
 
 ```markdown
@@ -394,6 +396,8 @@ console.log("Hello");
 |--------|--------|
 | Cell   | Cell   |
 ```
+
+Write `\|` for a literal pipe in a table cell. This also works at the end of the last cell when you omit the closing delimiter.
 
 Table cells support inline Markdown: **bold**, *italic*, `code spans`, `[links](url)`, `![images](url)`, and ~~strikethrough~~. Links and images take the same destinations as in a paragraph: balanced parentheses (`[W](https://en.wikipedia.org/wiki/Foo_(bar))`), an optional title (`[T](/x/ "the title")`) and `<angle>` destinations; a backslash escapes punctuation (`\*not emphasis\*`). The same applies to definition list and footnote bodies.
 
@@ -448,6 +452,8 @@ Caveat with `--cache`: only re-rendered pages are re-checked on warm builds, so 
 ```markdown
 > Quote text
 ```
+
+For a setext heading inside a blockquote, prefix both the title and its underline with `>`. Use `===` for level one or `---` for level two.
 
 ### Admonitions
 

@@ -53,4 +53,13 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
       html.should eq(with_newline)
     end
   end
+
+  it "collects long continued notes in linear space and ignores duplicate bodies" do
+    input = "ref[^n]\n\n[^n]: start\n" + "    another word\n" * 2000 + "\n\tend\n[^n]: ignored\n    ignored too"
+    before = GC.stats.total_bytes
+    result = Hwaro::Content::Processors::MarkdownExtensions.preprocess_footnotes(input)
+    (GC.stats.total_bytes - before).should be < 6 * 1024 * 1024
+    result.should contain("<!--HWARO-FN:n:1.1:start" + "&#10;another word" * 2000 + "&#10;&#10;end-->")
+    result.should_not contain("ignored")
+  end
 end

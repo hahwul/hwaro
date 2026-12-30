@@ -55,7 +55,13 @@ module Hwaro
         # (`"aria-hidden"` scans for `-`, not for every `a` in the prose) —
         # confirming each candidate with memcmp.
         bytes = needle.to_slice
-        anchor = bytes.index { |byte| anchor_rank(byte) == 2 } || bytes.index { |byte| anchor_rank(byte) == 1 } || 0
+        # In rendered Markdown the opening byte of a comment also
+        # starts every HTML tag. Probe for '!' before comparing markers.
+        anchor = if bytes[0] == '<'.ord && bytes[1] == '!'.ord
+                   1
+                 else
+                   bytes.index { |byte| anchor_rank(byte) == 2 } || bytes.index { |byte| anchor_rank(byte) == 1 } || 0
+                 end
         anchor_byte = needle.to_unsafe[anchor]
 
         limit = hsize - nsize

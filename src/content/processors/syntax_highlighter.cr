@@ -1122,7 +1122,7 @@ module Hwaro
           options = MarkdownEngine::Options.new(safe: safe, smart: smart)
           renderer = if hooks
                        HookedRenderer.new(options, highlight, @@server_mode, hooks, heading_labels, capacity)
-                     elsif assign_ids && !content.includes?('<')
+                     elsif assign_ids && !content.byte_index('<')
                        # Extension markers, custom IDs and shortcode labels
                        # all contain '<' by this stage.
                        return {HeadingRenderer.new(options, highlight, @@server_mode, capacity).render(content), true}

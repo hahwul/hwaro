@@ -65,6 +65,13 @@ describe Hwaro::Utils::ByteScan do
       scan.byte_index("aXbX", "X", 4).should be_nil
     end
 
+    it "checks the whole comment marker at its original offset" do
+      text = "!<p>한글!</p><!--HID:one--><!--HID:two-->"
+      [0, 1, 14, 16, text.bytesize].each do |offset|
+        scan.byte_index(text, "<!--HID:", offset).should eq(text.byte_index("<!--HID:", offset))
+      end
+    end
+
     it "answers nil for an out-of-range or negative start" do
       scan.byte_index("abc", "a", 99).should be_nil
       scan.byte_index("abc", "a", -1).should be_nil
@@ -119,7 +126,7 @@ describe Hwaro::Utils::ByteScan do
     # exercise that anchor against the stdlib's byte search.
     it "agrees with String#byte_index for anchored needles and start offsets" do
       rng = Random.new(20261012)
-      alphabet = ['a', 'b', '1', ' ', '-', '_', '<']
+      alphabet = ['a', 'b', '1', ' ', '-', '_', '<', '!']
 
       5_000.times do
         haystack = String.build do |io|

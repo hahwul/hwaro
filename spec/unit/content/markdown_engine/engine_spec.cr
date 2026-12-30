@@ -54,6 +54,65 @@ describe Hwaro::Content::MarkdownEngine do
     Native.to_html(source, Native::Options.new(smart: true)).should eq(html.sub("--", "–"))
   end
 
+  it "copies soft breaks together and trims only at paragraph boundaries" do
+    input = "One\n둘\u3000\n# Title\nThree\nFour\n\nFive  "
+    Native::Prose.render(input).should eq("<p>One\n둘</p>\n<h1>Title</h1>\n<p>Three\nFour</p>\n<p>Five</p>\n")
+    Native::Prose.render("One  \nTwo").should be_nil
+    Native.to_html("One  \nTwo").should eq("<p>One<br />\nTwo</p>\n")
+  end
+
+  it "trims Unicode edges before writing prose and assigning heading IDs" do
+    input = "# \u3000제목\u00a0\n\n한글 문장\u3000\n\n## \n"
+    html = Native::Prose.render(input) { |title| title.empty? ? "empty" : title }
+    html.should eq(%(<h1 id="제목">제목</h1>\n<p>한글 문장</p>\n<h2 id="empty"></h2>\n))
+    Native.to_html(input).should eq("<h1>제목</h1>\n<p>한글 문장</p>\n<h2></h2>\n")
+    Native.to_html("- 한글\n- \u00a0*둘*\u3000\n").should eq("<ul>\n<li>한글</li>\n<li><em>둘</em></li>\n</ul>\n")
+  end
+
+  it "escapes link and image attributes once, including titles" do
+    input = %q([a](/x?x=1&y=2 'a "b" &amp; c') ![alt](/x?a&b '<b>'))
+    Native.to_html(input).should eq(
+      %(<p><a href="/x?x=1&amp;y=2" title="a &quot;b&quot; &amp; c">a</a> <img src="/x?a&amp;b" alt="alt" title="&lt;b&gt;" /></p>\n))
+  end
+
+  it "replaces invalid UTF-8 when escaping link and image titles" do
+    input = "[x](/path \"bad\xff\") ![alt][i]\n\n[i]: /img 'a&b\xff'"
+    Native.to_html(input).should eq(
+      %(<p><a href="/path" title="bad�">x</a> <img src="/img" alt="alt" title="a&amp;b�" /></p>\n))
+  end
+
+  it "replaces malformed bytes before entity matching and link collection" do
+    source = "x&y\xff [text](/bad\xff?q=1&amp;b=2)"
+    Native.to_html(source).should eq(%(<p>x&amp;y� <a href="/bad%EF%BF%BD?q=1&amp;b=2">text</a></p>\n))
+    urls = [] of String
+    Native.each_target(source, false) { |url, _| urls << url }
+    urls.should eq(["/bad%EF%BF%BD?q=1&b=2"])
+  end
+
+  it "handles escaped label closers across the bounded lookahead and at EOF" do
+    [1, 62, 63, 64, 65].each do |size|
+      key = "x" * size + "\\]"
+      input = "[text][#{key}]\n\n[#{key}]: /path \"title\\\"\""
+      Native.to_html(input).should eq(%(<p><a href="/path" title="title&quot;">text</a></p>\n))
+    end
+  end
+
+  it "treats a trailing CR as one line break after buffered quote lines" do
+    Native.to_html("> 하나\r\n> 둘\r> 셋\r").should eq("<blockquote>\n<p>하나\n둘\n셋</p>\n</blockquote>\n")
+  end
+
+  it "recognizes a setext underline only inside the matched quote" do
+    Native.to_html("> Heading\n> ===\n").should eq("<blockquote>\n<h1>Heading</h1>\n</blockquote>\n")
+    Native.to_html("> Heading\n> ---\n").should eq("<blockquote>\n<h2>Heading</h2>\n</blockquote>\n")
+    Native.to_html("> Heading\n---\n").should eq("<blockquote>\n<p>Heading</p>\n</blockquote>\n<hr />\n")
+  end
+
+  it "keeps a rule after a reference definition without an empty paragraph" do
+    Native.to_html("[a]: /url\n---\n[a]\n").should eq(%(<hr />\n<p><a href="/url">a</a></p>\n))
+    Native.to_html("> [a]: /url\n> ---\n> [a]\n").should eq(
+      %(<blockquote>\n<hr />\n<p><a href="/url">a</a></p>\n</blockquote>\n))
+  end
+
   it "retains an underline after consuming a reference-only paragraph" do
     Native.to_html("[foo]: /url\n===\n[foo]").should eq(%(<p>===\n<a href="/url">foo</a></p>\n))
   end
