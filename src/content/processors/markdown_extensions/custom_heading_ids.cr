@@ -65,7 +65,8 @@ module Hwaro
         private def preprocess_attributes(content : String, config : Models::MarkdownConfig, fragments : Array(String)?) : String
           scan = Utils::ByteScan
           images = image_attributes?(config)
-          return content unless (config.heading_ids && (scan.includes?(content, "{#") || scan.includes?(content, "<!--HID:"))) ||
+          wrapped = images && fragments && scan.includes?(content, WRAPPED_IMAGE)
+          return content unless wrapped || (config.heading_ids && (scan.includes?(content, "{#") || scan.includes?(content, "<!--HID:"))) ||
                                 (images && (content.includes?('{') || scan.includes?(content, "<!--HATTR:")))
           # Keep the offsets used for list headings in the same source
           # coordinates as the parser, including for standalone callers.
@@ -73,7 +74,7 @@ module Hwaro
           content = content.gsub('\0', '\uFFFD') if content.includes?('\0')
           offsets = nil
           inline = nil
-          in_note = false
+          note_end = 0
           if config.math && content.includes?('$')
             formulas = [] of Range(Int32, Int32)
             each_math_source(content) do |start, formula|
@@ -105,11 +106,23 @@ module Hwaro
             # Footnote bodies have their own inline renderer. A marker
             # created here would become literal text in that renderer.
             if config.footnotes
-              in_note = (in_note && (line.starts_with?("    ") || line.starts_with?('\t') || line.blank?)) ||
-                        (!tracker.html_block_line? && FOOTNOTE_DEF_RE.matches?(line))
-              next transformed if in_note
+              next transformed if offset < note_end
+              if !tracker.html_block_line? && FOOTNOTE_DEF_RE.matches?(line)
+                note_end = footnote_end(content, offset + line.bytesize)
+                next transformed
+              end
             end
-            next transformed if tracker.html_block_line? || !transformed.includes?('{')
+            next transformed if tracker.html_block_line?
+            # Inside a note the original attribute block is restored
+            # with the other fragments. Elsewhere apply the same policy
+            # used for images that fit on a single line.
+            if wrapped && fragments && scan.includes?(transformed, WRAPPED_IMAGE)
+              transformed = transformed.gsub(WRAPPED_IMAGE_RE) do
+                block = fragments[$1.to_i]
+                image_attribute_marker(block.byte_slice(1, block.bytesize - 2), config.safe, nil) || block
+              end
+            end
+            next transformed unless transformed.includes?('{')
 
             # An attached block on the last image belongs to that image.
             # Consume it before matching a heading suffix on the same line.
@@ -140,6 +153,27 @@ module Hwaro
           end
         end
 
+        # Let the inline parser distinguish HTML tags from code spans,
+        # comments and angle-bracket destinations. The example between
+        # two code tags may itself contain '<' or nested markup.
+        private def code_element_ranges(text, scanner, excluded) : Array(Range(Int32, Int32))?
+          return unless text.includes?('<') && text.matches?(/<code(?=[\s>])/i)
+          spans = [] of Range(Int32, Int32)
+          depth = opening = 0
+          scanner.each_literal(text, excluded) do |start, finish, kind|
+            next unless kind == :tag
+            tag = text.byte_slice(start...finish)
+            if tag.matches?(/\A<code(?=[\s>])/i) && !tag.ends_with?("/>")
+              opening = start if depth == 0
+              depth += 1
+            elsif depth > 0 && tag.matches?(/\A<\/code\s*>\z/i)
+              depth -= 1
+              spans << (opening...finish) if depth == 0
+            end
+          end
+          spans
+        end
+
         # Only a real image can own a block. In particular, skip escaped
         # openers, code, comments and literal examples in math.
         private def image_attribute_blocks(line, offset, safe, scanner, fragments, formulas)
@@ -147,9 +181,7 @@ module Hwaro
           output = nil
           copied = 0
           excluded = [] of Range(Int32, Int32)
-          if Utils::ByteScan.includes?(line, "<code")
-            line.scan(HTML_CODE_SPAN_RE) { |match| excluded << (match.byte_begin(0)...match.byte_end(0)) }
-          end
+          excluded = code_element_ranges(line, scanner, excluded) || excluded
           scanner.each_literal(line, excluded) do |start, finish, kind|
             if kind == :image
               destination = finish + 2
@@ -159,23 +191,28 @@ module Hwaro
             brace = finish + 1
             next unless line.byte_at?(brace) === '{'
             next if formulas && Utils::TextUtils.covered?(formulas, offset + brace)
-            next unless attr = image_attribute_at(line, brace, safe, fragments)
+            next unless attr = image_attribute_match(line, brace)
+            next unless marker = image_attribute_marker(attr[1], safe, fragments)
             io = output ||= String::Builder.new(line.bytesize)
             io.write(line.to_slice[copied...brace])
-            io << attr[1]
-            copied = attr[0]
+            io << marker
+            copied = attr.byte_end(0)
           end
           return line unless output
           output.write(line.to_slice[copied..])
           output.to_s
         end
 
-        private def image_attribute_at(line : String, brace : Int32, safe : Bool, fragments : Array(String)?) : Tuple(Int32, String)?
+        private def image_attribute_match(line : String, brace : Int32) : Regex::MatchData?
           options = Regex::MatchOptions::ANCHORED | Regex::MatchOptions::NO_UTF_CHECK
           return unless match = IMAGE_ATTR_RE.match_at_byte_index(line, brace, options)
           return if match[1].includes?('\n')
-          return unless payload = attribute_payload(match[1], fragments)
-          {match.byte_end(0), safe ? "" : "<!--HATTR:i#{payload}-->"}
+          match
+        end
+
+        private def image_attribute_marker(value : String, safe : Bool, fragments : Array(String)?) : String?
+          return unless payload = attribute_payload(value, fragments)
+          safe ? "" : "<!--HATTR:i#{payload}-->"
         end
 
         private def attribute_payload(value : String, fragments : Array(String)?) : String?

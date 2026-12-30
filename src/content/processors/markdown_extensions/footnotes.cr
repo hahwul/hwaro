@@ -88,6 +88,22 @@ module Hwaro
           render_footnotes(content, trusted)
         end
 
+        # Inspect the masked source, including lines skipped by the
+        # fence-aware attribute pass. An unindented fence ends the note.
+        private def footnote_end(source : String, offset : Int32) : Int32
+          while offset < source.bytesize
+            limit = source.byte_index('\n', offset) || source.bytesize
+            line = source.byte_slice(offset...limit)
+            break unless line.blank? || footnote_indented?(line)
+            offset = limit + 1
+          end
+          offset
+        end
+
+        private def footnote_indented?(line : String) : Bool
+          line.starts_with?("    ") || line.starts_with?('\t')
+        end
+
         private def render_footnotes(content : String, trusted : Bool) : String
           # Extract and remove footnote definitions — but only OUTSIDE fenced code
           # blocks, so a ``` [^1]: ... ``` syntax example isn't silently eaten.
@@ -122,7 +138,7 @@ module Hwaro
                   pending_blank = true
                   io << line
                   next
-                elsif line.starts_with?("    ") || line.starts_with?('\t')
+                elsif footnote_indented?(line)
                   # A bare `[^1]:` starts its body here, with no separator.
                   # Only allocate a builder on the first continuation.
                   # A duplicate consumes its lines without storing any text.

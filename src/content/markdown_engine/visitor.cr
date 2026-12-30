@@ -57,7 +57,7 @@ module Hwaro::Content::MarkdownEngine
         sink.raw_block(node.trimmed_text(document.source))
       when .rule?
         sink.rule
-      else
+      when .quote?, .list?, .item?
         sink.container(node, true)
       end
       i += 1

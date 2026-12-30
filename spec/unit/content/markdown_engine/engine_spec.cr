@@ -329,3 +329,50 @@ describe "Text following a reference definition in a container" do
     Native.to_html("> First\n  Second").should eq("<blockquote>\n<p>First\nSecond</p>\n</blockquote>\n")
   end
 end
+
+describe "Markdown block boundaries" do
+  it "counts a separated link definition as a block even in the last item" do
+    {"", "\n", "\n\n", "\n# next", "\n> next", "\n1. next"}.each do |suffix|
+      html = Native.to_html("- a\n- [b]\n\n  [b]: /url#{suffix}")
+      html.should start_with(%(<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p><a href="/url">b</a></p>\n</li>\n</ul>\n))
+    end
+    Native.to_html("- [r]: /u\n\n  [r]").should eq(%(<ul>\n<li>\n<p><a href="/u">r</a></p>\n</li>\n</ul>\n))
+    Native.to_html("- [r]: /u\n  [r]").should eq(%(<ul>\n<li><a href="/u">r</a></li>\n</ul>\n))
+    Native.to_html("- [r]: /u").should eq("<ul>\n<li></li>\n</ul>\n")
+  end
+
+  it "keeps a blank before a reference local to the nested list" do
+    Native.to_html("- a\n  - b\n\n    [r]: /u\n- c").should eq(
+      "<ul>\n<li>a\n<ul>\n<li>\n<p>b</p>\n</li>\n</ul>\n</li>\n<li>c</li>\n</ul>\n")
+    Native.to_html("- a\n  - b\n\n    [r]: /u\n\n- c").should contain("<p>c</p>")
+  end
+
+  it "ends a reference-only item at a new outdented definition" do
+    Native.to_html("- [r]: /u\n[s]: /v\n\n\n  # c").should eq("<ul>\n<li></li>\n</ul>\n<h1>c</h1>\n")
+    Native.to_html("- a\n- [r]: /u\n[s]: /v\n\n  [t]: /w").should eq("<ul>\n<li>a</li>\n<li></li>\n</ul>\n")
+    Native.to_html("- [r]: /u\n  [s]: /v\n\n\n  # c").should contain("<li>\n<h1>c</h1>")
+    Native.to_html("- [r]: /u\n  [s]: /v\n[t]: /w\n\n  # c").should end_with("</ul>\n<h1>c</h1>\n")
+    Native.to_html("- [r]: /u \"title\n[s]: text\"\n\n  # c").should contain("<li>\n<h1>c</h1>")
+    Native.to_html("- - [r]: /u\n[s]: /v\n\n  # c").should end_with("</ul>\n<h1>c</h1>\n")
+    Native.to_html("- [r]: /u\n[t]: /w \"A\n[z]: more\"\n\n\n  c").should end_with("</ul>\n<p>c</p>\n")
+    Native.to_html("- a\n  > - [r]: /u\n[s]: /v\n\n  [y]: /x").should start_with("<ul>\n<li>a\n")
+    Native.to_html("- [x] prose\n[s]: /v\n\n  # c").should contain("<p>[x] prose\n[s]: /v</p>")
+  end
+
+  it "keeps a quoted blank inside the quote even after a nested list" do
+    Native.to_html("- a\n  > - b\n  >\n- c").should eq(
+      "<ul>\n<li>a\n<blockquote>\n<ul>\n<li>b</li>\n</ul>\n</blockquote>\n</li>\n<li>c</li>\n</ul>\n")
+    Native.to_html("- a\n  > - b\n  >\n  > - c\n- d").should contain("<li>\n<p>b</p>\n</li>")
+    Native.to_html("- a\n  > - b\n\n- c").should contain("<p>c</p>")
+  end
+
+  it "preserves blank content in raw text elements up to their container boundary" do
+    {"pre", "script", "style", "textarea"}.each do |tag|
+      Native.to_html("> <#{tag}>\n>  x\n> \n>   \nnext").should eq(
+        "<blockquote>\n<#{tag}>\n x\n\n  \n</blockquote>\n<p>next</p>\n")
+    end
+    Native.to_html("- <pre>\n  text\n\n# end").should contain("<pre>\ntext\n\n</li>")
+    Native.to_html("<pre>\n\n").should eq("<pre>\n\n")
+    Native.to_html("- <!-- example\n\nnext").should contain("<!-- example\n\n</li>")
+  end
+end

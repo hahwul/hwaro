@@ -92,3 +92,54 @@ describe "Wrapped Markdown links and extensions" do
     render_wrapped_links("`a\n: b`\n\nTerm\n: def").should contain("<dt>Term</dt>")
   end
 end
+
+describe "Images in code examples and footnotes" do
+  it "keeps literal attributes inside inline HTML code even with angles and nested tags" do
+    {"<code>", "<CODE>", %(<CoDe title="a > b">)}.each do |opener|
+      {"![a\nb](<file name>)", "![a](u)", "![a\nb](u){title=\"a < b\"}"}.each do |image|
+        md = "See #{opener}<b>#{image}{.example}</b></code > ![real](v){.real}"
+        html = render_wrapped_links(md)
+        html.should contain("{.example}</b>")
+        html.should_not contain(%(class="example"))
+        html.should contain(%(class="real"))
+      end
+    end
+    render_wrapped_links("See <code>![a\nb](<file name>){.pic}</code>").should contain("/>{.pic}</code>")
+    render_wrapped_links("See <code>\n![a](u){.pic}\n</code>").should contain("/>{.pic}")
+    render_wrapped_links("`<code>` ![a\nb](u){.pic} `</code>`").should contain(%(class="pic"))
+  end
+
+  it "keeps formatting and footnotes in example attributes literal" do
+    {"<CODE>![a](u)", "<code>\n![a](u)", "<code>![a\nb](<file name>)"}.each do |example|
+      html = render_wrapped_links("See #{example}{title=\"~~demo~~ [^n]\"}</code>\n\n[^n]: Note")
+      html.should contain("~~demo~~ [^n]")
+      html.should_not contain("footnote-ref")
+    end
+    render_wrapped_links("See <CODE>![a](u){title=\"~~demo~~\"}</CODE>").should contain("~~demo~~")
+  end
+
+  it "does not start a footnote body inside code or a link title" do
+    {"`example\n  [^n]: code`", "[a](u \"foo\n  [^n]: bar\")"}.each do |example|
+      html = render_wrapped_links("- See #{example}\n\n    ![a\n    b](u){.pic}")
+      html.should contain(%(class="pic"))
+    end
+  end
+
+  it "ends footnote collection at a fence or raw block in a list" do
+    {"  ~~~\n  ~~~", "  ```\n  ```", "  <pre>code</pre>"}.each do |block|
+      html = render_wrapped_links("- [^n]\n  [^n]: Note\n#{block}\n    ![a\n    b](u){.pic}")
+      html.should contain(%(class="pic"))
+    end
+  end
+
+  it "leaves wrapped image attributes literal in a separate footnote paragraph" do
+    {false, true}.each do |safe|
+      {"![a\n    b](u)", "![a](\n    u)", "![a](u \"one\n    two\")"}.each do |image|
+        html = render_wrapped_links("- Item [^n]\n\n  [^n]: Note\n\n    #{image}{.pic}\n\nAfter", safe)
+        html.should contain(%(<img src="u"))
+        html.should contain(">{.pic}")
+        html.should_not contain("HATTR:")
+      end
+    end
+  end
+end
