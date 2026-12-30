@@ -69,6 +69,11 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
 - `spec/functional/**` spawns `bin/hwaro`; rebuild it (`shards build`) before
   trusting a functional run, or the specs test the old binary (the serve
   specs mark themselves pending when it is missing).
+- On Windows, `github_pages_deploy_spec.cr` sets `CRYSTAL_WORKERS=1` only
+  on its `hwaro deploy` children after intermittent `0xC0000409` exits.
+  Keep the static CLI and native smoke builds at their normal settings.
+  If this recurs, record the command status and stderr from the failing
+  run and compare repeated Pages runs with the same static binary.
 - `bin/ameba` is built by `just ameba` (ameba 1.7 ships no executable).
 - Anything that changes `shard.lock` must be followed by `just nix-update`.
   `flake.nix` reads the version and minimum Crystal from `shard.yml`.
