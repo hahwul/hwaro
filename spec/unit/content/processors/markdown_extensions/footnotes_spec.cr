@@ -62,6 +62,41 @@ describe Hwaro::Content::Processors::MarkdownExtensions do
       html.scan("footnote-backref").size.should eq(2)
     end
 
+    it "preserves numbered labels when no repeat actually needs their id" do
+      ["[^a] [^a-2025]", "[^a-2025] [^a]"].each do |refs|
+        md = "#{refs} [jump](#fn-a-2025)\n\n[^a]: one\n[^a-2025]: two"
+        html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)
+        html.should contain(%(id="fn-a"))
+        html.should contain(%(id="fn-a-2025"))
+      end
+    end
+
+    it "counts real notes between a wrapped span and an inline code sample" do
+      ["[^a]", "example"].each do |body|
+        md = "`line\n#{body} end` [^a] `sample`\n\n[^a]: note"
+        html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)
+        html.should contain("<code>line #{body} end</code> <sup")
+        html.scan("footnote-backref").size.should eq(1)
+      end
+    end
+
+    it "ignores backticks inside link titles, definitions and inline HTML" do
+      [%(A [link](/go "`")), %([link]: /go "`"), %(<span title="`">ok</span>), "A <!-- ` -->"].each do |first|
+        md = "#{first}\nTest [^x] `code`\n\n[^x]: real"
+        html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)
+        html.should contain("Test <sup")
+        html.should contain("<p>real <a")
+      end
+    end
+
+    it "does not start a wrapped span inside a definition or its continuation" do
+      ["[^x]: Press the ` key.", "[^x]: keyboard\n    Press the ` key.", "Intro\n[^x]: Press the ` key."].each do |body|
+        html, _ = Hwaro::Processor::Markdown.render("#{body}\nHit [^x], then `go`.", markdown_config: Hwaro::Models::MarkdownConfig.new)
+        html.should contain("Hit <sup")
+        html.should contain("Press the ` key.")
+      end
+    end
+
     it "leaves definition examples in raw HTML intact" do
       md = "Example[^x]\n\n<div>\n[^x]: example\n</div>\n\n[^x]: actual"
       html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)

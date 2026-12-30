@@ -34,29 +34,16 @@ module Hwaro
           key.downcase(Unicode::CaseOptions::Fold).split.join(' ')
         end
 
-        # The first reference reserves its token and the family of repeat
-        # IDs token-2, token-3, ... . Also reserve the stem if a numbered
-        # label was seen first. The same token travels in the comment, so
-        # the note and all its backrefs use exactly the same anchors.
-        private class FootnoteIds
-          @used = Hash(String, Int32).new(1)
-          @stems = Set(String).new
-
-          def assign(key : String) : String
-            base = key.gsub(/\s+/, "-")
-            stem = base[/\A(.+)-(?:[2-9]|[1-9][0-9]+)\z/, 1]?
-            token = base
-            if @used.has_key?(base) || @stems.includes?(base) || (stem && @used.has_key?(stem))
-              loop do
-                token = "#{base}-note#{@used[base] += 1}"
-                break unless @used.has_key?(token) || @stems.includes?(token)
-              end
-            elsif stem
-              @stems << stem
-            end
-            @used[token] = 1
-            token
+        # Claim only IDs we actually emit. A label like `a-2025` keeps
+        # its anchor unless `a` is really referenced 2,025 times. The
+        # fallback suffix cannot itself be a numeric occurrence suffix.
+        private def claim_footnote_id(used : Hash(String, Int32), base : String) : String
+          token = base
+          while used.has_key?(token)
+            token = "#{base}-note#{used[base] += 1}"
           end
+          used[token] = 1
+          token
         end
 
         # Encode ampersands first so literal entity spellings in a code
@@ -96,41 +83,81 @@ module Hwaro
 
           masked = protect_wrapped_footnotes(content)
           result = render_footnotes(masked, trusted)
-          masked.same?(content) ? result : result.gsub("[#{TRUSTED_MARK}^", "[^")
+          return result if masked.same?(content)
+          result.gsub("[#{TRUSTED_MARK}^", "[^").gsub("\x00#{TRUSTED_MARK}\x00", "`")
         end
 
-        # Both definition extraction and reference counting are line-based.
-        # Hide only the opener inside a wrapped code span, preserving line
-        # boundaries. Consult the block parser on this path so unmatched
-        # backticks in separate headings or list items never pair up.
+        # Skip the block scan when no paragraph can contain a reference
+        # and backticks on two different lines. No per-line strings.
+        private def wrapped_note_candidate?(content : String) : Bool
+          return false unless content.byte_index('`')
+          bytes = content.to_slice
+          ticks = start = 0
+          note = false
+          while start < bytes.size
+            stop = content.byte_index('\n', start) || bytes.size
+            if stop == start
+              ticks = 0
+              note = false
+            else
+              line = bytes[start...stop]
+              ticks += 1 if line.includes?('`'.ord)
+              note ||= line.includes?('^'.ord)
+              return true if note && ticks > 1
+            end
+            start = stop + 1
+          end
+          false
+        end
+
+        # Both passes below operate on individual lines. Hide a wrapped
+        # span's ticks too: its closer could otherwise pair with the next
+        # opening tick and hide a real note between them.
         private def protect_wrapped_footnotes(content : String) : String
-          tick = content.byte_index('`') || return content
-          newline = content.byte_index('\n', tick) || return content
-          return content unless content.byte_index('`', newline)
+          return content unless wrapped_note_candidate?(content)
 
           blocks = MarkdownEngine::Blocks.new
           blocks.parse(content)
+          inline = MarkdownEngine::Inline.new(blocks.links)
           source = blocks.source
           output = nil
           copied = 0
           blocks.entries.each do |node|
             next unless (node.kind.paragraph? || node.kind.heading?) && node.first >= 0
-            bytes = source.to_slice[node.first...node.limit]
+            first = node.first
+            bytes = source.to_slice[first...node.limit]
             next unless bytes.includes?('\n'.ord) && bytes.includes?('`'.ord) && bytes.includes?('^'.ord)
-            paragraph = source.byte_slice(node.first...node.limit)
-            Utils::CodeSpans.each(paragraph) do |start, _, finish|
-              next unless bytes[start...finish].includes?('\n'.ord)
+            paragraph = source.byte_slice(first...node.limit)
+            excluded = definition_lines(paragraph, node.value)
+            inline.each_code_span(paragraph, excluded) do |start, finish|
+              next unless paragraph.to_slice[start...finish].includes?('\n'.ord)
               span = paragraph.byte_slice(start...finish)
-              next unless span.includes?("[^")
               io = output ||= String::Builder.new(source.bytesize)
-              io.write(source.to_slice[copied...node.first + start])
-              io << span.gsub("[^", "[#{TRUSTED_MARK}^")
-              copied = node.first + finish
+              io.write(source.to_slice[copied...first + start])
+              io << span.gsub("`", "\x00#{TRUSTED_MARK}\x00").gsub("[^", "[#{TRUSTED_MARK}^")
+              copied = first + finish
             end
           end
           return content unless io = output
           io.write(source.to_slice[copied..])
           io.to_s
+        end
+
+        # Skip leading link definitions stripped by the block parser and
+        # footnote bodies, whose inline markup is rendered separately.
+        private def definition_lines(paragraph : String, value : String?)
+          removed = value ? paragraph.count('\n') - value.count('\n') : 0
+          ranges = [] of Range(Int32, Int32)
+          body = false
+          offset = 0
+          paragraph.each_line(chomp: false) do |line|
+            body = (body && (line.starts_with?("    ") || line.starts_with?('\t'))) || FOOTNOTE_DEF_RE.matches?(line)
+            limit = offset + line.bytesize
+            ranges << (offset...limit) if body || removed > 0
+            removed -= 1
+            offset = limit
+          end
+          ranges
         end
 
         private def render_footnotes(content : String, trusted : Bool) : String
@@ -217,7 +244,7 @@ module Hwaro
           # Replace references with superscript HTML placeholders — fence-aware
           # so a `[^1]` shown inside a code block stays verbatim, and inline
           # code spans are stashed so a literal `` `[^1]` `` survives too.
-          ids = FootnoteIds.new
+          ids = Hash(String, Int32).new(1)
           ref_order = {} of String => {Int32, String}
           # Per-key occurrence counter so repeated references of the same
           # footnote get unique ids (fnref-KEY, fnref-KEY-2, …) instead of
@@ -237,12 +264,12 @@ module Hwaro
                   key = label_key
                 end
 
-                num, token = ref_order[key] ||= {ref_order.size + 1, ids.assign(key)}
+                num, token = ref_order[key] ||= {ref_order.size + 1, claim_footnote_id(ids, key.gsub(/\s+/, "-"))}
                 ref_occurrences[key] += 1
                 occ = ref_occurrences[key]
                 escaped_key = HTML.escape(token)
-                ref_id = occ == 1 ? "fnref-#{escaped_key}" : "fnref-#{escaped_key}-#{occ}"
-                trust("<sup class=\"footnote-ref\"><a href=\"#fn-#{escaped_key}\" id=\"#{ref_id}\">[#{num}]</a></sup>", trusted)
+                ref_id = occ == 1 ? escaped_key : HTML.escape(claim_footnote_id(ids, "#{token}-#{occ}"))
+                trust("<sup class=\"footnote-ref\"><a href=\"#fn-#{escaped_key}\" id=\"fnref-#{ref_id}\">[#{num}]</a></sup>", trusted)
               end
             end
           end
@@ -289,6 +316,14 @@ module Hwaro
 
           return html if footnotes.empty?
 
+          # First-reference tokens travel in the comments. Reserve them
+          # before reconstructing repeat IDs. Each repeat has a distinct
+          # numeric suffix, so repeats cannot conflict with one another.
+          ids = Hash(String, Int32).new(1)
+          if footnotes.any? { |fn| fn[:occ] > 1 }
+            footnotes.each { |fn| claim_footnote_id(ids, fn[:key]) }
+          end
+
           # Build footnotes section. Body text is rendered through the shared
           # inline-md helper so `` `code` ``/`*em*`/`[link](url)`/`~~del~~`
           # inside a footnote behave the same way they do in table cells and
@@ -302,10 +337,10 @@ module Hwaro
               # reachable (cmark-gfm/pandoc behavior): \u21A9, \u21A92, \u21A93, \u2026
               backrefs = String.build do |b|
                 (1..fn[:occ]).each do |i|
-                  target = i == 1 ? "fnref-#{escaped_key}" : "fnref-#{escaped_key}-#{i}"
+                  target = i == 1 ? escaped_key : HTML.escape(claim_footnote_id(ids, "#{fn[:key]}-#{i}"))
                   label = i == 1 ? "\u21A9" : "\u21A9#{i}"
                   b << ' ' if i > 1
-                  b << "<a href=\"##{target}\" class=\"footnote-backref\">#{label}</a>"
+                  b << "<a href=\"#fnref-#{target}\" class=\"footnote-backref\">#{label}</a>"
                 end
               end
               # Multi-paragraph bodies (blank-line-separated in the source)
