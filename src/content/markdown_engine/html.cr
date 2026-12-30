@@ -223,23 +223,33 @@ module Hwaro::Content::MarkdownEngine
       return literal("</a>") unless entering
       literal("<a")
       unless @options.safe? && potentially_unsafe(node.destination)
-        @output_io << %( href=") << escape(node.destination) << '"'
+        @output_io << %( href=")
+        output(node.destination)
+        @output_io << '"'
       end
-      @output_io << %( title=") << escape(node.title) << '"' unless node.title.empty?
+      unless node.title.empty?
+        @output_io << %( title=")
+        output(node.title)
+        @output_io << '"'
+      end
       literal(">")
     end
 
     def image(node : Element, entering : Bool)
       if entering
         if @disable_tag == 0
-          src = @options.safe? && potentially_unsafe(node.destination) ? "" : escape(node.destination)
-          literal(%(<img src="#{src}" alt="))
+          @output_io << %(<img src=")
+          output(node.destination) unless @options.safe? && potentially_unsafe(node.destination)
+          literal(%(" alt="))
         end
         @disable_tag += 1
       else
         @disable_tag -= 1
         if @disable_tag == 0
-          @output_io << %(" title=") << escape(node.title) unless node.title.empty?
+          unless node.title.empty?
+            @output_io << %(" title=")
+            output(node.title)
+          end
           literal(%(" />))
         end
       end
