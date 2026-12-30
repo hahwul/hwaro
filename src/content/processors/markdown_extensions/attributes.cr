@@ -16,6 +16,8 @@ module Hwaro
         # footnote marker comments) and AFTER heading_ids (so a heading that
         # got a `<!--HID:...-->` marker instead — the pure `{#id}` case — is
         # already resolved and simply won't match `HATTR_MARKER_RE` here).
+        # An image marker has an `i` before the hex payload. A heading
+        # and its hook must never consume a marker on a nested image.
         HATTR_MARKER_RE = /<!--HATTR:([0-9a-f]+)-->/
         # `<img ...>` opening portion (quote-aware, so a `>` inside an
         # attribute value like `alt="Home > Docs"` isn't mistaken for the
@@ -38,38 +40,20 @@ module Hwaro
         # pass). Hook wrappers (`</figure>`, `</span>`, `</a>`, `</picture>`, …)
         # are deliberately NOT excluded, so they still bind normally. The tag
         # scan is IMG_LAZY_REGEX's possessive form of `(?:…)*?(\s*\/?>)`.
-        IMG_HATTR_RE = /(<img\b(?:[^>"'\s\/]++|\s++(?!\/?>)|\/(?!>)|"[^"]*+"|'[^']*+')*+)(\s*\/?>)((?:(?!<img\b|<!--HATTR:|<\/(?:p|li|t[dh]|d[dt]|h[1-6])\b).)*?)<!--HATTR:([0-9a-f]+)-->/m
+        IMG_HATTR_RE = /(<img\b(?:[^>"'\s\/]++|\s++(?!\/?>)|\/(?!>)|"[^"]*+"|'[^']*+')*+)(\s*\/?>)((?:(?!<img\b|<!--HATTR:|<\/(?:p|li|t[dh]|d[dt]|h[1-6])\b).)*?)<!--HATTR:i([0-9a-f]+)-->/m
 
         def postprocess_attributes(html : String) : String
           return html unless Utils::ByteScan.includes?(html, "<!--HATTR:")
 
-          result = html.gsub(HEADING_TAG_FOR_HID_RE) do |match|
-            tag = $1
-            attrs = $2
-            inner = $3
-
-            if hattr_match = inner.match(HATTR_MARKER_RE)
-              parsed = decode_and_parse_hattr(hattr_match[1])
-              if parsed
-                # The preprocess step glued the marker on with a leading
-                # space (`… title <!--HATTR:…-->`); remove them together.
-                # Dropping only the marker left a doubled space behind when
-                # a heading render hook appends markup after `{{ text }}`.
-                marker_with_space = " #{hattr_match[0]}"
-                cleaned_inner = if inner.includes?(marker_with_space)
-                                  inner.sub(marker_with_space, "")
-                                else
-                                  inner.sub(hattr_match[0], "")
-                                end
-                cleaned_inner = cleaned_inner.rstrip
-                new_attrs = MarkdownAttributes.merge_attrs(attrs, parsed)
-                "<#{tag}#{new_attrs}>#{cleaned_inner}</#{tag}>"
-              else
-                match
-              end
-            else
-              match
-            end
+          result = rewrite_headings(html) do |attrs, inner|
+            next unless marker = inner.match(HATTR_MARKER_RE)
+            next unless parsed = decode_and_parse_hattr(marker[1])
+            # Remove the space inserted with the marker, including when a
+            # render hook appends markup after the original heading text.
+            start = marker.byte_begin(0)
+            start -= 1 if start > 0 && inner.byte_at(start - 1) === ' '
+            cleaned = inner.byte_slice(0...start) + inner.byte_slice(marker.byte_end(0)..)
+            "#{MarkdownAttributes.merge_attrs(attrs, parsed)}>#{cleaned.rstrip}"
           end
 
           result = result.gsub(IMG_HATTR_RE) do |match|
@@ -88,7 +72,7 @@ module Hwaro
           # (defensive — the capture regexes above require 1+ hex chars, so
           # an empty payload should never occur via the normal preprocess
           # path, but this keeps the invariant regardless).
-          result.gsub(/<!--HATTR:[0-9a-f]*-->/, "")
+          result.gsub(/<!--HATTR:i?[0-9a-f]*-->/, "")
         end
 
         private def decode_and_parse_hattr(payload : String) : MarkdownAttributes::Parsed?

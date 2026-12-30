@@ -975,7 +975,9 @@ module Hwaro
       # One HTML attribute: name in $1 and the double-quoted, single-quoted,
       # or unquoted value in $2, $3, or $4. Scan from the start of the
       # attribute list so quoted values are consumed whole.
-      HTML_ATTRIBUTE_RE = /\s([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/
+      # Only ASCII HTML whitespace separates attributes. Nonbreaking
+      # spaces can be part of an unquoted value.
+      HTML_ATTRIBUTE_RE = /[ \t\r\n\f]([^ \t\r\n\f"'<>\/=]+)(?:[ \t\r\n\f]*=[ \t\r\n\f]*(?:"([^"]*)"|'([^']*)'|([^ \t\r\n\f"'=<>`]+)))?/
 
       # Raw-text HTML elements whose *content* is code, not display text.
       # `<style>`/`<script>` bodies must be dropped along with their tags;
@@ -1148,7 +1150,7 @@ module Hwaro
       # attribute value (`alt="Home > Docs"`); quotes only count right after
       # `=`, so a stray apostrophe in an unquoted attribute cannot swallow the
       # text that follows.
-      private def scan_html_tag(text : String, start : Int32) : {Int32, Bool}
+      def scan_html_tag(text : String, start : Int32) : {Int32, Bool}
         size = text.bytesize
         i = start + 1
         if text.byte_at?(i) == '!'.ord && text.byte_at?(i + 1) == '-'.ord && text.byte_at?(i + 2) == '-'.ord

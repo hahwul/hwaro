@@ -20,9 +20,10 @@ module Hwaro
         # translated heading has to be able to pin that same anchor (#792).
         # CommonMark allows up to 3 leading spaces before an ATX heading, which
         # we capture and preserve so the parser still recognises the line as a heading.
+        # Permit a space-separated closing hash run after the block.
         # `\r?` before `$`: CRLF content otherwise never matches and the id is
         # silently dropped.
-        HEADING_ID_RE = /^((?: {0,3}>[ \t]?)*+ {0,3})(\#{1,6})[ \t]+(.+?)[ \t]*\{\#([\w][\w:-]*)\}[ \t]*\r?$/
+        HEADING_ID_RE = /^((?: {0,3}>[ \t]?)*+ {0,3})(\#{1,6})[ \t]++(.*?)\{\#([\w][\w:-]*+)\}(?:[ \t]++\#++)?+[ \t]*+\r?$/
 
         # --- Custom Attributes (F9) ---
         # Generalized `{#id .class key=val}` attribute blocks — headings and
@@ -32,12 +33,149 @@ module Hwaro
         # regexes disjoint on `## H {#id}` (HEADING_ID_RE wins) while still
         # catching `## H {#id .class}` (falls through to this one, since
         # HEADING_ID_RE requires the braces to contain ONLY `#id`).
-        HEADING_ATTR_RE = /^((?: {0,3}>[ \t]?)*+ {0,3})(\#{1,6})[ \t]+(.+?)[ \t]*\{([^{}]+)\}[ \t]*\r?$/
-        # `![alt](url){.class key=val}` — an attribute block immediately
-        # following an inline image's closing `)`. Matched inside
-        # `transform_outside_code_spans` so a literal example in a code span
-        # isn't rewritten.
-        IMAGE_ATTR_RE = /(!\[[^\]]*\]\([^)]*\))\{([^{}]+)\}/
+        HEADING_ATTR_RE = /^((?: {0,3}>[ \t]?)*+ {0,3})(\#{1,6})[ \t]++(.*?)\{([^{}]++)\}(?:[ \t]++\#++)?+[ \t]*+\r?$/
+        # Anchored just after an inline image's closing parenthesis.
+        IMAGE_ATTR_RE = /\{([^{}]++)\}/
+
+        # A list marker or its continuation indentation may precede the
+        # opening hashes. Ask the block parser which lines really open ATX
+        # headings so "2. ## ..." in a paragraph stays text.
+        private def heading_offsets(content : String) : Hash(Int32, Int32)
+          blocks = MarkdownEngine::Blocks.new
+          blocks.parse(content)
+          offsets = {} of Int32 => Int32
+          bytes = blocks.source.to_slice
+          blocks.entries.each do |node|
+            next unless node.kind.heading? && node.first > 0
+            pos = node.first
+            while pos > 0 && (bytes[pos - 1] === ' ' || bytes[pos - 1] === '\t')
+              pos -= 1
+            end
+            next unless pos >= node.number && bytes[pos - 1] === '#'
+            marker = pos - node.number
+            start = marker
+            while start > 0 && !(bytes[start - 1] === '\n')
+              start -= 1
+            end
+            offsets[start] = marker - start
+          end
+          offsets
+        end
+
+        private def preprocess_attributes(content : String, config : Models::MarkdownConfig, fragments : Array(String)?) : String
+          scan = Utils::ByteScan
+          images = image_attributes?(config)
+          return content unless (config.heading_ids && (scan.includes?(content, "{#") || scan.includes?(content, "<!--HID:"))) ||
+                                (images && (content.includes?('{') || scan.includes?(content, "<!--HATTR:")))
+          # Keep the offsets used for list headings in the same source
+          # coordinates as the parser, including for standalone callers.
+          content = MarkdownEngine::Lexical.normalize_breaks(content)
+          content = content.gsub('\0', '\uFFFD') if content.includes?('\0')
+          offsets = nil
+          inline = nil
+          in_note = false
+          if config.math && content.includes?('$')
+            formulas = [] of Range(Int32, Int32)
+            each_math_source(content) do |start, formula|
+              formulas << (start...start + formula.bytesize)
+            end
+          end
+          process_lines_fence_aware(content) do |line, _, tracker, offset|
+            transformed = line
+            # Author-typed engine markers are neutralized before the
+            # branches below inject the real ones — same in-band-signaling
+            # protection footnotes get (see preprocess_footnotes), but
+            # per-line and code-span-safe: a literal `<!--HID:x-->` in
+            # inline code or a fenced example stays byte-identical (it's
+            # inert there — the parser entity-escapes it), while one typed in
+            # prose can no longer smuggle an id or attributes onto a
+            # heading.
+            if config.heading_ids && scan.includes?(transformed, "<!--HID:")
+              transformed = transform_outside_code_spans(transformed) do |stashed|
+                stashed.gsub("<!--HID:", "<!-- HID:")
+              end
+            end
+
+            if images && scan.includes?(transformed, "<!--HATTR:")
+              transformed = transform_outside_code_spans(transformed) do |stashed|
+                stashed.gsub("<!--HATTR:", "<!-- HATTR:")
+              end
+            end
+
+            # Footnote bodies have their own inline renderer. A marker
+            # created here would become literal text in that renderer.
+            if config.footnotes
+              in_note = (in_note && (line.starts_with?("    ") || line.starts_with?('\t') || line.blank?)) ||
+                        (!tracker.html_block_line? && FOOTNOTE_DEF_RE.matches?(line))
+              next transformed if in_note
+            end
+            next transformed if tracker.html_block_line? || !transformed.includes?('{')
+
+            # An attached block on the last image belongs to that image.
+            # Consume it before matching a heading suffix on the same line.
+            if images && scan.includes?(transformed, "![")
+              scanner = inline ||= MarkdownEngine::Inline.new(MarkdownEngine::Links.new)
+              transformed = image_attribute_blocks(transformed, offset, config.safe, scanner, fragments, formulas)
+            end
+            next transformed unless transformed.includes?('#') && transformed.includes?('{')
+            column = 0
+            unless line.starts_with?('#')
+              starts = offsets ||= heading_offsets(content)
+              next transformed unless column = starts[offset]?
+            end
+            next transformed if formulas && Utils::TextUtils.covered?(formulas, offset + column)
+            heading = transformed.byte_slice(column..)
+            if config.heading_ids && (m = heading.match(HEADING_ID_RE))
+              next transformed if escaped_brace?(heading, m.byte_begin(4) - 2)
+              marker = "<!--HID:#{m[4]}-->"
+            elsif config.attributes && (m = heading.match(HEADING_ATTR_RE))
+              next transformed if escaped_brace?(heading, m.byte_begin(4) - 1)
+              next transformed unless payload = attribute_payload(m[4], fragments)
+              marker = "<!--HATTR:#{payload}-->"
+            else
+              next transformed
+            end
+            suffix = config.safe ? "" : " #{marker}"
+            "#{transformed.byte_slice(0...column)}#{m[1]}#{m[2]} #{m[3].rstrip}#{suffix}#{heading.byte_slice(m.byte_end(0)..)}"
+          end
+        end
+
+        # Only a real image can own a block. In particular, skip escaped
+        # openers, code, comments and literal examples in math.
+        private def image_attribute_blocks(line, offset, safe, scanner, fragments, formulas)
+          destination = -1
+          output = nil
+          copied = 0
+          options = Regex::MatchOptions::ANCHORED | Regex::MatchOptions::NO_UTF_CHECK
+          excluded = [] of Range(Int32, Int32)
+          if Utils::ByteScan.includes?(line, "<code")
+            line.scan(HTML_CODE_SPAN_RE) { |match| excluded << (match.byte_begin(0)...match.byte_end(0)) }
+          end
+          scanner.each_literal(line, excluded) do |start, finish, kind|
+            if kind == :image
+              destination = finish + 2
+              next
+            end
+            next unless kind == :destination && start == destination
+            brace = finish + 1
+            next unless line.byte_at?(brace) === '{'
+            next if formulas && Utils::TextUtils.covered?(formulas, offset + brace)
+            next unless match = IMAGE_ATTR_RE.match_at_byte_index(line, brace, options)
+            next unless payload = attribute_payload(match[1], fragments)
+            io = output ||= String::Builder.new(line.bytesize)
+            io.write(line.to_slice[copied...brace])
+            io << "<!--HATTR:i#{payload}-->" unless safe
+            copied = match.byte_end(0)
+          end
+          return line unless output
+          output.write(line.to_slice[copied..])
+          output.to_s
+        end
+
+        private def attribute_payload(value : String, fragments : Array(String)?) : String?
+          value = restore_inline_fragments(value, fragments) if fragments
+          MarkdownAttributes.encode(value) if MarkdownAttributes.parse(value)
+        end
 
         # True when the attribute block's `{` at byte `brace` of `line` is
         # backslash-escaped (an odd run of `\` right before it): `\{#id}` is
@@ -74,7 +212,7 @@ module Hwaro
         end
 
         # Unified fence-aware line processor.
-        # This allows multiple extensions (heading_ids + strikethrough, etc.)
+        # This allows multiple extensions (task lists, strikethrough, etc.)
         # to be applied in a *single* pass over the document instead of
         # separate full-string walks. This is the main optimization for
         # reducing regex passes in MarkdownExtensions (see issue #559).
@@ -108,41 +246,100 @@ module Hwaro
           io.to_s
         end
 
-        # Quote-aware attrs (a `>` inside a quoted value must not end the
-        # tag); the id checks guard with `(?<![\w-])` so `data-id=` never
-        # counts as the element's id.
-        HEADING_TAG_FOR_HID_RE = /<(h[1-6])(#{Utils::TextUtils::HTML_TAG_ATTRS})>(.*?)<\/\1>/m
-        HID_MARKER_RE          = /<!--HID:([\w][\w:-]*)-->/
-        EXISTING_ID_RE         = /(?<![\w-])id\s*=\s*"[^"]*"/i
-        ANY_ID_ATTR_PRESENT_RE = /(?<![\w-])id\s*=/i
+        HID_MARKER_RE = /<!--HID:([\w][\w:-]*)-->/
+
+        # Step over complete tags, including their quoted attributes. Treat a
+        # comment or a raw-text body as a single opaque range, even when it
+        # contains an unmatched opening or closing heading tag.
+        def each_markup(html : String, & : Int32, Int32, Bool ->) : Nil
+          if Utils::ByteScan.includes?(html, "<!--") || html.matches?(RAW_TEXT_OPEN_RE)
+            hidden = raw_text_spans(html, comments: true)
+          end
+          index = pos = 0
+          while pos < html.bytesize
+            start = html.byte_index('<', pos) || html.bytesize
+            while (span = hidden.try(&.[index]?)) && span.begin < pos
+              index += 1
+            end
+            if span && span.begin <= start
+              yield span.begin, span.end, true
+              pos = span.end
+              index += 1
+            elsif start == html.bytesize
+              break
+            else
+              pos = start + 1
+              next unless byte = html.byte_at?(pos)
+              next unless byte.unsafe_chr.ascii_letter? || byte === '/' || byte === '!' || byte === '?'
+              # An unterminated comment has no range. Do not let it hide
+              # all later headings.
+              next if byte === '!' && html.byte_at?(pos + 1) === '-' && html.byte_at?(pos + 2) === '-'
+              pos, _ = Utils::TextUtils.scan_html_tag(html, start)
+              yield start, pos, false
+            end
+          end
+        end
+
+        # Byte offsets let every consumer preserve the spelling of the tags
+        # and skip copying unchanged sections of a document.
+        record HeadingSpan, level : Int32, name_end : Int32, body_start : Int32, body_end : Int32 do
+          def attributes(html : String) : String
+            html.byte_slice(name_end...body_start - 1)
+          end
+
+          def inner(html : String) : String
+            html.byte_slice(body_start...body_end)
+          end
+        end
+
+        def each_heading(html : String, & : HeadingSpan ->) : Nil
+          opening = nil
+          each_markup(html) do |start, finish, hidden|
+            next if hidden
+            close = html.byte_at(start + 1) === '/'
+            name = start + (close ? 2 : 1)
+            next unless html.byte_at?(name).in?('h'.ord, 'H'.ord)
+            next unless digit = html.byte_at?(name + 1)
+            next unless '1'.ord <= digit <= '6'.ord
+            next unless delimiter = html.byte_at?(name + 2)
+            next unless delimiter === '>' || delimiter.unsafe_chr.ascii_whitespace?
+            level = digit.to_i - '0'.ord
+            if close
+              if (tag = opening) && tag.level == level
+                yield tag.copy_with(body_end: start)
+                opening = nil
+              end
+            else
+              opening = HeadingSpan.new(level, name + 2, finish, finish)
+            end
+          end
+        end
+
+        # Replace only the attributes and body. A hook can choose mixed-case
+        # tag names, or add markup on either side of the heading text.
+        private def rewrite_headings(html : String, & : String, String -> String?) : String
+          output = nil
+          copied = 0
+          each_heading(html) do |heading|
+            next unless replacement = yield heading.attributes(html), heading.inner(html)
+            io = output ||= String::Builder.new(html.bytesize)
+            io.write(html.to_slice[copied...heading.name_end])
+            io << replacement
+            copied = heading.body_end
+          end
+          return html unless output
+          output.write(html.to_slice[copied..])
+          output.to_s
+        end
 
         def postprocess_heading_ids(html : String) : String
           return html unless Utils::ByteScan.includes?(html, "<!--HID:")
 
-          html.gsub(HEADING_TAG_FOR_HID_RE) do |match|
-            tag = $1
-            attrs = $2
-            inner = $3
-
-            if hid_match = inner.match(HID_MARKER_RE)
-              id = hid_match[1]
-              cleaned_inner = inner.sub(hid_match[0], "").rstrip
-
-              # `backreferences: false`: `HID_MARKER_RE`'s grammar already
-              # excludes `\`, so no id can carry one today — but the guard
-              # keeps that invariant local, so loosening the marker grammar
-              # later can't turn an id into a replacement backreference (see
-              # the same guard in `postprocess_external_links`).
-              new_attrs = if attrs.matches?(ANY_ID_ATTR_PRESENT_RE)
-                            attrs.sub(EXISTING_ID_RE, %(id="#{id}"), backreferences: false)
-                          else
-                            "#{attrs.rstrip} id=\"#{id}\""
-                          end
-
-              "<#{tag}#{new_attrs}>#{cleaned_inner}</#{tag}>"
-            else
-              match
-            end
+          rewrite_headings(html) do |attrs, inner|
+            next unless hid_match = inner.match(HID_MARKER_RE)
+            cleaned_inner = inner.sub(hid_match[0], "").rstrip
+            new_attrs = MarkdownAttributes.set_attribute(attrs, "id", hid_match[1])
+            "#{new_attrs}>#{cleaned_inner}"
           end
         end
       end

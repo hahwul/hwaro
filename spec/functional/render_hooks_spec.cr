@@ -593,3 +593,22 @@ describe "Render hooks: no hooks configured — byte identity" do
     end
   end
 end
+
+describe "Heading and image hooks in the same title" do
+  it "keeps both attribute blocks on their own element and uses the heading id for the link" do
+    build_site(
+      ATTR_CONFIG,
+      content_files: {"index.md" => "+++\ntitle = \"Home\"\n+++\n## ![Icon](i.png){#pic .icon} Start {#intro .main}"},
+      template_files: {
+        "page.html"                 => "<body>{{ content }}</body>",
+        "hooks/render-heading.html" => %(<h{{ level }} id='{{ id }}' class='base'><a href="\#{{ id }}">#</a>{{ text }}</h{{ level }}>),
+        "hooks/render-image.html"   => %(<span><img src="{{ destination }}" alt="{{ alt }}"></span>),
+      }
+    ) do
+      html = File.read("public/index.html")
+      html.should contain(%(id="intro" class="base main"><a href="#intro">))
+      html.should contain(%(alt="Icon" id="pic" class="icon"></span> Start</h2>))
+      html.should_not contain("HATTR")
+    end
+  end
+end

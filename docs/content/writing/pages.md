@@ -504,7 +504,9 @@ Append `{#custom-id}` to a heading line to override the auto-generated slug. Use
 ```
 
 Renders as `<h2 id="install">Installation Guide</h2>`. The TOC and any `[link](#install)` will use the custom id.
-The same syntax works on headings inside blockquotes.
+The same syntax works in blockquotes and lists. Put the ID before any closing hashes, as in `- ## Setup {#install} ##`.
+
+For raw HTML headings, the table of contents and anchor links use the existing `id`, including single-quoted and unquoted values. Heading tags are case-insensitive. The table of contents ignores heading examples in HTML comments and in `script`, `style` and `textarea` elements.
 
 Allowed id characters: letters (any script), digits, `_`, `-`, `:`. The id may start with a digit — `{#1-create-a-project}` is valid, which matters for translated numbered headings that need to keep the original anchor — but not with `-` or `:`. CommonMark allows up to 3 leading spaces before an ATX heading; deeper indentation makes the line a code block, in which case `{#id}` is not applied.
 

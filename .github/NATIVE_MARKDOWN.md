@@ -86,6 +86,9 @@ tables and definition lists.
 Revision `markdown:6` refreshes link and image attributes, footnotes and
 nested emphasis. Tables, definition lists and footnotes use the paragraph
 engine's delimiter resolver for emphasis.
+Revision `markdown:7` refreshes heading IDs, anchors and attributes on headings
+and images. The TOC and anchor pass uses the same HTML heading scanner as
+the attribute passes, including for headings produced by render hooks.
 The page processor normalizes line endings before the extensions run.
 For wrapped code and links the processor uses the engine's inline scanner
 and records source ranges for reference definitions before they are removed. The list

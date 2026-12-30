@@ -14,11 +14,12 @@
 # in `preprocess` — the parser would see raw `{...}` text and pass it through
 # untouched, or (worse) mangle it. So — mirroring the existing `{#id}` /
 # `<!--HID:...-->` mechanism — a block that parses successfully is replaced
-# by a `<!--HATTR:HEXPAYLOAD-->` comment (hex-encoded so the payload can
-# freely contain `-->`-hostile bytes without breaking the HTML comment),
+# by a `<!--HATTR:HEXPAYLOAD-->` or `<!--HATTR:iHEXPAYLOAD-->` comment
+# (hex-encoded to keep `-->` out of the payload),
 # which survives rendering untouched and is resolved into real
 # attributes by `postprocess_attributes` in `markdown_extensions.cr`.
 require "html"
+require "../../utils/text_utils"
 
 module Hwaro
   module Content
@@ -122,62 +123,50 @@ module Hwaro
           str
         end
 
-        # `(?<![\w-])` guards keep `data-id=`/`data-class=` from counting
-        # as the element's own id/class.
-        ID_ATTR_RE    = /(?<![\w-])id\s*=\s*"[^"]*"/i
-        ID_PRESENT_RE = /(?<![\w-])id\s*=/i
-        CLASS_ATTR_RE = /(?<![\w-])class\s*=\s*"([^"]*)"/i
+        # Scan complete attributes from the beginning. A string like
+        # `id="demo"` inside a title or alt is just part of that value.
+        def find_attribute(attrs : String, key : String) : Regex::MatchData?
+          attrs.scan(Utils::TextUtils::HTML_ATTRIBUTE_RE) do |match|
+            return match if match[1].compare(key, case_insensitive: true) == 0
+          end
+          nil
+        end
 
-        # Merges `parsed` into a heading tag's attribute string (` class="foo"`,
-        # or `""` when it had none) or an `<img ...` tag's opening portion (up
-        # to, but NOT including, its `/>`/`>` closer — the caller re-appends
-        # the original closer). id and classes get
-        # their own dedicated attribute; every other `key=value` pair is
-        # replaced in place when the tag already carries that attribute, or
-        # appended when it doesn't ("source-order replace-or-append").
-        # Every emitted value is HTML-escaped — this is the only place raw
-        # `{...}` payload text reaches tag output, so nothing here may trust
-        # it verbatim.
-        #
-        # Every `sub` below passes `backreferences: false`. The replacement
-        # string carries author text, and `String#sub(Regex, String)` expands
-        # `\0`-`\9` (and `\k<name>`) found INSIDE the replacement against the
-        # match. `HTML.escape` neutralises `<`/`>`/`&` but NOT a backslash, so
-        # without the flag `{alt="use \1 here"}` silently loses the `\1` and
-        # `{class="a\1"}`/`{k="a\0"}` splice a capture group — the tag's own
-        # existing class, or the whole matched attribute — into the value.
+        # The source value is already entity-escaped, but a single-quoted
+        # attribute can contain a literal double quote. Our targets (href,
+        # merged attributes and TOC links) use double quotes.
+        def attribute_value(match : Regex::MatchData) : String
+          value = match[2]? || match[3]? || match[4]? || ""
+          value.includes?('"') ? value.gsub('"', "&quot;") : value
+        end
+
+        # `value` is ready to write between double quotes. Splice by byte
+        # offset to preserve author text such as literal backreferences.
+        def set_attribute(attrs : String, key : String, value : String, existing = find_attribute(attrs, key)) : String
+          return %(#{attrs.rstrip} #{key}="#{value}") unless existing
+          String.build do |io|
+            io.write(attrs.to_slice[0...existing.byte_begin(1)])
+            io << key << %(=") << value << '"'
+            io.write(attrs.to_slice[existing.byte_end(0)..])
+          end
+        end
+
+        # Merge a parsed block into heading attributes or the opening portion
+        # of an image tag, preserving source order and existing classes.
         def merge_attrs(attrs : String, parsed : Parsed) : String
           result = attrs
-
           if id = parsed.id
-            escaped_id = HTML.escape(id)
-            result = if result.matches?(ID_PRESENT_RE)
-                       result.sub(ID_ATTR_RE, %(id="#{escaped_id}"), backreferences: false)
-                     else
-                       %(#{result.rstrip} id="#{escaped_id}")
-                     end
+            result = set_attribute(result, "id", HTML.escape(id))
           end
-
           unless parsed.classes.empty?
-            escaped_classes = parsed.classes.map { |c| HTML.escape(c) }.join(" ")
-            result = if class_match = result.match(CLASS_ATTR_RE)
-                       merged = "#{class_match[1]} #{escaped_classes}".strip
-                       result.sub(CLASS_ATTR_RE, %(class="#{merged}"), backreferences: false)
-                     else
-                       %(#{result.rstrip} class="#{escaped_classes}")
-                     end
+            classes = parsed.classes.map { |c| HTML.escape(c) }.join(" ")
+            existing = find_attribute(result, "class")
+            classes = "#{attribute_value(existing)} #{classes}".strip if existing
+            result = set_attribute(result, "class", classes, existing)
           end
-
           parsed.attrs.each do |key, value|
-            escaped_value = HTML.escape(value)
-            key_re = /(?<![\w-])#{Regex.escape(key)}\s*=\s*"[^"]*"/i
-            result = if result.matches?(key_re)
-                       result.sub(key_re, %(#{key}="#{escaped_value}"), backreferences: false)
-                     else
-                       %(#{result.rstrip} #{key}="#{escaped_value}")
-                     end
+            result = set_attribute(result, key, HTML.escape(value))
           end
-
           result
         end
       end

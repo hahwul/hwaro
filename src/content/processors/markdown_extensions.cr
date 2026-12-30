@@ -53,6 +53,9 @@ module Hwaro
 
         private def preprocess_inline(result : String, config : Models::MarkdownConfig, fragments : Array(String)?) : String
           trusted = config.safe
+          # Attribute values are data. Keep them out of the footnote,
+          # math and emphasis passes, just like link destinations.
+          result = preprocess_attributes(result, config, fragments)
           result = process_footnotes(result, trusted) if config.footnotes
 
           # Math spans become opaque placeholders before the combined pass —
@@ -63,10 +66,9 @@ module Hwaro
           end
 
           # Combined single fence-aware pass for per-line safe extensions
-          # (task_lists + strikethrough + heading_ids + F10 inline markup) —
+          # (task_lists + strikethrough + F10 inline markup) —
           # reduces full document walks (#559).
           do_task_lists = config.task_lists
-          do_heading_ids = config.heading_ids
           do_ins = config.ins
           do_mark = config.mark
           do_sub = config.sub
@@ -85,34 +87,13 @@ module Hwaro
           # memchr through `String#index(Char)`.
           scan = Utils::ByteScan
           markers_present = (do_task_lists && (scan.includes?(result, "[ ]") || scan.includes?(result, "[x]") || scan.includes?(result, "[X]"))) ||
-                            (do_heading_ids && scan.includes?(result, "{#")) ||
-                            inline_markers?(result, config)
+                            inline_markers?(result, config, attributes: false)
 
           if markers_present
             item_starts = nil
             ordered_end = 0
             result = process_lines_fence_aware(result) do |line, following, tracker, offset|
               transformed = line
-
-              # Author-typed engine markers are neutralized before the
-              # branches below inject the real ones — same in-band-signaling
-              # protection footnotes get (see preprocess_footnotes), but
-              # per-line and code-span-safe: a literal `<!--HID:x-->` in
-              # inline code or a fenced example stays byte-identical (it's
-              # inert there — the parser entity-escapes it), while one typed in
-              # prose can no longer smuggle an id or attributes onto a
-              # heading.
-              if do_heading_ids && scan.includes?(transformed, "<!--HID:")
-                transformed = transform_outside_code_spans(transformed) do |stashed|
-                  stashed.gsub("<!--HID:", "<!-- HID:")
-                end
-              end
-
-              if image_attributes?(config) && scan.includes?(transformed, "<!--HATTR:")
-                transformed = transform_outside_code_spans(transformed) do |stashed|
-                  stashed.gsub("<!--HATTR:", "<!-- HATTR:")
-                end
-              end
 
               if do_task_lists && !tracker.html_block_line? &&
                  (scan.includes?(transformed, "[ ]") || scan.includes?(transformed, "[x]") || scan.includes?(transformed, "[X]"))
@@ -135,55 +116,6 @@ module Hwaro
 
               if scan.includes?(transformed, "~~")
                 transformed = rewrite_strikethrough_line(transformed, trusted: trusted)
-              end
-
-              if do_heading_ids && scan.includes?(transformed, "{#")
-                transformed = transformed.gsub(HEADING_ID_RE) do |full_match|
-                  # `{#` precedes group 4.
-                  next full_match if escaped_brace?(transformed, $~.byte_begin(4) - 2)
-                  if config.safe
-                    "#{$1}#{$2} #{$3.rstrip}"
-                  else
-                    "#{$1}#{$2} #{$3.rstrip} <!--HID:#{$4}-->"
-                  end
-                end
-              end
-
-              # F9 opt-in `{#id .class key=val}` attribute blocks. Runs
-              # AFTER heading_ids above: HEADING_ID_RE already consumed (and
-              # rewrote/removed) a pure `{#id}` block, so on a line where
-              # that happened `transformed` no longer contains it — the two
-              # regexes are disjoint on any single line, which is what keeps
-              # `## H {#id}` byte-identical when heading_ids=true regardless
-              # of this flag.
-              if config.attributes && transformed.includes?('{')
-                transformed = transformed.gsub(HEADING_ATTR_RE) do |full_match|
-                  if !escaped_brace?(transformed, $~.byte_begin(4) - 1) && MarkdownAttributes.parse($4)
-                    if config.safe
-                      "#{$1}#{$2} #{$3.rstrip}"
-                    else
-                      "#{$1}#{$2} #{$3.rstrip} <!--HATTR:#{MarkdownAttributes.encode($4)}-->"
-                    end
-                  else
-                    full_match
-                  end
-                end
-              end
-
-              if image_attributes?(config) && scan.includes?(transformed, "![") && transformed.includes?('{')
-                transformed = transform_outside_code_spans(transformed) do |stashed|
-                  stashed.gsub(IMAGE_ATTR_RE) do |full_match|
-                    if MarkdownAttributes.parse($2)
-                      if config.safe
-                        $1
-                      else
-                        "#{$1}<!--HATTR:#{MarkdownAttributes.encode($2)}-->"
-                      end
-                    else
-                      full_match
-                    end
-                  end
-                end
               end
 
               # F10 opt-in inline markup — each flag gets its own guarded
@@ -225,13 +157,13 @@ module Hwaro
           result
         end
 
-        private def inline_markers?(text : String, config : Models::MarkdownConfig) : Bool
+        private def inline_markers?(text : String, config : Models::MarkdownConfig, *, attributes : Bool = true) : Bool
           scan = Utils::ByteScan
           scan.includes?(text, "~~") ||
-            (config.heading_ids && scan.includes?(text, "<!--HID:")) ||
+            (attributes && config.heading_ids && scan.includes?(text, "<!--HID:")) ||
             (config.ins && scan.includes?(text, "++")) || (config.mark && scan.includes?(text, "==")) ||
             (config.sub && text.includes?('~')) || (config.sup && text.includes?('^')) ||
-            (image_attributes?(config) && (text.includes?('{') || scan.includes?(text, "<!--HATTR:")))
+            (attributes && image_attributes?(config) && (text.includes?('{') || scan.includes?(text, "<!--HATTR:")))
         end
 
         # Single-line link tails and code are handled in the line pass.
@@ -259,11 +191,22 @@ module Hwaro
           false
         end
 
+        # An image inside an image label becomes plain alt text. Mask the
+        # outer label before the line pass can insert a marker for the inner
+        # image. The parser distinguishes these from images inside links.
+        private def nested_image_candidate?(bytes : Bytes) : Bool
+          return false unless bytes.includes?('{'.ord)
+          bang = '!'.ord.to_u8
+          first = bytes.index(bang)
+          !!(first && bytes.index(bang, first + 1))
+        end
+
         # Hide both ends of a wrapped code span and any link data that
         # the later line-local passes cannot recognize on their own.
         private def with_protected_inlines(content : String, config : Models::MarkdownConfig? = nil, & : String, Array(String)? -> String) : String
           first = content.byte_index('`')
-          return yield content, nil unless first || content.includes?('\n')
+          return yield content, nil unless first || content.includes?('\n') ||
+                                           (config && image_attributes?(config) && nested_image_candidate?(content.to_slice))
           notes = (config.nil? || config.footnotes) && Utils::ByteScan.includes?(content, "[^")
           math = !!config.try(&.math) && content.includes?('$')
           return yield content, nil unless notes || math || (config && inline_markers?(content, config))
@@ -327,7 +270,8 @@ module Hwaro
             first = node.first
             bytes = source.to_slice[first...node.limit]
             ticks = bytes.includes?('`'.ord)
-            next unless ticks || (bytes.includes?(']'.ord) && (bytes.includes?('\n'.ord) || (footnotes && bytes.includes?('^'.ord))))
+            next unless ticks || (bytes.includes?(']'.ord) &&
+                        (bytes.includes?('\n'.ord) || (footnotes && bytes.includes?('^'.ord)) || nested_image_candidate?(bytes)))
             paragraph = source.byte_slice(first...node.limit)
             # The engine reads a leaf without its quote prefixes. Leave
             # spaces of equal byte length so offsets still index source.
@@ -378,7 +322,8 @@ module Hwaro
                                              ranges : Array(Range(Int32, Int32)), footnotes : Bool) : Nil
           definitions.each do |range|
             text = source.byte_slice(range).chomp
-            next unless text.includes?('\n') || text.includes?('`')
+            next unless text.includes?('\n') || text.includes?('`') ||
+                        (Utils::ByteScan.includes?(text, "![") && text.includes?('{'))
             next if footnotes && FOOTNOTE_DEF_RE.matches?(text)
             if colon = text.byte_index("]:")
               ranges << (range.begin + colon + 2...range.begin + text.bytesize)

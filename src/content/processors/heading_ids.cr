@@ -8,6 +8,7 @@
 # final HTML (see the render-hooks functional/unit specs).
 
 require "html"
+require "../markdown_engine/entities"
 require "../../utils/text_utils"
 require "../../utils/logger"
 
@@ -40,15 +41,22 @@ module Hwaro
             slug.empty? ? "heading" : slug
           end
 
-          unless used_ids.add?(id)
+          # HTML character references can spell the same fragment in
+          # different ways. Preserve the spelling but compare browser IDs.
+          key = if existing_id && id.includes?('&')
+                  id.gsub(MarkdownEngine::Entities::PATTERN) { |entity| MarkdownEngine::Entities.decode(entity) }
+                else
+                  id
+                end
+          unless used_ids.add?(key)
             base_id = id
-            suffix = id_counters[base_id]
+            suffix = id_counters[key]
             loop do
               suffix += 1
               id = "#{base_id}-#{suffix}"
-              break if used_ids.add?(id)
+              break if used_ids.add?(key.same?(base_id) ? id : "#{key}-#{suffix}")
             end
-            id_counters[base_id] = suffix
+            id_counters[key] = suffix
             # Renaming an auto-generated slug is routine (repeated section
             # titles), but renaming an AUTHOR-WRITTEN `{#id}` silently moves
             # the anchor the author explicitly asked for — warn, like menus

@@ -294,7 +294,9 @@ Formula: x<sub>2</sub> + y<sup>2</sup> = z<sub>n</sub></p>
 A pandoc-style attribute block on a heading or inline image, a
 generalization of the [custom heading ID](/writing/pages/#custom-heading-ids)
 shorthand that also sets classes and arbitrary attributes, and extends to
-images. Heading attributes also work on headings inside blockquotes.
+images. Heading attributes also work inside blockquotes and lists.
+
+In `## ![Icon](icon.png){.icon} Setup {#setup .section}`, the image gets the `icon` class and the heading gets the `setup` ID and `section` class. When the image ends a heading, attach the block directly to `)` to style the image. Leave a space before the block to style the heading. Quoted attribute values keep Markdown syntax such as `~~old~~` as literal text.
 
 ### Syntax
 
