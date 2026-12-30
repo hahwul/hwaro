@@ -42,6 +42,17 @@ private def render_within(markdown : String, seconds : Float64) : String
   html
 end
 
+# Time the same renderer on 4x the input. Warm up at the larger size
+# before sampling either case so heap growth after other specs and time
+# spent off CPU on a busy runner do not swamp the ratio.
+private def expect_linear_render(short : String, long : String)
+  Hwaro::Content::MarkdownEngine.to_html(long)
+  small = best_cpu_time { Hwaro::Content::MarkdownEngine.to_html(short) }
+  large = best_cpu_time { Hwaro::Content::MarkdownEngine.to_html(long) }
+  ratio = large / {small, 1.millisecond}.max
+  ratio.should be < 9.0, "#{short.byte_slice(0, 8).inspect}: #{small.total_milliseconds.round}ms -> #{large.total_milliseconds.round}ms"
+end
+
 describe Hwaro::Content::MarkdownEngine::Lexical do
   it "preserves line boundaries as paragraphs grow across stripped prefixes" do
     Hwaro::Content::MarkdownEngine.to_html("> 하나\ntwo\n> three\n\nnew").should eq(
@@ -174,45 +185,27 @@ describe Hwaro::Content::MarkdownEngine::Lexical do
       render_within("[a](<#{"b" * 200000}>)\n", 10.0).should contain("href=")
     end
 
-    # Scaling, not a wall-clock constant: time a 4x larger input against a
-    # smaller one (best of three, to damp scheduler noise on a busy CI box)
-    # and require near-linear growth. Linear work grows ~4x, the quadratic
-    # behaviour this guards against ~16x; 9 leaves room for a slow debug
-    # build without letting that through.
-    it "renders runs of unclosed links and titles in linear time" do
-      best = ->(markdown : String) { Array.new(3) { started = Time.instant; Hwaro::Content::MarkdownEngine.to_html(markdown); Time.instant - started }.min }
+    # Linear work grows ~4x, quadratic work ~16x. A limit of 9 allows
+    # for noise without letting a return to quadratic growth through.
+    it "renders runs of unclosed links and titles in linear time", tags: "scaling" do
       ["[a](", "[a](b ("].each do |unit|
-        Hwaro::Content::MarkdownEngine.to_html(unit * 500 + "\n") # warm up
-        small = best.call(unit * 6000 + "\n")
-        large = best.call(unit * 24000 + "\n")
-        ratio = large / {small, 1.millisecond}.max
-        ratio.should be < 9.0, "#{unit.inspect}: #{small.total_milliseconds.round}ms -> #{large.total_milliseconds.round}ms"
+        expect_linear_render(unit * 6000 + "\n", unit * 24000 + "\n")
       end
     end
 
     # A paragraph of consecutive reference definitions: reference re-sliced
     # the rest of the paragraph after each one (quadratic), and the patched
     # lexer rebuilt its per-paragraph caches for every slice.
-    it "reads a paragraph of consecutive reference definitions in linear time" do
+    it "reads a paragraph of consecutive reference definitions in linear time", tags: "scaling" do
       defs = ->(count : Int32) { String.build { |io| count.times { |i| io << "[l" << i << "]: /u" << i << " \"t\"\n" } } }
-      best = ->(markdown : String) { Array.new(3) { started = Time.instant; Hwaro::Content::MarkdownEngine.to_html(markdown); Time.instant - started }.min }
-      Hwaro::Content::MarkdownEngine.to_html(defs.call(300)) # warm up
-      small = best.call(defs.call(2000))
-      large = best.call(defs.call(8000))
-      ratio = large / {small, 1.millisecond}.max
-      ratio.should be < 9.0, "#{small.total_milliseconds.round}ms -> #{large.total_milliseconds.round}ms"
+      expect_linear_render(defs.call(2000), defs.call(8000))
     end
 
     # A named-entity candidate at every `&` took the `^`-rule fallback: a
     # copy of the rest of the paragraph plus a UTF-8 check of it, per `&`.
-    it "renders a hard-wrapped paragraph full of ampersands in linear time" do
+    it "renders a hard-wrapped paragraph full of ampersands in linear time", tags: "scaling" do
       para = ->(lines : Int32) { "AT&T R&D a & b ?x=1&y=2 &amp; &bogus;\n" * lines }
-      best = ->(markdown : String) { best_cpu_time { Hwaro::Content::MarkdownEngine.to_html(markdown) } }
-      Hwaro::Content::MarkdownEngine.to_html(para.call(300)) # warm up
-      small = best.call(para.call(3000))
-      large = best.call(para.call(12000))
-      ratio = large / {small, 1.millisecond}.max
-      ratio.should be < 9.0, "#{small.total_milliseconds.round}ms -> #{large.total_milliseconds.round}ms"
+      expect_linear_render(para.call(3000), para.call(12000))
       Hwaro::Content::MarkdownEngine.to_html(para.call(1)).should eq("<p>AT&amp;T R&amp;D a &amp; b ?x=1&amp;y=2 &amp; &amp;bogus;</p>\n")
     end
 
@@ -224,27 +217,17 @@ describe Hwaro::Content::MarkdownEngine::Lexical do
     # later is no code fence, but reference's `^`{3,}(?!.*`)` found that out
     # by giving the run back one backtick at a time, rescanning the rest of
     # the line after each: quadratic in the line.
-    it "reads a long backtick run that opens no fence in linear time" do
+    it "reads a long backtick run that opens no fence in linear time", tags: "scaling" do
       line = ->(n : Int32) { "`" * n + "x" + "`" * (n - 1) + "\n" }
-      best = ->(markdown : String) { best_cpu_time { Hwaro::Content::MarkdownEngine.to_html(markdown) } }
-      Hwaro::Content::MarkdownEngine.to_html(line.call(500)) # warm up
-      small = best.call(line.call(4000))
-      large = best.call(line.call(16000))
-      ratio = large / {small, 1.millisecond}.max
-      ratio.should be < 9.0, "#{small.total_milliseconds.round}ms -> #{large.total_milliseconds.round}ms"
+      expect_linear_render(line.call(4000), line.call(16000))
     end
 
     # PCRE2 looks ahead for a pattern's required character (the `>` of an
     # autolink or tag, the `;` of an entity) before trying an anchored match,
     # so every `<` / `&` on a long line without one rescanned the rest of it.
-    it "renders long runs of `<` and `&` with no closing `>` or `;` in linear time" do
-      best = ->(markdown : String) { best_cpu_time { Hwaro::Content::MarkdownEngine.to_html(markdown) } }
+    it "renders long runs of `<` and `&` with no closing `>` or `;` in linear time", tags: "scaling" do
       ["<", "&amp"].each do |unit|
-        Hwaro::Content::MarkdownEngine.to_html(unit * 500 + "\n") # warm up
-        small = best.call(unit * 40000 + "\n")
-        large = best.call(unit * 160000 + "\n")
-        ratio = large / {small, 1.millisecond}.max
-        ratio.should be < 9.0, "#{unit.inspect}: #{small.total_milliseconds.round}ms -> #{large.total_milliseconds.round}ms"
+        expect_linear_render(unit * 40000 + "\n", unit * 160000 + "\n")
       end
     end
   end

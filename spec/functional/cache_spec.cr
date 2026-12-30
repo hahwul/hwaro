@@ -72,6 +72,7 @@ describe "Cache: Rebuild after file change" do
         FileUtils.mkdir_p("content")
         FileUtils.mkdir_p("templates")
         File.write("content/page.md", "---\ntitle: Page\n---\nOriginal content")
+        backdate_cache_input("content/page.md")
         File.write("templates/page.html", "{{ content }}")
 
         # First build
@@ -83,7 +84,6 @@ describe "Cache: Rebuild after file change" do
         html1.should contain("Original content")
 
         # Modify file (ensure mtime changes)
-        sleep 100.milliseconds
         File.write("content/page.md", "---\ntitle: Page\n---\nUpdated content")
 
         # Rebuild
@@ -118,7 +118,6 @@ describe "Cache: Rebuild with new file added" do
         File.exists?("public/page2/index.html").should be_false
 
         # Add new file
-        sleep 100.milliseconds
         File.write("content/page2.md", "---\ntitle: Page 2\n---\nContent 2")
 
         # Rebuild
@@ -170,13 +169,13 @@ describe "Cache: i18n change invalidation" do
         File.write("content/page.md", "---\ntitle: Page\n---\nBody")
         File.write("templates/page.html", %({{ "greeting" | t }}|{{ content }}))
         File.write("i18n/en.toml", %(greeting = "Hello"))
+        backdate_cache_input("i18n/en.toml")
 
         builder1 = Hwaro::Core::Build::Builder.new
         Hwaro::Content::Hooks.all.each { |h| builder1.register(h) }
         builder1.run(Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false, cache: true, highlight: false, verbose: false, profile: false))
         File.read("public/page/index.html").should contain("Hello")
 
-        sleep 100.milliseconds
         File.write("i18n/en.toml", %(greeting = "Bonjour"))
 
         builder2 = Hwaro::Core::Build::Builder.new
@@ -200,6 +199,7 @@ describe "Cache: Template change invalidation" do
         FileUtils.mkdir_p("templates")
         File.write("content/page.md", "---\ntitle: Page\n---\nContent")
         File.write("templates/page.html", "<div>{{ content }}</div>")
+        backdate_cache_input("templates/page.html")
 
         # First build
         builder1 = Hwaro::Core::Build::Builder.new
@@ -210,7 +210,6 @@ describe "Cache: Template change invalidation" do
         html1.should contain("<div>")
 
         # Change template
-        sleep 100.milliseconds
         File.write("templates/page.html", "<section>{{ content }}</section>")
 
         # Rebuild — template hash change should force rebuild
@@ -231,6 +230,7 @@ describe "Cache: Config change invalidation" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
         File.write("config.toml", BASIC_CONFIG)
+        backdate_cache_input("config.toml")
         FileUtils.mkdir_p("content")
         FileUtils.mkdir_p("templates")
         File.write("content/page.md", "---\ntitle: Page\n---\nContent")
@@ -244,7 +244,6 @@ describe "Cache: Config change invalidation" do
         File.exists?("public/page/index.html").should be_true
 
         # Change config
-        sleep 100.milliseconds
         new_config = BASIC_CONFIG.gsub("Test Site", "Updated Site")
         File.write("config.toml", new_config)
 
@@ -363,9 +362,10 @@ describe "Cache: Content checksum verification" do
         html1 = File.read("public/page/index.html")
         html1.should contain("Original content")
 
-        # Modify file
-        sleep 100.milliseconds
+        # Repeat the same-size write inside the original timestamp tick.
+        stamp = File.info("content/page.md").modification_time
         File.write("content/page.md", "---\ntitle: Page\n---\nModified content")
+        File.touch("content/page.md", stamp)
 
         # Rebuild
         builder2 = Hwaro::Core::Build::Builder.new

@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../support/timing_helper"
 require "../../../src/utils/code_spans"
 
 private alias CodeSpans = Hwaro::Utils::CodeSpans

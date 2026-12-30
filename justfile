@@ -79,6 +79,13 @@ spec_link_flags := if os() == "linux" { "--link-flags=-Wl,--no-export-dynamic" }
 test:
     crystal spec {{ spec_link_flags }}
 
+# Run CI shards sequentially for lower peak memory, or pass one shard name.
+# Build bin/hwaro first. Requires Python 3.9+. Use --matrix to list shards.
+[group('development')]
+test-shards SHARD='':
+    @just _warn-stale-binary
+    python3 scripts/spec_shards.py {{ if SHARD == "" { "" } else { quote(SHARD) } }}
+
 # Per-target compiler caches for the two recipes below.
 #
 # They used to `mktemp -d` a fresh directory per invocation, which bought

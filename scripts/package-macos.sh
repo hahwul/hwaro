@@ -47,41 +47,34 @@ homebrew_deps() {
   otool -L "$target" | awk 'NR>1 {print $1}' | grep -E "$BREW_PREFIX_RE" || true
 }
 
-DEPS_FILE="$STAGING/deps.txt"
-: > "$DEPS_FILE"
-
-while true; do
-  added=0
-  for target in "$STAGING/$NAME" "$STAGING"/lib/*.dylib; do
-    [[ -e "$target" ]] || continue
-    while IFS= read -r dep; do
-      [[ -z "$dep" ]] && continue
-      base="$(basename "$dep")"
-      if ! grep -Fxq "$dep" "$DEPS_FILE"; then
-        echo "$dep" >> "$DEPS_FILE"
-      fi
-      if [[ ! -f "$STAGING/lib/$base" ]]; then
-        cp "$dep" "$STAGING/lib/$base"
-        added=1
-      fi
-    done < <(homebrew_deps "$target")
-  done
-  [[ "$added" -eq 0 ]] && break
-done
-
-rewrite_paths() {
-  local target="$1"
+# Walk each Mach-O once. Append newly copied libraries to the work list
+# and apply this file's own changes together. Reopening the executable
+# once per dependency dominates packaging on hosted macOS runners.
+targets=("$STAGING/$NAME")
+bundle_deps() {
+  local target="$1" dep base
+  shift
+  if [[ "$target" != "$STAGING/$NAME" ]]; then
+    set -- -id "@executable_path/lib/${target##*/}"
+  fi
   while IFS= read -r dep; do
-    [[ -z "$dep" ]] && continue
-    install_name_tool -change "$dep" "@executable_path/lib/$(basename "$dep")" "$target"
-  done < "$DEPS_FILE"
+    [[ -n "$dep" ]] || continue
+    base=${dep##*/}
+    if [[ ! -f "$STAGING/lib/$base" ]]; then
+      cp "$dep" "$STAGING/lib/$base"
+      targets+=("$STAGING/lib/$base")
+    fi
+    # otool -L also lists the dylib's own install ID, handled by -id.
+    [[ "$target" == "$STAGING/lib/$base" ]] && continue
+    set -- "$@" -change "$dep" "@executable_path/lib/$base"
+  done < <(homebrew_deps "$target")
+  if [[ $# -gt 0 ]]; then
+    install_name_tool "$@" "$target"
+  fi
 }
 
-rewrite_paths "$STAGING/$NAME"
-for lib in "$STAGING"/lib/*.dylib; do
-  [[ -e "$lib" ]] || continue
-  install_name_tool -id "@executable_path/lib/$(basename "$lib")" "$lib"
-  rewrite_paths "$lib"
+for ((i=0; i<${#targets[@]}; i++)); do
+  bundle_deps "${targets[i]}"
 done
 
 # Check the dylibs too, not just the binary: a bundled dylib that still

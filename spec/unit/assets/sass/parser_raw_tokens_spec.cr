@@ -2,7 +2,7 @@
 # `@import` preludes and `//` inside custom-property values are text,
 # never silent comments.
 
-require "../../../spec_helper"
+require "../../../support/sass_helper"
 
 private def compile_source(source : String) : String
   Hwaro::Assets::Sass.compile(source, "raw.scss")

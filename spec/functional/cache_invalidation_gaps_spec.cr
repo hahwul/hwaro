@@ -105,11 +105,11 @@ describe "cache: output-affecting CLI flags" do
         File.write("templates/page.html", "{{ content }}")
 
         cached_build
-        before = File.info("public/about/index.html").modification_time
+        mark_cached_output("public/about/index.html")
 
         # --jobs / --no-parallel must not force a re-render.
         cached_build(workers: 4)
-        File.info("public/about/index.html").modification_time.should eq(before)
+        expect_cached_output("public/about/index.html")
       end
     end
   end
@@ -121,11 +121,11 @@ describe "cache: page-set fingerprint covers what listings read" do
       Dir.cd(dir) do
         listing_project("[{{ p.extra.badge }}]")
         File.write("content/posts/ext.md", "+++\ntitle = \"Ext\"\n\n[extra]\nbadge = \"V1\"\n+++\n\nbody\n")
+        backdate_cache_input("content/posts/ext.md")
 
         cached_build
         File.read("public/index.html").should contain("[V1]")
 
-        sleep 1.1.seconds
         File.write("content/posts/ext.md", "+++\ntitle = \"Ext\"\n\n[extra]\nbadge = \"V2\"\n+++\n\nbody\n")
         cached_build
         warm = File.read("public/index.html")
@@ -144,11 +144,11 @@ describe "cache: page-set fingerprint covers what listings read" do
         listing_project("[{{ p.summary }}|{{ p.word_count }}]")
         File.write("content/posts/sum.md",
           "---\ntitle: Sum\n---\nLEAD ONE.\n\n<!-- more -->\n\ntail\n")
+        backdate_cache_input("content/posts/sum.md")
 
         cached_build
         File.read("public/index.html").should contain("LEAD ONE.")
 
-        sleep 1.1.seconds
         File.write("content/posts/sum.md",
           "---\ntitle: Sum\n---\nLEAD TWO CHANGED.\n\n<!-- more -->\n\ntail with several more words appended here\n")
         cached_build
@@ -173,17 +173,17 @@ describe "cache: page-set fingerprint covers what listings read" do
           %({% for p in site.pages | selectattr("word_count", ">", 4) %}<{{ p.title }}>{% endfor %}))
         File.write("content/posts/a.md", "+++\ntitle = \"Alpha\"\n\n[extra]\nfeatured = true\n+++\n\none two\n")
         File.write("content/posts/b.md", "+++\ntitle = \"Beta\"\n+++\n\none two\n")
+        backdate_cache_input("content/posts/b.md")
         File.write("content/posts/c.md", "+++\ntitle = \"Gamma\"\n+++\n\none two\n")
+        backdate_cache_input("content/posts/c.md")
 
         cached_build
         File.read("public/index.html").should eq("[Alpha]")
 
-        sleep 1.1.seconds
         File.write("content/posts/b.md", "+++\ntitle = \"Beta\"\n\n[extra]\nfeatured = true\n+++\n\none two\n")
         cached_build
         File.read("public/index.html").should eq("[Alpha][Beta]")
 
-        sleep 1.1.seconds
         File.write("content/posts/c.md", "+++\ntitle = \"Gamma\"\n+++\n\none two three four five\n")
         cached_build
         warm = File.read("public/index.html")
@@ -204,12 +204,12 @@ describe "cache: page-set fingerprint covers what listings read" do
         listing_project("[{{ p.title }}{% for t in p.translations %}:{{ t.code }}{% endfor %}]")
         File.write("config.toml", CACHE_CONFIG + "\ndefault_language = \"en\"\n\n[languages.en]\nweight = 1\n\n[languages.ko]\nweight = 2\n")
         File.write("content/posts/a.md", "---\ntitle: A\n---\na\n")
+        backdate_cache_input("content/posts/a.md")
         File.write("content/posts/a.ko.md", "---\ntitle: Ka\n---\na\n")
 
         cached_build
         File.read("public/index.html").should contain("[Ka:en:ko]")
 
-        sleep 1.1.seconds
         File.write("content/posts/a.md", "---\ntitle: A\nredirect_to: https://other.example/\n---\na\n")
         cached_build
         warm = File.read("public/index.html")
@@ -229,11 +229,11 @@ describe "cache: page-set fingerprint covers what listings read" do
         File.write("templates/index.html", "{% for id, a in site.authors %}[{{ a.name }}]{% endfor %}")
         File.write("content/posts/a.md", "+++\ntitle = \"Alpha\"\nauthors = [\"ann\"]\n+++\n\nbody\n")
         File.write("content/posts/b.md", "+++\ntitle = \"Beta\"\nauthors = [\"ann\"]\n+++\n\nbody\n")
+        backdate_cache_input("content/posts/b.md")
 
         cached_build
         File.read("public/index.html").should eq("[ann]")
 
-        sleep 1.1.seconds
         File.write("content/posts/b.md", "+++\ntitle = \"Beta\"\nauthors = [\"bob\"]\n+++\n\nbody\n")
         cached_build
         warm = File.read("public/index.html")
@@ -251,18 +251,18 @@ describe "cache: page-set fingerprint covers what listings read" do
         # The listing reads only title/url, so a body edit must NOT re-render it.
         listing_project("[{{ p.title }}]")
         File.write("content/posts/body.md", "---\ntitle: Body\n---\noriginal body\n")
+        backdate_cache_input("content/posts/body.md")
 
         cached_build
-        listing_before = File.info("public/index.html").modification_time
+        mark_cached_output("public/index.html")
 
-        sleep 1.1.seconds
         File.write("content/posts/body.md", "---\ntitle: Body\n---\ncompletely different body\n")
         cached_build
 
         # The edited page re-rendered...
         File.read("public/posts/body/index.html").should contain("completely different body")
         # ...but the listing, which cannot show the difference, did not.
-        File.info("public/index.html").modification_time.should eq(listing_before)
+        expect_cached_output("public/index.html")
       end
     end
   end
@@ -376,12 +376,12 @@ describe "cache: alternating output directories" do
         FileUtils.mkdir_p("content")
         FileUtils.mkdir_p("templates")
         File.write("content/about.md", "---\ntitle: About\n---\nORIGINAL\n")
+        backdate_cache_input("content/about.md")
         File.write("templates/page.html", "{{ content }}")
 
         cached_build("A")
         File.read("A/about/index.html").should contain("ORIGINAL")
 
-        sleep 1.1.seconds
         File.write("content/about.md", "---\ntitle: About\n---\nUPDATED\n")
 
         cached_build("B")
@@ -403,9 +403,9 @@ describe "cache: alternating output directories" do
         File.write("templates/page.html", "{{ content }}")
 
         cached_build("A")
-        before = File.info("A/about/index.html").modification_time
+        mark_cached_output("A/about/index.html")
         cached_build("A")
-        File.info("A/about/index.html").modification_time.should eq(before)
+        expect_cached_output("A/about/index.html")
       end
     end
   end

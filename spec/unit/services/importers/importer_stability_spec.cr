@@ -490,9 +490,11 @@ describe "importer stability" do
 
     it "completes on unclosed <pre><code> spam (the quadratic two-literal-tail pass)" do
       html = "<pre><code>x" * 30_000 + "</code>"
-      converted = Hwaro::Services::Importers::HtmlToMarkdown.convert(html)
-      converted.should contain("x")
-      converted.should_not contain("<pre>")
+      cpu_time do
+        converted = Hwaro::Services::Importers::HtmlToMarkdown.convert(html)
+        converted.should contain("x")
+        converted.should_not contain("<pre>")
+      end.should be < 5.seconds
     end
 
     it "completes on a document of tens of thousands of unclosed <p> tags" do

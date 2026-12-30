@@ -1,5 +1,4 @@
-require "../../../spec_helper"
-require "../../../../src/assets/sass"
+require "../../../support/sass_helper"
 
 describe "Sass @extend" do
   # ===========================================================================

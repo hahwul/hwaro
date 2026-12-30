@@ -1,8 +1,7 @@
 # Regression specs for the framework-compatibility batch: every case here
 # is minimized from a real Bootstrap 5.3 / Bulma 1.0 failure.
 
-require "../../../spec_helper"
-require "../../../../src/assets/sass"
+require "../../../support/sass_helper"
 
 describe "Sass framework compatibility" do
   # ===========================================================================

@@ -249,10 +249,10 @@ describe "Automatic summary under --cache" do
     Dir.mktmpdir do |dir|
       Dir.cd(dir) do
         write_auto_project(3, words(10, "old"))
+        backdate_cache_input("content/posts/a.md")
         run_cached(true)
         File.read("public/index.html").should contain("old1 old2 old3…")
 
-        sleep 1.1.seconds
         write_auto_project(3, words(10, "new"))
         run_cached(true)
         warm = File.read("public/index.html")

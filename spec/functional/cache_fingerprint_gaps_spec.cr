@@ -71,6 +71,7 @@ describe "cache: page-set fingerprint covers listing-rendered front matter (C1)"
 
           body
           MD
+        backdate_cache_input("content/posts/p1.md")
 
         fp_cached_build
         home = File.read("public/index.html")
@@ -79,7 +80,6 @@ describe "cache: page-set fingerprint covers listing-rendered front matter (C1)"
         home.should contain("alice")
         home.should contain("2026-01-02")
 
-        sleep 150.milliseconds
         File.write("content/posts/p1.md", <<-MD)
           +++
           title = "P1"
@@ -228,14 +228,13 @@ describe "cache: section projections that read page membership" do
         File.write("content/posts/_index.md", "---\ntitle: Posts\n---\n")
         File.write("content/posts/a.md", "---\ntitle: A\n---\nBody\n")
         fp_cached_build
-        File.touch("public/index.html", Time.utc(2020, 1, 1))
-        stamp = File.info("public/index.html").modification_time
+        mark_cached_output("public/index.html")
 
         File.write("content/posts/b.md", "---\ntitle: B\n---\nBody\n")
         fp_cached_build
 
         File.read("public/index.html").should eq("[Posts]")
-        File.info("public/index.html").modification_time.should eq(stamp)
+        expect_cached_output("public/index.html")
       end
     end
   end
@@ -262,6 +261,7 @@ describe "cache: section-set fingerprint covers nav-rendered section fields (C1)
           paginate = 2
           +++
           MD
+        backdate_cache_input("content/posts/_index.md")
         File.write("content/posts/one.md", "---\ntitle: One\n---\nOne")
 
         fp_cached_build
@@ -269,7 +269,6 @@ describe "cache: section-set fingerprint covers nav-rendered section fields (C1)
         home.should contain("2026-01-01")
         home.should contain("weight")
 
-        sleep 150.milliseconds
         File.write("content/posts/_index.md", <<-MD)
           +++
           title = "Posts"
@@ -314,7 +313,6 @@ describe "cache: bundle assets are part of the page cache key (C2)" do
         fp_cached_build
         File.read("public/gallery/index.html").should contain("one.txt")
 
-        sleep 150.milliseconds
         File.write("content/gallery/two.txt", "2")
 
         fp_cached_build
@@ -344,10 +342,10 @@ describe "cache: bundle assets are part of the page cache key (C2)" do
         File.write("content/gallery/one.txt", "1")
 
         fp_cached_build
-        before = File.info("public/gallery/index.html").modification_time
+        mark_cached_output("public/gallery/index.html")
 
         fp_cached_build
-        File.info("public/gallery/index.html").modification_time.should eq(before)
+        expect_cached_output("public/gallery/index.html")
       end
     end
   end
@@ -364,11 +362,11 @@ describe "cache: refs outside the template snapshot invalidate (C3)" do
         File.write("templates/page.html", %({% include "partials/note.j2" %} {{ content }}))
         File.write("templates/partials/note.html", "HTML-VARIANT")
         File.write("templates/partials/note.j2", "J2-OLD")
+        backdate_cache_input("templates/partials/note.j2")
 
         fp_cached_build
         File.read("public/about/index.html").should contain("J2-OLD")
 
-        sleep 150.milliseconds
         File.write("templates/partials/note.j2", "J2-NEW")
 
         fp_cached_build
@@ -388,11 +386,11 @@ describe "cache: refs outside the template snapshot invalidate (C3)" do
         File.write("content/about.md", "---\ntitle: About\n---\nAbout")
         File.write("templates/page.html", %({% include "./partials/nav.html" %} {{ content }}))
         File.write("templates/partials/nav.html", "NAV-OLD")
+        backdate_cache_input("templates/partials/nav.html")
 
         fp_cached_build
         File.read("public/about/index.html").should contain("NAV-OLD")
 
-        sleep 150.milliseconds
         File.write("templates/partials/nav.html", "NAV-NEW")
 
         fp_cached_build
@@ -412,11 +410,11 @@ describe "cache: refs outside the template snapshot invalidate (C3)" do
         File.write("content/about.md", "---\ntitle: About\n---\nAbout")
         File.write("templates/page.html", %({% include "partials/legal.txt" %} {{ content }}))
         File.write("templates/partials/legal.txt", "LEGAL-OLD")
+        backdate_cache_input("templates/partials/legal.txt")
 
         fp_cached_build
         File.read("public/about/index.html").should contain("LEGAL-OLD")
 
-        sleep 150.milliseconds
         File.write("templates/partials/legal.txt", "LEGAL-NEW")
 
         fp_cached_build
@@ -434,11 +432,11 @@ describe "cache: fingerprint joins are collision-proof (R7)" do
       Dir.cd(dir) do
         fp_listing_project(%([{{ p.tags | join("~") }}]))
         File.write("content/posts/t.md", "+++\ntitle = \"T\"\ntags = [\"a,b\"]\n+++\n\nbody\n")
+        backdate_cache_input("content/posts/t.md")
 
         fp_cached_build
         File.read("public/index.html").should contain("[a,b]")
 
-        sleep 150.milliseconds
         File.write("content/posts/t.md", "+++\ntitle = \"T\"\ntags = [\"a\", \"b\"]\n+++\n\nbody\n")
 
         fp_cached_build

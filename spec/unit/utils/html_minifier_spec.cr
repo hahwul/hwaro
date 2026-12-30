@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../../src/utils/byte_scan"
 require "../../../src/utils/html_minifier"
 
 describe Hwaro::Utils::HtmlMinifier do

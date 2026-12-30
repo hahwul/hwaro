@@ -42,7 +42,7 @@ class Hwaro::Assets::Sass::Evaluator
   setter imports, started
 end
 
-describe "resource limits on untrusted input" do
+describe "resource limits on untrusted input", tags: "resource" do
   describe "Markdown" do
     it "gives up on a link destination whose parentheses never close" do
       within(2.seconds) { html("[](" * 8000 + " b") }.should contain("[](")
@@ -98,10 +98,14 @@ describe "resource limits on untrusted input" do
 
   describe "Sass" do
     it "refuses a mixin or function that calls itself twice" do
-      mixin = "@mixin m($n) { @if $n > 0 { @include m($n - 1); @include m($n - 1); } }\na { @include m(60); }"
-      function = "@function f($n) { @if $n > 0 { @return f($n - 1) + f($n - 1); } @return 1; }\na { b: f(60); }"
+      mixin = "@mixin m($n) { @if $n > 0 { @include m($n - 1); @include m($n - 1); } }\na { @include m(7); }"
+      function = "@function f($n) { @if $n > 0 { @return f($n - 1) + f($n - 1); } @return 1; }\na { b: f(7); }"
       {mixin, function}.each do |scss|
-        ex = expect_raises(Hwaro::Assets::Sass::SyntaxError, "runaway recursion") { compile(scss) }
+        # The binary call tree has 2**8 - 1 calls. Count both branches.
+        Hwaro::Assets::Sass::Evaluator.evaluate_with_budget(scss, calls: 255)
+        ex = expect_raises(Hwaro::Assets::Sass::SyntaxError, "500000 calls") do
+          Hwaro::Assets::Sass::Evaluator.evaluate_with_budget(scss, calls: 254)
+        end
         ex.line.should be > 0
       end
     end
@@ -148,13 +152,26 @@ describe "resource limits on untrusted input" do
 
     # Loops and calls were counted, but not what each of them holds.
     it "limits what loops, imports and nested media queries add up to" do
-      error = ->(scss : String, message : String) do
-        expect_raises(Hwaro::Assets::Sass::SyntaxError, message) { within(10.seconds) { compile(scss) } }
+      evaluator_class = Hwaro::Assets::Sass::Evaluator
+      output_error = "writes more than 300 MB"
+      within(10.seconds) do
+        # Enough room for the loop overhead, but not the repeated text.
+        comments = "@for $i from 1 through 100 {\n  /* #{"x" * 5_000} */ }"
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, output_error) do
+          evaluator_class.evaluate_with_budget(comments, output_bytes: 1_000_000)
+        end.line.should eq(2)
+        media = "#{(1..8_000).join(",") { |i| ".a#{i}" }} { @for $i from 1 through 10 { @media (x) { b: c } } }"
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, output_error) do
+          evaluator_class.evaluate_with_budget(media, output_bytes: 1_000_000)
+        end
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, "combine to more than 8192 queries") do
+          compile("#{"@media (a), (b) {" * 20}x { c: d }#{"}" * 20}")
+        end
+        condition = "@for $i from 1 through 100 { @if str-length(\"#{"x" * 50_000}\") == 1 { a { b: c } } }"
+        expect_raises(Hwaro::Assets::Sass::SyntaxError, "too many steps") do
+          evaluator_class.evaluate_with_budget(condition, steps: 100_000)
+        end
       end
-      error.call("@for $i from 1 through 1000000 {\n  /* #{"x" * 5_000} */ }", "writes more than 300 MB").line.should eq(2)
-      error.call("#{(1..8_000).map { |i| ".a#{i}" }.join(",")} { @for $i from 1 through 1000000 { @media (x) { b: c } } }", "writes more than 300 MB")
-      error.call("#{"@media (a), (b) {" * 20}x { c: d }#{"}" * 20}", "combine to more than 8192 queries")
-      error.call("@for $i from 1 through 1000000 { @if str-length(\"#{"x" * 50_000}\") == 1 { a { b: c } } }", "too many steps")
       compile("@media (a), (b) { @media (c), (d) { x { e: f } } }").should contain("@media (a) and (c), (a) and (d), (b) and (c), (b) and (d) {")
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "_a.scss"), "x { y: $z }")
@@ -284,7 +301,7 @@ describe "resource limits on untrusted input" do
     it "refuses extends that multiply the size of the stylesheet" do
       rules = String.build { |io| 100.times { |i| io << ".b .c" << i << "{x:y}" } }
       expect_raises(Hwaro::Assets::Sass::SyntaxError, "@extend went through more than 100 MB") do
-        compile("#{rules}.#{"l" * 1_200_000}{@extend .b;}")
+        Hwaro::Assets::Sass::Evaluator.evaluate_with_budget("#{rules}.#{"l" * 1_200}{@extend .b;}", extend_bytes: 100_000)
       end
     end
 
@@ -333,19 +350,23 @@ describe "resource limits on untrusted input" do
     end
 
     it "stops includes that multiply a small file" do
+      # Keep 40 KB per inclusion and the same fan-out. Long lines cross
+      # the byte limit without allocating millions of tiny line strings.
       {"include_md" => "data/b.txt", "include_code" => "data/c.txt"}.each do |call, file|
         expect_raises(Hwaro::HwaroError, "includes bring more than 20 MB into the page") do
           build_site(BASIC_CONFIG,
             {"p.md" => "+++\ntitle = \"p\"\n+++\n" + "{{ #{call}(\"#{file}\") }}\n\n" * (call == "include_md" ? 30 : 600)},
             {"page.html" => "{{ content }}"},
-            data_files: {"b.txt" => "{{ include_md(\"data/c.txt\") }}\n\n" * 30, "c.txt" => "word word\n" * 4_000}) { }
+            data_files: {"b.txt" => "{{ include_md(\"data/c.txt\") }}\n\n" * 30, "c.txt" => ("x" * 999 + "\n") * 40}) { }
         end
       end
     end
   end
 
   it "counts the lines an include brings in, with what is put in front of them" do
-    source = {"big.c" => "line of code\n" * 100_000, "s.txt" => "x\n" * 30_000}
+    # The full files still exceed 20 MB across 60 reads. Only the first
+    # 65 lines can be selected, so keep the rest as a single long line.
+    source = {"big.c" => "line of code\n" * 65 + "x" * 400_000, "s.txt" => "x\n" * 30_000}
     calls = (1..60).join('\n') { |i| "{{ include_code(\"data/big.c\", lines=\"#{i}-#{i + 5}\") }}\n" }
     build_site(BASIC_CONFIG, {"p.md" => "+++\ntitle = \"p\"\n+++\n#{calls}"}, {"page.html" => "{{ content }}"}, data_files: source) do
       File.read("public/p/index.html").scan("<pre").size.should eq(60)

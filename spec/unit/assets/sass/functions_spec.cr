@@ -1,5 +1,4 @@
-require "../../../spec_helper"
-require "../../../../src/assets/sass"
+require "../../../support/sass_helper"
 
 describe "Sass functions with CSS names" do
   it "resolves a scoped function from a nested Sass import" do

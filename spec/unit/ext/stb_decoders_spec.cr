@@ -18,8 +18,11 @@ end
 # uninitialised local sees 0xAA instead of whatever zeros the spec runner left.
 @[NoInline]
 private def dirty_stack : Nil
-  buf = StaticArray(UInt8, 16384).new(0xAA_u8)
-  buf.to_unsafe.as(UInt8*).value = buf[100] # keep the writes alive
+  # Returning a 16 KiB StaticArray by value makes LLVM lower thousands of
+  # element copies at -O0. Fill the stack slot in place and keep the write
+  # volatile so even an optimised build cannot remove it.
+  buf = uninitialized UInt8[16384]
+  Intrinsics.memset(pointerof(buf).as(Void*), 0xAA_u8, sizeof(typeof(buf)), true)
 end
 
 describe "stb_image decoders" do

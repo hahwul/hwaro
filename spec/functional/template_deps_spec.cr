@@ -112,13 +112,13 @@ describe "Template deps: cached builds" do
       Dir.cd(dir) do
         write_dep_site
         run_build(make_builder, cache: true)
-        normal_mtime = File.info("public/normal/index.html").modification_time
+        mark_cached_output("public/normal/index.html")
 
         File.write("templates/partials/footer.html", "<footer>v2</footer>")
         run_build(make_builder, cache: true)
 
         File.read("public/special/index.html").should contain("v2")
-        File.info("public/normal/index.html").modification_time.should eq(normal_mtime)
+        expect_cached_output("public/normal/index.html")
       end
     end
   end
@@ -128,13 +128,13 @@ describe "Template deps: cached builds" do
       Dir.cd(dir) do
         write_dep_site
         run_build(make_builder, cache: true)
-        normal_mtime = File.info("public/normal/index.html").modification_time
+        mark_cached_output("public/normal/index.html")
 
         File.write("templates/shortcodes/badge.html", "<span>B2</span>")
         run_build(make_builder, cache: true)
 
         File.read("public/badged/index.html").should contain("B2")
-        File.info("public/normal/index.html").modification_time.should eq(normal_mtime)
+        expect_cached_output("public/normal/index.html")
       end
     end
   end
@@ -145,13 +145,12 @@ describe "Template deps: cached builds" do
         write_dep_site
         File.write("templates/dyn.html", "{% include some_var %}")
         run_build(make_builder, cache: true)
-        normal_mtime = File.info("public/normal/index.html").modification_time
+        mark_cached_output("public/normal/index.html")
 
-        sleep 10.milliseconds
         File.write("templates/partials/footer.html", "<footer>v2</footer>")
         run_build(make_builder, cache: true)
 
-        File.info("public/normal/index.html").modification_time.should_not eq(normal_mtime)
+        File.info("public/normal/index.html").modification_time.should_not eq(OUTPUT_MARKER_TIME)
       end
     end
   end
@@ -162,13 +161,12 @@ describe "Template deps: cached builds" do
         write_dep_site
         File.write("config.toml", "#{BASIC_CONFIG}\n[build]\ntemplate_deps = false\n")
         run_build(make_builder, cache: true)
-        normal_mtime = File.info("public/normal/index.html").modification_time
+        mark_cached_output("public/normal/index.html")
 
-        sleep 10.milliseconds
         File.write("templates/partials/footer.html", "<footer>v2</footer>")
         run_build(make_builder, cache: true)
 
-        File.info("public/normal/index.html").modification_time.should_not eq(normal_mtime)
+        File.info("public/normal/index.html").modification_time.should_not eq(OUTPUT_MARKER_TIME)
       end
     end
   end
@@ -181,13 +179,13 @@ describe "Template deps: serve re-render (run_rerender)" do
         write_dep_site
         builder = make_builder
         run_build(builder)
-        normal_mtime = File.info("public/normal/index.html").modification_time
+        mark_cached_output("public/normal/index.html")
 
         File.write("templates/partials/footer.html", "<footer>v2</footer>")
         builder.run_rerender(Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false, highlight: false))
 
         File.read("public/special/index.html").should contain("v2")
-        File.info("public/normal/index.html").modification_time.should eq(normal_mtime)
+        expect_cached_output("public/normal/index.html")
       end
     end
   end
@@ -198,13 +196,12 @@ describe "Template deps: serve re-render (run_rerender)" do
         write_dep_site
         builder = make_builder
         run_build(builder)
-        special_mtime = File.info("public/special/index.html").modification_time
+        mark_cached_output("public/special/index.html")
 
-        sleep 10.milliseconds
-        FileUtils.touch("templates/partials/footer.html")
+        backdate_cache_input("templates/partials/footer.html")
         builder.run_rerender(Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false, highlight: false))
 
-        File.info("public/special/index.html").modification_time.should eq(special_mtime)
+        expect_cached_output("public/special/index.html")
       end
     end
   end
@@ -215,13 +212,12 @@ describe "Template deps: serve re-render (run_rerender)" do
         write_dep_site
         builder = make_builder
         run_build(builder)
-        normal_mtime = File.info("public/normal/index.html").modification_time
+        mark_cached_output("public/normal/index.html")
 
-        sleep 10.milliseconds
         File.write("templates/brand-new.html", "<p>new</p>")
         builder.run_rerender(Hwaro::Config::Options::BuildOptions.new(output_dir: "public", parallel: false, highlight: false))
 
-        File.info("public/normal/index.html").modification_time.should_not eq(normal_mtime)
+        File.info("public/normal/index.html").modification_time.should_not eq(OUTPUT_MARKER_TIME)
       end
     end
   end

@@ -1,5 +1,4 @@
-require "../../../spec_helper"
-require "../../../../src/assets/sass"
+require "../../../support/sass_helper"
 
 describe "Sass control flow" do
   # ===========================================================================
@@ -229,8 +228,8 @@ describe "Sass control flow" do
   end
 
   it "errors instead of hanging on an infinite loop" do
-    expect_raises(Hwaro::Assets::Sass::SyntaxError, /exceeded .* iterations/) do
-      compile("$i: 1;\n@while $i > 0 { .a { width: 1px; } }")
+    expect_raises(Hwaro::Assets::Sass::SyntaxError, /@while exceeded 100000 iterations/) do
+      compile("@while true { }")
     end
   end
 
@@ -343,18 +342,16 @@ describe "Sass loop budget" do
   # across the whole compile.
   it "errors on a runaway @for bound instead of running out of memory" do
     expect_raises(Hwaro::Assets::Sass::SyntaxError, /total @for\/@each\/@while iterations/) do
-      compile("@for $i from 1 through 100000000 { .c { top: 0; } }")
+      Hwaro::Assets::Sass::Evaluator.evaluate_with_budget("@for $i from 1 through 100000000 { .c { top: 0; } }", iterations: 10)
     end
   end
 
-  # The body is a bare declaration rather than a rule on purpose. The budget is
-  # ticked once per iteration *before* the body runs, so what this asserts is
-  # unchanged -- but emitting a million rule nodes to reach the cap cost 2.9s,
-  # and the spec above already covers the budget tripping on the shape that
-  # actually allocates.
   it "errors on nested loops whose product exceeds the budget" do
+    # Three outer iterations plus three groups of four inner iterations.
+    nested = "@for $i from 1 through 3 { @for $j from 1 through 4 { $unused: $j; } }"
+    Hwaro::Assets::Sass::Evaluator.evaluate_with_budget(nested, iterations: 15).should be_empty
     expect_raises(Hwaro::Assets::Sass::SyntaxError, /total @for\/@each\/@while iterations/) do
-      compile("@for $i from 1 through 3000 { @for $j from 1 through 3000 { $unused: $j; } }")
+      Hwaro::Assets::Sass::Evaluator.evaluate_with_budget(nested, iterations: 14)
     end
   end
 

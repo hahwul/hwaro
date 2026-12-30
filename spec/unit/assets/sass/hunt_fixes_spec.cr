@@ -3,7 +3,7 @@
 # Every expectation here was taken from dart-sass 1.103 output for the
 # same source, not from reading our own implementation.
 
-require "../../../spec_helper"
+require "../../../support/sass_helper"
 require "file_utils"
 
 private def compile_source(source : String) : String
