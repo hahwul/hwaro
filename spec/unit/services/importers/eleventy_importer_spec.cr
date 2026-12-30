@@ -32,6 +32,35 @@ describe Hwaro::Services::Importers::EleventyImporter do
       end
     end
 
+    it "isolates overrides between siblings and reloads defaults for a new run" do
+      Dir.mktmpdir do |dir|
+        posts = File.join(dir, "posts")
+        sub = File.join(posts, "sub")
+        FileUtils.mkdir_p(sub)
+        File.write(File.join(posts, "posts.json"), %({"author":"Parent","tags":["inherited"]}))
+        File.write(File.join(sub, "first.11tydata.json"), %({"author":"Sidecar"}))
+        File.write(File.join(sub, "first.md"), "---\ntitle: First\ntags: [local]\n---\nBody")
+        File.write(File.join(sub, "second.md"), "Second")
+        File.write(File.join(posts, "third.md"), "Third")
+
+        importer = Hwaro::Services::Importers::EleventyImporter.new
+        %w[One Two].each do |author|
+          File.write(File.join(sub, "sub.json"), %({"author":"#{author}"}))
+          output = File.join(dir, "output")
+          result = importer.run(Hwaro::Config::Options::ImportOptions.new(
+            source_type: "eleventy", path: dir, output_dir: output, force: true))
+          result.imported_count.should eq(3)
+          first = File.read(File.join(output, "posts", "first.md"))
+          first.should contain(%(author = "Sidecar"))
+          first.should contain(%(tags = ["local"]))
+          second = File.read(File.join(output, "posts", "second.md"))
+          second.should contain(%(author = "#{author}"))
+          second.should contain(%(tags = ["inherited"]))
+          File.read(File.join(output, "posts", "third.md")).should contain(%(author = "Parent"))
+        end
+      end
+    end
+
     it "applies template JSON data between directory defaults and front matter" do
       Dir.mktmpdir do |dir|
         docs = File.join(dir, "docs")
@@ -336,10 +365,10 @@ describe Hwaro::Services::Importers::EleventyImporter do
       end
     end
 
-    it "round-trips nested .11tydata.json directory data through YAML dump/reparse" do
+    it "preserves nested .11tydata.json directory data" do
       # Regression guard for json_any_to_yaml_any's recursive Array/Hash
       # branches and the .11tydata.json precedence path: nested objects/arrays
-      # in dir-data must survive YAML.dump/reparse so the merged tags appear.
+      # in the directory data must survive merging with page overrides.
       Dir.mktmpdir do |dir|
         posts_dir = File.join(dir, "posts")
         FileUtils.mkdir_p(posts_dir)
@@ -371,7 +400,7 @@ describe Hwaro::Services::Importers::EleventyImporter do
         result.imported_count.should eq(1)
         content = File.read(File.join(output_dir, "posts", "nested-merge.md"))
         content.should contain("title = \"Nested Merge\"")
-        # The nested array tags survive the dump/reparse round trip.
+        # The nested array tags survive the merge.
         content.should contain("tags = [\"a\", \"b\"]")
       end
     end

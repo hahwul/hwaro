@@ -58,8 +58,9 @@ module Hwaro
             )
           end
 
-          # Load directory data files (11ty convention)
-          dir_data = load_directory_data(path)
+          # Only directories containing a page, or one of its ancestors,
+          # can supply defaults. Share these across siblings for this run.
+          dir_data = {} of String => Defaults?
 
           warn_unimported_assets(path, [""], ->(entry : String) { entry.starts_with?(".") || entry == "node_modules" || entry == "_site" })
 
@@ -96,42 +97,29 @@ module Hwaro
           }, source_root: path)
         end
 
-        # Load 11ty directory data files (dirname.json or dirname.11tydata.json)
-        private def load_directory_data(base_path : String) : Hash(String, Hash(String, YAML::Any))
-          data = {} of String => Hash(String, YAML::Any)
+        private alias Defaults = Hash(YAML::Any, YAML::Any)
 
-          scan_data_files(base_path, base_path, data)
-          data
-        end
+        # Resolve the cascade once per directory, including negative lookups.
+        # An unchanged child shares its parent's hash. Page overrides always
+        # go into a fresh hash, so they cannot leak into a sibling.
+        private def directory_defaults(base : String, relative : String, cache : Hash(String, Defaults?)) : Defaults?
+          return cache[relative] if cache.has_key?(relative)
 
-        private def scan_data_files(dir : String, base_path : String, data : Hash(String, Hash(String, YAML::Any)))
-          dirname = File.basename(dir)
-
-          # Check for dirname.json
-          json_data_file = File.join(dir, "#{dirname}.json")
-          eleventydata_file = File.join(dir, "#{dirname}.11tydata.json")
-
-          data_file = if File.exists?(eleventydata_file)
-                        eleventydata_file
-                      elsif File.exists?(json_data_file)
-                        json_data_file
-                      end
-
-          if data_file && (values = read_json_data(data_file, base_path))
-            relative_dir = dir.sub(base_path, "").lstrip('/')
-            data[relative_dir] = values
+          inherited = directory_defaults(base, relative.rpartition('/')[0], cache) unless relative.empty?
+          dir = relative.empty? ? base : File.join(base, relative)
+          name = File.basename(dir)
+          preferred = File.join(dir, "#{name}.11tydata.json")
+          fallback = File.join(dir, "#{name}.json")
+          data = if File.exists?(preferred)
+                   read_json_data(preferred, base)
+                 elsif File.exists?(fallback)
+                   read_json_data(fallback, base)
+                 end
+          if data
+            inherited = inherited.try(&.dup) || Defaults.new
+            data.each { |k, v| inherited[YAML::Any.new(k)] = v }
           end
-
-          Dir.each_child(dir) do |entry|
-            full_path = File.join(dir, entry)
-            # Skip symlinked directories: a cycle would raise ELOOP out of
-            # this walk and abort the whole import (same guard as
-            # `Base#walk_files_into`).
-            if File.info?(full_path, follow_symlinks: false).try(&.directory?) && !entry.starts_with?(".") && entry != "node_modules" && entry != "_site"
-              next if output_directory?(full_path)
-              scan_data_files(full_path, base_path, data)
-            end
-          end
+          cache[relative] = inherited
         end
 
         private def read_json_data(path : String, source_root : String) : Hash(String, YAML::Any)?
@@ -173,7 +161,7 @@ module Hwaro
           file_path : String,
           base_path : String,
           output_dir : String,
-          dir_data : Hash(String, Hash(String, YAML::Any)),
+          dir_data : Hash(String, Defaults?),
           include_drafts : Bool,
           verbose : Bool,
           force : Bool,
@@ -183,7 +171,8 @@ module Hwaro
 
           fields = Hash(String, FieldValue).new
 
-          relative_dir = File.dirname(file_path).sub(base_path, "").lstrip('/')
+          directory = File.dirname(file_path)
+          relative_dir = directory.sub(base_path, "").lstrip('/')
           basename = File.basename(file_path, File.extname(file_path))
 
           # `index.md` means two different things in an 11ty project, and the
@@ -202,8 +191,9 @@ module Hwaro
           is_site_root_index = basename == "index" && relative_dir.empty?
           is_collection_index = basename == "index" && !relative_dir.empty? && !relative_dir.includes?('/')
 
-          template_data = read_json_data(File.join(File.dirname(file_path), "#{basename}.11tydata.json"), base_path)
-          merged_yaml = merge_file_data(dir_data, relative_dir, template_data, frontmatter_yaml).try { |text| YAML.parse(text) }
+          defaults = directory_defaults(base_path, relative_dir, dir_data)
+          template_data = read_json_data(File.join(directory, "#{basename}.11tydata.json"), base_path)
+          merged_yaml = merge_file_data(defaults, template_data, frontmatter_yaml)
 
           if merged_yaml
             if yaml_hash = merged_yaml.as_h?
@@ -293,7 +283,7 @@ module Hwaro
           # title, matching hwaro's own scaffolded `content/index.md`.
           unless fields.has_key?("title") || is_site_root_index
             name = basename
-            name = File.basename(File.dirname(file_path)) if name == "index"
+            name = File.basename(directory) if name == "index"
             fields["title"] = name.gsub(/[-_]/, " ").split.map(&.capitalize).join(" ")
           end
 
@@ -327,7 +317,7 @@ module Hwaro
                    # structural filename, not a title.
                    "_index"
                  elsif basename == "index" && !is_site_root_index
-                   file_slug(File.basename(File.dirname(file_path)))
+                   file_slug(File.basename(directory))
                  else
                    file_slug(basename)
                  end
@@ -350,56 +340,21 @@ module Hwaro
         end
 
         private def merge_file_data(
-          dir_data : Hash(String, Hash(String, YAML::Any)),
-          relative_dir : String,
+          defaults : Defaults?,
           template_data : Hash(String, YAML::Any)?,
           frontmatter_yaml : String?,
-        ) : String?
-          return frontmatter_yaml if dir_data.empty? && !template_data
+        ) : YAML::Any?
+          page = frontmatter_yaml.try { |text| YAML.parse(text) }
+          return page unless defaults || template_data
+          return page if page && !page.as_h?
+          return YAML::Any.new(defaults) if defaults && !template_data && !page
 
-          # 11ty applies a directory's data file to every file below it, the
-          # nearest directory winning: `blog/blog.json` also covers
-          # `blog/2023/post.md`. Merge the chain from the root down.
-          dir_defaults = nil
-          chain = [""]
-          relative_dir.split('/', remove_empty: true).each { |part| chain << (chain.last.empty? ? part : "#{chain.last}/#{part}") }
-          chain.each do |dir|
-            next unless data = dir_data[dir]?
-            (dir_defaults ||= {} of String => YAML::Any).merge!(data)
-          end
-          # Template data overrides directory data. Front matter wins over both.
-          if template_data
-            (dir_defaults ||= {} of String => YAML::Any).merge!(template_data)
-          end
-
-          if frontmatter_yaml
-            if dir_defaults
-              begin
-                file_yaml = YAML.parse(frontmatter_yaml)
-                if file_hash = file_yaml.as_h?
-                  # Build merged hash: directory defaults + file overrides
-                  merged = {} of YAML::Any => YAML::Any
-                  dir_defaults.each do |k, v|
-                    merged[YAML::Any.new(k)] = v
-                  end
-                  file_hash.each do |k, v|
-                    merged[k] = v
-                  end
-                  return YAML.dump(merged).strip
-                end
-              rescue YAML::ParseException
-                return frontmatter_yaml
-              end
-            end
-            frontmatter_yaml
-          elsif dir_defaults
-            # Build YAML from directory data only
-            hash = {} of YAML::Any => YAML::Any
-            dir_defaults.each do |k, v|
-              hash[YAML::Any.new(k)] = v
-            end
-            YAML.dump(hash).strip
-          end
+          # Keep typed values throughout. Template data overrides directory
+          # defaults and front matter wins over both.
+          merged = defaults.try(&.dup) || Defaults.new
+          template_data.try &.each { |k, v| merged[YAML::Any.new(k)] = v }
+          page.try(&.as_h?).try { |fields| merged.merge!(fields) }
+          YAML::Any.new(merged)
         end
       end
     end

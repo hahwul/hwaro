@@ -1077,6 +1077,31 @@ describe Hwaro::Services::Doctor do
     end
 
     describe "directory structure" do
+      it "distinguishes a distant ancestor from the parent of a bundle" do
+        files = {"guides/topic/bundle/index.md" => "Page", "guides/photo.jpg" => "image",
+                 "guides/topic/images/picture.jpg" => "image", "private/_parts/page.md" => "Part"}
+        issues = run_doctor(base_config, files)
+        missing = issues.select { |issue| issue.id == "structure-missing-index" }
+        missing.map { |issue| File.basename(issue.file.not_nil!) }.sort!.should eq %w[private topic]
+      end
+
+      it "refreshes section candidates on each run" do
+        Dir.mktmpdir do |dir|
+          config = File.join(dir, "config.toml")
+          File.write(config, base_config)
+          root = File.join(dir, "content")
+          folder = File.join(root, "news")
+          FileUtils.mkdir_p(folder)
+          doctor = Hwaro::Services::Doctor.new(content_dir: root, config_path: config)
+          File.write(File.join(folder, "index.md"), "Bundle")
+          doctor.run.any? { |issue| issue.id == "structure-missing-index" }.should be_false
+          File.write(File.join(folder, "Story.MD"), "Page")
+          doctor.run.count { |issue| issue.id == "structure-missing-index" }.should eq(1)
+          File.write(File.join(folder, "_index.md"), "Section")
+          doctor.run.any? { |issue| issue.id == "structure-missing-index" }.should be_false
+        end
+      end
+
       # Versioned docs forbid `docs/_index.md` beside `docs/v1` + `docs/v2`
       # under `latest_at_root` (it collides with the latest root), so doctor
       # must not ask for one.

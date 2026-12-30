@@ -165,6 +165,17 @@ describe Hwaro::Services::Importers::Base do
   end
 
   describe "#write_content_file" do
+    it "keeps exact bytes when alternating buffered and streamed writes" do
+      Dir.mktmpdir do |dir|
+        importer = TestImporter.new
+        header = "+++\ntitle = \"예시\"\n+++"
+        ["a" * 32_768, "x", "한글" * 40_000, "ok", ""].each_with_index do |body, i|
+          importer.test_write_content_file(dir, "posts", i.to_s, header, body).should be_true
+          File.read(File.join(dir, "posts", "#{i}.md")).should eq("#{header}\n\n#{body}\n")
+        end
+      end
+    end
+
     it "writes a markdown file" do
       Dir.mktmpdir do |dir|
         importer = TestImporter.new
