@@ -1,6 +1,6 @@
 <div align="center">
   <img alt="Hwaro Logo" src="docs/static/hwaro-wide.webp" width="500px;">
-  <p>A lightweight and fast static site generator written in Crystal.</p>
+  <p>Fast by default.<br>Yours by design.</p>
 </div>
 
 <p align="center">
