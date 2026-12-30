@@ -57,7 +57,7 @@ module Hwaro
         end
 
         def preprocess_footnotes(content : String, *, trusted : Bool = false) : String
-          with_wrapped_code(content) { |masked| process_footnotes(masked, trusted) }
+          with_protected_inlines(content) { |masked| process_footnotes(masked, trusted) }
         end
 
         private def process_footnotes(content : String, trusted : Bool) : String

@@ -110,6 +110,8 @@ This is a statement[^1] with multiple references[^note].
 
 Write `\[^note]` to display `[^note]` literally. This works in table cells and definition lists too. With `\\[^note]`, the two backslashes produce one visible backslash followed by a footnote link. `[^note](/page/)` is an ordinary link.
 
+Inside a link label or a math expression, `[^note]` stays literal. To add a footnote to a link, place it after the closing parenthesis, as in `[Read more](/guide/)[^note]`.
+
 Each reference gets its own return link. If two labels produce the same anchor, for example `[^my note]` and `[^my-note]`, Hwaro adds a suffix to keep the targets distinct. An empty note still links back to its reference.
 
 A footnote body takes inline Markdown (`**bold**`, `*italic*`, `` `code` ``, links, images, `~~strikethrough~~`). Raw HTML in it (`<em>`, `<kbd>`) is escaped and shows as literal text, whatever `[markdown] safe` is set to.

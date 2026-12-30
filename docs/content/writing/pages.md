@@ -371,6 +371,18 @@ Save your Markdown as UTF-8. The Markdown renderer replaces invalid byte sequenc
 ![image](/img.jpg)
 ```
 
+Table cells, definition lists and footnotes use the same emphasis rules as paragraphs. In `**bold *italic***` the last word has both styles. Underscores inside words such as `하나_둘_셋` and `my__function__name` stay visible.
+
+You can use matching brackets in link text, as in `[See figure [1]](/figure/)`. Link destinations and titles can wrap onto the next line. Tabs also work between the destination and title. Formatting applies to the link text, while extension markers in the URL and title stay literal.
+
+```markdown
+[~~Old~~ guide](
+  /docs/~~archive~~
+  "Read [^note] literally")
+```
+
+Image descriptions use plain text. In `` ![Use `run`](demo.png) ``, the alt text is `Use run`. Backticks in a link title stay visible. These rules also apply in table cells, definition lists and footnotes.
+
 ### Lists
 
 ```markdown
