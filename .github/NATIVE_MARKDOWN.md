@@ -78,7 +78,8 @@ raw `textarea` blocks, inline HTML comments, multiline processing instructions,
 symbol-adjacent emphasis and Unicode case folding follow CommonMark. Supplementary
 HTML entities produce valid Unicode. Link labels cannot cross block boundaries.
 Tabs separate link components, and escapes and entities are consumed once.
-The persistent cache revision `markdown:2` invalidates old page output once.
+Revision `markdown:3` refreshes pages once for quoted setext headings,
+thematic breaks after reference definitions and escaped trailing table pipes.
 The [migration test](../spec/functional/markdown_cache_migration_spec.cr)
 checks hits across restarts. A separate [policy test](../spec/functional/security_policy_cache_spec.cr)
 covers the change from `security-policy:3` to `security-policy:4`. Sites that

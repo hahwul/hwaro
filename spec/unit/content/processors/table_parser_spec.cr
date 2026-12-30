@@ -313,6 +313,14 @@ describe Hwaro::Content::Processors::TableParser do
       result.should contain("|")
     end
 
+    it "preserves an escaped final pipe with or without a closing delimiter" do
+      input = "A | B\\|\n- | -\nleft | right\\|\nnext | end\\||\n"
+      html = Hwaro::Content::Processors::TableParser.process(input)
+      html.should contain("<th>B|</th>")
+      html.should contain("<td>right|</td>")
+      html.should contain("<td>end|</td>")
+    end
+
     it "handles a single-column table" do
       content = <<-MD
         | Single |

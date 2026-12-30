@@ -54,6 +54,18 @@ describe Hwaro::Content::MarkdownEngine do
     Native.to_html(source, Native::Options.new(smart: true)).should eq(html.sub("--", "–"))
   end
 
+  it "recognizes a setext underline only inside the matched quote" do
+    Native.to_html("> Heading\n> ===\n").should eq("<blockquote>\n<h1>Heading</h1>\n</blockquote>\n")
+    Native.to_html("> Heading\n> ---\n").should eq("<blockquote>\n<h2>Heading</h2>\n</blockquote>\n")
+    Native.to_html("> Heading\n---\n").should eq("<blockquote>\n<p>Heading</p>\n</blockquote>\n<hr />\n")
+  end
+
+  it "keeps a rule after a reference definition without an empty paragraph" do
+    Native.to_html("[a]: /url\n---\n[a]\n").should eq(%(<hr />\n<p><a href="/url">a</a></p>\n))
+    Native.to_html("> [a]: /url\n> ---\n> [a]\n").should eq(
+      %(<blockquote>\n<hr />\n<p><a href="/url">a</a></p>\n</blockquote>\n))
+  end
+
   it "retains an underline after consuming a reference-only paragraph" do
     Native.to_html("[foo]: /url\n===\n[foo]").should eq(%(<p>===\n<a href="/url">foo</a></p>\n))
   end

@@ -362,7 +362,9 @@ module Hwaro
           if bytes.size > 0 && bytes[0] == 0x7C_u8 # leading '|'
             bytes = bytes[1, bytes.size - 1]
           end
-          if bytes.size > 0 && bytes[bytes.size - 1] == 0x7C_u8 # trailing '|'
+          # A final escaped pipe belongs to the last cell. Leave it to
+          # the same escape handling as an interior pipe.
+          if bytes.last? == '|'.ord && bytes[-2]? != '\\'.ord
             bytes = bytes[0, bytes.size - 1]
           end
 

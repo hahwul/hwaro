@@ -445,7 +445,9 @@ module Hwaro::Content::MarkdownEngine
           return :leaf
         end
       when '='.ord, '-'.ord
-        if container.kind.paragraph? && !@entries[container.parent].kind.quote? && underline?(b)
+        # Only matched containers reach this paragraph. A missing quote
+        # prefix already moved the underline outside the blockquote.
+        if container.kind.paragraph? && underline?(b)
           finish_text(container)
           unless strip_definitions(container)
             container.kind = Kind::Heading
@@ -453,8 +455,14 @@ module Hwaro::Content::MarkdownEngine
             close
             return :done
           end
-          # No title remains. Restart this leaf at the underline, which
-          # can still be ordinary text or a thematic break.
+          # With only definitions above it, a rule replaces the empty
+          # paragraph. Opening a sibling would emit a spurious <p></p>.
+          if b == '-'.ord && thematic?(b)
+            container.kind = Kind::Rule
+            close
+            return :done
+          end
+          # No title remains. Restart this leaf at the literal underline.
           container.value = nil
           container.first = -1
         end
