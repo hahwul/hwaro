@@ -381,14 +381,14 @@ module Hwaro
 
         # Regex for TOML frontmatter: +++ on first line, +++ on its own line.
         # (YAML frontmatter reuses the inherited Base::YAML_FM_REGEX.)
-        TOML_FM_REGEX = /\A\+\+\+[ \t]*\n(.*?\n?)^\+\+\+[ \t]*$\n?(.*)\z/m
+        TOML_FM_REGEX = /\A\+\+\+[ \t]*\n(.*?\n?)^\+\+\+[ \t]*$\n?/m
 
         private def extract_frontmatter(raw : String, local_keys : Set(String)? = nil) : {Hash(String, TOML::Any)?, String} | {Hash(String, YAML::Any)?, String}
           if raw.starts_with?("+++")
             if match = TOML_FM_REGEX.match(raw)
               toml_str = match[1]
               collect_local_datetime_keys(toml_str, local_keys) if local_keys
-              body = match[2].lstrip('\n')
+              body = raw.byte_slice(match.byte_end(0)).lstrip('\n')
               # Raised, not swallowed: `+++` can only open front matter, so a
               # parse failure is a broken page. Returning the raw text
               # imported it with an empty front matter and the TOML printed
@@ -414,7 +414,7 @@ module Hwaro
           elsif raw.starts_with?("---")
             if match = YAML_FM_REGEX.match(raw)
               yaml_str = match[1].strip
-              body = match[2].lstrip('\n')
+              body = raw.byte_slice(match.byte_end(0)).lstrip('\n')
               begin
                 yaml_data = YAML.parse(yaml_str)
                 if h = yaml_data.as_h?

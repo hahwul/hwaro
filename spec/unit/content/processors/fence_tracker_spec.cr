@@ -6,6 +6,12 @@ private def feed(lines : Array(String)) : Array(Bool)
 end
 
 describe Hwaro::Content::Processors::FenceTracker do
+  it "distinguishes paragraph continuations from code after blank lines" do
+    feed(["한글 문단\n", "    continuation\n", "\r\n", "    code\n", "text\n", "    more\n"]).should eq [
+      false, false, false, true, false, false,
+    ]
+  end
+
   describe "top-level fences" do
     it "tracks opener, content, and closer" do
       feed(["```", "code", "```", "after"]).should eq [true, true, true, false]

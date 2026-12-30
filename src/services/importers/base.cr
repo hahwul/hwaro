@@ -54,7 +54,7 @@ module Hwaro
 
         # Regex matching YAML frontmatter: opening `---` on the first line and a
         # closing `---` on its own line (multiline mode so ^ matches line starts).
-        YAML_FM_REGEX = /\A---[ \t]*\n(.*?\n?)^---[ \t]*$\n?(.*)\z/m
+        YAML_FM_REGEX = /\A---[ \t]*\n(.*?\n?)^---[ \t]*$\n?/m
 
         # Read a content file for import, stripping a UTF-8 BOM and
         # normalizing CRLF line endings. Windows-authored sources (or
@@ -69,7 +69,9 @@ module Hwaro
         # dropping the whole file with a cryptic error. This is the single
         # choke point, so scrubbing here protects every importer.
         protected def read_text(path : String) : String
-          text = Utils::TextUtils.strip_bom(File.read(path).scrub)
+          text = File.read(path)
+          text = text.scrub unless text.valid_encoding?
+          text = Utils::TextUtils.strip_bom(text)
           text.includes?('\r') ? text.gsub("\r\n", "\n") : text
         end
 
@@ -78,9 +80,9 @@ module Hwaro
         # empty or whitespace-only block (`---\n---`) counts as absent, since
         # `YAML.parse("")` yields a nil document whose `[]?` raises.
         protected def split_yaml_frontmatter(content : String) : {String?, String}
-          if match = YAML_FM_REGEX.match(content)
+          if content.starts_with?("---") && (match = YAML_FM_REGEX.match(content))
             fm = match[1].strip
-            return {fm.empty? ? nil : fm, match[2].strip}
+            return {fm.empty? ? nil : fm, content.byte_slice(match.byte_end(0)).strip}
           end
           {nil, content.strip}
         end
@@ -213,28 +215,29 @@ module Hwaro
         # toml.cr misreads before a hex digit), which made the imported file
         # break the user's own build.
         protected def generate_frontmatter(fields : Hash(String, FieldValue)) : String
-          lines = [] of String
-          lines << "+++"
-
-          fields.each do |key, value|
-            k = Hwaro::Utils::FrontmatterWriter.format_toml_key(key)
-            case value
-            when Nil
-              next
-            when Bool, Int64
-              lines << "#{k} = #{value}"
-            when String
-              next if value.empty?
-              lines << "#{k} = \"#{Hwaro::Utils::FrontmatterWriter.escape_toml_string(value)}\""
-            when Array(String)
-              next if value.empty?
-              formatted = value.map { |v| "\"#{Hwaro::Utils::FrontmatterWriter.escape_toml_string(v)}\"" }.join(", ")
-              lines << "#{k} = [#{formatted}]"
+          String.build do |io|
+            io << "+++\n"
+            fields.each do |key, value|
+              next if value.nil?
+              next if value.responds_to?(:empty?) && value.empty?
+              io << Utils::FrontmatterWriter.format_toml_key(key) << " = "
+              case value
+              when String
+                io << '"' << Utils::FrontmatterWriter.escape_toml_string(value) << '"'
+              when Array(String)
+                io << '['
+                value.each_with_index do |item, i|
+                  io << ", " unless i.zero?
+                  io << '"' << Utils::FrontmatterWriter.escape_toml_string(item) << '"'
+                end
+                io << ']'
+              else
+                io << value
+              end
+              io << '\n'
             end
+            io << "+++"
           end
-
-          lines << "+++"
-          lines.join("\n")
         end
 
         # hwaro front-matter keys the source generators give no meaning of
@@ -285,7 +288,36 @@ module Hwaro
           carried
         end
 
-        # Convert title to a URL-safe slug
+        # Track both ownership and the last numbered suffix per scoped slug.
+        # A suffix may already be an authored slug, or the dated fallback of
+        # a Jekyll post. Keep checking those claims, but never retry a number
+        # that was taken earlier in the same walk.
+        protected def claim_slug(claims : Hash(String, Int32), slug : String, section : String = "", date : Time? = nil) : String
+          key = section.empty? ? slug : "#{section}/#{slug}"
+          unless last = claims[key]?
+            claims[key] = 0
+            return slug
+          end
+
+          if date
+            stamp = date.to_s("%Y-%m-%d")
+            dated = "#{key}-#{stamp}"
+            unless claims.has_key?(dated)
+              claims[dated] = 0
+              return "#{slug}-#{stamp}"
+            end
+          end
+
+          loop do
+            last += 1
+            candidate = "#{key}-#{last}"
+            next if claims.has_key?(candidate)
+            claims[key] = last
+            claims[candidate] = 0
+            return "#{slug}-#{last}"
+          end
+        end
+
         # If the imported body's first non-blank line is an H1 matching the
         # front-matter title, drop it. Hwaro page templates render
         # `<h1>{{ page.title }}</h1>` themselves, so keeping the body H1
