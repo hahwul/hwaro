@@ -112,8 +112,20 @@ describe Hwaro::Content::Processors::TableParser do
       toc.map(&.id).should eq(["next-part-end"])
     end
 
+    it "counts tab stops and enclosing list indentation inside a quote" do
+      [">\t", "> \t", "> 10. item\n>\n>     "].each do |first|
+        prefix = first.lines.last
+        md = "#{first}A|B\n#{prefix}-|-\n#{prefix}x|y"
+        out = Hwaro::Content::Processors::TableParser.process(md)
+        out.should contain("<th>A</th>")
+        out.should contain("<td>y</td>")
+      end
+      md = "> - item\n>\n>   A|B\n>   -|-\n>     x|y"
+      Hwaro::Content::Processors::TableParser.process(md).should contain("<td>y</td>")
+    end
+
     it "keeps ordinary cells that resemble block markers" do
-      ["#123", "####### seven", "*em*", "-3", "42.5", "1234567890) digits", "```a```", "<br>", "| - list"].each do |cell|
+      ["#123", "####### seven", "*em*", "-3", "42.5", "1234567890) digits", "1２. mixed", "```a```", "<br>", "| - list"].each do |cell|
         out = Hwaro::Content::Processors::TableParser.process("A|B\n-|-\n#{cell} | value")
         out.should contain("<td>value</td>")
       end

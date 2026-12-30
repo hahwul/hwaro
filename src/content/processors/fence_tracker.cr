@@ -69,7 +69,7 @@ module Hwaro
         # (CommonMark's empty item). Over-matching (a `* * *` thematic break,
         # a `2.` that cannot interrupt a paragraph) only pushes a stale item,
         # which errs toward "not code".
-        LIST_MARKER_RE = /\A(?:[-*+]|\d{1,9}[.)])(?=[ \t]|\r?\n?\z)/
+        LIST_MARKER_RE = /\A(?:[-*+]|[0-9]{1,9}[.)])(?=[ \t]|\r?\n?\z)/
 
         # These CommonMark raw HTML blocks (type 1) leave their contents
         # uninterpreted. Preprocessors must treat them like code so math,
@@ -484,6 +484,14 @@ module Hwaro
         private def indented_beyond?(line : String, content : String, depth : Int32, base : Int32) : Bool
           return indented?(content) if base.zero?
           item_column(line, content, depth) - base >= 4
+        end
+
+        # A table scans ahead without advancing the tracker. Measure its
+        # rows from the enclosing list, including a quote's share of a tab.
+        def block_indent(line : String, content : String, depth : Int32) : {Int32, Int32}
+          prefix, tab_consumed = depth.zero? ? {0, false} : blockquote_prefix_column(line, depth)
+          column, offset = leading_columns(content, prefix, tab_consumed)
+          {column - list_content_column(depth, column), offset}
         end
 
         # Column of `content`'s first non-whitespace character, measured

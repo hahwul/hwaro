@@ -178,7 +178,7 @@ module Hwaro
               # Read through the same row cursor as an ordinary table. Copying
               # every remaining quoted line at each header was quadratic, even
               # when the header and delimiter had different column counts.
-              table, consumed = parse_table(lines, i, quoted: true)
+              table, consumed = parse_table(lines, i, tracker, quoted: true)
               if table
                 fillable -= table.missing_cells
                 MarkdownExtensions.trust(table.to_html(flags: effective, hooks: hooks, fill: fillable >= 0), trusted).each_line(chomp: true) do |html_line|
@@ -195,7 +195,7 @@ module Hwaro
             # Check if this could be the start of a table
             if i + 1 < lines.size
               # Try to parse the table
-              table, consumed = parse_table(lines, i, container_column: tracker.line_container_column)
+              table, consumed = parse_table(lines, i, tracker)
               if table
                 fillable -= table.missing_cells
                 indent = lines[i][/\A[ \t]+/]?
@@ -441,13 +441,12 @@ module Hwaro
 
         # Check before splitting or truncating cells. A new block can
         # itself contain pipes, including in a fence's info string.
-        private def starts_block?(line : String, container_column : Int32) : Bool
+        private def starts_block?(line : String, original : String, tracker : FenceTracker, quoted : Bool) : Bool
           return false if line.starts_with?('|')
-          offset = column = 0
-          while (byte = line.byte_at?(offset)) && (byte == ' '.ord || byte == '\t'.ord)
-            column += byte == '\t'.ord ? 4 - column % 4 : 1
-            return true if column >= container_column + 4
-            offset += 1
+          offset = 0
+          if line.starts_with?(' ') || line.starts_with?('\t')
+            indent, offset = tracker.block_indent(original, line, quoted ? 1 : 0)
+            return true if indent >= 4
           end
           case line.byte_at(offset)
           when '>'.ord
@@ -469,14 +468,14 @@ module Hwaro
 
         # Parse a complete table starting at the given line index
         # Returns {Table, lines_consumed} or {nil, 0} if not a valid table
-        private def parse_table(lines : Array(String), start_index : Int32, *, quoted = false, container_column = 0) : Tuple(Table?, Int32)
+        private def parse_table(lines : Array(String), start_index : Int32, tracker : FenceTracker, *, quoted = false) : Tuple(Table?, Int32)
           header_line = table_line(lines, start_index, quoted) || return {nil, 0}
           separator_line = table_line(lines, start_index + 1, quoted) || return {nil, 0}
           return {nil, 0} unless table_row?(separator_line) && separator_line.byte_index('-')
           separator_cells = split_row(separator_line)
           return {nil, 0} unless separator_cells?(separator_cells)
 
-          return {nil, 0} if starts_block?(header_line, container_column)
+          return {nil, 0} if starts_block?(header_line, lines[start_index], tracker, quoted)
 
           # Parse headers
           headers = split_row(header_line)
@@ -493,7 +492,7 @@ module Hwaro
 
           while line = table_line(lines, i, quoted)
             break unless table_row?(line)
-            break if starts_block?(line, container_column)
+            break if starts_block?(line, lines[i], tracker, quoted)
             # Also break if we hit another separator (new table)
             row = split_row(line)
             break if i > start_index + 2 && line.byte_index('-') && separator_cells?(row)
