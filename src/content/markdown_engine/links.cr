@@ -91,7 +91,9 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def build(raw, title)
-      Link.new(Entities.normalize_uri(Entities.unescape(raw)), title ? Entities.unescape(title) : "")
+      # Titles reach a byte-oriented HTML writer. Replace invalid input
+      # before entity matching as well, since the regex requires UTF-8.
+      Link.new(Entities.normalize_uri(Entities.unescape(raw)), title ? Entities.unescape(title.scrub) : "")
     end
 
     private def current

@@ -68,6 +68,12 @@ describe Hwaro::Content::MarkdownEngine do
       %(<p><a href="/x?x=1&amp;y=2" title="a &quot;b&quot; &amp; c">a</a> <img src="/x?a&amp;b" alt="alt" title="&lt;b&gt;" /></p>\n))
   end
 
+  it "replaces invalid UTF-8 when escaping link and image titles" do
+    input = "[x](/path \"bad\xff\") ![alt][i]\n\n[i]: /img 'a&b\xff'"
+    Native.to_html(input).should eq(
+      %(<p><a href="/path" title="bad�">x</a> <img src="/img" alt="alt" title="a&amp;b�" /></p>\n))
+  end
+
   it "handles escaped label closers across the bounded lookahead and at EOF" do
     [1, 62, 63, 64, 65].each do |size|
       key = "x" * size + "\\]"
