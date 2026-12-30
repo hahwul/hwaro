@@ -65,6 +65,33 @@ describe Hwaro::Content::Processors::InlineMarkdown do
   describe ".render link destinations" do
     render = ->(text : String) { Hwaro::Content::Processors::InlineMarkdown.render(text) }
 
+    it "uses plain code content for alt text and the original spelling in titles" do
+      render.call(%(![Use `` a ` b `` & `x`](a.png "see `<doc>`")))
+        .should eq %(<img src="a.png" alt="Use a ` b &amp; x" title="see `&lt;doc&gt;`">)
+      render.call(%([`label`](a "`title`")))
+        .should eq %(<a href="a" title="`title`"><code>label</code></a>)
+    end
+
+    it "keeps backticks in link targets out of the code span pass" do
+      render.call(%([go](<dir `item`> "Use `") ~~old~~ `example`))
+        .should eq %(<a href="dir%20%60item%60" title="Use `">go</a> <del>old</del> <code>example</code>)
+      render.call("<https://example.org/`item`>")
+        .should eq %(<a href="https://example.org/%60item%60">https://example.org/`item`</a>)
+    end
+
+    it "does not change how a tag containing code is rendered when a link follows" do
+      flags = Hwaro::Content::Processors::InlineMarkdown::Flags.new(raw_html: true)
+      text = %(<i title="`c`"> [x](url))
+      Hwaro::Content::Processors::InlineMarkdown.render(text, flags: flags)
+        .should eq %(&lt;i title=&quot;<code>c</code>&quot;&gt; <a href="url">x</a>)
+    end
+
+    it "unwraps code in image descriptions even between dollar signs" do
+      flags = Hwaro::Content::Processors::InlineMarkdown::Flags.new(math: true)
+      Hwaro::Content::Processors::InlineMarkdown.render("![x $`alt`$](i)", flags: flags)
+        .should eq %(<img src="i" alt="x $alt$">)
+    end
+
     it "keeps balanced parentheses in the destination" do
       render.call("[W](https://en.wikipedia.org/wiki/Foo_(bar)) after")
         .should eq %(<a href="https://en.wikipedia.org/wiki/Foo_(bar)">W</a> after)

@@ -12,6 +12,7 @@
 require "html"
 require "uri"
 require "../../utils/code_spans"
+require "../markdown_engine/inline"
 
 module Hwaro
   module Content
@@ -318,6 +319,40 @@ module Hwaro
           render_markup(text, flags)
         end
 
+        # Stash code on either side of link data independently. A tick
+        # in a title cannot pair with one in the following prose. Keep
+        # the restricted renderer's own treatment of raw HTML intact.
+        private def escape_and_stash_code(text : String, spans : Array(String)) : String
+          return HTML.escape(text) unless text.includes?('`')
+          unless text.includes?("](") || (text.includes?('<') && text.includes?(':'))
+            return stash_code(text, spans)
+          end
+
+          scanner = MarkdownEngine::Inline.new(MarkdownEngine::Links.new)
+          String.build(text.bytesize) do |io|
+            copied = 0
+            scanner.each_literal(text, [] of Range(Int32, Int32)) do |start, finish, kind|
+              next unless kind == :destination || kind == :autolink
+              next unless text.to_slice[start...finish].includes?('`'.ord)
+              io << stash_code(text.byte_slice(copied...start), spans)
+              HTML.escape(text.to_slice[start...finish], io)
+              copied = finish
+            end
+            io << stash_code(text.byte_slice(copied..), spans)
+          end
+        end
+
+        private def stash_code(text : String, spans : Array(String)) : String
+          Utils::CodeSpans.gsub(HTML.escape(text)) do |span, ticks|
+            spans << strip_code_span_padding(span.byte_slice(ticks, span.bytesize - 2 * ticks))
+            "\x00CODESPAN#{spans.size - 1}\x00"
+          end
+        end
+
+        private def encode_backticks(url : String) : String
+          url.includes?('`') ? url.gsub('`', "%60") : url
+        end
+
         private def render_markup(text : String, flags : Flags) : String
           placeholders = [] of String
           if text.includes?("<!--HWARO-SHORTCODE-PLACEHOLDER-")
@@ -327,13 +362,8 @@ module Hwaro
             end
           end
 
-          result = HTML.escape(text)
-
           code_spans = [] of String
-          result = Utils::CodeSpans.gsub(result) do |span, ticks|
-            code_spans << strip_code_span_padding(span.byte_slice(ticks, span.bytesize - 2 * ticks))
-            "\x00CODESPAN#{code_spans.size - 1}\x00"
-          end
+          result = escape_and_stash_code(text, code_spans)
 
           math_spans = [] of String
           if flags.math && result.includes?('$')
@@ -377,8 +407,14 @@ module Hwaro
           link_tags = [] of String
           image_sources = [] of String
           result = replace_links(result, INLINE_IMAGE_OPEN_RE) do |alt, url, title, rest|
+            # The image description is plain text. Resolve its code
+            # before the final pass emits <code> in element content.
+            unless code_spans.empty?
+              alt = alt.gsub(MATHSPAN_TOKEN_RE) { math_spans[$1.to_i]? || $0 } unless math_spans.empty?
+              alt = alt.gsub(CODESPAN_TOKEN_RE) { code_spans[$1.to_i]? || $0 }
+            end
             alt = escape_placeholder_tokens(alt, placeholders)
-            url = restore_escapes(escape_placeholder_tokens(url, placeholders), escapes)
+            url = encode_backticks(restore_escapes(escape_placeholder_tokens(url, placeholders), escapes))
             source = "![#{alt}](#{escape_placeholder_tokens(rest, placeholders)})"
             next source unless safe_url?(url)
             image_sources << source
@@ -398,7 +434,7 @@ module Hwaro
           result = replace_links(result, INLINE_LINK_OPEN_RE) do |link_text, url, title, rest|
             url = restore_image_sources(url, image_sources)
             title = title.try { |source| restore_image_sources(source, image_sources) }
-            url = restore_escapes(escape_placeholder_tokens(url, placeholders), escapes)
+            url = encode_backticks(restore_escapes(escape_placeholder_tokens(url, placeholders), escapes))
             if safe_url?(url)
               link_tags << %(<a href="#{url}"#{title_attribute(title, placeholders, escapes)}>)
               "\x00IMTAG#{link_tags.size - 1}\x00#{link_text}</a>"
@@ -414,7 +450,7 @@ module Hwaro
             result = result.gsub(AUTOLINK_RE) do |match|
               url = restore_escapes(escape_placeholder_tokens($1, placeholders), escapes)
               next match unless safe_url?(url)
-              escapes << %(<a href="#{url}">#{url}</a>)
+              escapes << %(<a href="#{encode_backticks(url)}">#{url}</a>)
               "\x00ESC#{escapes.size - 1}\x00"
             end
           end
