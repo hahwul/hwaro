@@ -58,6 +58,12 @@ module Hwaro
       # Files `[content] ignore` hides are left out, so no tool lists,
       # validates, converts or link-checks what the build never reads.
       def find_content_files(content_dir : String, ignore : Ignore = ignore_rules(content_dir)) : Array(String)
+        find_content_files(content_dir, ignore) { }
+      end
+
+      # Directory diagnostics consider matching names even if the entry
+      # cannot be read. The returned list still contains regular files only.
+      def find_content_files(content_dir : String, ignore : Ignore, & : String ->) : Array(String)
         files = [] of String
 
         # Match ReadContent's case-insensitive extension check. Lowercase-only
@@ -67,6 +73,7 @@ module Hwaro
         Dir.glob(File.join(Utils::PathUtils.glob_escape(content_dir), "**", "*")) do |file|
           next unless markdown?(file)
           next if ignore.ignored?(file)
+          yield file
           files << file if readable_file?(file)
         end
 

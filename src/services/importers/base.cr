@@ -108,16 +108,20 @@ module Hwaro
         # machines for the same source tree.
         protected def walk_files(dir : String, extensions : Array(String) = [".md", ".markdown"], skip_dir : Proc(String, Bool)? = nil, *, source_root : String) : Array(String)
           files = [] of String
-          resolved_root = Utils::PathUtils.resolved_real_path(source_root)
-          if !Utils::PathUtils.publishable_project_source?(dir, resolved_root) && (Dir.exists?(dir) rescue false)
-            Logger.warn "Skipped directory outside source directory: #{dir}"
-            return files
-          end
-          walk_files_into(dir, resolved_root, files, extensions, skip_dir)
+          each_source_file(dir, source_root, extensions, skip_dir) { |file| files << file }
           files
         end
 
-        private def walk_files_into(dir : String, source_root : String, files : Array(String), extensions : Array(String), skip_dir : Proc(String, Bool)?)
+        private def each_source_file(dir : String, source_root : String, extensions : Array(String), skip_dir : Proc(String, Bool)?, &visit : String ->) : Nil
+          resolved_root = Utils::PathUtils.resolved_real_path(source_root)
+          if !Utils::PathUtils.publishable_project_source?(dir, resolved_root) && (Dir.exists?(dir) rescue false)
+            Logger.warn "Skipped directory outside source directory: #{dir}"
+            return
+          end
+          walk_files_into(dir, resolved_root, extensions, skip_dir, visit)
+        end
+
+        private def walk_files_into(dir : String, source_root : String, extensions : Array(String), skip_dir : Proc(String, Bool)?, visit : Proc(String, Nil)) : Nil
           # An unreadable subdirectory (permissions, or one removed mid-walk)
           # raised straight out of the recursion and aborted the entire
           # import. Skip it and keep importing everything that is readable.
@@ -147,7 +151,7 @@ module Hwaro
               next if Utils::PathUtils.protected_name?(entry)
               next if skip_dir && skip_dir.call(entry)
               next if output_directory?(full_path)
-              walk_files_into(full_path, source_root, files, extensions, skip_dir)
+              walk_files_into(full_path, source_root, extensions, skip_dir, visit)
             elsif extensions.any? { |ext| entry.ends_with?(ext) }
               if entry_info.symlink? && !Utils::PathUtils.publishable_project_source?(full_path, source_root)
                 Logger.warn "Skipped symlinked file outside source directory or at a protected target: #{full_path}"
@@ -155,7 +159,7 @@ module Hwaro
                 next
               end
               # A FIFO would block the importer's `File.read` forever.
-              files << full_path if entry_info.file? || (entry_info.symlink? && ContentWalk.readable_file?(full_path))
+              visit.call(full_path) if entry_info.file? || (entry_info.symlink? && ContentWalk.readable_file?(full_path))
             end
           end
         end
@@ -177,7 +181,8 @@ module Hwaro
           dirs.each do |name|
             dir = File.join(source_root, name)
             next if File.symlink?(dir) || !Dir.exists?(dir)
-            walk_files(dir, [""], skip_dir, source_root: source_root).each do |file|
+            # Counting does not need a second array of all source paths.
+            each_source_file(dir, source_root, [""], skip_dir) do |file|
               base = File.basename(file)
               count += 1 if !base.starts_with?('.') && ASSET_EXTENSIONS.includes?(File.extname(base).downcase)
             end
@@ -375,6 +380,10 @@ module Hwaro
         # resolving outside the import source; folded into `skipped_count`.
         getter outside_source_skips = 0
 
+        # Importers write one page at a time. Reuse the staging buffer
+        # for small pages, but never retain a large document in it.
+        PAGE_BUFFER_LIMIT = 64 * 1024
+        @page_buffer : IO::Memory?
         @nested_output : String? = nil
 
         protected def output_directory?(path : String) : Bool
@@ -391,6 +400,7 @@ module Hwaro
           @claim_suffixes.clear
           @collision_count = 0
           @outside_source_skips = 0
+          @page_buffer = nil
           @file_actions.clear
         end
 
@@ -603,8 +613,14 @@ module Hwaro
           action = existing ? "overwritten" : "imported"
 
           unless @dry_run
-            content = "#{frontmatter}\n\n#{body}\n"
-            Hwaro::Utils::FileSafe.atomic_write(path, content)
+            if body.bytesize.to_i64 + frontmatter.bytesize + 3 > PAGE_BUFFER_LIMIT
+              Utils::FileSafe.atomic_write(path) { |file| file << frontmatter << "\n\n" << body << '\n' }
+            else
+              buffer = @page_buffer ||= IO::Memory.new
+              buffer.clear
+              buffer << frontmatter << "\n\n" << body << '\n'
+              Utils::FileSafe.atomic_write(path, buffer.to_slice)
+            end
           end
 
           # Only now is the rename real. Counting/announcing it at claim time
