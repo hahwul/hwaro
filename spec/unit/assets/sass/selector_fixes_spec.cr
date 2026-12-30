@@ -1,7 +1,7 @@
 # Selector handling: `&` inside selector pseudos, backslash escapes in
 # selectors, and pseudo-element ordering after @extend unification.
 
-require "../../../spec_helper"
+require "../../../support/sass_helper"
 
 private def compile_source(source : String) : String
   Hwaro::Assets::Sass.compile(source, "selectors.scss")

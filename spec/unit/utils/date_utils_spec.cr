@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../../src/utils/date_utils"
 
 describe Hwaro::Utils::DateUtils do
   describe ".parse_import" do

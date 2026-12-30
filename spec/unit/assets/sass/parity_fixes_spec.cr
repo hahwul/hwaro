@@ -4,8 +4,7 @@
 # simple-selectors, and dart-sass output formatting (blank-line groups,
 # selector-list line structure).
 
-require "../../../spec_helper"
-require "../../../../src/assets/sass"
+require "../../../support/sass_helper"
 
 private def compile_source(source : String) : String
   Hwaro::Assets::Sass.compile(source, "parity.scss")

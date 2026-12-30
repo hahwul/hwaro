@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../../src/utils/css_minifier"
 
 describe Hwaro::Utils::CssMinifier do
   describe ".minify" do

@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../../src/utils/text_utils"
 
 describe Hwaro::Utils::TextUtils do
   describe ".slugify" do

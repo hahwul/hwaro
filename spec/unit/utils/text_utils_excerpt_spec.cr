@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../../src/utils/text_utils"
 
 # =============================================================================
 # Automatic-summary text helpers (Utils::TextUtils.excerpt_text /

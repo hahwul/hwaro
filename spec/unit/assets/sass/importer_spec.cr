@@ -1,5 +1,4 @@
-require "../../../spec_helper"
-require "../../../../src/assets/sass"
+require "../../../support/sass_helper"
 
 describe "Hwaro::Assets::Sass imports" do
   it "decodes escaped local URLs and preserves escaped CSS import URLs" do

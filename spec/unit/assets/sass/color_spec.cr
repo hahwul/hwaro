@@ -1,5 +1,4 @@
-require "../../../spec_helper"
-require "../../../../src/assets/sass"
+require "../../../support/sass_helper"
 
 # Compiles `x: <expr>` and returns just the emitted value.
 private def value_of(expr : String) : String

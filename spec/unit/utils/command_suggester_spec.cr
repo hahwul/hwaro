@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../../src/utils/command_suggester"
 
 # =============================================================================
 # Unit spec for Hwaro::Utils::CommandSuggester — used by the CLI to provide

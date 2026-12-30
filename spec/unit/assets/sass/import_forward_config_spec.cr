@@ -1,5 +1,4 @@
-require "../../../spec_helper"
-require "../../../../src/assets/sass"
+require "../../../support/sass_helper"
 require "file_utils"
 
 # `@import` of a sheet that `@forward`s modules: the importing file's

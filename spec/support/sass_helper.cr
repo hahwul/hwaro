@@ -1,3 +1,7 @@
+require "./unit_helper"
+require "../../src/assets/sass"
+require "../../src/utils/css_minifier"
+
 # Sass compilation helpers shared by spec/unit/assets/sass.
 
 # Compile one stylesheet source with the default (filesystem) loader.

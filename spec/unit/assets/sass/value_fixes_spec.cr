@@ -2,7 +2,7 @@
 # arguments, calculation fallbacks, string quoting/escapes, fuzzy numbers
 # and map spreads in function calls.
 
-require "../../../spec_helper"
+require "../../../support/sass_helper"
 require "file_utils"
 
 private def compile_source(source : String) : String

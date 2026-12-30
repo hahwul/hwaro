@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../../src/utils/js_minifier"
 
 describe Hwaro::Utils::JsMinifier do
   describe ".minify" do

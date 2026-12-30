@@ -1,4 +1,5 @@
-require "../../spec_helper"
+require "spec"
+require "../../../src/utils/byte_scan"
 
 # ByteScan replaces `String#includes?` / `String#byte_index` on hot probe
 # paths, so the contract that matters is *exact* agreement with them. The
