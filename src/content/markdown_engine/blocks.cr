@@ -384,7 +384,10 @@ module Hwaro::Content::MarkdownEngine
         append_line
       when .raw?
         append_line
-        if (closer = Grammar::HTML_BLOCK_CLOSE[container.number]?) && closer.matches?(String.new(@line[@pos..]))
+        # Every raw block terminator ends in '>'. Avoid materializing
+        # lines of script, style and comment bodies that cannot close it.
+        if (closer = Grammar::HTML_BLOCK_CLOSE[container.number]?) &&
+           @line.index('>'.ord.to_u8, @pos) && closer.matches?(String.new(@line[@pos..]))
           close
         end
       else

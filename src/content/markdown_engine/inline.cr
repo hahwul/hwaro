@@ -150,7 +150,12 @@ module Hwaro::Content::MarkdownEngine
           @pos += 1
         end
         size = @pos - start
-        value = smart_text(@text.byte_slice(start, size)) if @smart
+        if @smart
+          span = bytes[start, size]
+          if span.index('-'.ord.to_u8) || span.index('.'.ord.to_u8)
+            value = smart_text(@text.byte_slice(start, size))
+          end
+        end
         @tokens << Token.new(:text, start, size, value)
       end
     end
@@ -190,41 +195,44 @@ module Hwaro::Content::MarkdownEngine
       end
     end
 
+    # A successful search consumes the span, so its partial index can
+    # be discarded. The first miss indexes the rest of the leaf in the
+    # same pass. Later unmatched runs then cost one lookup each.
+    private def code_closer(count)
+      indexed = !@ticks.empty?
+      return if indexed && (@ticks[count]? || -1) < @pos
+      i = @pos
+      while tick = @text.to_slice.index('`'.ord.to_u8, i)
+        i = end_ticks(tick)
+        length = i - tick
+        if length == count
+          @ticks.clear unless indexed
+          return tick
+        end
+        @ticks[length] = tick unless indexed
+      end
+    end
+
     private def code_span(start)
       @pos = end_ticks(start)
       count = @pos - start
-      # Index the last occurrence of each run length once. Unmatched runs
-      # then cost O(1) instead of scanning to the end of the leaf each time.
-      if @ticks.empty?
-        @ticks[count] = start
-        i = @pos
-        while tick = @text.to_slice.index('`'.ord.to_u8, i)
-          i = end_ticks(tick)
-          @ticks[i - tick] = tick
-        end
+      unless tick = code_closer(count)
+        @tokens << Token.new(:text, start, count)
+        return
       end
-      if (@ticks[count]? || -1) >= @pos
-        i = @pos
-        while tick = @text.to_slice.index('`'.ord.to_u8, i)
-          i = end_ticks(tick)
-          next unless i - tick == count
-          # Blocks already normalized CR and CRLF. A single-line span
-          # borrows the leaf, including when a pair of padding spaces goes.
-          bytes = @text.to_slice[@pos...tick]
-          if bytes.includes?('\n'.ord.to_u8)
-            value = @text.byte_slice(@pos, bytes.size).gsub('\n', ' ')
-            bytes = value.to_slice
-          end
-          padded = bytes.first? == ' '.ord && bytes.last? == ' '.ord && bytes.any? { |b| b != ' '.ord }
-          offset = padded ? 1 : 0
-          size = bytes.size - 2 * offset
-          value = value.byte_slice(offset, size) if value && padded
-          @tokens << Token.new(:code, @pos + offset, size, value)
-          @pos = i
-          return
-        end
+      # Blocks already normalized CR and CRLF. A single-line span
+      # borrows the leaf, including when a pair of padding spaces goes.
+      bytes = @text.to_slice[@pos...tick]
+      if bytes.includes?('\n'.ord.to_u8)
+        value = @text.byte_slice(@pos, bytes.size).gsub('\n', ' ')
+        bytes = value.to_slice
       end
-      @tokens << Token.new(:text, start, count)
+      padded = bytes.first? == ' '.ord && bytes.last? == ' '.ord && bytes.any? { |b| b != ' '.ord }
+      offset = padded ? 1 : 0
+      size = bytes.size - 2 * offset
+      value = value.byte_slice(offset, size) if value && padded
+      @tokens << Token.new(:code, @pos + offset, size, value)
+      @pos = tick + count
     end
 
     private def end_ticks(i)
