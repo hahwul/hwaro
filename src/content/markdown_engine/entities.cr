@@ -26,7 +26,7 @@ module Hwaro::Content::MarkdownEngine
     # Consume each escape or entity once. A literal \& is never the start
     # of an entity and a decoded backslash cannot escape the next byte.
     def unescape(value : String) : String
-      return value unless value.includes?('&') || value.includes?('\\')
+      return value unless value.byte_index('&') || value.byte_index('\\')
       value.gsub(ESCAPED_OR_ENTITY) { |m| m.starts_with?('&') ? decode(m) : m.byte_slice(1) }
     end
 

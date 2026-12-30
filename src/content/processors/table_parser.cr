@@ -193,7 +193,7 @@ module Hwaro
             end
 
             # Check if this could be the start of a table
-            if i + 1 < lines.size && lines[i + 1].includes?('-')
+            if i + 1 < lines.size
               # Try to parse the table
               table, consumed = parse_table(lines, i)
               if table
@@ -308,16 +308,16 @@ module Hwaro
         TABLE_SEPARATOR_CHECK = /^[^\S\n]*+(?:> ?)?[^\S\n]*+\|?[^\S\n]*+:?-++:?\s*+\|/m
 
         def has_table?(content : String) : Bool
-          content.includes?('|') && TABLE_SEPARATOR_CHECK.matches?(content)
+          !!content.byte_index('|') && TABLE_SEPARATOR_CHECK.matches?(content)
         end
 
         # Check if a line looks like a table row (contains pipe characters)
         def table_row?(line : String) : Bool
-          line.includes?('|')
+          !!line.byte_index('|')
         end
 
         def separator_row?(line : String) : Bool
-          table_row?(line) && line.includes?('-') && separator_cells?(split_row(line))
+          table_row?(line) && !!line.byte_index('-') && separator_cells?(split_row(line))
         end
 
         private def separator_cells?(cells : Array(String)) : Bool
@@ -407,7 +407,7 @@ module Hwaro
             last -= 1
           end
           text = String.new(bytes[first...last])
-          text.includes?('\\') ? text.gsub("\\|", "|") : text
+          text.byte_index('\\') ? text.gsub("\\|", "|") : text
         end
 
         # Size of the backslashes at `start` to copy as they are: without the
@@ -444,7 +444,7 @@ module Hwaro
         private def parse_table(lines : Array(String), start_index : Int32, *, quoted = false) : Tuple(Table?, Int32)
           header_line = table_line(lines, start_index, quoted) || return {nil, 0}
           separator_line = table_line(lines, start_index + 1, quoted) || return {nil, 0}
-          return {nil, 0} unless table_row?(separator_line) && separator_line.includes?('-')
+          return {nil, 0} unless table_row?(separator_line) && separator_line.byte_index('-')
           separator_cells = split_row(separator_line)
           return {nil, 0} unless separator_cells?(separator_cells)
 
@@ -465,7 +465,7 @@ module Hwaro
             break unless table_row?(line)
             # Also break if we hit another separator (new table)
             row = split_row(line)
-            break if i > start_index + 2 && line.includes?('-') && separator_cells?(row)
+            break if i > start_index + 2 && line.byte_index('-') && separator_cells?(row)
 
             # GFM: excess cells beyond the header's count are ignored.
             rows << (row.size > headers.size ? row.first(headers.size) : row)

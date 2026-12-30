@@ -107,8 +107,10 @@ module Hwaro::Content::MarkdownEngine
     def parse(input : String)
       # Normalize once so offsets in a borrowed multiline span always refer
       # to the same string, including documents with mixed line endings.
-      input = input.gsub("\r\n", "\n").gsub('\r', '\n') if input.includes?('\r')
-      @source = input.includes?('\0') ? input.gsub('\0', '\uFFFD') : input
+      if cr = input.byte_index('\r')
+        input = normalize_breaks(input, cr)
+      end
+      @source = input.byte_index('\0') ? input.gsub('\0', '\uFFFD') : input
       bytes = @source.to_slice
       while @start < @source.bytesize
         stop = bytes.index('\n'.ord.to_u8, @start) || bytes.size
@@ -119,6 +121,23 @@ module Hwaro::Content::MarkdownEngine
       end
       close_to(1)
       @entries.first.finish = @entries.size
+    end
+
+    # CRLF and bare CR can occur together. Copy each unchanged run once,
+    # without a second document-sized string for the remaining CRs.
+    private def normalize_breaks(input : String, cr : Int32) : String
+      bytes = input.to_slice
+      String.build(input.bytesize) do |io|
+        first = 0
+        loop do
+          io.write(bytes[first...cr])
+          io << '\n'
+          first = cr + 1
+          first += 1 if bytes[first]? == '\n'.ord
+          cr = input.byte_index('\r', first) || break
+        end
+        io.write(bytes[first..])
+      end
     end
 
     private def tip
@@ -219,7 +238,7 @@ module Hwaro::Content::MarkdownEngine
 
     private def finish_text(node)
       if buf = @buffer
-        node.value = buf.to_s.rchop('\n')
+        node.value = buf.chomp!('\n'.ord.to_u8).to_s
         @buffer = nil
       end
     end
