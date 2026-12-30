@@ -51,6 +51,37 @@ module Hwaro::Content::MarkdownEngine
       @delimiters.clear
     end
 
+    private def start_leaf(@text : String)
+      @pos = @instruction_end = @comment_end = 0
+      @last_bracket = @active_after = -1
+      @last_tag = @last_cdata = -1
+      @unicode_spaces = nil
+      clear_tokens
+      @links.start(@text)
+    end
+
+    # Source offsets including the backticks. Use the same scanner as
+    # rendering so ticks inside HTML tags and link titles stay inert.
+    # An excluded source line cannot open a span. A span starting
+    # earlier can still consume it, including its closing backticks.
+    def each_code_span(text : String, excluded : Array(Range(Int32, Int32)), & : Int32, Int32 ->) : Nil
+      @smart = false
+      start_leaf(text)
+      index = 0
+      while @pos < @text.bytesize
+        if (range = excluded[index]?) && @pos >= range.begin
+          @pos = range.end if @pos < range.end
+          index += 1
+          next
+        end
+        start = @pos
+        scan
+        if @text.byte_at(start) == '`'.ord && @tokens.last.kind.code?
+          yield start, @pos
+        end
+      end
+    end
+
     def render(node : Block, source : String, sink, @smart : Bool)
       # Borrow plain leaves, including non-ASCII list items and headings.
       # Only the two edge characters can make String#strip necessary.
@@ -65,13 +96,7 @@ module Hwaro::Content::MarkdownEngine
           text = node.text(source)
         end
       end
-      @text = text || node.text(source).strip
-      @pos = @instruction_end = @comment_end = 0
-      @last_bracket = @active_after = -1
-      @last_tag = @last_cdata = -1
-      @unicode_spaces = nil
-      clear_tokens
-      @links.start(@text)
+      start_leaf(text || node.text(source).strip)
       while @pos < @text.bytesize
         scan
       end

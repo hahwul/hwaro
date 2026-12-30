@@ -58,7 +58,7 @@ Render checkboxes in lists.
 - [X] Also completed (case-insensitive)
 ```
 
-Task markers are also converted in ordered lists (`1. [ ] First step`) and inside blockquotes, such as `> - [ ] A quoted task`.
+Task markers are also converted in ordered lists (`1. [ ] First step`) and inside blockquotes, such as `> - [ ] A quoted task`. To start an ordered task list at a number other than 1 after a paragraph, leave a blank line first. Otherwise the marker stays in the paragraph as text.
 
 ### Output
 
@@ -107,6 +107,10 @@ This is a statement[^1] with multiple references[^note].
 [^1]: First footnote content.
 [^note]: Named footnote content.
 ```
+
+Write `\[^note]` to display `[^note]` literally. References inside code spans also stay literal when the span wraps onto the next line. `[^note](/page/)` is an ordinary link.
+
+Each reference gets its own return link. If two labels produce the same anchor, for example `[^my note]` and `[^my-note]`, Hwaro adds a suffix to keep the targets distinct. An empty note still links back to its reference.
 
 A footnote body takes inline Markdown (`**bold**`, `*italic*`, `` `code` ``, links, images, `~~strikethrough~~`). Raw HTML in it (`<em>`, `<kbd>`) is escaped and shows as literal text, whatever `[markdown] safe` is set to.
 

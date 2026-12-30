@@ -79,6 +79,58 @@ describe Hwaro::Content::Processors::TableParser do
   end
 
   describe ".process" do
+    it "keeps pipe-containing headings, lists and quotes out of table headers and body rows" do
+      table = "A | B\n---|---\nx | y\n"
+      ["# Title", "   ######\tTitle", ">quote", "- x", "+ x", "* x", "1. x", "42) x", "- [x] done"].each do |start|
+        line = "#{start} | more | end"
+        md = "#{start} | B\n---|---\nx | y"
+        Hwaro::Content::Processors::TableParser.process(md).should eq(md)
+        out = Hwaro::Content::Processors::TableParser.process(table + line)
+        out.should end_with("</table>\n\n#{line}")
+      end
+    end
+
+    it "ends a table before a fenced code block whose info string has pipes" do
+      %w[``` ~~~].each do |fence|
+        block = "#{fence}lang | example\nA | B\n---|---\nx | y\n#{fence}"
+        out = Hwaro::Content::Processors::TableParser.process("A | B\n---|---\n#{block}")
+        out.should end_with("</table>\n\n#{block}")
+      end
+    end
+
+    it "ends a table before a piped HTML block or indented code" do
+      ["<div>left | right | end</div>", "<!-- left | right | end -->", "    code | line | end"].each do |line|
+        out = Hwaro::Content::Processors::TableParser.process("A|B\n-|-\n#{line}")
+        out.should end_with("</table>\n\n#{line}")
+      end
+    end
+
+    it "keeps the next quoted heading in the page and its table of contents" do
+      md = "> A | B\n> ---|---\n> 1 | 2\n> ## Next | part | end\n"
+      html, toc = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)
+      html.should contain(%(</table>\n<h2 id="next-part-end">Next | part | end</h2>))
+      toc.map(&.id).should eq(["next-part-end"])
+    end
+
+    it "counts tab stops and enclosing list indentation inside a quote" do
+      [">\t", "> \t", "> 10. item\n>\n>     "].each do |first|
+        prefix = first.lines.last
+        md = "#{first}A|B\n#{prefix}-|-\n#{prefix}x|y"
+        out = Hwaro::Content::Processors::TableParser.process(md)
+        out.should contain("<th>A</th>")
+        out.should contain("<td>y</td>")
+      end
+      md = "> - item\n>\n>   A|B\n>   -|-\n>     x|y"
+      Hwaro::Content::Processors::TableParser.process(md).should contain("<td>y</td>")
+    end
+
+    it "keeps ordinary cells that resemble block markers" do
+      ["#123", "####### seven", "*em*", "-3", "42.5", "1234567890) digits", "1２. mixed", "```a```", "<br>", "| - list"].each do |cell|
+        out = Hwaro::Content::Processors::TableParser.process("A|B\n-|-\n#{cell} | value")
+        out.should contain("<td>value</td>")
+      end
+    end
+
     it "preserves surrounding CRLF and renders mixed code spans like standalone cells" do
       cells = ["Use ` one ` or ``t`wo``", "값 `  ` and `a_b`", "`한글 & <x>`", "`open", "a_b", "`1` *two*"]
       source = "Before\r\n\r\n| text |\r\n| --- |\r\n" +

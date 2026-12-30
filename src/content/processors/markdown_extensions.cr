@@ -88,7 +88,9 @@ module Hwaro
                             (image_attributes?(config) && (result.includes?('{') || scan.includes?(result, "<!--HATTR:")))
 
           if markers_present
-            result = process_lines_fence_aware(result) do |line, following|
+            item_starts = nil
+            ordered_end = 0
+            result = process_lines_fence_aware(result) do |line, following, tracker, offset|
               transformed = line
 
               # Author-typed engine markers are neutralized before the
@@ -111,9 +113,23 @@ module Hwaro
                 end
               end
 
-              if do_task_lists &&
+              if do_task_lists && !tracker.html_block_line? &&
                  (scan.includes?(transformed, "[ ]") || scan.includes?(transformed, "[x]") || scan.includes?(transformed, "[X]"))
-                transformed = preprocess_task_lists(transformed, trusted: trusted, following: following)
+                # At the document root, bullets and 1 can interrupt a
+                # paragraph. Consecutive ordered items at column zero
+                # need no second block parse either. Never carry this
+                # shortcut past a skipped line or out of a nested list.
+                first = line.byte_at(0).unsafe_chr
+                ordered = first.ascii_number? && (offset == ordered_end || line.starts_with?("1.") || line.starts_with?("1)"))
+                item = tracker.list_item_line? && (ordered || first.in?('-', '+', '*'))
+                if !item && (marker = TASK_LIST_RE.match(line))
+                  starts = item_starts ||= list_item_starts(result)
+                  item = starts.includes?(offset + marker.byte_end(1))
+                end
+                if item
+                  ordered_end = offset + line.bytesize if first.ascii_number?
+                  transformed = preprocess_task_lists(transformed, trusted: trusted, following: following)
+                end
               end
 
               if do_strikethrough && scan.includes?(transformed, "~~")

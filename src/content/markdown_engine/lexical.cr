@@ -16,6 +16,24 @@ module Hwaro::Content::MarkdownEngine
       valid_utf8?(text) ? text : text.scrub
     end
 
+    # CRLF and bare CR can occur together. Copy each unchanged run once,
+    # without a second document-sized string for the remaining CRs.
+    def self.normalize_breaks(input : String) : String
+      cr = input.byte_index('\r') || return input
+      bytes = input.to_slice
+      String.build(input.bytesize) do |io|
+        first = 0
+        loop do
+          io.write(bytes[first...cr])
+          io << '\n'
+          first = cr + 1
+          first += 1 if bytes[first]? == '\n'.ord
+          cr = input.byte_index('\r', first) || break
+        end
+        io.write(bytes[first..])
+      end
+    end
+
     # Use byte offsets in the original string. Crystal 1.21's reader
     # accepts strings only, and copying a span just to read its edges
     # would allocate for every non-ASCII list item and heading.
