@@ -54,6 +54,32 @@ describe Hwaro::Content::MarkdownEngine do
     Native.to_html(source, Native::Options.new(smart: true)).should eq(html.sub("--", "–"))
   end
 
+  it "trims Unicode edges before writing prose and assigning heading IDs" do
+    input = "# \u3000제목\u00a0\n\n한글 문장\u3000\n\n## \n"
+    html = Native::Prose.render(input) { |title| title.empty? ? "empty" : title }
+    html.should eq(%(<h1 id="제목">제목</h1>\n<p>한글 문장</p>\n<h2 id="empty"></h2>\n))
+    Native.to_html(input).should eq("<h1>제목</h1>\n<p>한글 문장</p>\n<h2></h2>\n")
+    Native.to_html("- 한글\n- \u00a0*둘*\u3000\n").should eq("<ul>\n<li>한글</li>\n<li><em>둘</em></li>\n</ul>\n")
+  end
+
+  it "escapes link and image attributes once, including titles" do
+    input = %q([a](/x?x=1&y=2 'a "b" &amp; c') ![alt](/x?a&b '<b>'))
+    Native.to_html(input).should eq(
+      %(<p><a href="/x?x=1&amp;y=2" title="a &quot;b&quot; &amp; c">a</a> <img src="/x?a&amp;b" alt="alt" title="&lt;b&gt;" /></p>\n))
+  end
+
+  it "handles escaped label closers across the bounded lookahead and at EOF" do
+    [1, 62, 63, 64, 65].each do |size|
+      key = "x" * size + "\\]"
+      input = "[text][#{key}]\n\n[#{key}]: /path \"title\\\"\""
+      Native.to_html(input).should eq(%(<p><a href="/path" title="title&quot;">text</a></p>\n))
+    end
+  end
+
+  it "treats a trailing CR as one line break after buffered quote lines" do
+    Native.to_html("> 하나\r\n> 둘\r> 셋\r").should eq("<blockquote>\n<p>하나\n둘\n셋</p>\n</blockquote>\n")
+  end
+
   it "recognizes a setext underline only inside the matched quote" do
     Native.to_html("> Heading\n> ===\n").should eq("<blockquote>\n<h1>Heading</h1>\n</blockquote>\n")
     Native.to_html("> Heading\n> ---\n").should eq("<blockquote>\n<h2>Heading</h2>\n</blockquote>\n")

@@ -46,18 +46,20 @@ module Hwaro::Content::MarkdownEngine
     end
 
     def render(node : Block, source : String, sink, @smart : Bool)
-      # Many list items and headings are plain spans inside a more complex
-      # document. Let the sink escape them straight from the source. Leave
-      # Unicode edges, whitespace trimming and smart punctuation to scan.
-      if !@smart && !node.value && node.first >= 0
+      # Borrow plain leaves, including non-ASCII list items and headings.
+      # Only the two edge characters can make String#strip necessary.
+      if !node.value && node.first >= 0
         bytes = source.to_slice[node.first...node.limit]
         return if bytes.empty?
-        if printable?(bytes.first) && printable?(bytes.last) && bytes.none? { |b| TRIGGER[b] }
-          sink.text(bytes)
-          return
+        if !Lexical.space_at_edge?(bytes)
+          if !@smart && bytes.none? { |b| TRIGGER[b] }
+            sink.text(bytes)
+            return
+          end
+          text = node.text(source)
         end
       end
-      @text = node.text(source).strip
+      @text = text || node.text(source).strip
       @pos = @instruction_end = @comment_end = 0
       @last_bracket = @active_after = -1
       @last_tag = @last_cdata = -1
@@ -91,10 +93,6 @@ module Hwaro::Content::MarkdownEngine
         end
         @delimiters.emit(token.opens, true, sink) if token.opens >= 0
       end
-    end
-
-    private def printable?(b)
-      0x21 <= b <= 0x7e
     end
 
     private def scan

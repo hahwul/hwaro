@@ -6,7 +6,7 @@ require "./markdown_engine/prose"
 module Hwaro::Content::MarkdownEngine
   def self.to_html(source : String, options = Options.new) : String
     unless options.smart
-      if html = Prose.render(source) { nil }
+      if html = Prose.render(source)
         return html
       end
     end

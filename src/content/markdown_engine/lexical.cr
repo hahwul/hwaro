@@ -3,6 +3,19 @@ require "./grammar"
 
 module Hwaro::Content::MarkdownEngine
   module Lexical
+    # Only decode the edge characters for non-ASCII text. Callers pass
+    # nonempty UTF-8 spans delimited by ASCII syntax or line breaks.
+    def self.trailing_space?(bytes : Bytes) : Bool
+      last = bytes.last
+      last < 128 ? last.unsafe_chr.ascii_whitespace? : Char::Reader.new(at_end: bytes).current_char.whitespace?
+    end
+
+    def self.space_at_edge?(bytes : Bytes) : Bool
+      first = bytes.first
+      leading = first < 128 ? first.unsafe_chr.ascii_whitespace? : Char::Reader.new(bytes).current_char.whitespace?
+      leading || trailing_space?(bytes)
+    end
+
     # Possessive repetition bounds stack use on long attribute lists.
     OPEN_TAG = "<#{Grammar::TAG_NAME_STRING}#{Grammar::ATTRIBUTE}*+\\s*/?>"
 
