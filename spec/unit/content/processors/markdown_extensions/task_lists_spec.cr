@@ -2,6 +2,29 @@ require "../../../../spec_helper"
 
 describe Hwaro::Content::Processors::MarkdownExtensions do
   describe ".preprocess_task_lists" do
+    it "keeps ordered markers that continue a paragraph literal" do
+      config = Hwaro::Models::MarkdownConfig.new
+      ["Text\n2. [x] later", "> Text\n> 42) [ ] later", "- Text\n  2. [x] later"].each do |md|
+        html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
+        html.should_not contain("<input")
+        html.should contain("] later")
+      end
+    end
+
+    it "does not insert checkbox markup in a raw HTML block" do
+      md = "<div>\n- [x] example\n</div>"
+      html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: Hwaro::Models::MarkdownConfig.new)
+      html.should contain(md)
+    end
+
+    it "still recognizes real ordered items after other blocks" do
+      config = Hwaro::Models::MarkdownConfig.new
+      ["", "Text\n\n", "Title\n===\n", "---\n", "1. first\n", "<!-- example -->\n", "# Title\n"].each do |prefix|
+        html, _ = Hwaro::Processor::Markdown.render("#{prefix}2. [x] item", markdown_config: config)
+        html.should contain(%(<li><input type="checkbox" checked disabled> item</li>))
+      end
+    end
+
     it "accepts up to four spaces after the list marker, like GFM" do
       result = Hwaro::Content::Processors::MarkdownExtensions.preprocess_task_lists("-   [x] wide\n1.  [ ] aligned\n-     [x] code")
       result.should contain(%(-   <input type="checkbox" checked disabled> wide))

@@ -88,7 +88,8 @@ module Hwaro
                             (image_attributes?(config) && (result.includes?('{') || scan.includes?(result, "<!--HATTR:")))
 
           if markers_present
-            result = process_lines_fence_aware(result) do |line, following|
+            item_starts = nil
+            result = process_lines_fence_aware(result) do |line, following, tracker, offset|
               transformed = line
 
               # Author-typed engine markers are neutralized before the
@@ -111,9 +112,14 @@ module Hwaro
                 end
               end
 
-              if do_task_lists &&
+              if do_task_lists && !tracker.html_block_line? &&
                  (scan.includes?(transformed, "[ ]") || scan.includes?(transformed, "[x]") || scan.includes?(transformed, "[X]"))
-                transformed = preprocess_task_lists(transformed, trusted: trusted, following: following)
+                item = tracker.list_item_line?
+                if !item && (marker = TASK_LIST_RE.match(line))
+                  starts = item_starts ||= list_item_starts(result)
+                  item = starts.includes?(offset + marker.byte_end(1))
+                end
+                transformed = preprocess_task_lists(transformed, trusted: trusted, following: following) if item
               end
 
               if do_strikethrough && scan.includes?(transformed, "~~")

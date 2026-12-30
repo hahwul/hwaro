@@ -92,7 +92,7 @@ module Hwaro
           while line.is_a?(String)
             following = lines.next
             unless tracker.fence_line?(line) || engine_marker_line?(line)
-              replacement = yield(line, following.as?(String))
+              replacement = yield(line, following.as?(String), tracker, offset)
               unless replacement.same?(line)
                 io = output ||= String::Builder.new(content.bytesize)
                 io.write(content.to_slice[copied...offset])

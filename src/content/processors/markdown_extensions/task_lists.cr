@@ -14,12 +14,29 @@ module Hwaro
         # opening with a link labelled `x` (`- [x](url)`) keeps its link.
         # One to four spaces may follow the list marker (`-   [x]`); five
         # make the item's content an indented code block.
-        TASK_LIST_RE = /^((?:[ \t]{0,3}>[ \t]?)*+[ \t]*+(?:[-*+]|\d{1,9}[.)])[ \t]{1,4})\[([ xX])\](?=[ \t]|\r?$)/m
+        TASK_LIST_RE = /^((?:[ \t]{0,3}>[ \t]?)*+[ \t]*+(?:[-*+]|[0-9]{1,9}[.)])[ \t]{1,4})\[([ xX])\](?=[ \t]|\r?$)/m
 
         # A marker alone on its line, in an item that goes on in the next one.
         # The checkbox would open an HTML block there: a code fence below it
         # was no fence then, and the HTML it showed was live.
-        LONE_TASK_RE = /\A(?:[ \t]{0,3}>[ \t]?)*+([ \t]*+)(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}\[[ xX]\][ \t]*+\r?\n(?:[ \t]{0,3}>[ \t]?)*\1[ \t]{2,}+\S/
+        LONE_TASK_RE = /\A(?:[ \t]{0,3}>[ \t]?)*+([ \t]*+)(?:[-*+]|[0-9]{1,9}[.)])[ \t]{1,4}\[[ xX]\][ \t]*+\r?\n(?:[ \t]{0,3}>[ \t]?)*\1[ \t]{2,}+\S/
+
+        # A non-1 ordered marker cannot interrupt a paragraph. The fence
+        # tracker can still have one open after a Setext underline or a
+        # thematic break. Resolve only ambiguous markers against the actual
+        # list items, once per document.
+        private def list_item_starts(content : String) : Set(Int32)
+          blocks = MarkdownEngine::Blocks.new
+          # Temporary math tokens use NUL. Keep their byte offsets when
+          # the block parser would replace each NUL with a three-byte U+FFFD.
+          blocks.parse(content.byte_index('\0') ? content.gsub('\0', 'x') : content)
+          starts = Set(Int32).new
+          blocks.entries.each do |node|
+            next unless node.kind.paragraph? || node.kind.heading?
+            starts << node.first if blocks.entries[node.parent].kind.item?
+          end
+          starts
+        end
 
         # `following`: the line after `content`, when that is a single line.
         def preprocess_task_lists(content : String, *, trusted : Bool = false, following : String? = nil) : String
