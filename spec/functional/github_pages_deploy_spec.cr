@@ -15,6 +15,12 @@ end
 private def pages_spec_deploy(site : String, *args, env = PAGES_ENV)
   output = IO::Memory.new
   err = IO::Memory.new
+  {% if flag?(:windows) %}
+    # These short-lived deploy children run many sequential Git commands.
+    # Bound their worker pool after intermittent 0xC0000409 exits on Windows.
+    # Keep the parent suite and the native build smoke test at their defaults.
+    env = env.merge({"CRYSTAL_WORKERS" => "1"})
+  {% end %}
   status = Process.run(PAGES_BIN, ["deploy"] + args.to_a, chdir: site, env: env, output: output, error: err)
   # An abnormal status has no exit code. Keep the Windows exception
   # name (or signal) and the child's diagnostics instead of masking it.
