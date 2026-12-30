@@ -42,20 +42,30 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
 - Functional, CLI and service specs share the CLI build. Specs that use
   `hwaro_binary` directly join that group too. Other specs run without the
   CLI in CI. Keep shared helpers under `spec/support/` and require them
-  explicitly. Each group splits by file at 5 MiB of spec source. This is
-  a sizing heuristic. Split large individual files by hand and use CI step
-  summaries (compile/run time, peak child RSS on Linux) to tune the budget.
-  Mark CPU scaling comparisons with `tags: "scaling"` to run them first
-  in a fresh process. CI runs the other examples in a second process using
-  the same binary. The runner defaults to one GC marker thread for tests
-  and honours an explicit `GC_MARKERS`. Check changes with
-  `python3 -B scripts/test_spec_shards.py`.
-- Linux CI sets `HWARO_SPEC_JOBS=2`. This allows two LLVM workers up to
-  two thirds of the shard budget and one above it. After the scaling pass,
-  the isolated `resource` group can run alongside the other examples in a
-  second process. Keep examples that share files or ports out of this group.
-  Windows and local runs default to one worker. Use
-  `HWARO_SPEC_JOBS=2 just test-shards library` to reproduce Linux CI.
+  explicitly. Pure utilities can require `spec` and their subject directly.
+  Use `support/unit_helper` for temp directories and log capture, and
+  `support/sass_helper` for standalone Sass tests.
+- Each group splits by file at 5 MiB of spec source or 240 estimated
+  seconds, whichever comes first. These budgets are heuristics. Split
+  oversized files by hand. `scripts/spec_timings.json` records slow files
+  from a single run (currently Linux, Crystal 1.22.3). Other files use
+  one second per 64 KiB. To refresh it, build the CLI and run
+  `GC_MARKERS=1 crystal spec --junit_output /tmp/hwaro-spec.xml` with the
+  usual platform link flags. Run
+  `python3 scripts/spec_shards.py --timings /tmp/hwaro-spec.xml` and review
+  the output before replacing the JSON. Reports from disjoint shards can
+  be passed together. Keeping the estimates in git makes the planner and
+  workers agree even on different platforms. Verify the resulting matrix
+  with `just test-shards --matrix` and `python3 -B scripts/test_spec_shards.py`.
+- Mark CPU scaling comparisons with `tags: "scaling"` to run them first
+  in a fresh process. Linux and Windows CI set `HWARO_SPEC_JOBS=2`. After
+  the scaling pass the isolated `resource` group can run alongside the
+  other examples using the same binary. Keep examples that share files
+  or ports out of this group. Linux CI uses two LLVM workers up to two
+  thirds of the source budget. Larger builds and Windows use one. The
+  runner defaults to one GC marker thread for tests and honours an explicit
+  `GC_MARKERS`. Local runs are serial unless you set
+  `HWARO_SPEC_JOBS=2 just test-shards library`.
 - `spec/functional/**` spawns `bin/hwaro`; rebuild it (`shards build`) before
   trusting a functional run, or the specs test the old binary (the serve
   specs mark themselves pending when it is missing).
@@ -73,8 +83,9 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   for nix, `packaging/docker/`/`action.yml` for the image, `shard.lock`/`shard.yml`/the workflow
   for both. Widen those file lists rather than the matrices when a new input
   can break packaging. PRs confined to `spec/` and the shard runner skip
-  Docker, Nix and macOS packaging. Only main publishes the incremental
-  Crystal cache and `lib/`.
+  Docker, Nix and macOS packaging. Nix also skips changes confined to
+  these paths and the Docker, Windows or macOS packaging files listed in
+  `plan`. Only main publishes the incremental Crystal cache and `lib/`.
 - `.github/actions/test-shard` reuses Linux and Windows executables only
   on exact matches. A change to a spec rebuilds its shard. A change to a
   shared helper rebuilds every spec binary. Source, toolchain, runner image

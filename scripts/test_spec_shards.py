@@ -58,7 +58,16 @@ class SpecShardsTest(unittest.TestCase):
             self.assertTrue(files)
             self.assertLessEqual(sum(Path(p).stat().st_size for p in files), 8)
 
-    def test_runtime_budget_splits_small_files_without_touching_cli(self):
+    def test_timing_profile_only_contains_positive_whole_seconds(self):
+        estimates = json.loads(runner.TIMINGS.read_text(encoding="utf-8"))
+        self.assertIsInstance(estimates, dict)
+        for path, seconds in estimates.items():
+            self.assertTrue(path.startswith("spec/") and path.endswith("_spec.cr"))
+            self.assertIs(type(seconds), int)
+            self.assertGreater(seconds, 0)
+
+    @patch("spec_shards.sys.stderr")
+    def test_runtime_budget_splits_small_files_without_touching_cli(self, stderr):
         cli = self.write("functional/a_spec.cr")
         a, b, c = [self.write(f"{i}_spec.cr") for i in range(3)]
         times = {a: 9, b: 1, c: 2, "spec/deleted_spec.cr": 100}
@@ -68,6 +77,7 @@ class SpecShardsTest(unittest.TestCase):
                          {"cli": [cli], "library": [a, b, c]})
         self.assertEqual(list(runner.plan(4, seconds=2, timings=times).values()),
                          [[cli], [a], [b], [c]])
+        self.assertIn(a, stderr.write.call_args_list[0].args[0])
 
     def test_profile_merges_processes_and_normalizes_paths(self):
         first, second = Path("one.xml"), Path("two.xml")
@@ -82,10 +92,12 @@ class SpecShardsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.profile([second])
 
-    def test_oversized_spec_is_isolated(self):
+    @patch("spec_shards.sys.stderr")
+    def test_oversized_spec_is_isolated(self, stderr):
         large = self.write("a_spec.cr", "x" * 100)
         other = self.write("b_spec.cr")
         self.assertEqual(list(runner.plan(8).values()), [[large], [other]])
+        self.assertIn(large, stderr.write.call_args_list[0].args[0])
 
     def test_cache_tracks_paths_and_contents_per_shard(self):
         self.write("functional/example_spec.cr")
