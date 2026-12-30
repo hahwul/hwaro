@@ -109,10 +109,18 @@ jobs:
             if files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate |
               jq -ers --argjson expected "$CHANGED" '
                 add | select(length > 0 and length == $expected)
-                | .[] | .filename, (.previous_filename // empty)
+                | map(.filename, (.previous_filename // empty))
+                | select(all(.[]; length > 0 and (contains("\n") | not))) | .[]
               '); then
-              if ! grep -qEv '^(spec/|scripts/(test_)?spec_shards\.py$|\.github/actions/test-shard/action\.yml$)' <<<"$files"; then
+              tests='spec/|scripts/(test_)?spec_shards\.py$|\.github/actions/test-shard/action\.yml$'
+              if ! grep -qEv "^($tests)" <<<"$files"; then
                 package=false
+              fi
+              # Only omit Nix when every file is known to be outside the
+              # flake's inputs. Keep it for unknown files, README and LICENSE.
+              unrelated='packaging/docker/|action\.yml$|scripts/package-macos\.sh$|\.github/workflows/(windows|release-binary)\.yml$'
+              if ! grep -qEv "^($tests|$unrelated)" <<<"$files"; then
+                nix=''
               fi
               native='src/ext/.+\.(c|h)'
               grep -qE "^($native|flake\.nix|flake\.lock|packaging/nix/[^/]+\.nix|shard\.lock|shard\.yml|\.github/workflows/ci\.yml)$" <<<"$files" && nix="$nix_all"
@@ -275,7 +283,7 @@ jobs:
     # an ordinary source PR, where the release-mode compile and the link are
     # what is actually at risk and x86_64-linux proves both.
     needs: plan
-    if: needs.plan.outputs.package == 'true'
+    if: needs.plan.outputs.nix != ''
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.nix) }}
