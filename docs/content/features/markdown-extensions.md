@@ -248,6 +248,8 @@ turning one on never affects the others.
 
 Inline code keeps these delimiters, strikethrough, math, footnote references and image attributes literal even when the code spans several lines in a paragraph. Formatting resumes after the closing backticks.
 
+In a paragraph, put both strikethrough markers inside a link label (`[~~old~~](/docs/)`) or around the entire link (`~~[old](/docs/)~~`). A marker inside the label cannot pair with one outside it. Reference links keep their original keys when formatting changes the visible label.
+
 ### Syntax
 
 ```markdown

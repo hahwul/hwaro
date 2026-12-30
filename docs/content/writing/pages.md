@@ -428,6 +428,8 @@ An inline HTML tag written in a cell (`<br>`, `<kbd>`, `<span class="x">`) is re
 | Strikethrough  | ~~deprecated~~                   |
 ```
 
+When an address contains spaces, wrap it in angle brackets. For example, `[Guide](< /user guide/ >)` links to `/user%20guide/`. Hwaro trims spaces and tabs just inside the brackets. Use `%20` for an intentional space at either end of the address.
+
 ### Internal Links
 
 Use `@/` to link to other content pages by their source path. Hwaro resolves these to the correct output URL at build time.

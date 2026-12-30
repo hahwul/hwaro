@@ -89,6 +89,9 @@ engine's delimiter resolver for emphasis.
 Revision `markdown:7` refreshes heading IDs, anchors and attributes on headings
 and images. The TOC and anchor pass uses the same HTML heading scanner as
 the attribute passes, including for headings produced by render hooks.
+Revision `markdown:8` refreshes list indentation, line breaks, nested emphasis
+and link rendering. The inline scanner separates reference keys from visible
+labels so extensions can format the text without changing the destination.
 The page processor normalizes line endings before the extensions run.
 For wrapped code and links the processor uses the engine's inline scanner
 and records source ranges for reference definitions before they are removed. The list
