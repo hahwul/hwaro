@@ -284,11 +284,13 @@ module Hwaro
             while pos < size
               char = slice[pos]
               if char === '\\'
-                return unless pos + 1 < size && link_punctuation?(slice[pos + 1])
+                # As in LINK_DESTINATION_BRACES, a backslash can
+                # also precede an ordinary character in an angle URL.
+                return if pos + 1 >= size || slice[pos + 1].in?('\n'.ord, '\r'.ord, 0)
                 pos += 2
                 next
               end
-              break if char === '>' || char === '<' || char === '\t' || char === '\n' || char == 0
+              break if char === '>' || char === '<' || char === '\r' || char === '\n' || char == 0
               pos += 1
             end
             return unless pos < size && slice[pos] === '>'

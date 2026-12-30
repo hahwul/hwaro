@@ -18,6 +18,15 @@ module Hwaro
         def preprocess_definition_lists(content : String, *, flags : InlineMarkdown::Flags = InlineMarkdown::Flags.new, trusted : Bool = false) : String
           return content unless definition_marker?(content)
 
+          protected_lines = Set(Int32).new
+          if content.includes?('`') || Utils::ByteScan.includes?(content, "](") || Utils::ByteScan.includes?(content, "]:")
+            definitions = [] of Range(Int32, Int32)
+            blocks = MarkdownEngine::Blocks.new(definitions)
+            blocks.parse(content)
+            # Use the scanner's normalized source for all byte offsets.
+            content = blocks.source
+            spans = definition_literal_ranges(blocks)
+          end
           lines = content.split("\n")
 
           # This extension treats a raw-HTML line used as term text as content
@@ -27,9 +36,19 @@ module Hwaro
           tracker = FenceTracker.new(html_blocks: false)
           fenced = Array(Bool).new(lines.size)
           columns = Array(Int32).new(lines.size)
-          lines.each do |line|
+          offset = 0
+          lines.each_with_index do |line, index|
             fenced << tracker.fence_line?(line)
             columns << tracker.line_container_column
+            # Link definitions occupy whole lines, even when indented.
+            # An inline continuation may still belong to the current dd.
+            # Check the preceding newline so a term may start with code.
+            if definitions && (ref = definitions.bsearch { |range| range.end > offset }) && ref.begin < offset + line.bytesize
+              fenced[index] = true
+            elsif spans && offset > 0 && Utils::TextUtils.covered?(spans, offset - 1)
+              protected_lines << index
+            end
+            offset += line.bytesize + 1
           end
 
           result = [] of String
@@ -38,7 +57,7 @@ module Hwaro
           while i < lines.size
             line = lines[i]
 
-            if fenced[i]
+            if fenced[i] || protected_lines.includes?(i)
               result << line
               i += 1
               next
@@ -49,7 +68,8 @@ module Hwaro
             # line is an orphan definition, not a definition list — entering
             # the branch there emitted a stray empty <dl></dl> and leaked the
             # ": " line through as literal text.
-            if i + 1 < lines.size && !fenced[i + 1] && !line.strip.empty? && lines[i + 1].lstrip.starts_with?(": ")
+            if i + 1 < lines.size && !fenced[i + 1] && !protected_lines.includes?(i + 1) &&
+               !line.strip.empty? && lines[i + 1].lstrip.starts_with?(": ")
               # This is a definition list
               # The list starts at the content column of the list item its
               # first term is written in, so it stays in that item: at column
@@ -79,7 +99,7 @@ module Hwaro
                   # still ends the group as before (multi-paragraph <dd> is
                   # deliberately out of scope).
                   wrapped = nil
-                  while i < lines.size && !fenced[i] && dd_continuation?(lines[i])
+                  while i < lines.size && !fenced[i] && (protected_lines.includes?(i) || dd_continuation?(lines[i]))
                     wrapped ||= String::Builder.new(definition)
                     wrapped << ' ' << lines[i].strip
                     i += 1
@@ -93,7 +113,8 @@ module Hwaro
                 while peek < lines.size && !fenced[peek] && lines[peek].strip.empty?
                   peek += 1
                 end
-                if peek > i && peek + 1 < lines.size && !fenced[peek] && !fenced[peek + 1] && lines[peek + 1].lstrip.starts_with?(": ")
+                if peek > i && peek + 1 < lines.size && !fenced[peek] && !fenced[peek + 1] &&
+                   !protected_lines.includes?(peek) && !protected_lines.includes?(peek + 1) && lines[peek + 1].lstrip.starts_with?(": ")
                   i = peek
                   next
                 end
@@ -114,6 +135,31 @@ module Hwaro
           end
 
           result.join("\n")
+        end
+
+        # A colon on a continuation line can belong to code, a link
+        # label or a title. Only consider spans resolved in a single leaf,
+        # so unmatched brackets or ticks cannot hide a later definition.
+        private def definition_literal_ranges(blocks : MarkdownEngine::Blocks) : Array(Range(Int32, Int32))
+          spans = [] of Range(Int32, Int32)
+          inline = MarkdownEngine::Inline.new(blocks.links)
+          blocks.entries.each do |node|
+            next unless (node.kind.paragraph? || node.kind.heading?) && node.first >= 0
+            first = node.first
+            bytes = blocks.source.to_slice[first...node.limit]
+            next unless bytes.includes?('\n'.ord) && bytes.includes?(':'.ord)
+            paragraph = blocks.source.byte_slice(first...node.limit)
+            inline.each_literal(paragraph, definition_lines(paragraph, node.value, false)) do |start, finish, kind|
+              next unless kind.in?(:code, :label, :image, :destination, :reference) && start < finish
+              # An outer label closes after its children. Replace the
+              # enclosed ranges so each marker needs only one lookup.
+              while (last = spans.last?) && last.begin >= first + start
+                spans.pop
+              end
+              spans << (first + start...first + finish)
+            end
+          end
+          spans
         end
 
         # A colon in prose or a style attribute is common. Only split

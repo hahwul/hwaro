@@ -114,7 +114,14 @@ module Hwaro::Content::MarkdownEngine
           text = node.text(source)
         end
       end
-      start_leaf(text || node.text(source).strip)
+      unless text
+        leaf = node.text(source)
+        # After removing definitions, a lazy continuation can be the
+        # first visible line. Its leading spaces belong to the text.
+        after_definition = node.value && node.first >= 0 && source.byte_at?(node.first) === '['
+        text = after_definition && (leaf.starts_with?(' ') || leaf.starts_with?('\t')) ? leaf.rstrip : leaf.strip
+      end
+      start_leaf(text)
       while @pos < @text.bytesize
         scan
       end

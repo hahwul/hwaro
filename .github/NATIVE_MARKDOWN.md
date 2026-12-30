@@ -96,6 +96,8 @@ The page processor normalizes line endings before the extensions run.
 For wrapped code and links the processor uses the engine's inline scanner
 and records source ranges for reference definitions before they are removed. The list
 pass consults the block parser for ambiguous task markers.
+Revision `markdown:9` refreshes wrapped links and images, definition lists
+and leading whitespace after reference definitions in lists and quotes.
 The [migration test](../spec/functional/markdown_cache_migration_spec.cr)
 checks hits across restarts. A separate [policy test](../spec/functional/security_policy_cache_spec.cr)
 covers the change from `security-policy:3` to `security-policy:4`. Sites that

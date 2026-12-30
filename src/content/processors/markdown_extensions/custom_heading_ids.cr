@@ -146,7 +146,6 @@ module Hwaro
           destination = -1
           output = nil
           copied = 0
-          options = Regex::MatchOptions::ANCHORED | Regex::MatchOptions::NO_UTF_CHECK
           excluded = [] of Range(Int32, Int32)
           if Utils::ByteScan.includes?(line, "<code")
             line.scan(HTML_CODE_SPAN_RE) { |match| excluded << (match.byte_begin(0)...match.byte_end(0)) }
@@ -160,16 +159,23 @@ module Hwaro
             brace = finish + 1
             next unless line.byte_at?(brace) === '{'
             next if formulas && Utils::TextUtils.covered?(formulas, offset + brace)
-            next unless match = IMAGE_ATTR_RE.match_at_byte_index(line, brace, options)
-            next unless payload = attribute_payload(match[1], fragments)
+            next unless attr = image_attribute_at(line, brace, safe, fragments)
             io = output ||= String::Builder.new(line.bytesize)
             io.write(line.to_slice[copied...brace])
-            io << "<!--HATTR:i#{payload}-->" unless safe
-            copied = match.byte_end(0)
+            io << attr[1]
+            copied = attr[0]
           end
           return line unless output
           output.write(line.to_slice[copied..])
           output.to_s
+        end
+
+        private def image_attribute_at(line : String, brace : Int32, safe : Bool, fragments : Array(String)?) : Tuple(Int32, String)?
+          options = Regex::MatchOptions::ANCHORED | Regex::MatchOptions::NO_UTF_CHECK
+          return unless match = IMAGE_ATTR_RE.match_at_byte_index(line, brace, options)
+          return if match[1].includes?('\n')
+          return unless payload = attribute_payload(match[1], fragments)
+          {match.byte_end(0), safe ? "" : "<!--HATTR:i#{payload}-->"}
         end
 
         private def attribute_payload(value : String, fragments : Array(String)?) : String?
