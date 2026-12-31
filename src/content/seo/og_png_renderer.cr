@@ -408,7 +408,7 @@ module Hwaro
         # in practice).
         private def self.each_font_run(chain : Array(FontEntry), text : String, & : Int32, String ->) : Nil
           current = -1
-          buf = IO::Memory.new
+          buf = String::Builder.new
           text.each_char do |ch|
             idx = if ch.whitespace? && current >= 0
                     current
@@ -416,14 +416,14 @@ module Hwaro
                     chain_font_index(chain, ch.ord)
                   end
             next unless idx
-            if idx != current && buf.size > 0
+            if idx != current && !buf.empty?
               yield current, buf.to_s
-              buf = IO::Memory.new
+              buf = String::Builder.new
             end
             current = idx
             buf << ch
           end
-          yield current, buf.to_s if buf.size > 0 && current >= 0
+          yield current, buf.to_s if !buf.empty? && current >= 0
         end
 
         # Per-font {scale, y-offset} so different chain fonts share one
