@@ -850,8 +850,8 @@ module Hwaro
                       j.field "id", full_url
                       j.field "url", full_url
                       j.field "title", page.title.empty? ? config.title : page.title
-                      j.field content_key, get_content_for_feed(page, config)
                       summary = summary_for_feed(page, config)
+                      j.field content_key, config.feeds.full_content ? get_content_for_feed(page, config) : summary
                       j.field "summary", summary unless summary.empty?
                       if image = page.social_image
                         j.field "image", feed_image_url(image, base_url)
