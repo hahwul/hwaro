@@ -217,7 +217,10 @@ module Hwaro::Core::Build::Phases::Render
 
       processed_content = if has_shortcodes
                             shortcode_results = {} of String => String
-                            shortcode_context = build_template_variables(page, site, "", "", "", global_vars: global_vars)
+                            if !@shortcode_var_features.empty? && templates.same?(@templates)
+                              features = @shortcode_var_features[determine_template(page, templates, site)]?
+                            end
+                            shortcode_context = build_template_variables(page, site, "", "", "", global_vars: global_vars, features: features)
                             # `warnings:` routes shortcode template errors into
                             # page.build_warnings so the serve error overlay can
                             # surface them (the render itself "succeeds").

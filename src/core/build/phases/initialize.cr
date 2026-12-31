@@ -932,6 +932,8 @@ module Hwaro::Core::Build::Phases::Initialize
                       @template_var_features.size == templates.size &&
                       @template_deps.try(&.snapshot_escaping_refs.empty?) == true &&
                       @template_shortcode_scan.each_value.none?
+    @shortcode_var_features.clear
+    compute_shortcode_var_features if known_templates
     @compact_page_index = known_templates && @page_collections.indexed? &&
                           templates.each_value.none?(&.includes?("__pages_by_path__"))
     @lookup_only_targets = @compact_page_index ? lookup_only_targets(templates) : nil
@@ -1088,6 +1090,36 @@ module Hwaro::Core::Build::Phases::Initialize
         reuse_page_value: reuse_page_value,
         navigation_fields: navigation ? fields.to_a : nil,
         neighbor_links_only: navigation && sources.all? { |src| neighbor_links_only?(src) },
+      )
+    end
+  end
+
+  # A body can call any user shortcode, including from another shortcode's
+  # body. Combine their static closures once per snapshot with each layout.
+  # Built-ins use no metadata or section lists, and the glossary's page.path
+  # is present on the shared listing value. Never project a layout's subset
+  # of navigation fields onto a shortcode (or vice versa).
+  private def compute_shortcode_var_features
+    keys = [] of String
+    reuse_page = true
+    needs_section = false
+    @template_var_features.each do |name, features|
+      next unless name.starts_with?("shortcodes/")
+      keys.concat(features.metadata_keys || return)
+      reuse_page &&= features.reuse_page_value && features.navigation_fields.nil?
+      needs_section ||= features.needs_section_pages
+    end
+    keys.uniq!
+    needs_seo = keys.any? { |key| SEO_KEYS.includes?(key) }
+    needs_jsonld = keys.any? { |key| JSONLD_KEYS.includes?(key) }
+    @template_var_features.each do |name, layout|
+      metadata = layout.metadata_keys || next
+      @shortcode_var_features[name] = layout.copy_with(
+        metadata_keys: metadata | keys,
+        needs_seo: layout.needs_seo || needs_seo,
+        needs_jsonld: layout.needs_jsonld || needs_jsonld,
+        needs_section_pages: layout.needs_section_pages || needs_section,
+        reuse_page_value: reuse_page && layout.reuse_page_value && layout.navigation_fields.nil?,
       )
     end
   end
