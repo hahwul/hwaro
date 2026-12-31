@@ -140,15 +140,17 @@ module Hwaro
         def add_default_language_aliases(map : Hash(String, Models::Page), config : Models::Config) : Hash(String, Models::Page)
           return map unless config.multilingual?
           suffix = ".#{config.default_language}"
-          map.to_a.each do |path, page|
+          aliases = [] of {String, Models::Page}
+          map.each do |path, page|
             next unless page.language.nil? && page.path == path
             ext = File.extname(path)
             stem = path.rchop(ext)
             next unless stem.ends_with?(suffix)
             bare = stem.rchop(suffix)
             next if bare.empty? || bare.ends_with?('/')
-            map["#{bare}#{ext}"] ||= page
+            aliases << {"#{bare}#{ext}", page}
           end
+          aliases.each { |path, page| map[path] ||= page }
           map
         end
 
