@@ -440,25 +440,27 @@ module Hwaro
       # `{words, cjk}`: the `count_words` total, and how many of those words
       # are single Han/Kana characters (reading time weighs them apart).
       def count_words_and_cjk(text : String) : {Int32, Int32}
-        # Angle brackets have stateful rules even in ordinary comparisons.
-        # Pure ASCII without either bracket only needs word transitions.
-        if text.ascii_only? && !text.includes?('<') && !text.includes?('>')
-          words = 0
-          previous_break = true
-          text.each_byte do |byte|
-            boundary = ASCII_WORD_BREAK[byte]
-            words += 1 if previous_break && !boundary
-            previous_break = boundary
-          end
-          return {words, 0}
+        # Count word starts in plain ASCII without first scanning for
+        # Unicode and angle brackets. At the first byte needing stateful
+        # handling, carry the current word into the general scanner.
+        bytes = text.to_slice
+        size = bytes.size
+        pos = count = 0
+        previous_break = 1_u8
+        while pos < size
+          boundary = WORD_BYTE_KIND[bytes.unsafe_fetch(pos)]
+          break if boundary == 2
+          # A word starts on a 1 (separator) -> 0 (text) transition.
+          count += previous_break & (boundary ^ 1_u8)
+          previous_break = boundary
+          pos += 1
         end
+        return {count, 0} if pos == size
 
         in_tag = false
-        in_word = false
-        count = 0
+        in_word = previous_break == 0
         cjk = 0
 
-        bytes = text.to_slice
         last_comment_close = nil.as(Int32?)
         looked_for_comment_close = false
 
@@ -466,8 +468,6 @@ module Hwaro
         # (`<`, `>`, whitespace, Markdown punctuation), so only a non-ASCII
         # lead byte is decoded. Decoding every character of an English page
         # just to learn it is a letter was ~10 % of a prose-heavy cold build.
-        size = bytes.size
-        pos = 0
         while pos < size
           byte = bytes.unsafe_fetch(pos)
           width = 1
@@ -520,7 +520,7 @@ module Hwaro
               count += 1
               cjk += 1
               in_word = false
-            elsif byte < 0x80 ? ASCII_WORD_BREAK.unsafe_fetch(byte) : (char.whitespace? || cjk_punctuation?(char))
+            elsif byte < 0x80 ? WORD_BYTE_KIND.unsafe_fetch(byte) == 1 : (char.whitespace? || cjk_punctuation?(char))
               in_word = false
             else
               count += 1 unless in_word
@@ -533,10 +533,12 @@ module Hwaro
         {count, cjk}
       end
 
-      # ASCII whitespace and Markdown punctuation: separators, never words.
-      private ASCII_WORD_BREAK = begin
-        table = StaticArray(Bool, 128).new(false)
-        " \t\n\v\f\r#*_`[]()~><|".each_byte { |byte| table[byte] = true }
+      # 0 = word byte, 1 = separator, 2 = HTML or UTF-8 handling.
+      private WORD_BYTE_KIND = begin
+        table = StaticArray(UInt8, 256).new(0_u8)
+        " \t\n\v\f\r#*_`[]()~|".each_byte { |byte| table[byte] = 1_u8 }
+        table['<'.ord] = table['>'.ord] = 2_u8
+        (128..255).each { |byte| table[byte] = 2_u8 }
         table
       end
 

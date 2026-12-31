@@ -822,6 +822,13 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".count_words" do
+    it "continues a partial ASCII word across non-ASCII bytes and bare closing brackets" do
+      utils = Hwaro::Utils::TextUtils
+      utils.count_words_and_cjk("one cafétéria two").should eq({3, 0})
+      utils.count_words_and_cjk("one a>b 中日").should eq({4, 2})
+      utils.count_words_and_cjk("one *café*<em>二</em> three").should eq({4, 1})
+    end
+
     it "keeps ASCII word boundaries in mixed Korean and Latin prose" do
       128.times do |byte|
         char = byte.chr
