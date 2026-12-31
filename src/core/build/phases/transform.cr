@@ -680,7 +680,7 @@ module Hwaro::Core::Build::Phases::Transform
     # Include pages sharing taxonomy terms with changed pages
     changed_pages.each do |page|
       taxonomy_names.each do |tax_name|
-        values = page.taxonomy_values(tax_name).uniq
+        values = related_terms(page, tax_name)
         inv_tax = inverted[tax_name]?
         next unless inv_tax
         values.each do |term|
@@ -907,6 +907,12 @@ module Hwaro::Core::Build::Phases::Transform
     masks : Array(UInt8),
     classes : Hash({String?, UInt64}, Hash(UInt8, Array(Int32)))
 
+  private def related_terms(page : Models::Page, name : String) : Array(String)
+    values = page.taxonomy_values(name)
+    return values if values.size < 2 || (values.size == 2 && values[0] != values[1])
+    values.uniq
+  end
+
   # Build the taxonomy inverted index and a path->index lookup for the given
   # candidate pages. Shared by the full and incremental related-posts
   # computations.
@@ -920,7 +926,7 @@ module Hwaro::Core::Build::Phases::Transform
       names.each do |tax_name|
         # uniq: a term repeated in front matter is still one shared term,
         # as on the taxonomy pages; counting it twice inflated scores.
-        values = page.taxonomy_values(tax_name).uniq
+        values = related_terms(page, tax_name)
         values.each do |term|
           inv_tax = inverted[tax_name]? || (inverted[tax_name] = {} of String => Array(Int32))
           arr = inv_tax[term]? || (inv_tax[term] = [] of Int32)
@@ -989,7 +995,7 @@ module Hwaro::Core::Build::Phases::Transform
     index.names.each do |tax_name|
       next unless inv_tax = index.inverted[tax_name]?
       weight = index.weights[tax_name]
-      page.taxonomy_values(tax_name).uniq.each do |term|
+      related_terms(page, tax_name).each do |term|
         next unless candidates = inv_tax[term]?
         if bit = index.broad[{tax_name, term}]?
           broad_pos[bit] = pos
