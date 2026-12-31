@@ -124,7 +124,9 @@ module Hwaro
             end
           end
 
-          precache_json = precache_urls.join(",\n  ") { |url, io| url.inspect(io) }
+          precache_json = String.build do |io|
+            precache_urls.join(io, ",\n  ") { |url, buffer| url.inspect(buffer) }
+          end
 
           # Use the same valid URLs for the offline fallback as for precache.
           if resolved_offline && !precache_urls.includes?(resolved_offline)
