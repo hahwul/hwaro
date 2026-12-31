@@ -66,9 +66,6 @@ module Hwaro
           # HWARO comment markers the neutralization gsubs below are identity —
           # skipping keeps both the output AND the in-band-injection defense
           # exactly as before. Any page passing this check transforms as today.
-          markers = Utils::ByteScan.includes?(content, "<!--HWARO-F")
-          return content unless markers || Utils::ByteScan.includes?(content, "[^")
-
           # Neutralize any author-typed HWARO FOOTNOTE markers up front so page
           # content that literally contains the engine's internal comment markers
           # (e.g. docs about hwaro, or a malicious multi-author contributor) can't
@@ -78,12 +75,13 @@ module Hwaro
           # then emits its OWN markers (no space) below, which postprocess matches.
           # Scoped to the FN/FOOTNOTES markers so the unrelated shortcode
           # placeholder comment (<!--HWARO-SHORTCODE-...-->) is left untouched.
-          if markers
+          if Utils::ByteScan.includes?(content, "<!--HWARO-F")
             content = content
               .gsub("<!--HWARO-FN", "<!-- HWARO-FN")
               .gsub("<!--HWARO-FOOTNOTES-", "<!-- HWARO-FOOTNOTES-")
           end
 
+          return content unless Utils::ByteScan.includes?(content, "[^")
           render_footnotes(content, trusted)
         end
 
