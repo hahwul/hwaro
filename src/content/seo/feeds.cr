@@ -594,12 +594,12 @@ module Hwaro
         # render correctly in readers (which consume the HTML out of the page's
         # URL context). Falls back to the subpath-prefix pass when base_url is
         # empty (no host to absolutize against).
-        private def self.absolutize_feed_html(html : String, page : Models::Page, config : Models::Config) : String
+        private def self.absolutize_feed_html(html : String, page : Models::Page, config : Models::Config, full_url : String? = nil) : String
           base_url = config.base_url.rstrip('/')
           if base_url.empty?
             Processors::InternalLinkResolver.prefix_root_relative_links(html, config.base_url, config.base_path)
           else
-            Processors::InternalLinkResolver.absolutize_links(html, page_full_url(page, base_url))
+            Processors::InternalLinkResolver.absolutize_links(html, full_url || page_full_url(page, base_url))
           end
         end
 
@@ -707,7 +707,7 @@ module Hwaro
               # truncate > 0, full absolutized HTML otherwise). CDATA so
               # consumers don't have to double-decode entities.
               if full_content
-                encoded = get_content_for_feed(page, config)
+                encoded = get_content_for_feed(page, config, full_url)
                 # truncate > 0 makes get_content_for_feed return
                 # entity-DECODED plain text, but feed readers parse
                 # <content:encoded> as HTML — re-escape it so a literal
@@ -824,7 +824,7 @@ module Hwaro
                 str << "    <category term=\"" << Utils::TextUtils.escape_xml(term) << "\" />\n"
               end
 
-              content = get_content_for_feed(page, config)
+              content = get_content_for_feed(page, config, full_url)
               content_type = is_text ? "text" : "html"
               str << "    <content type=\"" << content_type << "\">"
               Utils::TextUtils.escape_xml(content, str)
@@ -873,7 +873,7 @@ module Hwaro
                         j.field "url", full_url
                         j.field "title", page.title.empty? ? config.title : page.title
                         summary = summary_for_feed(page, config)
-                        j.field content_key, config.feeds.full_content ? get_content_for_feed(page, config) : summary
+                        j.field content_key, config.feeds.full_content ? get_content_for_feed(page, config, full_url) : summary
                         j.field "summary", summary unless summary.empty?
                         if image = page.social_image
                           j.field "image", feed_image_url(image, base_url)
@@ -1005,7 +1005,7 @@ module Hwaro
           clean.byte_index(']') ? clean.gsub("]]>", "]]]]><![CDATA[>") : clean
         end
 
-        private def self.get_content_for_feed(page : Models::Page, config : Models::Config) : String
+        private def self.get_content_for_feed(page : Models::Page, config : Models::Config, full_url : String? = nil) : String
           # Not full content: the same summary RSS `<description>` carries
           # (front matter description, then the `<!-- more -->` summary,
           # the automatic summary, a truncated body). A 300-char cut of the
@@ -1038,7 +1038,7 @@ module Hwaro
             # Full HTML (Atom <content type="html">). Absolutize body links so
             # they resolve out of page context, matching full_content_for_feed
             # on the RSS path.
-            absolutize_feed_html(html_content, page, config)
+            absolutize_feed_html(html_content, page, config, full_url)
           end
         end
       end
