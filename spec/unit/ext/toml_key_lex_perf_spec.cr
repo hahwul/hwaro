@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "io/sized"
 
 # Counts constructions, so an exception that is raised and swallowed inside
 # the lexer is visible to the examples below.
@@ -37,5 +38,28 @@ describe "TOML bare word lexing (ext/toml_key_lex_perf)" do
   it "still rejects an unknown bare word as a value" do
     expect_raises(TOML::ParseException) { TOML.parse("a = 1\nb = infinity\n") }
     expect_raises(TOML::ParseException) { TOML.parse("a = 1\nb = maybe\n") }
+  end
+end
+
+describe "TOML in-memory token scanning" do
+  it "agrees with streamed input across keys, escapes, Unicode and lookahead" do
+    input = <<-TOML
+      title = "Plain title"
+      published = 2024-01-02 # comment
+      [meta-data]
+      "key with spaces" = ["", "a", "한글", "a\\"b", "x\\ty"]
+      2025 = { x = true, title = "chapter" }
+      TOML
+    stream = IO::Sized.new(IO::Memory.new(input), input.bytesize)
+    TOML.parse(input).should eq(TOML.parse(stream))
+  end
+
+  it "preserves error positions after plain tokens and around invalid strings" do
+    ["name = \"plain\" ?", "tags = [\"x\", \"broken", "field = \"bad\0value\"", "section.key = \"ok\"\nother = \"abc\n"].each do |input|
+      stream = IO::Sized.new(IO::Memory.new(input), input.bytesize)
+      expected = expect_raises(TOML::ParseException) { TOML.parse(stream) }
+      actual = expect_raises(TOML::ParseException) { TOML.parse(input) }
+      actual.message.should eq(expected.message)
+    end
   end
 end
