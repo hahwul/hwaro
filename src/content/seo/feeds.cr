@@ -648,11 +648,12 @@ module Hwaro
         # `Time#to_rfc2822` omits the leading zero on day-of-month, which some
         # readers reject; force `two_digit_day: true`.
         private def self.format_rfc822(time : Time) : String
-          normalized = normalize_feed_time(time)
-          String.build do |io|
-            formatter = Time::Format::Formatter.new(normalized, io)
-            formatter.rfc_2822(time_zone_gmt: false, two_digit_day: true)
-          end
+          String.build { |io| write_rfc822(time, io) }
+        end
+
+        private def self.write_rfc822(time : Time, io : IO) : Nil
+          formatter = Time::Format::Formatter.new(normalize_feed_time(time), io)
+          formatter.rfc_2822(time_zone_gmt: false, two_digit_day: true)
         end
 
         def self.generate_rss(
@@ -745,7 +746,9 @@ module Hwaro
             end
 
             if pub_date = page.date
-              str << "      <pubDate>" << format_rfc822(pub_date) << "</pubDate>\n"
+              str << "      <pubDate>"
+              write_rfc822(pub_date, str)
+              str << "</pubDate>\n"
             end
 
             # Frontmatter taxonomies (`tags`, `categories`, …) become

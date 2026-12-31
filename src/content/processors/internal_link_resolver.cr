@@ -392,7 +392,13 @@ module Hwaro
               nil
             elsif url.starts_with?('/') && !Utils::ByteScan.includes?(url, "/.") &&
                   !url.to_slice.includes?(0_u8) && url.rstrip == url
-              origin = base.resolve("/").to_s.rchop('/') if origin.empty?
+              if origin.empty?
+                origin = String.build do |io|
+                  io << base.scheme << ':' if base.scheme
+                  io << "//"
+                  base.authority(io)
+                end
+              end
               origin + url
             else
               begin
