@@ -351,6 +351,28 @@ describe Hwaro::Content::Processors::InternalLinkResolver do
   end
 
   describe ".absolutize_links" do
+    it "leaves parser-specific root links to the URI resolver" do
+      base = URI.parse("https://example.org/post/")
+      ["/path  ", "/path　", "/a\0b", "/a?q=1#part "].each do |path|
+        html = %(<a href="#{path}">X</a>)
+        Hwaro::Content::Processors::InternalLinkResolver.absolutize_links(html, base.to_s)
+          .should eq(%(<a href="#{base.resolve(path)}">X</a>))
+      end
+    end
+
+    it "matches URI resolution for root links and mixed srcset paths" do
+      resolver = Hwaro::Content::Processors::InternalLinkResolver
+      ["https://[::1]:8443/docs/post/?old#x", "//example.org/base", "https://example.org:9000"].each do |page|
+        base = URI.parse(page)
+        paths = ["/", "/한글/a%20b.png?q=x&amp;y=z#top", "/a/./b", "/a/../c", "../d", "/a//b"]
+        source = paths.join(", ") { |path| "#{path} 1x" }
+        expected = paths.join(", ") { |path| "#{base.resolve(path)} 1x" }
+        html = %(<img src="/cover" srcset="#{source}, //cdn.org/p 2x">)
+        resolver.absolutize_links(html, page).should eq(%(<img src="#{base.resolve("/cover")}" srcset="#{expected}, //cdn.org/p 2x">))
+        resolver.absolutize_links(html, page, document_relative_only: true).should eq(html.sub("../d", base.resolve("../d").to_s))
+      end
+    end
+
     it "absolutizes document-relative and root-relative links against the page URL" do
       html = %(<a href="../quick-start/">q</a> <img src="/img/a.png"/> <a href="./sub/">s</a>)
       result = Hwaro::Content::Processors::InternalLinkResolver.absolutize_links(
