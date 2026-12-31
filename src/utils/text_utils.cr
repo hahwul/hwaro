@@ -1244,7 +1244,10 @@ module Hwaro
       # whitespace collapsed to single spaces. The result is TEXT — a
       # consumer that embeds it in HTML must escape it again.
       def excerpt_text(html : String) : String
-        cleaned = drop_elements(drop_elements(html, EXCERPT_SKIP_ELEMENT, true), EXCERPT_SKIP_CLASSED, true).gsub(EXCERPT_SKIP_VOID, " ")
+        cleaned = html
+        if html.byte_index('<')
+          cleaned = drop_elements(drop_elements(html, EXCERPT_SKIP_ELEMENT, true), EXCERPT_SKIP_CLASSED, true).gsub(EXCERPT_SKIP_VOID, " ")
+        end
         text = HTML.unescape(strip_html(cleaned))
         collapse_whitespace(text)
       end
