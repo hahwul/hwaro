@@ -459,6 +459,8 @@ module Hwaro
       # page lists.
       private def self.term_index(pages : Array(Models::Page), config : Models::Config) : Hash(String, Hash(String, Array(Models::Page)))
         index = {} of String => Hash(String, Array(Models::Page))
+        names = config.taxonomies.map(&.name).reject!(&.strip.empty?)
+        return index if names.empty?
 
         pages.each do |page|
           next if page.excluded_from_listings?
@@ -466,24 +468,13 @@ module Hwaro
           # version (plus unversioned content) populates term pages.
           next unless config.versions.in_taxonomies?(page)
 
-          config.taxonomies.each do |taxonomy|
-            name = taxonomy.name
-            next if name.strip.empty?
-
+          names.each do |name|
             values = page.taxonomy_values(name)
             next if values.empty?
 
             each_unique_term(values) do |term|
-              terms = index[name]? || begin
-                index[name] = {} of String => Array(Models::Page)
-                index[name]
-              end
-
-              list = terms[term]? || begin
-                terms[term] = [] of Models::Page
-                terms[term]
-              end
-
+              terms = index[name] ||= {} of String => Array(Models::Page)
+              list = terms[term] ||= [] of Models::Page
               list << page
             end
           end
