@@ -379,17 +379,14 @@ module Hwaro
 
           rewrite_link_attrs(html) do |srcset, value|
             if srcset
-              result = value
-              Utils::TextUtils.srcset_byte_spans(value).reverse_each do |(start, stop)|
-                url = value.byte_slice(start...stop)
+              rewrite_srcset(value) do |url|
                 next if skip.call(url)
                 begin
-                  result = result.byte_slice(0, start) + base.resolve(url).to_s + result.byte_slice(stop)
+                  base.resolve(url).to_s
                 rescue URI::Error
-                  next
+                  nil
                 end
               end
-              result
             elsif !skip.call(value)
               begin
                 # `value` came from already-rendered HTML, so its entities
