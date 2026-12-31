@@ -143,6 +143,19 @@ module Hwaro
               else
                 json.document { json.array { paths.each { |path| write_output_path(json, path, root) } } }
               end
+            {% elsif key == "output_sizes" %}
+              if @output_sizes.size == 1
+                buffer << '[' << @output_sizes.first << ']'
+              else
+                json.document { @output_sizes.to_json(json) }
+              end
+            {% elsif field.type == String %}
+              # Optional fingerprints are often empty on every page.
+              if @{{ field.name }}.empty?
+                buffer << %("")
+              else
+                json.document { @{{ field.name }}.to_json(json) }
+              end
             {% elsif field.type == Int64 %}
               buffer << @{{ field.name }}
             {% else %}
@@ -1380,8 +1393,12 @@ module Hwaro
           JSON::PullParser.new(CacheInput.new(file))
         end
 
-        private def read_snapshot(pull : JSON::PullParser)
-          entries = {} of String => CacheEntry
+        private def read_snapshot(pull : JSON::PullParser, size : Int64)
+          # A resize copies every CacheEntry struct. Round the typical
+          # 500–600 bytes per entry up to allow for metadata and long
+          # paths. Bound the hint even for a huge or truncated snapshot.
+          capacity = Math.min(size // 768, 4096).to_i
+          entries = Hash(String, CacheEntry).new(initial_capacity: capacity)
           if pull.kind.begin_array?
             # Legacy arrays stored absolute paths and carry no metadata.
             pull.read_array do
@@ -1429,7 +1446,7 @@ module Hwaro
           begin
             metadata, entries = File.open(@cache_path) do |file|
               size = file.size
-              read_snapshot(snapshot_parser(file, size))
+              read_snapshot(snapshot_parser(file, size), size)
             end
           rescue ex : JSON::ParseException | JSON::SerializableError | InvalidByteSequenceError
             Logger.warn "Cache: corrupt cache file, rebuilding from scratch: #{ex.message}"

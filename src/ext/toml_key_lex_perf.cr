@@ -16,7 +16,10 @@
 # Same tokens, without the raise: `process_math_constant` is only called for
 # the two words it accepts.
 #
-# Remove when: upstream stops raising for non-constants.
+# In-memory bare keys and unescaped ASCII strings also have contiguous
+# source bytes. Copy them once without a builder or a read_char per byte.
+#
+# Remove when: upstream handles non-constants and plain tokens directly.
 
 require "toml"
 
@@ -27,8 +30,52 @@ require "toml"
 {% end %}
 
 class TOML::Lexer
+  # For in-memory front matter the current ASCII byte has already been
+  # read. Only advance after recognizing the entire token, so escapes,
+  # non-ASCII strings and errors still use the regular character reader.
+  private def plain_token(*, quoted : Bool) : String?
+    input = @input
+    return unless input.is_a?(IO::Memory) && current_char.ascii?
+    return if input.has_non_utf8_encoding? || @peeked
+    start = input.pos - 1
+    return if start < 0
+    bytes = input.to_slice
+    return unless bytes[start]? == current_char.ord
+    stop = start
+    if quoted
+      while stop < bytes.size && bytes[stop] != '"'.ord
+        byte = bytes[stop]
+        return if byte < 0x20 || byte >= 0x80 || byte == '\\'.ord
+        stop += 1
+      end
+      return if stop == bytes.size
+    else
+      while stop < bytes.size && key_part?(bytes[stop].unsafe_chr)
+        stop += 1
+      end
+      return if stop == start
+    end
+
+    value = String.new(bytes[start...stop])
+    # Move to the last key byte or the closing quote. next_char consumes
+    # the following character and reports its original source column.
+    advance = stop - start - (quoted ? 0 : 1)
+    input.skip(advance)
+    @column_number += advance
+    next_char
+    value
+  end
+
+  private def consume_basic_string
+    if value = plain_token(quoted: true)
+      @token.string_value = value
+    else
+      previous_def
+    end
+  end
+
   private def consume_key
-    @token.string_value = String.build do |io|
+    @token.string_value = plain_token(quoted: false) || String.build do |io|
       io << current_char
       while key_part? next_char
         io << current_char
