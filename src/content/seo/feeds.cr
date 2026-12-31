@@ -859,10 +859,13 @@ module Hwaro
                         end
                         page.date.try { |d| j.field "date_published", normalize_feed_time(d).to_rfc3339 }
                         page.updated.try { |d| j.field "date_modified", normalize_feed_time(d).to_rfc3339 }
-                        authors = page.authors.reject(&.strip.empty?)
-                        unless authors.empty?
+                        if page.authors.any? { |name| !name.strip.empty? }
                           j.field "authors" do
-                            j.array { authors.each { |name| j.object { j.field "name", name } } }
+                            j.array do
+                              page.authors.each do |name|
+                                j.object { j.field "name", name } unless name.strip.empty?
+                              end
+                            end
                           end
                         end
                         tags = feed_categories(page)
