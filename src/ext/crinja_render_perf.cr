@@ -719,7 +719,7 @@ class Crinja
   end
 
   # The page owns these bindings and keeps them stable for the duration
-  # of a synchronous shortcode render. Ordinary render callers still get
+  # of a synchronous shortcode or layout render. Ordinary callers still get
   # an eager copy, since they may change their hash while rendering.
   record BorrowedBindings, values : Variables
 
