@@ -155,13 +155,17 @@ module Hwaro
         end
 
         private def exact_page_for(pages_by_path : Hash(String, Models::Page), path : String) : Models::Page?
-          return pages_by_path[path]? unless path.includes?('%') || path.includes?("&amp;")
-          candidates = path.includes?("&amp;") ? [path.gsub("&amp;", "&"), path] : [path]
-          candidates.each do |candidate|
-            page = (candidate.includes?('%') ? pages_by_path[URI.decode(candidate)]? : nil) || pages_by_path[candidate]?
-            return page if page
+          if Utils::ByteScan.includes?(path, "&amp;")
+            unescaped = path.gsub("&amp;", "&")
+            if page = lookup_path(pages_by_path, unescaped)
+              return page
+            end
           end
-          nil
+          lookup_path(pages_by_path, path)
+        end
+
+        private def lookup_path(pages : Hash(String, Models::Page), path : String) : Models::Page?
+          (path.byte_index('%') ? pages[URI.decode(path)]? : nil) || pages[path]?
         end
 
         private def folded_page_for(pages_by_path : Hash(String, Models::Page), path : String) : Models::Page?
