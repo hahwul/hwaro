@@ -9,6 +9,18 @@ end
 private alias DiskCache = Hwaro::Core::Build::Cache
 
 describe Hwaro::Core::Build::CacheEntry do
+  it "keeps single output sizes and optional hashes byte-identical to ordinary JSON" do
+    root = File.expand_path("project")
+    [-1_i64, 0_i64, Int64::MAX].each do |size|
+      entry = Hwaro::Core::Build::CacheEntry.new(
+        "content/item.md", 12_i64, "hash", "public/item/index.html",
+        cascade_hash: "quote-\"-한글", output_sizes: [size])
+      buffer = IO::Memory.new
+      entry.write_cache_json(buffer, JSON::Builder.new(buffer), root, "", "".to_json)
+      buffer.to_s.should eq(entry.to_json)
+    end
+  end
+
   it "streams the same JSON as a portable entry, including escaped paths and different config hashes" do
     root = File.expand_path("root")
     escaped = "한글/quote-\"-\n.html"
