@@ -52,7 +52,7 @@ module Hwaro::Core::Build::Phases::Initialize
       keep_output = (cache_enabled && cache_tracks_output) || ctx.options.preserve_output
       cwd = Dir.current
       @output_cwd = cwd
-      @output_resolver = {output_dir, cwd, Utils::OutputGuard.resolver(output_dir, cwd)}
+      @output_resolver = {output_dir, cwd, Utils::OutputGuard.page_resolver(output_dir, cwd)}
       if cache_enabled && keep_output && !ctx.options.serve_mode && Dir.exists?(output_dir)
         guard_output_dir!(output_dir)
         files_to_copy = static_files_to_copy(output_dir, incremental: true)

@@ -40,6 +40,27 @@ module Hwaro
         ->(path : String) { checked_path(path, root, cwd) }
       end
 
+      # The cache and the renderer resolve the same shape of URL several
+      # times per page. Literal slug segments cannot change a canonical
+      # POSIX root. Keep decoding, normalization and alternate filenames
+      # on the general path, including all Windows drive handling.
+      def page_resolver(output_dir : String, cwd : String) : Proc(String, String, String?)
+        root = canonical?(output_dir, cwd)
+        ->(url : String, filename : String) { checked_page_path(url, filename, output_dir, root, cwd) }
+      end
+
+      private def checked_page_path(url : String, filename : String, output_dir : String, root : String?, cwd : String) : String?
+        {% unless flag?(:win32) %}
+          if root && root != "/" && filename == "index.html" && PathUtils.simple_directory_url?(url)
+            target = "#{root}#{url}index.html"
+            return target if PathUtils.within?(target, root)
+          end
+        {% end %}
+        if relative = PathUtils.joined_safe_segments(url)
+          checked_path(File.join(output_dir, relative, filename), root, cwd)
+        end
+      end
+
       private def checked_path(output_path : String, canonical_dir : String?, cwd : String) : String?
         canonical_output = canonical?(output_path, cwd)
         if canonical_output && canonical_dir && PathUtils.within?(canonical_output, canonical_dir)

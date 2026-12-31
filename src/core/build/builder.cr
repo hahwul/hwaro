@@ -597,7 +597,7 @@ module Hwaro
         # output and `Dir.current` is a getcwd syscall each time. Per build,
         # not per process — specs and tools `Dir.cd` between builds.
         @output_cwd : String? = nil
-        @output_resolver : {String, String, Proc(String, String?)}?
+        @output_resolver : {String, String, Proc(String, String, String?)}?
         # Files a page wrote BESIDES its own output: its `aliases` redirect
         # stubs and, for a section, its `/page/N/` pagination pages. Both are
         # produced by the render pass, so a warm `--cache` build that skips a
