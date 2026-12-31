@@ -1290,6 +1290,7 @@ module Hwaro
       # CJK-dominant: more than half of the non-whitespace characters are
       # CJK (same ranges `tokenize_cjk`/`slugify` use).
       def cjk_dominant?(text : String) : Bool
+        return false if text.ascii_only?
         cjk = 0
         total = 0
         text.each_char do |c|
