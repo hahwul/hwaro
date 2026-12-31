@@ -347,17 +347,23 @@ module Hwaro::Core::Build::Phases::Render
 
     total = 0_i64
     known = 0
+    simple_rows = true
     pages.each do |page|
       feature = features[determine_template(page, templates, site)]?
       next unless feature
       known += 1
+      next unless feature.listing_fanout_site || feature.listing_fanout_section
+      simple_rows = false unless feature.simple_listing_rows
       total += site_pages if feature.listing_fanout_site
       total += largest_section if feature.listing_fanout_section
     end
     return RENDER_WORKERS_UNKNOWN if known < (pages.size * RENDER_FANOUT_MIN_KNOWN_RATIO).ceil
 
     mean_fanout = total // known
-    return 1 if mean_fanout >= RENDER_FANOUT_SERIAL
+    # Each worker can reuse a simple listing's fragment or section rows.
+    # Keep two workers for the remaining transforms and output I/O without
+    # multiplying the per-worker caches by the full low-fan-out cap.
+    return 1 if mean_fanout >= RENDER_FANOUT_SERIAL && !simple_rows
     return RENDER_WORKERS_UNKNOWN if mean_fanout >= RENDER_FANOUT_LIMITED
     Math.min(System.cpu_count.to_i, RENDER_WORKERS_AUTO_CAP)
   end

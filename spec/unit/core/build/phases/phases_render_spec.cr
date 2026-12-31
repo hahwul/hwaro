@@ -171,6 +171,18 @@ describe Hwaro::Core::Build::Phases::Render do
         .should eq(1)
     end
 
+    it "allows two workers only when all large listings have simple rows" do
+      site, pages = fanout_site(1000)
+      builder = Hwaro::Core::Build::Builder.new
+      features = features_for(true, true)
+      features["page"] = features["page"].copy_with(simple_listing_rows: true)
+      builder.test_auto_render_workers(pages, site, templates, features).should eq(2)
+
+      pages.first.template = "custom"
+      features["custom"] = features_for(false, true)["page"]
+      builder.test_auto_render_workers(pages, site, templates.merge({"custom" => "x"}), features).should eq(1)
+    end
+
     it "serializes when every page materializes a large section" do
       site, pages = fanout_site(600)
       builder = Hwaro::Core::Build::Builder.new

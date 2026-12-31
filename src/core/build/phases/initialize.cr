@@ -1037,6 +1037,11 @@ module Hwaro::Core::Build::Phases::Initialize
     end
   end
 
+  # For worker sizing only. Recognize a narrow subset of the loops
+  # Crinja can cache: literal markup and direct fields of the loop item.
+  # Filters, nested tags and references to the current page stay expensive.
+  private SIMPLE_LISTING_LOOP = /\{%-?\s*for\s+([a-zA-Z_]\w*)\s+in\s+(?:site|section)\.pages\s*-?%\}(?:[^{]++|\{\{-?\s*\1\.\w+\s*-?\}\})*+\{%-?\s*endfor\s*-?%\}/
+
   # Decide, per entry template, which expensive per-page variables its static
   # closure can reach (see Builder::TemplateVarFeatures). A template is gated
   # only when every closure member resolves to a loaded source (an unknown
@@ -1073,6 +1078,10 @@ module Hwaro::Core::Build::Phases::Initialize
         seo = SEO_KEYS.select { |key| union.includes?(key) }
         jsonld = JSONLD_KEYS.select { |key| union.includes?(key) }
       end
+      site_listing = union.includes?("site.pages")
+      section_listing = union.includes?("section.pages")
+      simple_rows = shortcode_free && (site_listing || section_listing) &&
+                    !union.gsub(SIMPLE_LISTING_LOOP, "").matches?(/(?:site|section)\.pages/)
       @template_var_features[name] = Builder::TemplateVarFeatures.new(
         needs_seo: !seo || !seo.empty?,
         needs_jsonld: !jsonld || !jsonld.empty?,
@@ -1085,8 +1094,9 @@ module Hwaro::Core::Build::Phases::Initialize
         },
         # Targeted on purpose — see the record's doc comment. These feed the
         # render worker heuristic, where a false positive costs parallelism.
-        listing_fanout_site: union.includes?("site.pages"),
-        listing_fanout_section: union.includes?("section.pages"),
+        listing_fanout_site: site_listing,
+        listing_fanout_section: section_listing,
+        simple_listing_rows: simple_rows,
         reuse_page_value: reuse_page_value,
         navigation_fields: navigation ? fields.to_a : nil,
         neighbor_links_only: navigation && sources.all? { |src| neighbor_links_only?(src) },
