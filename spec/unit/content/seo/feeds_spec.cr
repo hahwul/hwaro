@@ -21,7 +21,7 @@ describe Hwaro::Content::Seo::Feeds do
       [1, 10, 64, 65, 400, 0].each do |limit|
         config.feeds.limit = limit
         file = Hwaro::Content::Seo::Feeds.process_feed(pages, config, dir, "test.json", "Test")
-        titles = JSON.parse(File.read(file))["items"].as_a.map { |item| item["title"].as_s }
+        titles = JSON.parse(File.read(file))["items"].as_a.map(&.["title"].as_s)
         titles.should eq((limit > 0 ? sorted.first(limit) : sorted).map(&.title))
         pages.should eq(original)
       end

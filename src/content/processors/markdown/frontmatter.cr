@@ -59,7 +59,7 @@ module Hwaro
           candidates.each do |known|
             # Length difference bounds edit distance. Ties keep the first key.
             next if (known.size - length).abs >= best_distance
-            return nil if known == key
+            return if known == key
             dist = Levenshtein.distance(key, known)
             if dist < best_distance
               best_distance = dist
