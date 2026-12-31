@@ -123,10 +123,10 @@ module Hwaro
       # either, and a term that strips to "" gets no written page, so leaving it
       # on the page renders a term link to a 404.
       def cascade_string_array(value : Models::ExtraValue) : Array(String)?
-        if value.is_a?(Array(String))
-          value.map { |term| Utils::TextUtils.normalize_term(term) }.reject(&.empty?)
-        elsif value.is_a?(Array(Models::ExtraValue))
-          value.compact_map(&.as?(String)).map { |term| Utils::TextUtils.normalize_term(term) }.reject(&.empty?)
+        if value.is_a?(Array(String)) || value.is_a?(Array(Models::ExtraValue))
+          value.compact_map do |term|
+            Utils::TextUtils.normalize_term(term).presence if term.is_a?(String)
+          end
         end
       end
 
