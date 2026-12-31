@@ -325,8 +325,8 @@ module Hwaro
         url = unescaped.strip(" \t\r\n\f")
         return if url.empty? || url.starts_with?('/') || url.starts_with?('#') ||
                   url.includes?("://") || url.matches?(/\A[a-z][a-z0-9+.-]*:/i)
-        path_part = url.split(/[?#]/, 2).first
-        suffix = url[path_part.size..]
+        path_part = Utils::TextUtils.without_query_or_fragment(url)
+        suffix = url.byte_slice(path_part.bytesize)
         # Decode percent escapes only for the existence check. Encoded dots
         # or slashes can change the segment structure, so keep those as-is.
         return if path_part.includes?('\0') || path_part.matches?(/%2[EeFf]/)
