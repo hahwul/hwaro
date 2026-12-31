@@ -801,10 +801,14 @@ module Hwaro
       private def self.build_term_list(terms : Array(String), base_path : String, base_url : String, slug_map : Hash(String, String)) : String
         String.build do |str|
           str << "<ul class=\"taxonomy-terms\">\n"
+          prefix = HTML.escape(join_url(base_url, base_path))
           terms.each do |term|
             term_slug = slug_map[term]? || Utils::TextUtils.safe_slugify(term)
-            term_url = join_url(base_url, base_path, term_slug + "/")
-            str << "  <li><a href=\"#{HTML.escape(term_url)}\">#{HTML.escape(term)}</a></li>\n"
+            str << "  <li><a href=\"" << prefix
+            HTML.escape(term_slug, str)
+            str << "/\">"
+            HTML.escape(term, str)
+            str << "</a></li>\n"
           end
           str << "</ul>\n"
         end
