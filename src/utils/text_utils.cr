@@ -1315,18 +1315,17 @@ module Hwaro
 
       private def truncate_excerpt_chars(text : String, max_chars : Int32) : String?
         return if text.size <= max_chars
-        chars = text.chars
+        # Remember the start of a Latin run without materializing the body.
         idx = max_chars
-        # Inside a run of non-CJK, non-space characters (a Latin word or a
-        # number embedded in CJK prose)? Back up to where that run started.
-        if latin_word_char?(chars[idx]) && latin_word_char?(chars[idx - 1])
-          back = idx
-          while back > 0 && latin_word_char?(chars[back - 1])
-            back -= 1
+        run = 0
+        text.each_char_with_index do |char, i|
+          if i == max_chars
+            idx = run if run > 0 && latin_word_char?(char)
+            break
           end
-          idx = back if back > 0
+          run = i + 1 unless latin_word_char?(char)
         end
-        chars[0, cluster_cut(text, idx)].join
+        text[0, cluster_cut(text, idx)]
       end
 
       private def latin_word_char?(c : Char) : Bool
