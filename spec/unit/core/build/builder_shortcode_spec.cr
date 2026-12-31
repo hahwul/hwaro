@@ -886,6 +886,30 @@ describe Hwaro::Core::Build::Builder do
       second.message.not_nil!.should contain("second.html:1")
     end
 
+    it "isolates assignments and restores shadowed arguments between shortcode calls" do
+      builder = Hwaro::Core::Build::Builder.new
+      vars = {"title" => Crinja::Value.new("page"), "name" => Crinja::Value.new("original")}
+      templates = {
+        "shortcodes/change" => "{{ name }}{% set title = 'local' %}{% set extra = 'added' %}{{ title }}",
+        "shortcodes/read"   => "{{ name }}:{{ title }}:{{ extra | default('none') }}",
+      }
+      input = %({{ change(name="arg") }}|{{ read() }})
+      builder.test_process_shortcodes_jinja(input, templates, vars).should eq("arglocal|original:page:none")
+      vars.size.should eq(2)
+    end
+
+    it "restores the page and environment after a shortcode fails following an assignment" do
+      builder = Hwaro::Core::Build::Builder.new
+      env = Crinja.new
+      root = env.context
+      vars = {"title" => Crinja::Value.new("page"), "text" => Crinja::Value.new("original")}
+      expect_raises(Crinja::Error) do
+        builder.test_render_shortcode_jinja("{% set title = 'local' %}{{ text.foo.bar }}", {"text" => "arg"}, vars, env)
+      end
+      env.context.same?(root).should be_true
+      vars.should eq({"title" => Crinja::Value.new("page"), "text" => Crinja::Value.new("original")})
+    end
+
     it "args override context values" do
       builder = Hwaro::Core::Build::Builder.new
       env = Crinja.new

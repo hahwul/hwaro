@@ -709,13 +709,23 @@ end
 # Sized up front it allocates once. Small dictionaries keep the stock path:
 # a presized Hash starts at 8 entries, twice what a 3-key one needs.
 class Crinja
-  # A freshly built page scope can be consumed once. Ordinary render
-  # callers keep their bindings, including the shortcode pre-render path.
+  # A freshly built page scope can be consumed once.
   record OwnedBindings, values : Variables
 
   def with_scope(bindings : OwnedBindings, &)
     ctx = Context.new(context)
     ctx.adopt_scope(bindings.values)
+    with_scope(ctx) { |c| yield c }
+  end
+
+  # The page owns these bindings and keeps them stable for the duration
+  # of a synchronous shortcode render. Ordinary render callers still get
+  # an eager copy, since they may change their hash while rendering.
+  record BorrowedBindings, values : Variables
+
+  def with_scope(bindings : BorrowedBindings, &)
+    ctx = Context.new(context)
+    ctx.borrow_scope(bindings.values)
     with_scope(ctx) { |c| yield c }
   end
 
@@ -737,5 +747,33 @@ class Crinja::Util::ScopeMap(K, V)
   # hands over: it must not be shared with anything else.
   def adopt_scope(scope : Hash(K, V)) : Nil
     @scope = scope
+  end
+end
+
+class Crinja::Context
+  @borrowed = false
+
+  def borrow_scope(bindings : Variables) : Nil
+    @scope = bindings
+    @borrowed = true
+  end
+
+  # ScopeMap delegates all mutations (including merge!, delete and clear)
+  # to scope. Detach there, since scope and session_bindings also expose
+  # the mutable hash directly. Reads during resolution need only @scope.
+  def scope : Variables
+    if @borrowed
+      @scope = @scope.dup
+      @borrowed = false
+    end
+    @scope
+  end
+
+  def [](key : String) : Value
+    @scope.fetch(key) { parent.try(&.[key]) || undefined }
+  end
+
+  def has_key?(key : String)
+    @scope.has_key?(key) || parent.try(&.has_key?(key))
   end
 end

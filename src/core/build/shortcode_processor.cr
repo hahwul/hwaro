@@ -1344,7 +1344,7 @@ module Hwaro
                                   end
                                 end
                               end
-            crinja_template.render(context)
+            crinja_template.render(Crinja::BorrowedBindings.new(context))
             # Only syntax errors are downgraded to a warning and a marker.
             # Runtime errors (undefined attribute access, a missing include —
             # see src/ext/crinja_error_location_fix.cr) propagate and fail
