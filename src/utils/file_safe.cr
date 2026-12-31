@@ -39,6 +39,20 @@ module Hwaro
         end
       end
 
+      # The returned bytes are borrowed until this worker reads another
+      # source. Keep large documents on the ordinary, non-retained path.
+      def self.read_source(path : String, info : File::Info, buffer : IO::Memory?) : Bytes | String
+        return read_source(path, info) unless buffer && info.file? && 256 < info.size <= 64 * 1024
+
+        buffer.clear
+        {% if flag?(:linux) %}
+          read_regular_file(path) { |bytes| buffer.write(bytes) }
+        {% else %}
+          File.open(path) { |file| IO.copy(file, buffer) }
+        {% end %}
+        buffer.to_slice
+      end
+
       # Stream a known regular file to EOF without retaining its contents.
       # The caller supplies a fresh or reset context, local to its scan.
       def self.digest_file(path : String, digest : ::Digest) : String

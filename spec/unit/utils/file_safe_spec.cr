@@ -4,6 +4,19 @@ require "../../../src/utils/digest_utils"
 
 describe Hwaro::Utils::FileSafe do
   describe ".read_source" do
+    it "reads past a stale size hint and clears the previous source before a shorter read" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "page.md")
+        buffer = IO::Memory.new
+        File.write(path, "x" * 500)
+        hint = File.info(path)
+        ["한글" * 30_000, "short", "", "a\0b"].each do |text|
+          File.write(path, text)
+          Hwaro::Utils::FileSafe.read_source(path, hint, buffer).to_slice.should eq(text.to_slice)
+        end
+      end
+    end
+
     it "reads to EOF despite stale sizes, including empty and multi-buffer sources" do
       Dir.mktmpdir do |dir|
         path = File.join(dir, "page.md")
