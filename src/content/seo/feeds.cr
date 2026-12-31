@@ -826,7 +826,9 @@ module Hwaro
 
               content = get_content_for_feed(page, config)
               content_type = is_text ? "text" : "html"
-              str << "    <content type=\"" << content_type << "\">" << Utils::TextUtils.escape_xml(content) << "</content>\n"
+              str << "    <content type=\"" << content_type << "\">"
+              Utils::TextUtils.escape_xml(content, str)
+              str << "</content>\n"
 
               str << "  </entry>\n"
             end

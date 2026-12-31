@@ -771,26 +771,29 @@ module Hwaro
         # per call — this function is on the per-page hot path for sitemaps,
         # feeds, and llms.txt, so the savings stack up on large builds.
         return text unless contains_xml_special?(text)
-        String.build(text.bytesize) do |io|
-          text.each_char do |char|
-            case char
-            when '&'  then io << "&amp;"
-            when '<'  then io << "&lt;"
-            when '>'  then io << "&gt;"
-            when '"'  then io << "&quot;"
-            when '\'' then io << "&apos;"
-            when .ascii_control?
-              # XML 1.0 forbids C0 control chars except tab/LF/CR. A stray
-              # control byte (e.g. \f or \v sneaked in via JSON/quoted-YAML
-              # frontmatter) would otherwise make the whole feed/sitemap
-              # unparseable — drop those. DEL (0x7F) is a legal XML char, so
-              # keep it; this also matches contains_xml_special?'s gate exactly.
-              o = char.ord
-              io << char unless o < 0x20 && o != 0x09 && o != 0x0A && o != 0x0D
-            when '\uFFFE', '\uFFFF'
-              # Noncharacters XML 1.0 also forbids (its Char production).
-            else io << char
-            end
+        String.build(text.bytesize) { |io| escape_xml(text, io) }
+      end
+
+      # Large Atom bodies can be escaped straight into their destination.
+      def escape_xml(text : String, io : IO) : Nil
+        text.each_char do |char|
+          case char
+          when '&'  then io << "&amp;"
+          when '<'  then io << "&lt;"
+          when '>'  then io << "&gt;"
+          when '"'  then io << "&quot;"
+          when '\'' then io << "&apos;"
+          when .ascii_control?
+            # XML 1.0 forbids C0 control chars except tab/LF/CR. A stray
+            # control byte (e.g. \f or \v sneaked in via JSON/quoted-YAML
+            # frontmatter) would otherwise make the whole feed/sitemap
+            # unparseable — drop those. DEL (0x7F) is a legal XML char, so
+            # keep it; this also matches contains_xml_special?'s gate exactly.
+            o = char.ord
+            io << char unless o < 0x20 && o != 0x09 && o != 0x0A && o != 0x0D
+          when '\uFFFE', '\uFFFF'
+            # Noncharacters XML 1.0 also forbids (its Char production).
+          else io << char
           end
         end
       end
