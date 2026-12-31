@@ -4,6 +4,17 @@ require "../../../src/utils/html_minifier"
 
 describe Hwaro::Utils::HtmlMinifier do
   describe ".minify" do
+    it "collapses listing gaps around inline and protected content" do
+      row = %(<li><a href="/한글/">한글</a> <code>a  b</code></li>)
+      html = "<!DOCTYPE html>\n<ul>\n  \n    #{row}\n  \n   #{row}\n</ul>"
+      Hwaro::Utils::HtmlMinifier.minify(html).should eq("<!DOCTYPE html>\n<ul>#{row}#{row}</ul>")
+    end
+
+    it "preserves quoted markup and trims prose after otherwise compact rows" do
+      html = %(<ul>\n  <li>first</li>\n  <li title=">  <i>  </i>">a  \n\nb</li>\n</ul>)
+      Hwaro::Utils::HtmlMinifier.minify(html).should eq(%(<ul><li>first</li><li title=">  <i>  </i>">a\nb</li></ul>))
+    end
+
     it "restores protected byte ranges into a reusable worker buffer" do
       buffer = IO::Memory.new
       long = "<pre>#{("  한글\n" * 4096)}<code>a  b</code></pre>"

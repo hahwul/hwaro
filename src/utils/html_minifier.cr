@@ -215,9 +215,14 @@ module Hwaro
         # Keep that ordering. On comment-free pages trim line endings in
         # the tag scan itself, saving a whole-document copy.
         comments = ByteScan.includes?(result, "<!--")
-        result = strip_comments_and_trailing_space(result) if comments
-        result = collapse_intra_tag_whitespace(result, trim_lines: !comments)
-        result = collapse_inter_token_whitespace(result)
+        compact = compact_tag_gaps(result) if !comments && opts == Regex::MatchOptions::NO_UTF_CHECK
+        if compact
+          result = compact
+        else
+          result = strip_comments_and_trailing_space(result) if comments
+          result = collapse_intra_tag_whitespace(result, trim_lines: !comments)
+          result = collapse_inter_token_whitespace(result)
+        end
         # Tokens start/end in NUL and their replacements in < and >, so
         # stripping here trims the same edges without copying restored HTML.
         result = result.strip
@@ -231,6 +236,76 @@ module Hwaro
           io.write(html.to_slice[start, length])
         end
         io.is_a?(IO::Memory) ? io.to_slice : io.to_s
+      end
+
+      # Most generated markup already has compact attributes. Walk its tags
+      # once instead of trimming indentation, locating quoted spans and then
+      # parsing both neighbours of every gap in separate passes. A gap made
+      # only of HTML spaces has the same neighbours after line trimming.
+      # Leave ambiguous tags and whitespace inside text to the full passes.
+      private def compact_tag_gaps(html : String) : String?
+        bytes = html.to_slice
+        n = bytes.size
+        previous = -1
+        copied = pos = 0
+        output = nil
+        while pos < n
+          start = pos
+          while start < n && intertoken_ws?(bytes[start])
+            start += 1
+          end
+          break if start == n
+
+          if bytes[start] == 0_u8
+            # Only the complete placeholders from protect_sensitive_blocks
+            # can occur here, since the original HTML was NUL-scrubbed.
+            stop = intertoken_end(bytes, start, n, n)
+            return if stop < 0
+          elsif bytes[start] == '<'.ord && start + 1 < n && tag_start_byte?(bytes[start + 1])
+            letter = start + (bytes[start + 1] == '/'.ord ? 2 : 1)
+            return unless letter < n && bytes[letter].unsafe_chr.ascii_letter?
+            close = scan_tag(bytes, start, n) do |i, quoted|
+              b = bytes[i]
+              return if b == '<'.ord || b == '>'.ord
+              next if quoted
+              return if b == '\t'.ord || b == '\n'.ord || b == '\r'.ord || (b == ' '.ord && bytes[i - 1] == ' '.ord)
+            end
+            return if close < 0
+            last = bytes[close - 1]
+            return if last >= 0x80 || last == '/'.ord || last.unsafe_chr.ascii_whitespace?
+            stop = close + 1
+          else
+            # A line break within prose can require trimming even though
+            # it isn't between tokens. The general pass handles those.
+            return if bytes[pos...start].index('\n'.ord.to_u8)
+            pos = start + 1
+            while pos < n && bytes[pos] != '<'.ord && bytes[pos] != 0_u8
+              return if bytes[pos] == '\n'.ord && bytes[pos - 1].in?('\n'.ord, ' '.ord, '\t'.ord)
+              pos += 1
+            end
+            previous = -1
+            next
+          end
+
+          if previous >= 0 && pos < start
+            strip = intertoken_block?(bytes, previous, pos)
+            return if strip.nil?
+            strip ||= intertoken_block?(bytes, start, stop)
+            return if strip.nil?
+            return if !strip && intertoken_hidden?(bytes, previous, pos) && intertoken_hidden?(bytes, start, stop)
+            if strip || start > pos + 1 || bytes[pos] != ' '.ord
+              io = output ||= String::Builder.new(n)
+              io.write(bytes[copied...pos])
+              io << ' ' unless strip
+              copied = start
+            end
+          end
+          previous = start
+          pos = stop
+        end
+        return html unless output
+        output.write(bytes[copied..])
+        output.to_s
       end
 
       # Walk complete tags so a quoted attribute, comment or raw-text
