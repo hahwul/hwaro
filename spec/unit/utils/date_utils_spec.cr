@@ -24,6 +24,14 @@ describe Hwaro::Utils::DateUtils do
   end
 
   describe ".parse_content_date" do
+    it "checks padded dates as complete local calendar dates" do
+      utils = Hwaro::Utils::DateUtils
+      utils.parse_content_date(" 2000-02-29 ").should eq(Time.local(2000, 2, 29))
+      ["1900-02-29", "2024-02-30", "2024-00-31", "2024-01-00", "2024/01/02", "2024-1-123", "2024-01-1x", "2024-0a-01", "0000-01-01"].each do |s|
+        utils.parse_content_date(s).should be_nil
+      end
+    end
+
     # +05:30 so the result differs from the local reading in every zone but
     # the one 5.5 hours off UTC the machine happens to be in.
     instant = Time.utc(2024, 1, 15, 4, 30, 0)
