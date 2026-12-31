@@ -1267,7 +1267,11 @@ module Hwaro
       # split. Entities are not a concern: callers pass decoded text.
       # `length <= 0` means "no limit" — callers gate the feature on it.
       def truncate_excerpt(text : String, length : Int32, ellipsis : String) : {String, Bool}
-        text = collapse_whitespace(text)
+        truncate_collapsed_excerpt(collapse_whitespace(text), length, ellipsis)
+      end
+
+      # The build already normalized whitespace in excerpt_text.
+      def truncate_collapsed_excerpt(text : String, length : Int32, ellipsis : String) : {String, Bool}
         return {text, false} if text.empty? || length <= 0
 
         cut = if cjk_dominant?(text)
