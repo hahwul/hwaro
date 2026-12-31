@@ -912,7 +912,7 @@ module Hwaro::Core::Build::Phases::Transform
   # computations.
   private def build_related_index(pages : Array(Models::Page), taxonomy_names : Array(String)) : RelatedIndex
     inverted = {} of String => Hash(String, Array(Int32))
-    index_of = {} of String => Int32
+    index_of = Hash(String, Int32).new(initial_capacity: pages.size)
     names = taxonomy_names.uniq
 
     pages.each_with_index do |page, i|
@@ -1130,7 +1130,7 @@ module Hwaro::Core::Build::Phases::Transform
     pages = (site.pages + site.sections).as(Array(Models::Page))
     pages_by_path = build_pages_by_path(site)
     # A URL is the page that publishes it, not a collision loser that sorts first.
-    by_url = {} of String => Models::Page
+    by_url = Hash(String, Models::Page).new(initial_capacity: pages.size)
     pages.each { |p| by_url[p.url] ||= p unless losers.includes?(p.path) }
     incoming = {} of String => Array(Models::Page)
     pages.each do |source|
