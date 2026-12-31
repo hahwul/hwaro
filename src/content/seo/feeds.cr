@@ -666,29 +666,29 @@ module Hwaro
             # (gh#526).
             str << "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:content=\"http://purl.org/rss/1.0/modules/content/\">\n"
             str << "  <channel>\n"
-            str << "    <title>#{Utils::TextUtils.escape_xml(feed_title)}</title>\n"
-            str << "    <link>#{Utils::TextUtils.escape_xml(feed_home_url(config, home_path || base_path))}</link>\n"
+            str << "    <title>" << Utils::TextUtils.escape_xml(feed_title) << "</title>\n"
+            str << "    <link>" << Utils::TextUtils.escape_xml(feed_home_url(config, home_path || base_path)) << "</link>\n"
             # The channel description is plain text, escaped once, as in Hugo
             # and Zola; only an item's description is read as HTML.
-            str << "    <description>#{Utils::TextUtils.escape_xml(config.description)}</description>\n"
+            str << "    <description>" << Utils::TextUtils.escape_xml(config.description) << "</description>\n"
 
             if language
-              str << "    <language>#{Utils::TextUtils.escape_xml(language)}</language>\n"
+              str << "    <language>" << Utils::TextUtils.escape_xml(language) << "</language>\n"
             end
 
-            str << "    <atom:link href=\"#{Utils::TextUtils.escape_xml(feed_url)}\" rel=\"self\" type=\"application/rss+xml\" />\n"
+            str << "    <atom:link href=\"" << Utils::TextUtils.escape_xml(feed_url) << "\" rel=\"self\" type=\"application/rss+xml\" />\n"
 
             pages.each do |page|
               str << "    <item>\n"
               # The root index commonly has an empty title; fall back to the site
               # title so the feed item is never `<title></title>` (mirrors llms.cr).
               item_title = page.title.empty? ? config.title : page.title
-              str << "      <title>#{Utils::TextUtils.escape_xml(item_title)}</title>\n"
+              str << "      <title>" << Utils::TextUtils.escape_xml(item_title) << "</title>\n"
 
               full_url = page_full_url(page, base_url)
               escaped_url = Utils::TextUtils.escape_xml(full_url)
-              str << "      <link>#{escaped_url}</link>\n"
-              str << "      <guid>#{escaped_url}</guid>\n"
+              str << "      <link>" << escaped_url << "</link>\n"
+              str << "      <guid>" << escaped_url << "</guid>\n"
 
               # `<description>` is meant to be a summary. Prefer the
               # frontmatter description, then the rendered `summary`,
@@ -696,7 +696,7 @@ module Hwaro
               # RSS readers decode the XML and then render the value as HTML,
               # so the plain-text summary is HTML-escaped before the XML pass.
               summary = summary_for_feed(page, config)
-              str << "      <description>#{Utils::TextUtils.escape_xml(html_text(summary))}</description>\n"
+              str << "      <description>" << Utils::TextUtils.escape_xml(html_text(summary)) << "</description>\n"
 
               # Emit the body in `<content:encoded>` when the user opts
               # into full content (default). `feeds.truncate` applies here
@@ -715,12 +715,12 @@ module Hwaro
                 # (truncate = 0) must stay byte-identical.
                 encoded = Utils::TextUtils.escape_xml(encoded) if config.feeds.truncate > 0
                 unless encoded.empty?
-                  str << "      <content:encoded><![CDATA[#{escape_cdata(encoded)}]]></content:encoded>\n"
+                  str << "      <content:encoded><![CDATA[" << escape_cdata(encoded) << "]]></content:encoded>\n"
                 end
               end
 
               if pub_date = page.date
-                str << "      <pubDate>#{format_rfc822(pub_date)}</pubDate>\n"
+                str << "      <pubDate>" << format_rfc822(pub_date) << "</pubDate>\n"
               end
 
               # Frontmatter taxonomies (`tags`, `categories`, …) become
@@ -730,7 +730,7 @@ module Hwaro
               # advertise), then any taxonomy values not already
               # represented.
               feed_categories(page).each do |term|
-                str << "      <category>#{Utils::TextUtils.escape_xml(term)}</category>\n"
+                str << "      <category>" << Utils::TextUtils.escape_xml(term) << "</category>\n"
               end
 
               str << "    </item>\n"
