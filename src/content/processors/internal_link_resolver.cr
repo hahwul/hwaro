@@ -112,7 +112,7 @@ module Hwaro
         # false-positived on a relative path that merely starts with the
         # letters "http" (`http-guide/cover.png`), leaving it un-absolutized.
         def has_own_origin?(value : String) : Bool
-          value.starts_with?("//") || value.matches?(SCHEME_PREFIX_REGEX)
+          value.starts_with?("//") || (value.includes?(':') && value.matches?(SCHEME_PREFIX_REGEX))
         end
 
         # The page an `@/` path names. The parser percent-encodes a destination
