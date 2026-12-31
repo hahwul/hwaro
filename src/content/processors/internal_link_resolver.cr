@@ -447,17 +447,26 @@ module Hwaro
         # swallows the markup after it.
         private def rewrite_link_attrs(html : String, hyperlinks_only : Bool = false, & : Bool, String -> String?) : String
           MarkdownExtensions.outside_raw_text(html, scripts: true) do |chunk|
-            chunk.gsub(LINK_TAG_REGEX) do |tag|
-              next tag if hyperlinks_only && !tag.matches?(HYPERLINK_TAG_REGEX)
-              tag.gsub(LINK_ATTR_REGEX) do |attr, am|
-                next attr unless name = am[2]?
-                next attr if hyperlinks_only && name.size != 4 # 4: href
+            output = nil
+            copied = 0
+            chunk.scan(LINK_TAG_REGEX) do |match|
+              tag = match[0]
+              next if hyperlinks_only && !tag.matches?(HYPERLINK_TAG_REGEX)
+              tag.scan(LINK_ATTR_REGEX) do |am|
+                next unless name = am[2]?
+                next if hyperlinks_only && name.size != 4 # 4: href
                 value = am[4]
                 new_value = yield name.size == 6, value # 6: srcset
-                next attr if new_value.nil? || new_value == value
-                "#{am[1]}#{am[3]}#{new_value}#{am[3]}"
+                next if new_value.nil? || new_value == value
+                io = output ||= String::Builder.new(chunk.bytesize)
+                io.write(chunk.to_slice[copied...match.byte_begin + am.byte_begin(4)])
+                io << new_value
+                copied = match.byte_begin + am.byte_end(4)
               end
             end
+            next chunk unless output
+            output.write(chunk.to_slice[copied..])
+            output.to_s
           end
         end
 
