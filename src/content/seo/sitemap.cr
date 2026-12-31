@@ -120,8 +120,9 @@ module Hwaro
           # content (same eligibility the <loc> entries use, minus in_sitemap
           # — an in_sitemap=false page is still written and is a valid
           # alternate) and filter hreflang alternates through it.
-          written_urls = Set(String).new
-          if sitemap_pages.any? { |p| !p.translations.empty? }
+          translated = sitemap_pages.any? { |p| !p.translations.empty? }
+          written_urls = Set(String).new(translated ? pages.size : 0)
+          if translated
             pages.each do |p|
               written_urls << p.url if p.published_content?
             end
