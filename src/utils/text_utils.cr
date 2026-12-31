@@ -859,7 +859,11 @@ module Hwaro
       # and Markdown link destinations unchanged. If both parts qualify,
       # writers can append the base and path without allocating a joined URL.
       def plain_url_part?(part : String) : Bool
-        part.each_byte.all? { |b| b == '/'.ord || b == ':'.ord || URI.unreserved?(b) }
+        # The iterator form of each_byte allocates once per part.
+        part.each_byte do |b|
+          return false unless b == '/'.ord || b == ':'.ord || URI.unreserved?(b)
+        end
+        true
       end
 
       # Percent-encode the path component of a URL for spec-strict XML
