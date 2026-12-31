@@ -335,6 +335,7 @@ module Hwaro::Core::Build::Phases::Render
     pages : Array(Models::Page),
     site : Models::Site,
     templates : Hash(String, String),
+    capacity : Int32 = Fiber::ExecutionContext.default.capacity,
   ) : Int32
     features = @template_var_features
     return RENDER_WORKERS_UNKNOWN if features.empty?
@@ -361,9 +362,9 @@ module Hwaro::Core::Build::Phases::Render
 
     mean_fanout = total // known
     # Each worker can reuse a simple listing's fragment or section rows.
-    # Keep two workers for the remaining transforms and output I/O without
-    # multiplying the per-worker caches by the full low-fan-out cap.
-    return 1 if mean_fanout >= RENDER_FANOUT_SERIAL && !simple_rows
+    # A second copy only pays off if the runtime can actually run the
+    # remaining transforms in parallel. Explicit --jobs bypasses this choice.
+    return 1 if mean_fanout >= RENDER_FANOUT_SERIAL && (!simple_rows || capacity == 1)
     return RENDER_WORKERS_UNKNOWN if mean_fanout >= RENDER_FANOUT_LIMITED
     Math.min(System.cpu_count.to_i, RENDER_WORKERS_AUTO_CAP)
   end
