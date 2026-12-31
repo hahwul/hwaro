@@ -303,9 +303,9 @@ module Hwaro
           rewrite_link_attrs(html) do |srcset, value|
             if srcset
               prefixed = value
-              Utils::TextUtils.srcset_url_spans(value).reverse_each do |(start, stop)|
-                next unless needs_prefix.call(value[start...stop])
-                prefixed = prefixed[0, start] + base_path + prefixed[start..]
+              Utils::TextUtils.srcset_byte_spans(value).reverse_each do |(start, stop)|
+                next unless needs_prefix.call(value.byte_slice(start...stop))
+                prefixed = prefixed.byte_slice(0, start) + base_path + prefixed.byte_slice(start)
               end
               prefixed
             elsif needs_prefix.call(value)
@@ -370,11 +370,11 @@ module Hwaro
           rewrite_link_attrs(html) do |srcset, value|
             if srcset
               result = value
-              Utils::TextUtils.srcset_url_spans(value).reverse_each do |(start, stop)|
-                url = value[start...stop]
+              Utils::TextUtils.srcset_byte_spans(value).reverse_each do |(start, stop)|
+                url = value.byte_slice(start...stop)
                 next if skip.call(url)
                 begin
-                  result = result[0, start] + base.resolve(url).to_s + result[stop..]
+                  result = result.byte_slice(0, start) + base.resolve(url).to_s + result.byte_slice(stop)
                 rescue URI::Error
                   next
                 end

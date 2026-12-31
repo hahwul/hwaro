@@ -14,43 +14,48 @@ module Hwaro
     module TextUtils
       extend self
 
-      # Character ranges of each candidate URL in a srcset value.
-      def srcset_url_spans(value : String) : Array({Int32, Int32})
-        chars = value.chars
-        n = chars.size
-        spans = [] of {Int32, Int32}
+      # ASCII delimiters never split a UTF-8 sequence. Yield byte offsets
+      # so consumers can slice candidates without rescanning the prefix.
+      def each_srcset_url(value : String, & : Int32, Int32 ->) : Nil
+        bytes = value.to_slice
+        n = bytes.size
         i = 0
         while i < n
-          while i < n && (chars[i].ascii_whitespace? || chars[i] == ',')
+          while i < n && (bytes[i].unsafe_chr.ascii_whitespace? || bytes[i] === ',')
             i += 1
           end
           break if i >= n
           start = i
-          while i < n && !chars[i].ascii_whitespace?
+          while i < n && !bytes[i].unsafe_chr.ascii_whitespace?
             i += 1
           end
           stop = i
-          if chars[stop - 1] == ','
-            while stop > start && chars[stop - 1] == ','
+          if bytes[stop - 1] === ','
+            while stop > start && bytes[stop - 1] === ','
               stop -= 1
             end
-            spans << {start, stop} if stop > start
+            yield start, stop if stop > start
             next
           end
-          spans << {start, stop}
+          yield start, stop
           depth = 0
           while i < n
-            c = chars[i]
+            c = bytes[i]
             i += 1
-            if c == '('
+            if c === '('
               depth += 1
-            elsif c == ')'
+            elsif c === ')'
               depth -= 1 if depth > 0
-            elsif c == ',' && depth == 0
+            elsif c === ',' && depth == 0
               break
             end
           end
         end
+      end
+
+      def srcset_byte_spans(value : String) : Array({Int32, Int32})
+        spans = [] of {Int32, Int32}
+        each_srcset_url(value) { |start, stop| spans << {start, stop} }
         spans
       end
 

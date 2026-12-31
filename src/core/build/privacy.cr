@@ -538,12 +538,12 @@ module Hwaro
         # parentheses. Only the URL spans are replaced, so the rest of the
         # attribute keeps its exact spelling.
         private def rewrite_srcset(value : String, kind : Kind, localized : Array(Localized), pass : Pass) : String?
-          spans = Utils::TextUtils.srcset_url_spans(value)
+          spans = Utils::TextUtils.srcset_byte_spans(value)
           changed = false
           result = value
           spans.reverse_each do |(start, stop)|
-            next unless local = localize_one(value[start...stop], kind, localized, pass)
-            result = result[0, start] + local + result[stop..]
+            next unless local = localize_one(value.byte_slice(start...stop), kind, localized, pass)
+            result = result.byte_slice(0, start) + local + result.byte_slice(stop)
             changed = true
           end
           changed ? result : nil
