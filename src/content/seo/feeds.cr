@@ -976,7 +976,9 @@ module Hwaro
         # while preserving order so the feed mirrors how the post
         # advertises itself.
         private def self.feed_categories(page : Models::Page) : Array(String)
-          categories = page.tags.dup
+          tags = page.tags
+          return tags if page.taxonomies.empty? && (tags.empty? || (tags.size == 1 && !tags.first.empty?))
+          categories = tags.dup
           page.taxonomies.each_value { |terms| categories.concat(terms) }
           categories.reject!(&.empty?)
           categories.size > 1 ? categories.uniq! : categories
