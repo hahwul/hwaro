@@ -10,6 +10,28 @@ describe Hwaro::Utils::HtmlMinifier do
       Hwaro::Utils::HtmlMinifier.minify(html).should eq("<!DOCTYPE html>\n<ul>#{row}#{row}</ul>")
     end
 
+    it "reuses only identical listing tails and restores each page's protected bytes" do
+      cache = Hwaro::Utils::HtmlMinifier::TailCache.new
+      buffer = IO::Memory.new
+      rows = %(<li>  <a href="/a">한글</a>  </li>\n) * 600
+      ["one", "a longer title", "three", "four"].each_with_index do |title, index|
+        label = index < 2 ? "A" : "B"
+        html = "<h1>#{title}</h1>  <ul>\n#{rows}<li>#{label}</li>\n</ul>  <code> #{title}  </code>"
+        expected = Hwaro::Utils::HtmlMinifier.minify(html)
+        result = Hwaro::Utils::HtmlMinifier.minify(html, buffer, cache)
+        result.to_slice.should eq(expected.to_slice)
+      end
+    end
+
+    it "keeps the current gap and falls back on ambiguous markup after a cached listing" do
+      cache = Hwaro::Utils::HtmlMinifier::TailCache.new
+      rows = "<span>a</span>  <span>b</span>\n" * 600
+      [rows, rows + "<a title='>  x'>y</a>", rows + "<!--x-->", rows].each do |tail|
+        html = "<div>  </div>\n#{tail}"
+        Hwaro::Utils::HtmlMinifier.minify(html, nil, cache).should eq(Hwaro::Utils::HtmlMinifier.minify(html))
+      end
+    end
+
     it "preserves quoted markup and trims prose after otherwise compact rows" do
       html = %(<ul>\n  <li>first</li>\n  <li title=">  <i>  </i>">a  \n\nb</li>\n</ul>)
       Hwaro::Utils::HtmlMinifier.minify(html).should eq(%(<ul><li>first</li><li title=">  <i>  </i>">a\nb</li></ul>))

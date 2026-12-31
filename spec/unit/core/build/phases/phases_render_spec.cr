@@ -46,9 +46,9 @@ module Hwaro::Core::Build
 
     def test_auto_render_workers(pages : Array(Models::Page), site : Models::Site,
                                  templates : Hash(String, String),
-                                 features : Hash(String, TemplateVarFeatures))
+                                 features : Hash(String, TemplateVarFeatures), capacity : Int32 = 4)
       @template_var_features = features
-      auto_render_workers(pages, site, templates)
+      auto_render_workers(pages, site, templates, capacity)
     end
 
     def test_render_worker_count(pages : Array(Models::Page), site : Models::Site,
@@ -177,6 +177,7 @@ describe Hwaro::Core::Build::Phases::Render do
       features = features_for(true, true)
       features["page"] = features["page"].copy_with(simple_listing_rows: true)
       builder.test_auto_render_workers(pages, site, templates, features).should eq(2)
+      builder.test_auto_render_workers(pages, site, templates, features, capacity: 1).should eq(1)
 
       pages.first.template = "custom"
       features["custom"] = features_for(false, true)["page"]

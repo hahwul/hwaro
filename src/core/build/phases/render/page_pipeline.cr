@@ -387,6 +387,7 @@ module Hwaro::Core::Build::Phases::Render
     template_cache_override : Hash(UInt64, Crinja::Template)? = nil,
     error_overlay : Bool = false,
     profiler : Profiler? = nil,
+    minify_cache : Utils::HtmlMinifier::TailCache? = nil,
   ) : String?
     return unless page.render
 
@@ -444,7 +445,7 @@ module Hwaro::Core::Build::Phases::Render
         # what makes the minifier's `\x00`-delimited sentinels forgeable, but
         # scrubbing it only under --minify made the two build modes emit
         # different page bytes for the same source.
-        final_html = minify ? Utils::HtmlMinifier.minify(final_html, buffer) : Utils::HtmlMinifier.scrub_nul(final_html)
+        final_html = minify ? Utils::HtmlMinifier.minify(final_html, buffer, minify_cache) : Utils::HtmlMinifier.scrub_nul(final_html)
       end
 
       write_output(page, output_dir, final_html, verbose)

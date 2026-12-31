@@ -153,6 +153,23 @@ describe Hwaro::Content::Seo::Llms do
       end
     end
 
+    it "escapes parentheses in the base only for Markdown destinations" do
+      config = Hwaro::Models::Config.new
+      config.llms.enabled = true
+      config.llms.full_enabled = true
+      config.base_url = "https://example.com/a(b)/"
+      page = Hwaro::Models::Page.new("guide.md")
+      page.title = "Guide"
+      page.url = "/guide/"
+      page.raw_content = "Hello"
+
+      Dir.mktmpdir do |dir|
+        Hwaro::Content::Seo::Llms.generate(config, [page], dir)
+        File.read(File.join(dir, "llms.txt")).should contain("[Guide](https://example.com/a%28b%29/guide/)")
+        File.read(File.join(dir, "llms-full.txt")).should contain("URL: https://example.com/a(b)/guide/\n")
+      end
+    end
+
     it "percent-encodes parentheses so a `)` in a URL cannot end the link" do
       config = Hwaro::Models::Config.new
       config.llms.enabled = true

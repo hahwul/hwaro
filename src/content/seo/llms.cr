@@ -79,6 +79,7 @@ module Hwaro
         # [1]: https://llmstxt.org/
         private def self.write_index(str : IO, config : Models::Config, eligible : Array(Models::Page)) : Nil
           base_url = config.base_url.rstrip('/')
+          plain_base = Utils::TextUtils.plain_url_part?(base_url)
 
           # Group by section, keyed by display heading. A section's heading
           # comes from its `_index.md`, which is the only page modeled as a
@@ -143,13 +144,6 @@ module Hwaro
             members = by_section[section_name]
             members.sort! { |a, b| a.url <=> b.url } unless config.llms.full_enabled
             members.each do |p|
-              # Percent-encode like the sitemap does: a Markdown link
-              # destination cannot contain a raw space (`[t](/a b/)` is not
-              # a link), and a page whose slug or filename has one used to
-              # come out exactly that way.
-              # An unbalanced `)` (`slug = "foo)bar"`) would end the link
-              # destination early, so parentheses are escaped too.
-              link = Utils::TextUtils.encode_url_path(base_url.empty? ? p.url : "#{base_url}#{p.url}")
               # The root index commonly has `title = ""` so its heading
               # falls through to the site title; without this fallback
               # the homepage rendered as `- [](url)` (no link label).
@@ -157,7 +151,14 @@ module Hwaro
               str << "- ["
               write_label(str, raw_label)
               str << "]("
-              write_destination(str, link)
+              if plain_base && Utils::TextUtils.plain_url_part?(p.url)
+                str << base_url << p.url
+              else
+                # Escape the full path and any parentheses that could
+                # terminate a Markdown destination early.
+                link = Utils::TextUtils.encode_url_path(base_url.empty? ? p.url : base_url + p.url)
+                write_destination(str, link)
+              end
               str << ")"
               if d = p.description.try { |text| one_line(text) }
                 str << ": " << d unless d.empty?
@@ -238,6 +239,7 @@ module Hwaro
 
           base_url = config.base_url
           base_url = base_url.rstrip('/') unless base_url.empty?
+          plain_base = Utils::TextUtils.plain_url_part?(base_url)
 
           Hwaro::Utils::FileSafe.atomic_write(file_path) do |str|
             str << "# " << config.title << "\n"
@@ -261,8 +263,13 @@ module Hwaro
               str << "Title: " << (page.title.empty? ? config.title : page.title) << "\n"
 
               url = page.url
-              absolute_url = Utils::TextUtils.encode_url_path(base_url.empty? ? url : "#{base_url}#{url}")
-              str << "URL: " << absolute_url << "\n"
+              str << "URL: "
+              if plain_base && Utils::TextUtils.plain_url_part?(url)
+                str << base_url << url
+              else
+                str << Utils::TextUtils.encode_url_path(base_url.empty? ? url : base_url + url)
+              end
+              str << "\n"
               # A `[[content.generate]]` page has no file under content/;
               # name the data it was generated from instead.
               if synthesis = page.synthesis
