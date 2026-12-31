@@ -213,6 +213,12 @@ module Hwaro
         segments.join("/") unless refused
       end
 
+      # A pretty URL that can be appended verbatim between a canonical
+      # output root and a fixed filename. Reuse the segment allowlist.
+      def simple_directory_url?(path : String) : Bool
+        path.starts_with?('/') && path.ends_with?('/') && simple_segments?(path)
+      end
+
       private def simple_segments?(path : String) : Bool
         # A single leading slash is stripped together with the trailing one.
         slash = false

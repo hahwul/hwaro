@@ -170,10 +170,6 @@ module Hwaro::Core::Build::Phases::ParseContent
       memo = globals_memo
       memo ? memo : (globals_memo = build_global_vars(site))
     end
-    # Taken before anything below is assigned, so a summary shortcode reads
-    # the same snapshot of the other summaries whatever the page order.
-    globals.call if global_vars.nil? && pages.any? { |p| summary_shortcodes?(p) }
-
     # The excerpt is a second markdown render of every page, so it is only
     # computed when something can print it. When that answer changed since
     # the excerpts were last computed (a serve edit added the first reader),
@@ -181,6 +177,14 @@ module Hwaro::Core::Build::Phases::ParseContent
     # redo theirs too. Only the excerpt depends on the answer, and it reports
     # no links, so this is safe for any page in the set.
     auto_read = auto_summary_read?(site, link_targets)
+
+    # Snapshot before assigning summaries so a shortcode reading another
+    # page sees the same values in either order. Body-only shortcodes need
+    # no snapshot when the automatic excerpt is skipped. Keep potential
+    # markers for hook-supplied pages that still need extract_summary.
+    if global_vars.nil? && pages.any? { |p| summary_source?(p, auto_read) && summary_shortcodes?(p) }
+      globals.call
+    end
     capacity = pages.size if auto_read && !@context.try(&.options.streaming?)
     excerpts = cache.try(&.excerpt_cache(capacity))
     if !(previous = @auto_summary_read).nil? && previous != auto_read
@@ -267,11 +271,15 @@ module Hwaro::Core::Build::Phases::ParseContent
     # here was still empty. Redo those once against the summaries just
     # assigned — one level deep: a chain of such summaries is not resolved.
     return if readers_pass
-    readers = pages.select { |p| summary_reads_page_summaries?(p, templates) }
+    readers = pages.select { |p| summary_source?(p, auto_read) && summary_reads_page_summaries?(p, templates) }
     unless readers.empty?
       render_page_summaries(readers, site, templates, use_highlight, link_targets: link_targets,
         images_ready: images_ready, rerender: true, readers_pass: true)
     end
+  end
+
+  private def summary_source?(page : Models::Page, auto_read : Bool) : Bool
+    (auto_read && !page.description) || !page.summary.nil? || Utils::ByteScan.includes?(page.raw_content, "<!--")
   end
 
   # The summary source (`<!-- more -->` chunk, else the body an excerpt is

@@ -48,13 +48,13 @@ module Hwaro::Core::Build::Phases::Render
   end
 
   private def get_output_path(page : Models::Page, output_dir : String, filename : String = "index.html") : String?
+    cwd = output_cwd
+    if (resolver = @output_resolver) && resolver[0] == output_dir && resolver[1] == cwd
+      return resolver[2].call(page.url, filename)
+    end
     url_path = url_output_path(page.url)
     return unless url_path
     output_path = File.join(output_dir, url_path, filename)
-    cwd = output_cwd
-    if (resolver = @output_resolver) && resolver[0] == output_dir && resolver[1] == cwd
-      return resolver[2].call(output_path)
-    end
     Utils::OutputGuard.safe_output_path(output_path, output_dir, cwd)
   end
 

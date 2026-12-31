@@ -10,6 +10,23 @@ describe Hwaro::Utils::OutputGuard do
     resolve.call("public-old/index.html").should be_nil
   end
 
+  it "resolves pretty URLs and fallback names like a checked join" do
+    cwd = File.expand_path("project")
+    {"tmp/../public/", "./public//", File.join(cwd, "output with spaces")}.each do |dir|
+      resolve = Hwaro::Utils::OutputGuard.page_resolver(dir, cwd)
+      {"/", "/a/", "/A_1/post-2/", "post", "/a//b/", "/a%20b/", "/글/", "/file.html/"}.each do |url|
+        relative = Hwaro::Utils::PathUtils.joined_safe_segments(url).not_nil!
+        {"index.html", "index.md", "../other.html"}.each do |file|
+          expected = Hwaro::Utils::OutputGuard.safe_output_path(File.join(dir, relative, file), dir, cwd)
+          resolve.call(url, file).should eq(expected)
+        end
+      end
+      {"/../", "/.git/", "/a/%252e%252e/", "/a%2fb/"}.each do |url|
+        resolve.call(url, "index.html").should be_nil
+      end
+    end
+  end
+
   describe ".safe_output_path" do
     it "returns path when within output directory" do
       result = Hwaro::Utils::OutputGuard.safe_output_path("public/blog/index.html", "public")

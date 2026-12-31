@@ -212,6 +212,43 @@ class Hwaro::Core::Build::Builder
   def test_render_page_summaries(pages : Array(Models::Page), site : Models::Site)
     render_page_summaries(pages, site, {} of String => String, false)
   end
+
+  def test_summary_cache_size
+    @page_crinja_value_cache.size
+  end
+end
+
+describe "summary shortcode snapshots" do
+  it "does not materialize all page values for a body that cannot supply an excerpt" do
+    {true, false}.each do |disabled|
+      config = Hwaro::Models::Config.new
+      config.summary.length = 0 if disabled
+      site = Hwaro::Models::Site.new(config)
+      page = Hwaro::Models::Page.new("post.md")
+      page.raw_content = "{{ note() }}"
+      page.description = "Description" unless disabled
+      site.pages = [page, Hwaro::Models::Page.new("other.md")]
+      builder = Hwaro::Core::Build::Builder.new
+      builder.test_render_page_summaries([page], site)
+      builder.test_summary_cache_size.should eq(0)
+    end
+  end
+
+  it "keeps marker shortcodes even with a description and automatic excerpts disabled" do
+    build_site(
+      "title = \"Test\"\n[content]\nsummary_length = 0",
+      content_files: {
+        "a.md" => "+++\ndescription = \"Fallback\"\n+++\n{{ note() }}\n\n<!-- more -->\nBody",
+        "b.md" => "+++\ntitle = \"Other\"\n+++\n",
+      },
+      template_files: {
+        "page.html"            => "{{ page.summary }}",
+        "shortcodes/note.html" => %({{ get_page(path="b.md").title }}),
+      },
+    ) do
+      File.read("public/a/index.html").should contain("Other")
+    end
+  end
 end
 
 describe "marker summary on a page object that had an excerpt" do
