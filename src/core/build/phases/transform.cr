@@ -1151,7 +1151,7 @@ module Hwaro::Core::Build::Phases::Transform
       end
     end
     pages.each do |page|
-      page.backlinks = incoming[page.path]?.try(&.sort_by { |p| {p.date ? 0 : 1, -(p.date.try(&.to_unix_ms) || 0_i64), p.path} }) || [] of Models::Page
+      page.backlinks = incoming[page.path]?.try(&.sort_by! { |p| {p.date ? 0 : 1, -(p.date.try(&.to_unix_ms) || 0_i64), p.path} }) || [] of Models::Page
     end
   end
 
