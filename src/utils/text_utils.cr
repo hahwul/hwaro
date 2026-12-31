@@ -1473,22 +1473,33 @@ module Hwaro
       def tokenize_cjk(text : String) : String
         return text if text.ascii_only?
 
-        String.build(text.bytesize * 2) do |io|
-          previous = ' '
-          run_length = 0
-          text.each_char do |char|
-            if cjk_char?(char)
-              # The first two characters are already the first bigram.
-              # Every subsequent character overlaps the preceding one.
-              io << ' ' << previous if run_length >= 2
-              previous = char
-              run_length += 1
-            else
-              run_length = 0
+        # The first two characters already form a bigram. Copy whole
+        # spans only when a third character needs the previous one again.
+        # Short labels and non-CJK text never need a builder.
+        output = nil
+        bytes = text.to_slice
+        start = previous = run_length = 0
+        reader = Char::Reader.new(text)
+        while reader.has_next?
+          # Match each_char's replacement of malformed UTF-8.
+          return tokenize_cjk(text.scrub) if reader.error
+          if cjk_char?(reader.current_char)
+            if run_length >= 2
+              io = output ||= String::Builder.new(text.bytesize * 2)
+              io.write(bytes[start...reader.pos])
+              io << ' '
+              start = previous
             end
-            io << char
+            previous = reader.pos
+            run_length += 1
+          else
+            run_length = 0
           end
+          reader.next_char
         end
+        return text unless output
+        output.write(bytes[start..])
+        output.to_s
       end
     end
   end

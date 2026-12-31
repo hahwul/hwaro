@@ -693,6 +693,11 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".tokenize_cjk" do
+    it "copies overlapping bigrams around multibyte separators and malformed bytes" do
+      text = "🔍가나다🙂中文語" + String.new(Bytes[0xFF]) + "世界"
+      Hwaro::Utils::TextUtils.tokenize_cjk(text).should eq("🔍가나 나다🙂中文 文語�世界")
+    end
+
     it "restarts overlapping pairs after punctuation and singletons" do
       Hwaro::Utils::TextUtils.tokenize_cjk("가나다라!中-あいう").should eq("가나 나다 다라!中-あい いう")
     end

@@ -624,12 +624,24 @@ module Hwaro
         truncate_words(search_text(text, cjk), max)
       end
 
-      # Both normalization and CJK tokenization are identity operations
-      # on ASCII. Check that once per field, including heading records.
+      # ASCII, Latin-1, unified ideographs and precomposed Hangul
+      # syllables are NFC-stable in any combination. A combining mark,
+      # Jamo or any other character sends the whole field through NFC
+      # so it can still compose with the preceding character.
       private def self.search_text(text : String, cjk : Bool) : String
-        return text if text.ascii_only?
-        normalized = text.unicode_normalize(:nfc)
-        cjk ? Utils::TextUtils.tokenize_cjk(normalized) : normalized
+        ascii = true
+        text.each_char do |char|
+          next if char.ascii?
+          ascii = false
+          case char.ord
+          when 0x80..0xFF, 0x3400..0x4DBF, 0x4E00..0x9FFF, 0xAC00..0xD7A3
+            next
+          else
+            text = text.unicode_normalize(:nfc)
+            break
+          end
+        end
+        cjk && !ascii ? Utils::TextUtils.tokenize_cjk(text) : text
       end
 
       # The h2/h3 sections of a rendered page body, in document order: each
