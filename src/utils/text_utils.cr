@@ -855,6 +855,13 @@ module Hwaro
         text.gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/, "")
       end
 
+      # A conservative subset that passes through URL encoding, XML text
+      # and Markdown link destinations unchanged. If both parts qualify,
+      # writers can append the base and path without allocating a joined URL.
+      def plain_url_part?(part : String) : Bool
+        part.each_byte.all? { |b| b == '/'.ord || b == ':'.ord || URI.unreserved?(b) }
+      end
+
       # Percent-encode the path component of a URL for spec-strict XML
       # outputs (sitemap `<loc>`, RSS/Atom `<link>`/`<id>`): the sitemap
       # protocol and RSS require RFC 3986 URIs, so non-ASCII paths like

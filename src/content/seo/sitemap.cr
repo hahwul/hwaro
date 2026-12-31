@@ -105,6 +105,7 @@ module Hwaro
 
           # Pre-compute config values once outside the loop
           base = site.config.base_url.rstrip('/')
+          plain_base = Utils::TextUtils.plain_url_part?(base)
           changefreq = site.config.sitemap.changefreq
           has_changefreq = !changefreq.empty?
           escaped_changefreq = has_changefreq ? Utils::TextUtils.escape_xml(changefreq) : ""
@@ -151,14 +152,16 @@ module Hwaro
           entries = String.build(sitemap_pages.size * 256) do |str|
             sitemap_pages.each do |page|
               path = page.url.starts_with?('/') ? page.url : "/#{page.url}"
-              full_url = base.empty? ? path : base + path
-
-              # Percent-encode before XML-escaping: the sitemap protocol
-              # requires RFC 3986 URIs, so non-ASCII paths must be escaped.
-              escaped_url = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(full_url))
-
-              str << "  <url>\n"
-              str << "    <loc>" << escaped_url << "</loc>\n"
+              str << "  <url>\n    <loc>"
+              if plain_base && page.translations.empty? && Utils::TextUtils.plain_url_part?(path)
+                str << base << path
+              else
+                # Reuse the escaped URL for self-referencing alternates.
+                full_url = base.empty? ? path : base + path
+                escaped_url = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(full_url))
+                str << escaped_url
+              end
+              str << "</loc>\n"
 
               # Hreflang alternates — emit one per translation (including
               # the current page itself; Google's spec asks for a self-
@@ -167,7 +170,7 @@ module Hwaro
               default_href = nil
               page.translations.each do |t|
                 next unless written_urls.includes?(t.url)
-                href = if t.url == page.url
+                href = if t.url == page.url && escaped_url
                          escaped_url
                        else
                          t_path = t.url.starts_with?('/') ? t.url : "/#{t.url}"

@@ -25,6 +25,19 @@ describe Hwaro::Content::Seo::Sitemap do
   end
 
   describe ".generate" do
+    it "escapes the base even when the page path uses only unreserved bytes" do
+      Dir.mktmpdir do |dir|
+        config = Hwaro::Models::Config.new
+        config.sitemap.enabled = true
+        config.base_url = "https://example.com/a&b/"
+        page = Hwaro::Models::Page.new("guide.md")
+        page.url = "guide/~v1/"
+        Hwaro::Content::Seo::Sitemap.generate([page], Hwaro::Models::Site.new(config), dir)
+
+        File.read(File.join(dir, "sitemap.xml")).should contain("<loc>https://example.com/a&amp;b/guide/~v1/</loc>")
+      end
+    end
+
     it "generates sitemap.xml with pages" do
       Dir.mktmpdir do |dir|
         config = Hwaro::Models::Config.new
