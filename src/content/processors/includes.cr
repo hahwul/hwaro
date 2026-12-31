@@ -205,16 +205,28 @@ module Hwaro
 
         # `text` without the leading whitespace every non-blank line shares.
         def dedent(text : String) : String
-          lines = text.lines(chomp: false)
           prefix : String? = nil
-          lines.each do |line|
+          text.each_line(chomp: false) do |line|
             next if line.blank?
-            lead = line[0, line.size - line.lstrip(" \t").size]
+            count = 0
+            while line.byte_at?(count).in?(' '.ord, '\t'.ord)
+              count += 1
+            end
+            return text if count == 0
+            lead = line.byte_slice(0, count)
             prefix = prefix.nil? ? lead : common_prefix(prefix, lead)
             break if prefix.empty?
           end
           return text if prefix.nil? || prefix.empty?
-          lines.join { |line| line.blank? ? line.lstrip(" \t") : line[prefix.size..] }
+          String.build(text.bytesize) do |io|
+            text.each_line(chomp: false) do |line|
+              if line.blank?
+                io << line.lstrip(" \t")
+              else
+                io.write(line.to_slice[prefix.bytesize..])
+              end
+            end
+          end
         end
 
         private def common_prefix(a : String, b : String) : String
