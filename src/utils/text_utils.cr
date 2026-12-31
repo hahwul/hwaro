@@ -1277,10 +1277,7 @@ module Hwaro
               end
         return {text, false} unless cut
 
-        cut = cut.rstrip
-        while (last = cut[-1]?) && (last.ascii_whitespace? || EXCERPT_TRAILING_PUNCT.includes?(last))
-          cut = cut.rchop
-        end
+        cut = cut.rstrip { |c| c.ascii_whitespace? || EXCERPT_TRAILING_PUNCT.includes?(c) }
         # Degenerate input (all punctuation before the cut): keep the raw
         # cut rather than emitting a bare ellipsis.
         cut = safe_prefix(text, length).rstrip if cut.empty?
