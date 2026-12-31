@@ -10,6 +10,22 @@ describe Hwaro::Utils::HtmlMinifier do
       Hwaro::Utils::HtmlMinifier.minify(html).should eq("<!DOCTYPE html>\n<ul>#{row}#{row}</ul>")
     end
 
+    it "keeps the order of protected blocks across long prose and double-digit indices" do
+      prose = "한글 and text\nwith line breaks " * 100
+      code = (0...18).join(" ") { |i| "<code>  #{i}  </code>" }
+      html = "<pre> first </pre>  <p>#{prose}#{code}</p>\n  <script> last </script>"
+      expected = "<pre> first </pre><p>#{prose}#{code}</p><script> last </script>"
+      Hwaro::Utils::HtmlMinifier.minify(html).should eq(expected)
+      buffer = IO::Memory.new
+      Hwaro::Utils::HtmlMinifier.minify(html, buffer).to_slice.should eq(expected.to_slice)
+    end
+
+    it "still trims spaces before later line breaks in long text" do
+      text = "abc" * 200
+      html = "<p>#{text}\nmore  \ntext</p>  <code>a  b</code>"
+      Hwaro::Utils::HtmlMinifier.minify(html).should eq("<p>#{text}\nmore\ntext</p><code>a  b</code>")
+    end
+
     it "reuses only identical listing tails and restores each page's protected bytes" do
       cache = Hwaro::Utils::HtmlMinifier::TailCache.new
       buffer = IO::Memory.new

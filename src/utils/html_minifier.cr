@@ -260,9 +260,25 @@ module Hwaro
         # can introduce another placeholder, so one pass suffices.
         io = output || String::Builder.new(html.bytesize)
         io.clear if io.is_a?(IO::Memory)
-        restore_pass(result, preserves.size, io) do |index|
-          start, length = preserves[index]
-          io.write(html.to_slice[start, length])
+        if compact
+          # The compact scan preserves every complete token in input
+          # order. No comments were removed and all other NULs were
+          # scrubbed, so restore the ranges without rescanning UTF-8 or
+          # parsing a decimal index for every protected block.
+          bytes = result.to_slice
+          copied = 0
+          preserves.each do |start, length|
+            token = bytes.index(0_u8, copied).not_nil!
+            io.write(bytes[copied...token])
+            io.write(html.to_slice[start, length])
+            copied = bytes.index(0_u8, token + 1).not_nil! + 1
+          end
+          io.write(bytes[copied..])
+        else
+          restore_pass(result, preserves.size, io) do |index|
+            start, length = preserves[index]
+            io.write(html.to_slice[start, length])
+          end
         end
         io.is_a?(IO::Memory) ? io.to_slice : io.to_s
       end
@@ -278,7 +294,7 @@ module Hwaro
         checkpoint = cache.try(&.checkpoint(n)) || n
         input_start = result_start = 0
         previous = -1
-        copied = pos = 0
+        copied = pos = next_tag = 0
         output = nil
         while pos < n
           start = pos
@@ -309,11 +325,16 @@ module Hwaro
             # A line break within prose can require trimming even though
             # it isn't between tokens. The general pass handles those.
             return if bytes[pos...start].index('\n'.ord.to_u8)
+            # Search text spans in bulk. Remember the next angle bracket
+            # across placeholders so a run of inline code stays linear.
             pos = start + 1
-            while pos < n && bytes[pos] != '<'.ord && bytes[pos] != 0_u8
-              return if bytes[pos] == '\n'.ord && bytes[pos - 1].in?('\n'.ord, ' '.ord, '\t'.ord)
-              pos += 1
+            next_tag = bytes.index('<'.ord.to_u8, pos) || n if next_tag < pos
+            stop = bytes[0, next_tag].index(0_u8, pos) || next_tag
+            while newline = bytes[0, stop].index('\n'.ord.to_u8, pos)
+              return if bytes[newline - 1].in?('\n'.ord, ' '.ord, '\t'.ord)
+              pos = newline + 1
             end
+            pos = stop
             previous = -1
             next
           end
@@ -387,6 +408,9 @@ module Hwaro
           # for ordinary tags and unmatched closers. Keep Unicode folding
           # and invalid-encoding errors on the original PCRE path.
           if opts == Regex::MatchOptions::NO_UTF_CHECK
+            # Even the shortest protected names (pre, svg, xmp) have
+            # three letters. Skip ordinary <p> and <i> openings.
+            next if tag_end - start < 4
             first = bytes[start + 1]
             next if first == '/'.ord && depth == 0
             next if first != '/'.ord && first < 0x80 && !PROTECTED_INITIALS[first]
