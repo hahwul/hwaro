@@ -288,8 +288,9 @@ module Hwaro
           # a shortcode in it can print the relationship.
           moved = relationship_moved_pages(site, pages_map, reparsed, changed_pages,
             relinked_counterparts, renav_pages, affected_series, related_pages_updated, excluded_paths)
-          summarized = (changed_pages + linkers).map(&.path).to_set
           summary_pages = changed_pages + linkers
+          summarized = Set(String).new(summary_pages.size)
+          summary_pages.each { |page| summarized << page.path }
           moved.each { |p| summary_pages << p if summary_shortcodes?(p) && summarized.add?(p.path) }
           render_page_summaries(summary_pages, site, templates, highlight, link_targets: all_pages)
           # `site.authors` embeds each page's title and summary (Transform
