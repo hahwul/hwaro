@@ -297,6 +297,27 @@ module Hwaro
           end
         end
 
+        # For a short feed, keep only the leading entries in date/path
+        # order. Bound shifts on reverse-ordered input by the small limit.
+        private def self.newest_pages(pages : Array(Models::Page), limit : Int32) : Array(Models::Page)
+          if 0 < limit <= 64 && pages.size > limit * 4
+            top = Array(Models::Page).new(limit)
+            pages.each do |page|
+              if top.size == limit
+                next if Utils::SortUtils.compare_by_date(page, top.last) >= 0
+                top.pop
+              end
+              position = top.bsearch_index { |other| Utils::SortUtils.compare_by_date(page, other) < 0 }
+              top.insert(position || top.size, page)
+            end
+            top
+          else
+            sorted = pages.sort { |a, b| Utils::SortUtils.compare_by_date(a, b) }
+            sorted.truncate(0, limit) if 0 < limit < pages.size
+            sorted
+          end
+        end
+
         def self.process_feed(
           pages : Array(Models::Page),
           config : Models::Config,
@@ -323,13 +344,7 @@ module Hwaro
           # the write path (basename at write, full string in build_feed_url).
           filename = safe_feed_filename(custom_filename, feed_type)
 
-          # Sort a copy to avoid mutating the caller's array
-          pages = pages.sort { |a, b| Utils::SortUtils.compare_by_date(a, b) }
-
-          # Apply limit
-          if config.feeds.limit > 0
-            pages = pages.first(config.feeds.limit)
-          end
+          pages = newest_pages(pages, config.feeds.limit)
 
           # Determine whether feed content will be plain text or HTML.
           # get_content_for_feed returns plain text when:
