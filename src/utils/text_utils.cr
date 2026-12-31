@@ -741,11 +741,10 @@ module Hwaro
           base = safe_slugify(term)
           slug = base
           n = 2
-          while used.includes?(slug)
+          until used.add?(slug)
             slug = "#{base}-#{n}"
             n += 1
           end
-          used << slug
           slug_map[term] = slug
         end
         slug_map
