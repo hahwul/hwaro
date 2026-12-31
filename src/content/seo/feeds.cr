@@ -834,45 +834,47 @@ module Hwaro
           base_url, feed_url = build_feed_url(config, base_path, filename)
           content_key = is_text ? "content_text" : "content_html"
 
-          json = JSON.build(indent: "  ") do |j|
-            j.object do
-              j.field "version", "https://jsonfeed.org/version/1.1"
-              j.field "title", feed_title
-              j.field "home_page_url", feed_home_url(config, home_path || base_path)
-              j.field "feed_url", feed_url
-              j.field "description", config.description unless config.description.empty?
-              j.field "language", language if language
-              j.field "items" do
-                j.array do
-                  pages.each do |page|
-                    full_url = page_full_url(page, base_url)
-                    j.object do
-                      j.field "id", full_url
-                      j.field "url", full_url
-                      j.field "title", page.title.empty? ? config.title : page.title
-                      summary = summary_for_feed(page, config)
-                      j.field content_key, config.feeds.full_content ? get_content_for_feed(page, config) : summary
-                      j.field "summary", summary unless summary.empty?
-                      if image = page.social_image
-                        j.field "image", feed_image_url(image, base_url)
-                      end
-                      page.date.try { |d| j.field "date_published", normalize_feed_time(d).to_rfc3339 }
-                      page.updated.try { |d| j.field "date_modified", normalize_feed_time(d).to_rfc3339 }
-                      authors = page.authors.reject(&.strip.empty?)
-                      unless authors.empty?
-                        j.field "authors" do
-                          j.array { authors.each { |name| j.object { j.field "name", name } } }
+          String.build do |io|
+            JSON.build(io, indent: "  ") do |j|
+              j.object do
+                j.field "version", "https://jsonfeed.org/version/1.1"
+                j.field "title", feed_title
+                j.field "home_page_url", feed_home_url(config, home_path || base_path)
+                j.field "feed_url", feed_url
+                j.field "description", config.description unless config.description.empty?
+                j.field "language", language if language
+                j.field "items" do
+                  j.array do
+                    pages.each do |page|
+                      full_url = page_full_url(page, base_url)
+                      j.object do
+                        j.field "id", full_url
+                        j.field "url", full_url
+                        j.field "title", page.title.empty? ? config.title : page.title
+                        summary = summary_for_feed(page, config)
+                        j.field content_key, config.feeds.full_content ? get_content_for_feed(page, config) : summary
+                        j.field "summary", summary unless summary.empty?
+                        if image = page.social_image
+                          j.field "image", feed_image_url(image, base_url)
                         end
+                        page.date.try { |d| j.field "date_published", normalize_feed_time(d).to_rfc3339 }
+                        page.updated.try { |d| j.field "date_modified", normalize_feed_time(d).to_rfc3339 }
+                        authors = page.authors.reject(&.strip.empty?)
+                        unless authors.empty?
+                          j.field "authors" do
+                            j.array { authors.each { |name| j.object { j.field "name", name } } }
+                          end
+                        end
+                        tags = feed_categories(page)
+                        j.field "tags", tags unless tags.empty?
                       end
-                      tags = feed_categories(page)
-                      j.field "tags", tags unless tags.empty?
                     end
                   end
                 end
               end
             end
+            io << '\n'
           end
-          json + "\n"
         end
 
         # A page image as an absolute URL: external URLs as written, a site
