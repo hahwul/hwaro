@@ -202,7 +202,9 @@ module Hwaro::Content::MarkdownEngine
       when '<'
         @tokens << Token.new(:text, start, 1) unless angle(start)
       when '&'
-        if match = Lexical.match_at(Entities::INLINE, @text, start, @links.valid?)
+        first = @text.byte_at?(@pos)
+        if first && (first == '#'.ord || first.unsafe_chr.ascii_letter?) &&
+           (match = Lexical.match_at(Entities::INLINE, @text, start, @links.valid?))
           @pos = match.byte_end(0)
           @tokens << Token.new(:text, value: Entities.decode(match[0]))
         else
