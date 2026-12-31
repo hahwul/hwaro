@@ -1432,11 +1432,10 @@ module Hwaro
           return [] of String if text.empty?
           max_chars = 10 if max_chars < 10 # safety minimum
 
-          segments = split_into_segments(text)
           lines = [] of String
           current_line = ""
 
-          segments.each do |seg|
+          each_segment(text) do |seg|
             if current_line.empty?
               current_line = seg
             elsif (current_line.size + seg.size) <= max_chars
@@ -1463,28 +1462,24 @@ module Hwaro
         # Public so OgPngRenderer can reuse it.
         def self.split_into_segments(text : String) : Array(String)
           segments = [] of String
-          buf = IO::Memory.new
+          each_segment(text) { |segment| segments << segment }
+          segments
+        end
 
+        def self.each_segment(text : String, & : String ->) : Nil
+          word = nil
           text.each_char do |char|
-            if cjk_char?(char)
-              if buf.size > 0
-                segments << buf.to_s
-                buf = IO::Memory.new
+            if cjk_char?(char) || char.whitespace?
+              if word
+                yield word.to_s
+                word = nil
               end
-              segments << char.to_s
-            elsif char.whitespace?
-              if buf.size > 0
-                segments << buf.to_s
-                buf = IO::Memory.new
-              end
-              segments << char.to_s
+              yield char.to_s
             else
-              buf << char
+              (word ||= String::Builder.new) << char
             end
           end
-
-          segments << buf.to_s if buf.size > 0
-          segments
+          yield word.to_s if word
         end
 
         # Check if a character is in CJK Unicode ranges
