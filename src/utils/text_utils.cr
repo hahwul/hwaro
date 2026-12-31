@@ -1403,21 +1403,47 @@ module Hwaro
       end
 
       def collapse_whitespace(text : String) : String
-        return text if collapsed_whitespace?(text)
-        String.build(text.bytesize) do |io|
-          pending = false
-          started = false
-          text.each_char do |c|
-            if c.whitespace?
-              pending = started
-            else
-              io << ' ' if pending
-              pending = false
-              started = true
-              io << c
-            end
+        # Keep already-normalized runs as slices of the input. Only a
+        # changed *interior* separator needs a builder. Leading/trailing
+        # whitespace alone can be removed with a single slice.
+        bytes = text.to_slice
+        reader = Char::Reader.new(text)
+        output = nil
+        start = 0
+        finish = bytes.size
+        while reader.has_next?
+          return collapse_whitespace(text.scrub) if reader.error
+          unless excerpt_whitespace?(reader.current_char)
+            reader.next_char
+            next
+          end
+
+          pos = reader.pos
+          reader.next_char
+          while reader.has_next? && excerpt_whitespace?(reader.current_char)
+            reader.next_char
+          end
+          if pos == start
+            start = reader.pos
+          elsif !reader.has_next?
+            finish = pos
+            break
+          elsif reader.pos != pos + 1 || bytes[pos] != ' '.ord
+            io = output ||= String::Builder.new(bytes.size)
+            io.write(bytes[start...pos])
+            io << ' '
+            start = reader.pos
           end
         end
+        return text if start == 0 && finish == bytes.size && !output
+        return text.byte_slice(start, finish - start) unless output
+        output.write(bytes[start...finish])
+        output.to_s
+      end
+
+      # U+3000 IDEOGRAPHIC SPACE is the last Unicode whitespace character.
+      private def excerpt_whitespace?(char : Char) : Bool
+        char.ord <= 0x3000 && char.whitespace?
       end
 
       # Already collapse_whitespace's output: no edge whitespace and every
@@ -1429,7 +1455,7 @@ module Hwaro
         prev_space = true
         text.each_char do |c|
           return false if c == Char::REPLACEMENT
-          if c.whitespace?
+          if excerpt_whitespace?(c)
             return false if prev_space || c != ' '
             prev_space = true
           else

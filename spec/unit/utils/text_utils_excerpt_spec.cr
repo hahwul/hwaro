@@ -11,6 +11,16 @@ require "../../../src/utils/text_utils"
 private ELLIPSIS = "…"
 
 describe Hwaro::Utils::TextUtils do
+  describe ".collapse_whitespace" do
+    it "trims edges and collapses only changed interior runs" do
+      utils = Hwaro::Utils::TextUtils
+      utils.collapse_whitespace("　한글 文書 🙂\n").should eq("한글 文書 🙂")
+      utils.collapse_whitespace("　A B\tC D　E\u2028 F\r\n").should eq("A B C D E F")
+      utils.collapse_whitespace("\t　\u00A0").should eq("")
+      utils.collapse_whitespace(" a  b\xFF\tc ").should eq("a b� c")
+    end
+  end
+
   describe ".excerpt_text" do
     it "strips tags, decodes entities and collapses whitespace" do
       html = "<p>Hello &amp; <em>world</em>,\n\n  it&#39;s   <strong>fine</strong>.</p>"
