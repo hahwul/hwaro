@@ -834,6 +834,11 @@ module Hwaro
         {start, suffix_start(bytes, start)}
       end
 
+      def without_query_or_fragment(url : String) : String
+        stop = suffix_start(url.to_slice)
+        stop == url.bytesize ? url : url.byte_slice(0, stop)
+      end
+
       private def suffix_start(bytes : Bytes, start : Int32 = 0) : Int32
         query = bytes.index('?'.ord.to_u8, start) || bytes.size
         bytes[0, query].index('#'.ord.to_u8, start) || query
