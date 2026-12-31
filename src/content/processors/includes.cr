@@ -191,13 +191,16 @@ module Hwaro
         def lines(text : String, spec : String) : String
           m = LINES_RE.match(spec)
           raise Error.new("lines=\"#{spec}\" is not a range like \"2-8\"") unless m
-          all = text.lines(chomp: false)
           first = m[1].to_i? || 0
           last = m[2]?.try(&.to_i?) || (m[2]? ? 0 : first)
-          if first < 1 || last < first || last > all.size
-            raise Error.new("lines=\"#{spec}\" is out of range (#{all.size} #{all.size == 1 ? "line" : "lines"})")
+          line = pos = start = 0
+          while pos < text.bytesize
+            line += 1
+            start = pos if line == first
+            pos = text.byte_index('\n', pos).try { |lf| lf + 1 } || text.bytesize
+            return text.byte_slice(start...pos) if line == last && first >= 1 && last >= first
           end
-          all[(first - 1)..(last - 1)].join
+          raise Error.new("lines=\"#{spec}\" is out of range (#{line} #{line == 1 ? "line" : "lines"})")
         end
 
         # `text` without the leading whitespace every non-blank line shares.
