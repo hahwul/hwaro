@@ -67,8 +67,7 @@ module Hwaro
           # skipping keeps both the output AND the in-band-injection defense
           # exactly as before. Any page passing this check transforms as today.
           unless Utils::ByteScan.includes?(content, "[^") ||
-                 Utils::ByteScan.includes?(content, "<!--HWARO-FN") ||
-                 Utils::ByteScan.includes?(content, "<!--HWARO-FOOTNOTES-")
+                 Utils::ByteScan.includes?(content, "<!--HWARO-F")
             return content
           end
 
@@ -195,7 +194,7 @@ module Hwaro
           # emitting duplicate `id` attributes (invalid HTML, ambiguous backref).
           ref_occurrences = Hash(String, Int32).new(0)
           result = process_lines_fence_aware(cleaned) do |line|
-            next line unless line.includes?("[^")
+            next line unless Utils::ByteScan.includes?(line, "[^")
             # A definition left here was a literal example in raw HTML.
             next line if FOOTNOTE_DEF_RE.matches?(line)
 
