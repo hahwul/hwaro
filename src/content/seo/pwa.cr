@@ -5,6 +5,7 @@ require "../../models/config"
 require "../../models/site"
 require "../../utils/logger"
 require "../../utils/path_utils"
+require "../../utils/text_utils"
 require "../processors/image_processor"
 
 module Hwaro
@@ -300,21 +301,23 @@ module Hwaro
         private def self.canonical_precache_url(url : String, output_dir : String, base_path : String) : String
           # Cache Storage matches requests without fragments. Normalize them
           # before deduplication so cache.addAll() never sees the same key twice.
-          url = url.partition('#')[0]
+          if fragment = url.byte_index('#')
+            url = url.byte_slice(0, fragment)
+          end
           return url if external_url?(url)
-          suffix_at = url.index('?') || url.size
-          path = url[0, suffix_at]
+          suffix_at = url.byte_index('?')
+          path = suffix_at ? url.byte_slice(0, suffix_at) : url
           return url if path.ends_with?('/')
           dir = precache_relative_path(path, base_path)
           return url unless File.file?(File.join(output_dir, dir, "index.html"))
-          "#{path}/#{url[suffix_at..]}"
+          suffix_at ? "#{path}/#{url.byte_slice(suffix_at)}" : "#{path}/"
         end
 
         # Map a site-internal URL to its output file.
         # The query/fragment never names a file, and a percent-encoded path
         # (the form a browser address bar copies) names the decoded file.
         private def self.precache_file_path(url : String, output_dir : String, base_path : String) : String
-          rel = precache_relative_path(url.split(/[?#]/, 2).first, base_path)
+          rel = precache_relative_path(Utils::TextUtils.without_query_or_fragment(url), base_path)
           fpath = File.join(output_dir, rel)
           fpath = File.join(fpath, "index.html") if rel.empty? || rel.ends_with?('/')
           fpath
