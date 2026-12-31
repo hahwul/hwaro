@@ -54,15 +54,19 @@ module Hwaro
         # `[[content.schema]] strict` unknown-key error.
         def typo_suggestion(key : String, candidates : Enumerable(String) = KNOWN_FRONT_MATTER_KEYS) : String?
           best : String? = nil
-          best_distance = Int32::MAX
+          best_distance = 3
+          length = key.size
           candidates.each do |known|
+            # Length difference bounds edit distance. Ties keep the first key.
+            next if (known.size - length).abs >= best_distance
+            return nil if known == key
             dist = Levenshtein.distance(key, known)
             if dist < best_distance
               best_distance = dist
               best = known
             end
           end
-          best if best_distance > 0 && best_distance <= 2
+          best
         end
 
         # A front-matter value as `page.extra` stores it (see
