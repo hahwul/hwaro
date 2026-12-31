@@ -302,18 +302,28 @@ module Hwaro
           # root-relative candidate needs the prefix too.
           rewrite_link_attrs(html) do |srcset, value|
             if srcset
-              prefixed = value
-              Utils::TextUtils.srcset_byte_spans(value).reverse_each do |(start, stop)|
-                next unless needs_prefix.call(value.byte_slice(start...stop))
-                prefixed = prefixed.byte_slice(0, start) + base_path + prefixed.byte_slice(start)
-              end
-              prefixed
+              rewrite_srcset(value) { |url| "#{base_path}#{url}" if needs_prefix.call(url) }
             elsif needs_prefix.call(value)
               "#{base_path}#{value}"
             end
           end
         rescue URI::Error
           html
+        end
+
+        private def rewrite_srcset(value : String, & : String -> String?) : String
+          copied = 0
+          output = nil
+          Utils::TextUtils.each_srcset_url(value) do |start, stop|
+            next unless replacement = yield value.byte_slice(start...stop)
+            io = output ||= String::Builder.new(value.bytesize)
+            io.write(value.to_slice[copied...start])
+            io << replacement
+            copied = stop
+          end
+          return value unless output
+          output.write(value.to_slice[copied..])
+          output.to_s
         end
 
         # The form of a URL the `route` of prefix_root_relative_links judges:
