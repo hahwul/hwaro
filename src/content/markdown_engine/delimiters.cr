@@ -49,8 +49,10 @@ module Hwaro::Content::MarkdownEngine
     end
 
     def push(source, pos, marker, count)
-      before = pos == 0 ? '\n' : Char::Reader.new(source, pos).previous_char
-      after = pos + count == source.bytesize ? '\n' : Char::Reader.new(source, pos + count).current_char
+      prev = pos > 0 ? source.byte_at(pos - 1) : '\n'.ord.to_u8
+      following = source.byte_at?(pos + count) || '\n'.ord.to_u8
+      before = prev < 128 ? prev.unsafe_chr : Char::Reader.new(source, pos).previous_char
+      after = following < 128 ? following.unsafe_chr : Char::Reader.new(source, pos + count).current_char
       space_before = before.whitespace?
       space_after = after.whitespace?
       punct_before = punctuation?(before)
