@@ -439,7 +439,9 @@ module Hwaro
       # call sites (Taxonomies generator, related-posts scoring, …) from
       # forgetting any of the special cases.
       def taxonomy_values(name : String) : Array(String)
-        return @taxonomies[name] if @taxonomies.has_key?(name)
+        if values = @taxonomies[name]?
+          return values
+        end
         case name
         when "tags"    then @tags
         when "authors" then @authors
