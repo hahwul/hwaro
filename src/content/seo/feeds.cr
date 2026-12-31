@@ -372,7 +372,9 @@ module Hwaro
                            when "json"
                              generate_json(pages, config, filename, is_text, feed_title, base_path, language, home_path)
                            else
-                             generate_rss(pages, config, filename, is_text, feed_title, base_path, language, home_path)
+                             # Custom writers receive an owned string. The
+                             # normal RSS path can write one item at a time.
+                             generate_rss(pages, config, filename, is_text, feed_title, base_path, language, home_path) if writer
                            end
                          end
 
@@ -383,7 +385,11 @@ module Hwaro
           feed_path = File.join(output_dir, filename)
           # `writer`: the caller's way to put the file down (the taxonomy
           # generator's skips the rename on a fresh tree).
-          if writer
+          if feed_content.nil?
+            Hwaro::Utils::FileSafe.atomic_write(feed_path) do |io|
+              write_rss(io, pages, config, filename, feed_title, base_path, language, home_path)
+            end
+          elsif writer
             writer.call(feed_path, feed_content)
           else
             Hwaro::Utils::FileSafe.atomic_write(feed_path, feed_content)
@@ -656,89 +662,102 @@ module Hwaro
           language : String? = nil,
           home_path : String? = nil,
         ) : String
+          String.build(500 + pages.size * 300) do |io|
+            write_rss(io, pages, config, filename, feed_title, base_path, language, home_path)
+          end
+        end
+
+        private def self.write_rss(
+          str : IO,
+          pages : Array(Models::Page),
+          config : Models::Config,
+          filename : String,
+          feed_title : String,
+          base_path : String,
+          language : String?,
+          home_path : String?,
+        ) : Nil
           base_url, feed_url = build_feed_url(config, base_path, filename)
           full_content = config.feeds.full_content
 
-          String.build(500 + pages.size * 300) do |str|
-            str << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            # Declare the `content:` namespace so we can emit
-            # <content:encoded> alongside the summary <description>
-            # (gh#526).
-            str << "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:content=\"http://purl.org/rss/1.0/modules/content/\">\n"
-            str << "  <channel>\n"
-            str << "    <title>" << Utils::TextUtils.escape_xml(feed_title) << "</title>\n"
-            str << "    <link>" << Utils::TextUtils.escape_xml(feed_home_url(config, home_path || base_path)) << "</link>\n"
-            # The channel description is plain text, escaped once, as in Hugo
-            # and Zola; only an item's description is read as HTML.
-            str << "    <description>" << Utils::TextUtils.escape_xml(config.description) << "</description>\n"
+          str << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+          # Declare the `content:` namespace so we can emit
+          # <content:encoded> alongside the summary <description>
+          # (gh#526).
+          str << "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:content=\"http://purl.org/rss/1.0/modules/content/\">\n"
+          str << "  <channel>\n"
+          str << "    <title>" << Utils::TextUtils.escape_xml(feed_title) << "</title>\n"
+          str << "    <link>" << Utils::TextUtils.escape_xml(feed_home_url(config, home_path || base_path)) << "</link>\n"
+          # The channel description is plain text, escaped once, as in Hugo
+          # and Zola; only an item's description is read as HTML.
+          str << "    <description>" << Utils::TextUtils.escape_xml(config.description) << "</description>\n"
 
-            if language
-              str << "    <language>" << Utils::TextUtils.escape_xml(language) << "</language>\n"
-            end
-
-            str << "    <atom:link href=\"" << Utils::TextUtils.escape_xml(feed_url) << "\" rel=\"self\" type=\"application/rss+xml\" />\n"
-
-            pages.each do |page|
-              str << "    <item>\n"
-              # The root index commonly has an empty title; fall back to the site
-              # title so the feed item is never `<title></title>` (mirrors llms.cr).
-              item_title = page.title.empty? ? config.title : page.title
-              str << "      <title>" << Utils::TextUtils.escape_xml(item_title) << "</title>\n"
-
-              full_url = page_full_url(page, base_url)
-              escaped_url = Utils::TextUtils.escape_xml(full_url)
-              str << "      <link>" << escaped_url << "</link>\n"
-              str << "      <guid>" << escaped_url << "</guid>\n"
-
-              # `<description>` is meant to be a summary. Prefer the
-              # frontmatter description, then the rendered `summary`,
-              # then a truncated body (gh#526).
-              # RSS readers decode the XML and then render the value as HTML,
-              # so the plain-text summary is HTML-escaped before the XML pass.
-              summary = summary_for_feed(page, config)
-              str << "      <description>" << Utils::TextUtils.escape_xml(html_text(summary)) << "</description>\n"
-
-              # Emit the body in `<content:encoded>` when the user opts
-              # into full content (default). `feeds.truncate` applies here
-              # too — it is documented as "truncate content to N characters
-              # (0 = full content)" and the Atom generator already honors it
-              # under full_content via get_content_for_feed, so RSS routes
-              # through the same helper (truncated plain text when
-              # truncate > 0, full absolutized HTML otherwise). CDATA so
-              # consumers don't have to double-decode entities.
-              if full_content
-                encoded = get_content_for_feed(page, config, full_url)
-                # truncate > 0 makes get_content_for_feed return
-                # entity-DECODED plain text, but feed readers parse
-                # <content:encoded> as HTML — re-escape it so a literal
-                # `<` or `&` can't break rendering. The full-HTML path
-                # (truncate = 0) must stay byte-identical.
-                encoded = Utils::TextUtils.escape_xml(encoded) if config.feeds.truncate > 0
-                unless encoded.empty?
-                  str << "      <content:encoded><![CDATA[" << escape_cdata(encoded) << "]]></content:encoded>\n"
-                end
-              end
-
-              if pub_date = page.date
-                str << "      <pubDate>" << format_rfc822(pub_date) << "</pubDate>\n"
-              end
-
-              # Frontmatter taxonomies (`tags`, `categories`, …) become
-              # `<category>` elements (gh#526). RSS treats them as a
-              # flat list, so we emit one per term across all
-              # taxonomies. Tags first (matching the order most blogs
-              # advertise), then any taxonomy values not already
-              # represented.
-              feed_categories(page).each do |term|
-                str << "      <category>" << Utils::TextUtils.escape_xml(term) << "</category>\n"
-              end
-
-              str << "    </item>\n"
-            end
-
-            str << "  </channel>\n"
-            str << "</rss>\n"
+          if language
+            str << "    <language>" << Utils::TextUtils.escape_xml(language) << "</language>\n"
           end
+
+          str << "    <atom:link href=\"" << Utils::TextUtils.escape_xml(feed_url) << "\" rel=\"self\" type=\"application/rss+xml\" />\n"
+
+          pages.each do |page|
+            str << "    <item>\n"
+            # The root index commonly has an empty title; fall back to the site
+            # title so the feed item is never `<title></title>` (mirrors llms.cr).
+            item_title = page.title.empty? ? config.title : page.title
+            str << "      <title>" << Utils::TextUtils.escape_xml(item_title) << "</title>\n"
+
+            full_url = page_full_url(page, base_url)
+            escaped_url = Utils::TextUtils.escape_xml(full_url)
+            str << "      <link>" << escaped_url << "</link>\n"
+            str << "      <guid>" << escaped_url << "</guid>\n"
+
+            # `<description>` is meant to be a summary. Prefer the
+            # frontmatter description, then the rendered `summary`,
+            # then a truncated body (gh#526).
+            # RSS readers decode the XML and then render the value as HTML,
+            # so the plain-text summary is HTML-escaped before the XML pass.
+            summary = summary_for_feed(page, config)
+            str << "      <description>" << Utils::TextUtils.escape_xml(html_text(summary)) << "</description>\n"
+
+            # Emit the body in `<content:encoded>` when the user opts
+            # into full content (default). `feeds.truncate` applies here
+            # too — it is documented as "truncate content to N characters
+            # (0 = full content)" and the Atom generator already honors it
+            # under full_content via get_content_for_feed, so RSS routes
+            # through the same helper (truncated plain text when
+            # truncate > 0, full absolutized HTML otherwise). CDATA so
+            # consumers don't have to double-decode entities.
+            if full_content
+              encoded = get_content_for_feed(page, config, full_url)
+              # truncate > 0 makes get_content_for_feed return
+              # entity-DECODED plain text, but feed readers parse
+              # <content:encoded> as HTML — re-escape it so a literal
+              # `<` or `&` can't break rendering. The full-HTML path
+              # (truncate = 0) must stay byte-identical.
+              encoded = Utils::TextUtils.escape_xml(encoded) if config.feeds.truncate > 0
+              unless encoded.empty?
+                str << "      <content:encoded><![CDATA[" << escape_cdata(encoded) << "]]></content:encoded>\n"
+              end
+            end
+
+            if pub_date = page.date
+              str << "      <pubDate>" << format_rfc822(pub_date) << "</pubDate>\n"
+            end
+
+            # Frontmatter taxonomies (`tags`, `categories`, …) become
+            # `<category>` elements (gh#526). RSS treats them as a
+            # flat list, so we emit one per term across all
+            # taxonomies. Tags first (matching the order most blogs
+            # advertise), then any taxonomy values not already
+            # represented.
+            feed_categories(page).each do |term|
+              str << "      <category>" << Utils::TextUtils.escape_xml(term) << "</category>\n"
+            end
+
+            str << "    </item>\n"
+          end
+
+          str << "  </channel>\n"
+          str << "</rss>\n"
         end
 
         def self.generate_atom(
