@@ -516,25 +516,26 @@ module Hwaro
           # thousands would read the rest of the chunk again.
           unclosed = Set(String).new
           copied = pos = 0
-          result = String.build(text.bytesize) do |io|
-            while md = re.match_at_byte_index(text, pos, options)
-              pos = md.byte_end(0)
-              if ticks = md["code"]?
-                spans.closer(pos, ticks.bytesize).try { |closer| pos = closer + ticks.bytesize }
-              elsif md["comment"]? || md["tex"]?
-                close = md["comment"]? ? "-->" : "\\)"
-                next if unclosed.includes?(close)
-                stop = text.byte_index(close, pos)
-                stop ? (pos = stop + close.bytesize) : unclosed << close
-              elsif replacement = yield md
-                io.write text.to_slice[copied, md.byte_begin(0) - copied]
-                io << replacement
-                copied = pos
-              end
+          result = nil
+          while md = re.match_at_byte_index(text, pos, options)
+            pos = md.byte_end(0)
+            if ticks = md["code"]?
+              spans.closer(pos, ticks.bytesize).try { |closer| pos = closer + ticks.bytesize }
+            elsif md["comment"]? || md["tex"]?
+              close = md["comment"]? ? "-->" : "\\)"
+              next if unclosed.includes?(close)
+              stop = text.byte_index(close, pos)
+              stop ? (pos = stop + close.bytesize) : unclosed << close
+            elsif replacement = yield md
+              io = result ||= String::Builder.new(text.bytesize)
+              io.write text.to_slice[copied, md.byte_begin(0) - copied]
+              io << replacement
+              copied = pos
             end
-            io.write text.to_slice[copied..]
           end
-          copied == 0 ? text : result
+          return text unless result
+          result.write text.to_slice[copied..]
+          result.to_s
         end
       end
     end
