@@ -203,7 +203,9 @@ module Hwaro
           # language, so the index never links to a term page that the
           # language-filtered loop below skips (dead /tags/<term>/ links).
           index_terms = if language && !lang_taxonomies
-                          terms_map.select { |_term, pgs| pgs.any? { |p| (p.language || config.default_language) == language } }.keys
+                          terms_map.compact_map do |term, pgs|
+                            term if pgs.any? { |p| (p.language || config.default_language) == language }
+                          end
                         else
                           terms_map.keys
                         end
