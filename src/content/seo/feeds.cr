@@ -755,7 +755,7 @@ module Hwaro
           # `<id>` stays the feed's own IRI (unique per feed, need not resolve);
           # the alternate link must name a page that exists.
           home_url = feed_home_url(config, base_path)
-          link_url = feed_home_url(config, home_path || base_path)
+          link_url = home_path ? feed_home_url(config, home_path) : home_url
           # Atom <updated> must be deterministic: derive it from the newest
           # content date (updated||date) across entries rather than the build
           # wall-clock, so two builds of identical input stay byte-identical.
