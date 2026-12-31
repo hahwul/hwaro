@@ -44,6 +44,13 @@ describe Hwaro::Core::Build::ShortcodeProcessor do
   # linear work grows ~4x on a 4x input, a UTF-8 check of the whole text
   # per tag ~16x.
   describe "pre-filters on large input" do
+    it "reuses the source for an unsplit page without a shortcode call" do
+      builder = Hwaro::Core::Build::Builder.new
+      content = "한글 prose\r\n" * 1000 + "{{ page.title }}"
+      builder.test_content_may_contain_shortcodes?(content).should be_true
+      builder.test_sc_process(content).same?(content).should be_true
+    end
+
     best = ->(block : -> Bool) { best_cpu_time { block.call.should be_false } }
 
     it "decides a template full of control tags needs no shortcode pass in linear time" do
@@ -321,6 +328,25 @@ describe Hwaro::Core::Build::ShortcodeProcessor do
   end
 
   describe "code fences" do
+    it "keeps detection and expansion consistent for each code delimiter" do
+      builder = Hwaro::Core::Build::Builder.new
+      templates = {"shortcodes/note" => "✓"}
+      call = "{{ note() }}"
+      ["\t#{call}", "    #{call}", "-     #{call}", ">     #{call}",
+       "`#{call}`", "```\n#{call}\n```", "~~~\n#{call}\n~~~"].each do |code|
+        builder.test_content_may_contain_shortcodes?(code).should be_false
+        builder.test_sc_process(code, templates).should eq(code)
+      end
+    end
+
+    it "preserves byte offsets across code, CRLF and a final unterminated line" do
+      builder = Hwaro::Core::Build::Builder.new
+      templates = {"shortcodes/note" => "✓"}
+      code = "~~~\r\n{{ note() }}\r\n~~~\r\n\r\n\t{{ note() }}\r\n"
+      content = "앞 {{ note() }}\r\n" + code + "끝 {{ note() }}"
+      builder.test_sc_process(content, templates).should eq("앞 ✓\r\n" + code + "끝 ✓")
+    end
+
     it "leaves shortcodes inside indented backtick fences untouched" do
       builder = Hwaro::Core::Build::Builder.new
       templates = {"shortcodes/note" => "<span>{{ body }}</span>"}

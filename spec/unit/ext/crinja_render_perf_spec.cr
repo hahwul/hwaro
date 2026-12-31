@@ -442,6 +442,39 @@ describe "ext/crinja_render_perf" do
       bindings["name"].to_s.should eq("one")
     end
 
+    it "reads a borrowed scope and its parent without copying until the first assignment" do
+      env = Crinja.new
+      env.context["outer"] = "parent"
+      env.context["flag"] = true
+      vars = {"flag" => Crinja::Value.new(false)}
+      env.with_scope(Crinja::BorrowedBindings.new(vars)) do |ctx|
+        ctx.has_key?("outer").should be_true
+        ctx["outer"].to_s.should eq("parent")
+        ctx["flag"].should eq(Crinja::Value.new(false))
+        ctx["missing"].undefined?.should be_true
+        ctx.@scope.same?(vars).should be_true
+
+        ctx["flag"] = true
+        local = ctx.@scope
+        local.same?(vars).should be_false
+        ctx["extra"] = "local"
+        ctx.@scope.same?(local).should be_true
+        ctx["flag"].should eq(Crinja::Value.new(true))
+      end
+      vars.should eq({"flag" => Crinja::Value.new(false)})
+    end
+
+    it "detaches borrowed bindings before exposing or mutating the scope" do
+      env = Crinja.new
+      vars = {"name" => Crinja::Value.new("page")}
+      bindings = Crinja::BorrowedBindings.new(vars)
+      env.with_scope(bindings) { |ctx| ctx.session_bindings["name"] = Crinja::Value.new("local") }
+      env.with_scope(bindings) { |ctx| ctx.merge!({"extra" => "local"}) }
+      env.with_scope(bindings, &.delete("name"))
+      env.with_scope(bindings, &.clear)
+      vars.should eq({"name" => Crinja::Value.new("page")})
+    end
+
     it "isolates assignments across consecutive owned page scopes" do
       env = Crinja.new
       template = env.from_string("{% if flag %}{% set local = 'first' %}{% endif %}{{ local | default('next') }}")

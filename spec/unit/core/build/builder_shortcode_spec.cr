@@ -588,6 +588,32 @@ describe Hwaro::Core::Build::Builder do
   end
 
   describe "#replace_shortcode_placeholders" do
+    it "reuses the source when only code examples and unknown placeholders match" do
+      builder = Hwaro::Core::Build::Builder.new
+      results = {"<!--HWARO-SHORTCODE-PLACEHOLDER-0-->" => "unused"}
+      html = "<code>&lt;!--HWARO-SHORTCODE-PLACEHOLDER-0--&gt;</code><!--HWARO-SHORTCODE-PLACEHOLDER-99-->"
+      builder.test_replace_shortcode_placeholders(html, results).same?(html).should be_true
+    end
+
+    it "preserves byte offsets across adjacent, repeated, empty and nested replacements" do
+      builder = Hwaro::Core::Build::Builder.new
+      a, b, c = (0..2).map { |i| "<!--HWARO-SHORTCODE-PLACEHOLDER-#{i}-->" }
+      large = "🔔한글" * 1000
+      results = {a => large, b => "", c => "<b>#{a}</b>"}
+      html = "앞#{a}#{b}#{a}#{b}#{c}끝#{b}"
+      builder.test_replace_shortcode_placeholders(html, results).should eq("앞#{large}#{large}<b>#{large}</b>끝")
+    end
+
+    it "keeps code examples literal beside escaped, bare and raw forms of the same token" do
+      builder = Hwaro::Core::Build::Builder.new
+      token = "HWARO-SHORTCODE-PLACEHOLDER-0"
+      results = {"<!--#{token}-->" => "<em>♬</em>"}
+      code = "<code>&lt;!–#{token}–&gt;</code>"
+      escaped = "&lt;em&gt;♬&lt;/em&gt;"
+      html = "#{code} &lt;!–#{token}--&gt; !--#{token}-- <!--#{token}-->"
+      builder.test_replace_shortcode_placeholders(html, results).should eq("#{code} #{escaped} #{escaped} <em>♬</em>")
+    end
+
     it "replaces placeholders with rendered HTML" do
       builder = Hwaro::Core::Build::Builder.new
       results = {
@@ -884,6 +910,30 @@ describe Hwaro::Core::Build::Builder do
 
       first.message.not_nil!.should contain("first.html:1")
       second.message.not_nil!.should contain("second.html:1")
+    end
+
+    it "isolates assignments and restores shadowed arguments between shortcode calls" do
+      builder = Hwaro::Core::Build::Builder.new
+      vars = {"title" => Crinja::Value.new("page"), "name" => Crinja::Value.new("original")}
+      templates = {
+        "shortcodes/change" => "{{ name }}{% set title = 'local' %}{% set extra = 'added' %}{{ title }}",
+        "shortcodes/read"   => "{{ name }}:{{ title }}:{{ extra | default('none') }}",
+      }
+      input = %({{ change(name="arg") }}|{{ read() }})
+      builder.test_process_shortcodes_jinja(input, templates, vars).should eq("arglocal|original:page:none")
+      vars.size.should eq(2)
+    end
+
+    it "restores the page and environment after a shortcode fails following an assignment" do
+      builder = Hwaro::Core::Build::Builder.new
+      env = Crinja.new
+      root = env.context
+      vars = {"title" => Crinja::Value.new("page"), "text" => Crinja::Value.new("original")}
+      expect_raises(Crinja::Error) do
+        builder.test_render_shortcode_jinja("{% set title = 'local' %}{{ text.foo.bar }}", {"text" => "arg"}, vars, env)
+      end
+      env.context.same?(root).should be_true
+      vars.should eq({"title" => Crinja::Value.new("page"), "text" => Crinja::Value.new("original")})
     end
 
     it "args override context values" do

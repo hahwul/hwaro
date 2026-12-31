@@ -255,6 +255,8 @@ module Hwaro
         # Populated once in load_templates, read-only during render. Missing
         # key means "unknown": build everything, exactly as before.
         @template_var_features : Hash(String, TemplateVarFeatures) = {} of String => TemplateVarFeatures
+        # Layout and content shortcodes share the same prebuilt bindings.
+        @shortcode_var_features : Hash(String, TemplateVarFeatures) = {} of String => TemplateVarFeatures
         # Whether anything could print the automatic excerpt when the pages'
         # current `auto_summary` values were computed (nil before the first
         # summary pass). See ParseContent#auto_summary_read?.
