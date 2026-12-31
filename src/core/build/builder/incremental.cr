@@ -1402,17 +1402,19 @@ module Hwaro
                                   page_scan_texts(page).any? { |text| deps.shortcodes_used_in(text).any? { |sc| affected_templates.includes?(sc) } } ||
                                   format_templates_affected?(page, templates, site, affected_templates)
                               end
-                              if forced = force_pages
+                              if force_pages || listing_sets
                                 seen = Set(String).new(selected.size)
                                 selected.each { |page| seen << page.path }
-                                forced.each do |page|
-                                  selected << page if page.render && seen.add?(page.path)
+                                if forced = force_pages
+                                  forced.each do |page|
+                                    selected << page if page.render && seen.add?(page.path)
+                                  end
                                 end
-                              end
-                              if sets = listing_sets
-                                listing_fanout_pages(site, templates, all_pages, sets).each do |page|
-                                  next unless seen.add?(page.path)
-                                  page.render ? (selected << page) : (fanout_term_bodies << page)
+                                if sets = listing_sets
+                                  listing_fanout_pages(site, templates, all_pages, sets).each do |page|
+                                    next unless seen.add?(page.path)
+                                    page.render ? (selected << page) : (fanout_term_bodies << page)
+                                  end
                                 end
                               end
                               selected
