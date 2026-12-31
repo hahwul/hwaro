@@ -735,15 +735,22 @@ module Hwaro
       # Bases arrive already capped by `safe_slugify`; the few bytes a `-N`
       # suffix adds on top are what `MAX_SLUG_BYTES`' headroom under 255 is for.
       def disambiguated_slugs(terms : Array(String)) : Hash(String, String)
-        slug_map = {} of String => String
-        used = Set(String).new
+        slug_map = Hash(String, String).new(initial_capacity: terms.size)
+        used = Set(String).new(terms.size)
+        # Distinct terms can normalize to one slug. Already claimed
+        # suffixes never become available during this pass.
+        suffixes = Hash(String, Int32).new(2)
         terms.sort.each do |term|
           base = safe_slugify(term)
           slug = base
-          n = 2
-          until used.add?(slug)
-            slug = "#{base}-#{n}"
-            n += 1
+          unless used.add?(slug)
+            n = suffixes[base]
+            loop do
+              slug = "#{base}-#{n}"
+              n += 1
+              break if used.add?(slug)
+            end
+            suffixes[base] = n
           end
           slug_map[term] = slug
         end
