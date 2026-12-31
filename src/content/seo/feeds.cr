@@ -387,6 +387,9 @@ module Hwaro
           # generator's skips the rename on a fresh tree).
           if feed_content.nil?
             Hwaro::Utils::FileSafe.atomic_write(feed_path) do |io|
+              # A short latest-posts feed can fit in a fraction of the
+              # default 32 KiB buffer. Scale it like small search shards.
+              io.buffer_size = Math.min(io.buffer_size, 512 * pages.size.clamp(8, 64))
               write_rss(io, pages, config, filename, feed_title, base_path, language, home_path)
             end
           elsif writer
