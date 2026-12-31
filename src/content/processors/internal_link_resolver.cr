@@ -62,9 +62,12 @@ module Hwaro
         # `#top` always resolves (scrolls to the top when no element has it).
         def anchor_exists?(fragment : String, ids : Set(String)) : Bool
           raw = HTML.unescape(fragment).partition(":~:")[0]
-          return true if raw.empty?
-          id = URI.decode(raw)
-          ids.includes?(raw) || ids.includes?(id) || id.compare("top", case_insensitive: true) == 0
+          return true if raw.empty? || ids.includes?(raw)
+          if raw.byte_index('%')
+            raw = URI.decode(raw)
+            return true if ids.includes?(raw)
+          end
+          raw.compare("top", case_insensitive: true) == 0
         end
 
         # An opening tag carrying at least one `href`/`src`/`srcset` outside
