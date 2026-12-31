@@ -395,14 +395,13 @@ module Hwaro::Core::Build::Phases::Transform
       next unless site.config.versions.in_taxonomies?(page)
 
       page.taxonomies.each do |name, terms|
-        site.taxonomies[name] ||= {} of String => Array(Models::Page)
+        buckets = site.taxonomies[name] ||= {} of String => Array(Models::Page)
         terms.each do |term|
           # Match the generator (Content::Taxonomies.build_taxonomy_index):
           # an empty/whitespace term never gets a written page, so exposing
           # it through get_taxonomy yields a 404 term link.
           next if term.strip.empty?
-          site.taxonomies[name][term] ||= [] of Models::Page
-          site.taxonomies[name][term] << page
+          (buckets[term] ||= [] of Models::Page) << page
         end
       end
 
@@ -414,9 +413,8 @@ module Hwaro::Core::Build::Phases::Transform
       # otherwise get_taxonomy("authors") is empty at render and get_taxonomy_url
       # falls back to undisambiguated slugs that miss colliding author pages.
       each_property_backed_taxonomy_term(page, site) do |name, term|
-        site.taxonomies[name] ||= {} of String => Array(Models::Page)
-        site.taxonomies[name][term] ||= [] of Models::Page
-        site.taxonomies[name][term] << page
+        buckets = site.taxonomies[name] ||= {} of String => Array(Models::Page)
+        (buckets[term] ||= [] of Models::Page) << page
       end
     end
 
@@ -509,13 +507,12 @@ module Hwaro::Core::Build::Phases::Transform
       next unless site.config.versions.in_taxonomies?(page)
 
       page.taxonomies.each do |name, terms|
-        site.taxonomies[name] ||= {} of String => Array(Models::Page)
+        buckets = site.taxonomies[name] ||= {} of String => Array(Models::Page)
         terms.each do |term|
           # Same empty-term guard as rebuild_taxonomies — a serve-mode edit
           # must not introduce a "" term the full rebuild would drop.
           next if term.strip.empty?
-          site.taxonomies[name][term] ||= [] of Models::Page
-          site.taxonomies[name][term] << page
+          (buckets[term] ||= [] of Models::Page) << page
           affected_tax_keys << {name, term}
         end
       end
@@ -525,9 +522,8 @@ module Hwaro::Core::Build::Phases::Transform
       # edit to `authors` frontmatter never reached site.taxonomies until the
       # next full build.
       each_property_backed_taxonomy_term(page, site) do |name, term|
-        site.taxonomies[name] ||= {} of String => Array(Models::Page)
-        site.taxonomies[name][term] ||= [] of Models::Page
-        site.taxonomies[name][term] << page
+        buckets = site.taxonomies[name] ||= {} of String => Array(Models::Page)
+        (buckets[term] ||= [] of Models::Page) << page
         affected_tax_keys << {name, term}
       end
     end
