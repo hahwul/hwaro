@@ -11,6 +11,14 @@ module Hwaro::Content::MarkdownEngine
       table
     end
 
+    # Quotes need no token when smart punctuation is off: the HTML
+    # sink escapes them. An image always includes an opening bracket.
+    private PLAIN_TRIGGER = begin
+      table = TRIGGER
+      "'\"!".each_byte { |byte| table[byte] = false }
+      table
+    end
+
     @text = ""
     @pos = 0
     @tokens = [] of Token
@@ -107,7 +115,7 @@ module Hwaro::Content::MarkdownEngine
         bytes = source.to_slice[node.first...node.limit]
         return if bytes.empty?
         if !Lexical.space_at_edge?(source, node.first, node.limit)
-          if !@smart && bytes.none? { |b| TRIGGER[b] }
+          if !@smart && bytes.none? { |b| PLAIN_TRIGGER[b] }
             sink.text(bytes)
             return
           end
