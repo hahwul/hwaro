@@ -51,6 +51,16 @@ module Hwaro
           with_protected_inlines(result, config) { |masked, fragments| preprocess_inline(masked, config, fragments) }
         end
 
+        private def task_marker?(text : String) : Bool
+          pos = 0
+          while left = text.byte_index('[', pos)
+            return false if text.bytesize - left < 3
+            return true if text.byte_at(left + 2) == ']'.ord && text.byte_at(left + 1).in?(' '.ord, 'x'.ord, 'X'.ord)
+            pos = left + 1
+          end
+          false
+        end
+
         private def preprocess_inline(result : String, config : Models::MarkdownConfig, fragments : Array(String)?) : String
           trusted = config.safe
           # Attribute values are data. Keep them out of the footnote,
@@ -82,7 +92,7 @@ module Hwaro
           # a miss, which is the common case). Character probes already reach
           # memchr through `String#index(Char)`.
           scan = Utils::ByteScan
-          markers_present = (do_task_lists && (scan.includes?(result, "[ ]") || scan.includes?(result, "[x]") || scan.includes?(result, "[X]"))) ||
+          markers_present = (do_task_lists && task_marker?(result)) ||
                             inline_markers?(result, config, attributes: false)
 
           if markers_present
@@ -92,7 +102,7 @@ module Hwaro
               transformed = line
 
               if do_task_lists && !tracker.html_block_line? &&
-                 (scan.includes?(transformed, "[ ]") || scan.includes?(transformed, "[x]") || scan.includes?(transformed, "[X]"))
+                 task_marker?(transformed)
                 # At the document root, bullets and 1 can interrupt a
                 # paragraph. Consecutive ordered items at column zero
                 # need no second block parse either. Never carry this
