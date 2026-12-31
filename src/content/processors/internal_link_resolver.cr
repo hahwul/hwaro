@@ -423,11 +423,13 @@ module Hwaro
         def anchor_links_to_page(html : String, page_url : String) : String
           return html if page_url.empty? || !Utils::ByteScan.includes?(html, "#")
           ids : Set(String)? = nil
+          escaped_url = nil
           rewrite_link_attrs(html, hyperlinks_only: true) do |srcset, value|
-            next if srcset || value.size < 2 || !value.starts_with?('#')
+            next if srcset || value.bytesize < 2 || !value.starts_with?('#')
             found = ids ||= anchor_ids(html)
-            next if anchor_exists?(value[1..], found)
-            "#{HTML.escape(page_url)}#{value}"
+            next if anchor_exists?(value.byte_slice(1), found)
+            escaped_url ||= HTML.escape(page_url)
+            "#{escaped_url}#{value}"
           end
         end
 
