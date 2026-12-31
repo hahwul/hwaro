@@ -170,6 +170,10 @@ module Hwaro
 
         private def self.write_destination(io : IO, link : String) : Nil
           bytes = link.to_slice
+          unless bytes.index('('.ord.to_u8) || bytes.index(')'.ord.to_u8)
+            io << link
+            return
+          end
           start = 0
           bytes.each_with_index do |byte, i|
             next unless byte == '('.ord || byte == ')'.ord
