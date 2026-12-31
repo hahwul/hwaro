@@ -653,7 +653,10 @@ module Hwaro
       # URL_DELIMITER_ESCAPES and every ASCII control character (C0, DEL)
       # percent-encoded; `value` itself when it holds none.
       def self.escape_url_chars(value : String) : String
-        return value unless value.each_char.any? { |char| URL_DELIMITER_ESCAPES.has_key?(char) || (char.control? && char.ascii?) }
+        # Only ASCII controls and delimiters trigger the slow path.
+        return value unless value.to_slice.any? do |byte|
+                              byte < 32 || byte == 127 || byte.in?('#'.ord, '?'.ord, '"'.ord, '<'.ord, '>'.ord)
+                            end
         String.build(value.bytesize + 8) do |io|
           value.each_char do |char|
             if escape = URL_DELIMITER_ESCAPES[char]?
