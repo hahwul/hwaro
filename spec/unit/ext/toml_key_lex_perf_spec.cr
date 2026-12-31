@@ -43,11 +43,11 @@ end
 
 describe "TOML in-memory token scanning" do
   it "agrees with streamed input across keys, escapes, Unicode and lookahead" do
-    input = <<-TOML
+    input = <<-'TOML'
       title = "Plain title"
       published = 2024-01-02 # comment
       [meta-data]
-      "key with spaces" = ["", "a", "한글", "a\\"b", "x\\ty"]
+      "key with spaces" = ["", "a", "한글", "a\"b", "x\ty"]
       2025 = { x = true, title = "chapter" }
       TOML
     stream = IO::Sized.new(IO::Memory.new(input), input.bytesize)

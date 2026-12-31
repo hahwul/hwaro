@@ -35,7 +35,8 @@ class TOML::Lexer
   # non-ASCII strings and errors still use the regular character reader.
   private def plain_token(*, quoted : Bool) : String?
     input = @input
-    return unless input.is_a?(IO::Memory) && !input.has_non_utf8_encoding? && !@peeked && current_char.ascii?
+    return unless input.is_a?(IO::Memory) && current_char.ascii?
+    return if input.has_non_utf8_encoding? || @peeked
     start = input.pos - 1
     return if start < 0
     bytes = input.to_slice

@@ -268,10 +268,10 @@ module Hwaro
           bytes = result.to_slice
           copied = 0
           preserves.each do |start, length|
-            token = bytes.index(0_u8, copied).not_nil!
+            token = bytes.index!(0_u8, copied)
             io.write(bytes[copied...token])
             io.write(html.to_slice[start, length])
-            copied = bytes.index(0_u8, token + 1).not_nil! + 1
+            copied = bytes.index!(0_u8, token + 1) + 1
           end
           io.write(bytes[copied..])
         else
