@@ -363,6 +363,7 @@ module Hwaro
 
           extra = {} of String => Models::ExtraValue
           unknown_keys = nil
+          front_matter_keys = [] of String
           if fm_hash = yaml_fm.as_h?
             # Keys go through `key_string`, as nested keys already did (see
             # `extract_extra_value`): an unquoted `2024:` or `404:` key is an
@@ -372,6 +373,7 @@ module Hwaro
             # `page.extra`.
             fm_hash.each do |key_any, value|
               key = Utils::FrontmatterWriter.key_string(key_any)
+              front_matter_keys << key
               next if KNOWN_FRONT_MATTER_KEYS.includes?(key)
               if key == "extra" && (inner = value.as_h?)
                 inner.each do |inner_key_any, inner_value|
@@ -385,7 +387,6 @@ module Hwaro
           end
           warn_typo_keys(unknown_keys, file_path, declared_keys) if unknown_keys
 
-          front_matter_keys = yaml_fm.as_h?.try(&.keys).try(&.map { |k| Utils::FrontmatterWriter.key_string(k) }) || [] of String
           taxonomies = extract_taxonomies(yaml_fm, front_matter_keys, file_path, taxonomy_names)
           tags = fm_string_array(yaml_fm, "tags", file_path)
           tags = taxonomies["tags"]? || tags if tags.empty?
