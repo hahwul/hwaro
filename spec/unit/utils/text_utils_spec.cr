@@ -2,6 +2,14 @@ require "spec"
 require "../../../src/utils/text_utils"
 
 describe Hwaro::Utils::TextUtils do
+  describe ".srcset_url_spans" do
+    it "returns character offsets even after multibyte candidates and descriptors" do
+      value = "/가.png 1x, /猫.png type(동,물), /c.png"
+      ranges = Hwaro::Utils::TextUtils.srcset_url_spans(value)
+      ranges.map { |first, last| value[first...last] }.should eq(["/가.png", "/猫.png", "/c.png"])
+    end
+  end
+
   describe ".slugify" do
     # Regression: combining vowel signs/virama (Mn/Mc) were dropped, so Indic
     # and Thai words came out as consonant skeletons and NFD text lost its

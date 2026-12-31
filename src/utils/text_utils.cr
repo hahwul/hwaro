@@ -59,6 +59,28 @@ module Hwaro
         spans
       end
 
+      # Keep character offsets for callers that slice with String#[].
+      # Advance a single reader instead of recounting each URL's prefix.
+      def srcset_url_spans(value : String) : Array({Int32, Int32})
+        spans = srcset_byte_spans(value)
+        return spans if value.ascii_only? || spans.empty?
+
+        reader = Char::Reader.new(value)
+        offset = 0
+        spans.map! do |first, last|
+          while reader.pos < first
+            reader.next_char
+            offset += 1
+          end
+          start = offset
+          while reader.pos < last
+            reader.next_char
+            offset += 1
+          end
+          {start, offset}
+        end
+      end
+
       # Longest error message any console emitter prints on one line.
       #
       # A template error carries Crinja's source excerpt, so a single
