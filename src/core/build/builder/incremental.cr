@@ -181,7 +181,7 @@ module Hwaro
             Logger.info "  Taxonomy term _index files changed role — running full rebuild."
             return run(base_options)
           end
-          excluded_paths = excluded_pages.map(&.path).to_set
+          excluded_paths = excluded_pages.to_set(&.path)
 
           # Date-token permalink errors deferred by the lenient parse (see
           # ParseContent#calculate_page_url): now that cascades and the
@@ -436,7 +436,7 @@ module Hwaro
             Logger.info "  Taxonomy term _index files changed role — running full rebuild."
             return run(options)
           end
-          excluded_paths = excluded_pages.map(&.path).to_set
+          excluded_paths = excluded_pages.to_set(&.path)
 
           # Deferred permalink errors — mirrors run_incremental.
           raise_on_permalink_errors!(changed_pages)
@@ -1131,7 +1131,7 @@ module Hwaro
         # moved: a section then starts or stops publishing, which only a full
         # build gets right.
         private def refresh_term_metadata(site : Models::Site, config : Models::Config, changed_pages : Array(Models::Page), excluded_pages : Array(Models::Page), before : Hash(String, {String, Bool})) : Bool
-          excluded = excluded_pages.map(&.path).to_set
+          excluded = excluded_pages.to_set(&.path)
           pages = excluded.empty? ? site.pages : site.pages.reject { |p| excluded.includes?(p.path) }
           matches = match_term_files(pages, site.sections, config)
           after = {} of String => {String, Bool}
@@ -1183,7 +1183,7 @@ module Hwaro
           output_dir : String,
         ) : Nil
           unless excluded_pages.empty?
-            excluded_paths = excluded_pages.map(&.path).to_set
+            excluded_paths = excluded_pages.to_set(&.path)
             site.pages.reject! { |p| excluded_paths.includes?(p.path) }
             site.sections.reject! { |p| excluded_paths.includes?(p.path) }
             excluded_pages.each do |p|
