@@ -306,12 +306,17 @@ module Hwaro
         def heading_section(markdown : String, heading : String) : String?
           want = Utils::TextUtils.slugify(heading)
           lines = markdown.lines(chomp: false)
-          heads = section_headings(lines)
-          found = heads.index { |_, _, text| Utils::TextUtils.slugify(text) == want }
-          return unless found
-          first, level, _ = heads[found]
-          stop = heads[(found + 1)..].find { |_, other, _| other <= level }.try(&.[0]) || lines.size
-          lines[first...stop].join
+          first = nil
+          level = 0
+          each_section_heading(lines) do |index, depth, text|
+            if start = first
+              return lines[start...index].join if depth <= level
+            elsif Utils::TextUtils.slugify(text) == want
+              first = index
+              level = depth
+            end
+          end
+          first.try { |start| lines[start..].join }
         end
 
         # The custom id (`## Setup {#install}`, `{#install .cls}`) of every
@@ -335,9 +340,8 @@ module Hwaro
         end
 
         # `{first line, level, visible text}` of every heading outside code.
-        private def section_headings(lines : Array(String)) : Array({Int32, Int32, String})
+        private def each_section_heading(lines : Array(String), & : Int32, Int32, String ->) : Nil
           tracker = FenceTracker.new
-          heads = [] of {Int32, Int32, String}
           para = nil.as(Int32?) # first line of the paragraph being read
           skip = false          # inside a list item, quote or HTML block: no setext heading
           lines.each_with_index do |line, i|
@@ -345,13 +349,13 @@ module Hwaro
               para, skip = nil, false
             elsif m = ATX_RE.match(line)
               text = strip_attribute_block(m[2]? || "")
-              heads << {i, m[1].size, visible_text(text)}
+              yield i, m[1].size, visible_text(text)
               para, skip = nil, false
             elsif line.blank?
               para, skip = nil, false
             elsif (start = para) && (u = SETEXT_RE.match(line))
               text = lines[start...i].join(' ', &.strip)
-              heads << {start, u[1].starts_with?('=') ? 1 : 2, visible_text(text)}
+              yield start, (u[1].starts_with?('=') ? 1 : 2), visible_text(text)
               para = nil
             elsif para && line.includes?('|') && TableParser.separator_row?(line)
               para, skip = nil, true # a table: its rows are not a heading's text
@@ -365,7 +369,6 @@ module Hwaro
               para ||= i
             end
           end
-          heads
         end
 
         # A heading's source as the reader sees it: images and links reduced
