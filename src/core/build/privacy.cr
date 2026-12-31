@@ -538,15 +538,22 @@ module Hwaro
         # parentheses. Only the URL spans are replaced, so the rest of the
         # attribute keeps its exact spelling.
         private def rewrite_srcset(value : String, kind : Kind, localized : Array(Localized), pass : Pass) : String?
-          spans = Utils::TextUtils.srcset_byte_spans(value)
-          changed = false
-          result = value
-          spans.reverse_each do |(start, stop)|
+          # Preserve reverse fetch and diagnostic order, then copy spans once.
+          replacements = [] of {Int32, Int32, String}
+          Utils::TextUtils.srcset_byte_spans(value).reverse_each do |(start, stop)|
             next unless local = localize_one(value.byte_slice(start...stop), kind, localized, pass)
-            result = result.byte_slice(0, start) + local + result.byte_slice(stop)
-            changed = true
+            replacements << {start, stop, local}
           end
-          changed ? result : nil
+          return if replacements.empty?
+          String.build(value.bytesize) do |io|
+            copied = 0
+            replacements.reverse_each do |(start, stop, local)|
+              io.write(value.to_slice[copied...start])
+              io << local
+              copied = stop
+            end
+            io.write(value.to_slice[copied..])
+          end
         end
 
         private def localize_absolute(url : String, kind : Kind, depth : Int32, chain : Array(String), integrity : String? = nil) : Localized?
