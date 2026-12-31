@@ -600,7 +600,8 @@ module Hwaro::Core::Build::Phases::Write
     # A cache miss may be a file that was replaced by a directory.
     # Its contents must be retired build outputs before we remove them.
     retired = if @cache.try(&.enabled?)
-                live_pages = @page_output_files.keys.map { |file| File.join(output_dir, file) }.to_set
+                live_pages = Set(String).new(@page_output_files.size)
+                @page_output_files.each_key { |file| live_pages << File.join(output_dir, file) }
                 retired_output_check(output_dir, live_pages)
               end
     raise ex unless remove_stale_dir_in_the_way(path) { |file| retired.nil? || retired.call(file) }
