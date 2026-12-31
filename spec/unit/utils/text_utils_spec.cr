@@ -354,6 +354,19 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".escape_xml" do
+    it "escapes HTML text nested inside XML in one pass" do
+      text = "한글\u0002 <tag attr=\"'\"> &amp; \uFFFE\uFFFF\uFFFD\t\n\r\u007f"
+      io = IO::Memory.new
+      Hwaro::Utils::TextUtils.escape_xml(text, io, html_text: true)
+      io.to_s.should eq("한글 &amp;lt;tag attr=&quot;&apos;&quot;&amp;gt; &amp;amp;amp; \uFFFD\t\n\r\u007f")
+      Hwaro::Utils::TextUtils.clean_xml_chars(text).should eq("한글 <tag attr=\"'\"> &amp; \uFFFD\t\n\r\u007f")
+    end
+
+    it "replaces malformed bytes when streaming escaped XML" do
+      text = String.new(Bytes[0xFF, 0x26, 0x80])
+      Hwaro::Utils::TextUtils.escape_xml(text).should eq("�&amp;�")
+    end
+
     it "drops the U+FFFE/U+FFFF noncharacters XML forbids" do
       Hwaro::Utils::TextUtils.escape_xml("a\uFFFEb\uFFFFc").should eq("abc")
       Hwaro::Utils::TextUtils.escape_xml("a\uFFFE&").should eq("a&amp;")

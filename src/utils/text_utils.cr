@@ -802,28 +802,55 @@ module Hwaro
         String.build(text.bytesize) { |io| escape_xml(text, io) }
       end
 
-      # Large Atom bodies can be escaped straight into their destination.
-      def escape_xml(text : String, io : IO) : Nil
-        text.each_char do |char|
-          case char
-          when '&'  then io << "&amp;"
-          when '<'  then io << "&lt;"
-          when '>'  then io << "&gt;"
-          when '"'  then io << "&quot;"
-          when '\'' then io << "&apos;"
-          when .ascii_control?
-            # XML 1.0 forbids C0 control chars except tab/LF/CR. A stray
-            # control byte (e.g. \f or \v sneaked in via JSON/quoted-YAML
-            # frontmatter) would otherwise make the whole feed/sitemap
-            # unparseable — drop those. DEL (0x7F) is a legal XML char, so
-            # keep it; this also matches contains_xml_special?'s gate exactly.
-            o = char.ord
-            io << char unless o < 0x20 && o != 0x09 && o != 0x0A && o != 0x0D
-          when '\uFFFE', '\uFFFF'
-            # Noncharacters XML 1.0 also forbids (its Char production).
-          else io << char
-          end
+      # Write unmodified spans in bulk. RSS descriptions are HTML text
+      # inside XML, so only &, < and > need a second layer of escaping.
+      def escape_xml(text : String, io : IO, *, html_text : Bool = false) : Nil
+        # The previous character walk replaced malformed UTF-8. The
+        # string fast path passes it through if nothing needs escaping.
+        if html_text && !contains_xml_special?(text)
+          io << text
+          return
         end
+        text = text.scrub unless text.valid_encoding?
+        bytes = text.to_slice
+        start = 0
+        bytes.each_with_index do |b, i|
+          replacement = case b
+                        when '&'.ord  then html_text ? "&amp;amp;" : "&amp;"
+                        when '<'.ord  then html_text ? "&amp;lt;" : "&lt;"
+                        when '>'.ord  then html_text ? "&amp;gt;" : "&gt;"
+                        when '"'.ord  then "&quot;"
+                        when '\''.ord then "&apos;"
+                        else
+                          next unless xml_illegal?(bytes, i)
+                          nil
+                        end
+          io.write(bytes[start...i]) if start < i
+          io << replacement if replacement
+          start = i + (b == 0xEF ? 3 : 1)
+        end
+        io.write(bytes[start..]) if start < bytes.size
+      end
+
+      # XML 1.0 forbids C0 controls other than tab, LF and CR, and
+      # U+FFFE / U+FFFF. DEL is a legal XML character.
+      private def xml_illegal?(bytes : Bytes, i : Int32) : Bool
+        case bytes[i]
+        when 0x00..0x08, 0x0B, 0x0C, 0x0E..0x1F
+          true
+        when 0xEF
+          i + 2 < bytes.size && bytes[i + 1] == 0xBF && bytes[i + 2] >= 0xBE
+        else
+          false
+        end
+      end
+
+      # Most feed bodies are already legal XML character data. Avoid
+      # entering the regex engine on every such article.
+      def clean_xml_chars(text : String) : String
+        bytes = text.to_slice
+        return text if text.valid_encoding? && bytes.size.times.none? { |i| xml_illegal?(bytes, i) }
+        text.gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/, "")
       end
 
       # Percent-encode the path component of a URL for spec-strict XML
@@ -957,10 +984,8 @@ module Hwaro
           case b
           when 0x26, 0x3C, 0x3E, 0x22, 0x27 # & < > " '
             return true
-          when 0x00..0x08, 0x0B, 0x0C, 0x0E..0x1F # XML-illegal C0 controls
-            return true
-          when 0xEF # U+FFFE / U+FFFF (EF BF BE / EF BF BF)
-            return true if i + 2 < bytes.size && bytes[i + 1] == 0xBF && bytes[i + 2] >= 0xBE
+          else
+            return true if xml_illegal?(bytes, i)
           end
         end
         false
