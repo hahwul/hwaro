@@ -130,11 +130,12 @@ module Hwaro
         # actually emit HTML; the `generated` check mirrors llms.cr so
         # navigational listing pages don't pollute search results. Both match
         # the guards sitemap.cr / feeds.cr / llms.cr already apply.
-        search_pages = pages.reject { |p| !p.search_index_eligible? }
         # `[versions] search = "latest"` (default) keeps older versions out
         # of the index; "all" indexes every version (each record then
         # carries a `version` field for client-side filtering).
-        search_pages.select! { |p| config.versions.in_search?(p) } if config.versions.enabled?
+        versions = config.versions
+        versioned = versions.enabled?
+        search_pages = pages.select { |p| p.search_index_eligible? && (!versioned || versions.in_search?(p)) }
 
         DiscoveryPages.dedupe_by_url!(search_pages)
         DiscoveryPages.reject_excluded!(search_pages, config.search.exclude)
