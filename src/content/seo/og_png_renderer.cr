@@ -979,12 +979,11 @@ module Hwaro
         # balancing never splits a word that already fits.
         private def self.word_wrap_chain(chain : Array(FontEntry), px_size : Float32, text : String, max_width : Int32, break_width : Int32 = max_width) : Array(String)
           return [] of String if text.empty?
-          segments = Content::Seo::OgImage.split_into_segments(text)
           lines = [] of String
           current_line = ""
           current_width = 0_f32
 
-          segments.each do |seg|
+          Content::Seo::OgImage.each_segment(text) do |seg|
             seg_width = chain_measure(chain, px_size, seg)
             if current_line.empty?
               current_line = seg
@@ -995,7 +994,7 @@ module Hwaro
             else
               lines << current_line.strip
               current_line = seg.lstrip
-              current_width = chain_measure(chain, px_size, current_line)
+              current_width = current_line.same?(seg) ? seg_width : chain_measure(chain, px_size, current_line)
             end
 
             if current_width > break_width && current_line.size > 1
