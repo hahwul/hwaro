@@ -26,15 +26,16 @@ module Hwaro
       def self.gsub(text : String, limit : Limit = Limit::Text, & : String, Int32 -> String) : String
         return text unless text.includes?('`')
         copied = 0
-        result = String.build(text.bytesize) do |io|
-          each(text, limit) do |start, ticks, finish|
-            io.write text.to_slice[copied, start - copied]
-            io << yield(text.byte_slice(start, finish - start), ticks)
-            copied = finish
-          end
-          io.write text.to_slice[copied..]
+        result = nil
+        each(text, limit) do |start, ticks, finish|
+          io = result ||= String::Builder.new(text.bytesize)
+          io.write text.to_slice[copied, start - copied]
+          io << yield(text.byte_slice(start, finish - start), ticks)
+          copied = finish
         end
-        copied == 0 ? text : result
+        return text unless result
+        result.write text.to_slice[copied..]
+        result.to_s
       end
 
       # Yields the byte offset, number of backticks and end of each span.

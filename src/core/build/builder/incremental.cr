@@ -181,7 +181,7 @@ module Hwaro
             Logger.info "  Taxonomy term _index files changed role — running full rebuild."
             return run(base_options)
           end
-          excluded_paths = excluded_pages.map(&.path).to_set
+          excluded_paths = excluded_pages.to_set(&.path)
 
           # Date-token permalink errors deferred by the lenient parse (see
           # ParseContent#calculate_page_url): now that cascades and the
@@ -272,7 +272,8 @@ module Hwaro
             changed_pages.each do |page|
               next unless page.is_a?(Models::Section)
               sec = page.section
-              @ancestors_crinja_cache.reject! { |k, _| k[0] == sec || k[0].starts_with?("#{sec}/") }
+              prefix = "#{sec}/"
+              @ancestors_crinja_cache.reject! { |k, _| k[0] == sec || k[0].starts_with?(prefix) }
             end
           end
 
@@ -288,8 +289,9 @@ module Hwaro
           # a shortcode in it can print the relationship.
           moved = relationship_moved_pages(site, pages_map, reparsed, changed_pages,
             relinked_counterparts, renav_pages, affected_series, related_pages_updated, excluded_paths)
-          summarized = (changed_pages + linkers).map(&.path).to_set
           summary_pages = changed_pages + linkers
+          summarized = Set(String).new(summary_pages.size)
+          summary_pages.each { |page| summarized << page.path }
           moved.each { |p| summary_pages << p if summary_shortcodes?(p) && summarized.add?(p.path) }
           render_page_summaries(summary_pages, site, templates, highlight, link_targets: all_pages)
           # `site.authors` embeds each page's title and summary (Transform
@@ -434,7 +436,7 @@ module Hwaro
             Logger.info "  Taxonomy term _index files changed role — running full rebuild."
             return run(options)
           end
-          excluded_paths = excluded_pages.map(&.path).to_set
+          excluded_paths = excluded_pages.to_set(&.path)
 
           # Deferred permalink errors — mirrors run_incremental.
           raise_on_permalink_errors!(changed_pages)
@@ -1129,7 +1131,7 @@ module Hwaro
         # moved: a section then starts or stops publishing, which only a full
         # build gets right.
         private def refresh_term_metadata(site : Models::Site, config : Models::Config, changed_pages : Array(Models::Page), excluded_pages : Array(Models::Page), before : Hash(String, {String, Bool})) : Bool
-          excluded = excluded_pages.map(&.path).to_set
+          excluded = excluded_pages.to_set(&.path)
           pages = excluded.empty? ? site.pages : site.pages.reject { |p| excluded.includes?(p.path) }
           matches = match_term_files(pages, site.sections, config)
           after = {} of String => {String, Bool}
@@ -1181,7 +1183,7 @@ module Hwaro
           output_dir : String,
         ) : Nil
           unless excluded_pages.empty?
-            excluded_paths = excluded_pages.map(&.path).to_set
+            excluded_paths = excluded_pages.to_set(&.path)
             site.pages.reject! { |p| excluded_paths.includes?(p.path) }
             site.sections.reject! { |p| excluded_paths.includes?(p.path) }
             excluded_pages.each do |p|
@@ -1400,16 +1402,19 @@ module Hwaro
                                   page_scan_texts(page).any? { |text| deps.shortcodes_used_in(text).any? { |sc| affected_templates.includes?(sc) } } ||
                                   format_templates_affected?(page, templates, site, affected_templates)
                               end
-                              seen = selected.map(&.path).to_set
-                              if forced = force_pages
-                                forced.each do |page|
-                                  selected << page if page.render && seen.add?(page.path)
+                              if force_pages || listing_sets
+                                seen = Set(String).new(selected.size)
+                                selected.each { |page| seen << page.path }
+                                if forced = force_pages
+                                  forced.each do |page|
+                                    selected << page if page.render && seen.add?(page.path)
+                                  end
                                 end
-                              end
-                              if sets = listing_sets
-                                listing_fanout_pages(site, templates, all_pages, sets).each do |page|
-                                  next unless seen.add?(page.path)
-                                  page.render ? (selected << page) : (fanout_term_bodies << page)
+                                if sets = listing_sets
+                                  listing_fanout_pages(site, templates, all_pages, sets).each do |page|
+                                    next unless seen.add?(page.path)
+                                    page.render ? (selected << page) : (fanout_term_bodies << page)
+                                  end
                                 end
                               end
                               selected

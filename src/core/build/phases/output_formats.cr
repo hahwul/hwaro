@@ -228,11 +228,13 @@ module Hwaro::Core::Build::Phases::OutputFormats
 
     probe_dir = Dir.exists?(output_dir) ? output_dir : output_cwd
     fold_case = Utils::PathUtils.case_folding_fs?(probe_dir)
-    files = occupied.map do |path|
+    files = Set(String).new(occupied.size)
+    directories = Set(String).new
+    occupied.each do |path|
       expanded = File.expand_path(path, output_cwd)
-      fold_case ? Utils::PathUtils.output_fold_key(expanded) : expanded
-    end.to_set
-    directories = files.map { |path| File.dirname(path) }.to_set
+      key = fold_case ? Utils::PathUtils.output_fold_key(expanded) : expanded
+      directories << File.dirname(key) if files.add?(key)
+    end
     @static_dirs.each do |dir|
       expanded = File.expand_path(File.join(output_dir, dir), output_cwd)
       directories << (fold_case ? Utils::PathUtils.output_fold_key(expanded) : expanded)
@@ -240,7 +242,8 @@ module Hwaro::Core::Build::Phases::OutputFormats
     sections.each do |section|
       next unless path = get_output_path(section, output_dir, Content::ReadingView::FILENAME)
       key = fold_case ? Utils::PathUtils.output_fold_key(path) : path
-      if files.includes?(key) || directories.any? { |dir| dir == key || dir.starts_with?("#{key}/") }
+      prefix = "#{key}/"
+      if files.includes?(key) || directories.any? { |dir| dir == key || dir.starts_with?(prefix) }
         Logger.warn "Skipping reading view for #{section.path}: #{Content::ReadingView.url(section)} is already published."
         next
       end

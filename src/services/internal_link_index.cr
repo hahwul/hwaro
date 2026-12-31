@@ -1,6 +1,7 @@
 # `@/` content-link lookup shared by `tool check-links` and `tool validate`.
 
 require "uri"
+require "../utils/text_utils"
 require "./content_lister"
 require "./generated_content"
 
@@ -28,7 +29,7 @@ module Hwaro
       # when `destination` is not an `@/` link.
       def self.key(destination : String) : String?
         return unless destination.starts_with?("@/")
-        destination[2..].split('#', 2).first.partition('?')[0]
+        Utils::TextUtils.without_query_or_fragment(destination.byte_slice(2))
       end
 
       @states : Hash(String, String)?

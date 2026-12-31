@@ -194,7 +194,7 @@ module Hwaro
         EMOJI_SKIP_RE = /<(?:(code|pre|script|style|textarea)\b|(span|div)\b[^>]*\bclass="(?:math|mermaid)\b)/
 
         private def apply_emoji(html : String) : String
-          return html unless html.includes?(":")
+          return html unless html.byte_index(':')
 
           result = String::Builder.new(html.bytesize)
           bytes = html.to_slice

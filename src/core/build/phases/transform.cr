@@ -395,14 +395,13 @@ module Hwaro::Core::Build::Phases::Transform
       next unless site.config.versions.in_taxonomies?(page)
 
       page.taxonomies.each do |name, terms|
-        site.taxonomies[name] ||= {} of String => Array(Models::Page)
+        buckets = site.taxonomies[name] ||= {} of String => Array(Models::Page)
         terms.each do |term|
           # Match the generator (Content::Taxonomies.build_taxonomy_index):
           # an empty/whitespace term never gets a written page, so exposing
           # it through get_taxonomy yields a 404 term link.
           next if term.strip.empty?
-          site.taxonomies[name][term] ||= [] of Models::Page
-          site.taxonomies[name][term] << page
+          (buckets[term] ||= [] of Models::Page) << page
         end
       end
 
@@ -414,9 +413,8 @@ module Hwaro::Core::Build::Phases::Transform
       # otherwise get_taxonomy("authors") is empty at render and get_taxonomy_url
       # falls back to undisambiguated slugs that miss colliding author pages.
       each_property_backed_taxonomy_term(page, site) do |name, term|
-        site.taxonomies[name] ||= {} of String => Array(Models::Page)
-        site.taxonomies[name][term] ||= [] of Models::Page
-        site.taxonomies[name][term] << page
+        buckets = site.taxonomies[name] ||= {} of String => Array(Models::Page)
+        (buckets[term] ||= [] of Models::Page) << page
       end
     end
 
@@ -509,13 +507,12 @@ module Hwaro::Core::Build::Phases::Transform
       next unless site.config.versions.in_taxonomies?(page)
 
       page.taxonomies.each do |name, terms|
-        site.taxonomies[name] ||= {} of String => Array(Models::Page)
+        buckets = site.taxonomies[name] ||= {} of String => Array(Models::Page)
         terms.each do |term|
           # Same empty-term guard as rebuild_taxonomies — a serve-mode edit
           # must not introduce a "" term the full rebuild would drop.
           next if term.strip.empty?
-          site.taxonomies[name][term] ||= [] of Models::Page
-          site.taxonomies[name][term] << page
+          (buckets[term] ||= [] of Models::Page) << page
           affected_tax_keys << {name, term}
         end
       end
@@ -525,9 +522,8 @@ module Hwaro::Core::Build::Phases::Transform
       # edit to `authors` frontmatter never reached site.taxonomies until the
       # next full build.
       each_property_backed_taxonomy_term(page, site) do |name, term|
-        site.taxonomies[name] ||= {} of String => Array(Models::Page)
-        site.taxonomies[name][term] ||= [] of Models::Page
-        site.taxonomies[name][term] << page
+        buckets = site.taxonomies[name] ||= {} of String => Array(Models::Page)
+        (buckets[term] ||= [] of Models::Page) << page
         affected_tax_keys << {name, term}
       end
     end
@@ -684,7 +680,7 @@ module Hwaro::Core::Build::Phases::Transform
     # Include pages sharing taxonomy terms with changed pages
     changed_pages.each do |page|
       taxonomy_names.each do |tax_name|
-        values = page.taxonomy_values(tax_name).uniq
+        values = related_terms(page, tax_name)
         inv_tax = inverted[tax_name]?
         next unless inv_tax
         values.each do |term|
@@ -911,12 +907,18 @@ module Hwaro::Core::Build::Phases::Transform
     masks : Array(UInt8),
     classes : Hash({String?, UInt64}, Hash(UInt8, Array(Int32)))
 
+  private def related_terms(page : Models::Page, name : String) : Array(String)
+    values = page.taxonomy_values(name)
+    return values if values.size < 2 || (values.size == 2 && values[0] != values[1])
+    values.uniq
+  end
+
   # Build the taxonomy inverted index and a path->index lookup for the given
   # candidate pages. Shared by the full and incremental related-posts
   # computations.
   private def build_related_index(pages : Array(Models::Page), taxonomy_names : Array(String)) : RelatedIndex
     inverted = {} of String => Hash(String, Array(Int32))
-    index_of = {} of String => Int32
+    index_of = Hash(String, Int32).new(initial_capacity: pages.size)
     names = taxonomy_names.uniq
 
     pages.each_with_index do |page, i|
@@ -924,7 +926,7 @@ module Hwaro::Core::Build::Phases::Transform
       names.each do |tax_name|
         # uniq: a term repeated in front matter is still one shared term,
         # as on the taxonomy pages; counting it twice inflated scores.
-        values = page.taxonomy_values(tax_name).uniq
+        values = related_terms(page, tax_name)
         values.each do |term|
           inv_tax = inverted[tax_name]? || (inverted[tax_name] = {} of String => Array(Int32))
           arr = inv_tax[term]? || (inv_tax[term] = [] of Int32)
@@ -942,11 +944,13 @@ module Hwaro::Core::Build::Phases::Transform
     end
     broad = {} of {String, String} => Int32
     masks = Array(UInt8).new(pages.size, 0_u8)
-    sized.sort_by! { |size, _, _| -size }.first(RELATED_BROAD_TERMS).each_with_index do |(_, tax_name, term), bit|
+    classes = {} of {String?, UInt64} => Hash(UInt8, Array(Int32))
+    return RelatedIndex.new(inverted, index_of, names, weights, broad, masks, classes) if sized.empty?
+    sized.sort_by! { |size, _, _| -size }.each_with_index do |(_, tax_name, term), bit|
+      break if bit == RELATED_BROAD_TERMS
       broad[{tax_name, term}] = bit
       inverted[tax_name][term].each { |j| masks[j] |= 1_u8 << bit }
     end
-    classes = {} of {String?, UInt64} => Hash(UInt8, Array(Int32))
     masks.each_with_index do |mask, j|
       next if mask == 0
       group = classes[related_group(pages[j])] ||= {} of UInt8 => Array(Int32)
@@ -993,7 +997,7 @@ module Hwaro::Core::Build::Phases::Transform
     index.names.each do |tax_name|
       next unless inv_tax = index.inverted[tax_name]?
       weight = index.weights[tax_name]
-      page.taxonomy_values(tax_name).uniq.each do |term|
+      related_terms(page, tax_name).each do |term|
         next unless candidates = inv_tax[term]?
         if bit = index.broad[{tax_name, term}]?
           broad_pos[bit] = pos
@@ -1134,7 +1138,7 @@ module Hwaro::Core::Build::Phases::Transform
     pages = (site.pages + site.sections).as(Array(Models::Page))
     pages_by_path = build_pages_by_path(site)
     # A URL is the page that publishes it, not a collision loser that sorts first.
-    by_url = {} of String => Models::Page
+    by_url = Hash(String, Models::Page).new(initial_capacity: pages.size)
     pages.each { |p| by_url[p.url] ||= p unless losers.includes?(p.path) }
     incoming = {} of String => Array(Models::Page)
     pages.each do |source|
@@ -1149,7 +1153,7 @@ module Hwaro::Core::Build::Phases::Transform
       end
     end
     pages.each do |page|
-      page.backlinks = incoming[page.path]?.try(&.sort_by { |p| {p.date ? 0 : 1, -(p.date.try(&.to_unix_ms) || 0_i64), p.path} }) || [] of Models::Page
+      page.backlinks = incoming[page.path]?.try(&.sort_by! { |p| {p.date ? 0 : 1, -(p.date.try(&.to_unix_ms) || 0_i64), p.path} }) || [] of Models::Page
     end
   end
 

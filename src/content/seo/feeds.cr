@@ -297,6 +297,27 @@ module Hwaro
           end
         end
 
+        # For a short feed, keep only the leading entries in date/path
+        # order. Bound shifts on reverse-ordered input by the small limit.
+        private def self.newest_pages(pages : Array(Models::Page), limit : Int32) : Array(Models::Page)
+          if 0 < limit <= 64 && pages.size > limit * 4
+            top = Array(Models::Page).new(limit)
+            pages.each do |page|
+              if top.size == limit
+                next if Utils::SortUtils.compare_by_date(page, top.last) >= 0
+                top.pop
+              end
+              position = top.bsearch_index { |other| Utils::SortUtils.compare_by_date(page, other) < 0 }
+              top.insert(position || top.size, page)
+            end
+            top
+          else
+            sorted = pages.sort { |a, b| Utils::SortUtils.compare_by_date(a, b) }
+            sorted.truncate(0, limit) if 0 < limit < pages.size
+            sorted
+          end
+        end
+
         def self.process_feed(
           pages : Array(Models::Page),
           config : Models::Config,
@@ -323,13 +344,7 @@ module Hwaro
           # the write path (basename at write, full string in build_feed_url).
           filename = safe_feed_filename(custom_filename, feed_type)
 
-          # Sort a copy to avoid mutating the caller's array
-          pages = pages.sort { |a, b| Utils::SortUtils.compare_by_date(a, b) }
-
-          # Apply limit
-          if config.feeds.limit > 0
-            pages = pages.first(config.feeds.limit)
-          end
+          pages = newest_pages(pages, config.feeds.limit)
 
           # Determine whether feed content will be plain text or HTML.
           # get_content_for_feed returns plain text when:
@@ -480,7 +495,7 @@ module Hwaro
           # timezone re-anchor can reorder instants (a date-only +09:00
           # midnight normalizes 9h forward), and the feed <updated> must
           # never be older than its newest entry's <updated>.
-          newest = pages.compact_map { |p| (src = p.updated || p.date) ? normalize_feed_time(src) : nil }.max?
+          newest = pages.each.compact_map { |p| (p.updated || p.date).try { |src| normalize_feed_time(src) } }.max?
           feed_updated = newest || Utils::SortUtils::FALLBACK_DATE
           feed_author = config.title.empty? ? feed_title : config.title
 
@@ -492,6 +507,16 @@ module Hwaro
           page_values = pages.map do |page|
             entry_src = page.updated || page.date
             entry_updated = entry_src ? normalize_feed_time(entry_src) : Utils::SortUtils::FALLBACK_DATE
+            summary = summary_for_feed(page, config)
+            # Full HTML is exposed even when the selected feed uses text.
+            full_html = full_content_for_feed(page, config)
+            content = if !config.feeds.full_content
+                        summary
+                      elsif config.feeds.truncate > 0
+                        get_content_for_feed(page, config)
+                      else
+                        full_html
+                      end
             Crinja.value({
               "title"           => page.title.empty? ? config.title : page.title,
               "url"             => page_full_url(page, base_url),
@@ -501,9 +526,9 @@ module Hwaro
               "date_rfc3339"    => page.date.try { |d| normalize_feed_time(d).to_rfc3339 },
               "updated_rfc3339" => entry_updated.to_rfc3339,
               "description"     => page.description,
-              "summary"         => summary_for_feed(page, config),
-              "content"         => is_text ? get_content_for_feed(page, config) : html.call(get_content_for_feed(page, config)),
-              "content_html"    => html.call(full_content_for_feed(page, config)),
+              "summary"         => summary,
+              "content"         => is_text ? content : html.call(content),
+              "content_html"    => html.call(full_html),
               "content_is_html" => !is_text,
               "authors"         => page.authors,
               "image"           => page.social_image.try { |img| feed_image_url(img, base_url) },
@@ -569,12 +594,12 @@ module Hwaro
         # render correctly in readers (which consume the HTML out of the page's
         # URL context). Falls back to the subpath-prefix pass when base_url is
         # empty (no host to absolutize against).
-        private def self.absolutize_feed_html(html : String, page : Models::Page, config : Models::Config) : String
+        private def self.absolutize_feed_html(html : String, page : Models::Page, config : Models::Config, full_url : String? = nil) : String
           base_url = config.base_url.rstrip('/')
           if base_url.empty?
             Processors::InternalLinkResolver.prefix_root_relative_links(html, config.base_url, config.base_path)
           else
-            Processors::InternalLinkResolver.absolutize_links(html, page_full_url(page, base_url))
+            Processors::InternalLinkResolver.absolutize_links(html, full_url || page_full_url(page, base_url))
           end
         end
 
@@ -641,29 +666,29 @@ module Hwaro
             # (gh#526).
             str << "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:content=\"http://purl.org/rss/1.0/modules/content/\">\n"
             str << "  <channel>\n"
-            str << "    <title>#{Utils::TextUtils.escape_xml(feed_title)}</title>\n"
-            str << "    <link>#{Utils::TextUtils.escape_xml(feed_home_url(config, home_path || base_path))}</link>\n"
+            str << "    <title>" << Utils::TextUtils.escape_xml(feed_title) << "</title>\n"
+            str << "    <link>" << Utils::TextUtils.escape_xml(feed_home_url(config, home_path || base_path)) << "</link>\n"
             # The channel description is plain text, escaped once, as in Hugo
             # and Zola; only an item's description is read as HTML.
-            str << "    <description>#{Utils::TextUtils.escape_xml(config.description)}</description>\n"
+            str << "    <description>" << Utils::TextUtils.escape_xml(config.description) << "</description>\n"
 
             if language
-              str << "    <language>#{Utils::TextUtils.escape_xml(language)}</language>\n"
+              str << "    <language>" << Utils::TextUtils.escape_xml(language) << "</language>\n"
             end
 
-            str << "    <atom:link href=\"#{Utils::TextUtils.escape_xml(feed_url)}\" rel=\"self\" type=\"application/rss+xml\" />\n"
+            str << "    <atom:link href=\"" << Utils::TextUtils.escape_xml(feed_url) << "\" rel=\"self\" type=\"application/rss+xml\" />\n"
 
             pages.each do |page|
               str << "    <item>\n"
               # The root index commonly has an empty title; fall back to the site
               # title so the feed item is never `<title></title>` (mirrors llms.cr).
               item_title = page.title.empty? ? config.title : page.title
-              str << "      <title>#{Utils::TextUtils.escape_xml(item_title)}</title>\n"
+              str << "      <title>" << Utils::TextUtils.escape_xml(item_title) << "</title>\n"
 
               full_url = page_full_url(page, base_url)
               escaped_url = Utils::TextUtils.escape_xml(full_url)
-              str << "      <link>#{escaped_url}</link>\n"
-              str << "      <guid>#{escaped_url}</guid>\n"
+              str << "      <link>" << escaped_url << "</link>\n"
+              str << "      <guid>" << escaped_url << "</guid>\n"
 
               # `<description>` is meant to be a summary. Prefer the
               # frontmatter description, then the rendered `summary`,
@@ -671,7 +696,7 @@ module Hwaro
               # RSS readers decode the XML and then render the value as HTML,
               # so the plain-text summary is HTML-escaped before the XML pass.
               summary = summary_for_feed(page, config)
-              str << "      <description>#{Utils::TextUtils.escape_xml(html_text(summary))}</description>\n"
+              str << "      <description>" << Utils::TextUtils.escape_xml(html_text(summary)) << "</description>\n"
 
               # Emit the body in `<content:encoded>` when the user opts
               # into full content (default). `feeds.truncate` applies here
@@ -682,7 +707,7 @@ module Hwaro
               # truncate > 0, full absolutized HTML otherwise). CDATA so
               # consumers don't have to double-decode entities.
               if full_content
-                encoded = get_content_for_feed(page, config)
+                encoded = get_content_for_feed(page, config, full_url)
                 # truncate > 0 makes get_content_for_feed return
                 # entity-DECODED plain text, but feed readers parse
                 # <content:encoded> as HTML — re-escape it so a literal
@@ -690,12 +715,12 @@ module Hwaro
                 # (truncate = 0) must stay byte-identical.
                 encoded = Utils::TextUtils.escape_xml(encoded) if config.feeds.truncate > 0
                 unless encoded.empty?
-                  str << "      <content:encoded><![CDATA[#{escape_cdata(encoded)}]]></content:encoded>\n"
+                  str << "      <content:encoded><![CDATA[" << escape_cdata(encoded) << "]]></content:encoded>\n"
                 end
               end
 
               if pub_date = page.date
-                str << "      <pubDate>#{format_rfc822(pub_date)}</pubDate>\n"
+                str << "      <pubDate>" << format_rfc822(pub_date) << "</pubDate>\n"
               end
 
               # Frontmatter taxonomies (`tags`, `categories`, …) become
@@ -705,7 +730,7 @@ module Hwaro
               # advertise), then any taxonomy values not already
               # represented.
               feed_categories(page).each do |term|
-                str << "      <category>#{Utils::TextUtils.escape_xml(term)}</category>\n"
+                str << "      <category>" << Utils::TextUtils.escape_xml(term) << "</category>\n"
               end
 
               str << "    </item>\n"
@@ -730,7 +755,7 @@ module Hwaro
           # `<id>` stays the feed's own IRI (unique per feed, need not resolve);
           # the alternate link must name a page that exists.
           home_url = feed_home_url(config, base_path)
-          link_url = feed_home_url(config, home_path || base_path)
+          link_url = home_path ? feed_home_url(config, home_path) : home_url
           # Atom <updated> must be deterministic: derive it from the newest
           # content date (updated||date) across entries rather than the build
           # wall-clock, so two builds of identical input stay byte-identical.
@@ -739,7 +764,7 @@ module Hwaro
           # forward), and the feed <updated> must never be older than its
           # newest entry's <updated>. Falls back to the epoch sentinel when
           # no entry carries a date.
-          newest = pages.compact_map { |p| (src = p.updated || p.date) ? normalize_feed_time(src) : nil }.max?
+          newest = pages.each.compact_map { |p| (p.updated || p.date).try { |src| normalize_feed_time(src) } }.max?
           feed_updated = newest || Utils::SortUtils::FALLBACK_DATE
           # RFC 4287 §4.1.1: a feed MUST carry an author unless every entry
           # does. Emit a feed-level author unconditionally using the site title.
@@ -749,55 +774,61 @@ module Hwaro
             str << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 
             if language
-              str << "<feed xmlns=\"http://www.w3.org/2005/Atom\" xml:lang=\"#{Utils::TextUtils.escape_xml(language)}\">\n"
+              str << "<feed xmlns=\"http://www.w3.org/2005/Atom\" xml:lang=\"" << Utils::TextUtils.escape_xml(language) << "\">\n"
             else
               str << "<feed xmlns=\"http://www.w3.org/2005/Atom\">\n"
             end
 
-            str << "  <title>#{Utils::TextUtils.escape_xml(feed_title)}</title>\n"
-            str << "  <link href=\"#{Utils::TextUtils.escape_xml(link_url)}\" />\n"
-            str << "  <link href=\"#{Utils::TextUtils.escape_xml(feed_url)}\" rel=\"self\" />\n"
-            str << "  <updated>#{feed_updated.to_rfc3339}</updated>\n"
-            str << "  <id>#{Utils::TextUtils.escape_xml(home_url)}</id>\n"
+            str << "  <title>" << Utils::TextUtils.escape_xml(feed_title) << "</title>\n"
+            str << "  <link href=\"" << Utils::TextUtils.escape_xml(link_url) << "\" />\n"
+            str << "  <link href=\"" << Utils::TextUtils.escape_xml(feed_url) << "\" rel=\"self\" />\n"
+            str << "  <updated>"
+            feed_updated.to_rfc3339(str)
+            str << "</updated>\n"
+            str << "  <id>" << Utils::TextUtils.escape_xml(home_url) << "</id>\n"
 
             unless feed_author.empty?
-              str << "  <author><name>#{Utils::TextUtils.escape_xml(feed_author)}</name></author>\n"
+              str << "  <author><name>" << Utils::TextUtils.escape_xml(feed_author) << "</name></author>\n"
             end
 
             if !config.description.empty?
-              str << "  <subtitle>#{Utils::TextUtils.escape_xml(config.description)}</subtitle>\n"
+              str << "  <subtitle>" << Utils::TextUtils.escape_xml(config.description) << "</subtitle>\n"
             end
 
             pages.each do |page|
               str << "  <entry>\n"
               entry_title = page.title.empty? ? config.title : page.title
-              str << "    <title>#{Utils::TextUtils.escape_xml(entry_title)}</title>\n"
+              str << "    <title>" << Utils::TextUtils.escape_xml(entry_title) << "</title>\n"
 
               full_url = page_full_url(page, base_url)
               escaped_url = Utils::TextUtils.escape_xml(full_url)
-              str << "    <link href=\"#{escaped_url}\" />\n"
-              str << "    <id>#{escaped_url}</id>\n"
+              str << "    <link href=\"" << escaped_url << "\" />\n"
+              str << "    <id>" << escaped_url << "</id>\n"
 
               entry_src = page.updated || page.date
               entry_date = entry_src ? normalize_feed_time(entry_src) : Utils::SortUtils::FALLBACK_DATE
-              str << "    <updated>#{entry_date.to_rfc3339}</updated>\n"
+              str << "    <updated>"
+              entry_date.to_rfc3339(str)
+              str << "</updated>\n"
 
               # Per-entry authors (RFC 4287). Raw author ids; the feed-level
               # author above guarantees validity for entries that carry none.
               page.authors.each do |author|
                 next if author.strip.empty?
-                str << "    <author><name>#{Utils::TextUtils.escape_xml(author)}</name></author>\n"
+                str << "    <author><name>" << Utils::TextUtils.escape_xml(author) << "</name></author>\n"
               end
 
               # Frontmatter taxonomies become Atom <category> elements,
               # mirroring the RSS feed's per-term <category> output (gh#526).
               feed_categories(page).each do |term|
-                str << "    <category term=\"#{Utils::TextUtils.escape_xml(term)}\" />\n"
+                str << "    <category term=\"" << Utils::TextUtils.escape_xml(term) << "\" />\n"
               end
 
-              content = get_content_for_feed(page, config)
+              content = get_content_for_feed(page, config, full_url)
               content_type = is_text ? "text" : "html"
-              str << "    <content type=\"#{content_type}\">#{Utils::TextUtils.escape_xml(content)}</content>\n"
+              str << "    <content type=\"" << content_type << "\">"
+              Utils::TextUtils.escape_xml(content, str)
+              str << "</content>\n"
 
               str << "  </entry>\n"
             end
@@ -824,45 +855,50 @@ module Hwaro
           base_url, feed_url = build_feed_url(config, base_path, filename)
           content_key = is_text ? "content_text" : "content_html"
 
-          json = JSON.build(indent: "  ") do |j|
-            j.object do
-              j.field "version", "https://jsonfeed.org/version/1.1"
-              j.field "title", feed_title
-              j.field "home_page_url", feed_home_url(config, home_path || base_path)
-              j.field "feed_url", feed_url
-              j.field "description", config.description unless config.description.empty?
-              j.field "language", language if language
-              j.field "items" do
-                j.array do
-                  pages.each do |page|
-                    full_url = page_full_url(page, base_url)
-                    j.object do
-                      j.field "id", full_url
-                      j.field "url", full_url
-                      j.field "title", page.title.empty? ? config.title : page.title
-                      j.field content_key, get_content_for_feed(page, config)
-                      summary = summary_for_feed(page, config)
-                      j.field "summary", summary unless summary.empty?
-                      if image = page.social_image
-                        j.field "image", feed_image_url(image, base_url)
-                      end
-                      page.date.try { |d| j.field "date_published", normalize_feed_time(d).to_rfc3339 }
-                      page.updated.try { |d| j.field "date_modified", normalize_feed_time(d).to_rfc3339 }
-                      authors = page.authors.reject(&.strip.empty?)
-                      unless authors.empty?
-                        j.field "authors" do
-                          j.array { authors.each { |name| j.object { j.field "name", name } } }
+          String.build do |io|
+            JSON.build(io, indent: "  ") do |j|
+              j.object do
+                j.field "version", "https://jsonfeed.org/version/1.1"
+                j.field "title", feed_title
+                j.field "home_page_url", feed_home_url(config, home_path || base_path)
+                j.field "feed_url", feed_url
+                j.field "description", config.description unless config.description.empty?
+                j.field "language", language if language
+                j.field "items" do
+                  j.array do
+                    pages.each do |page|
+                      full_url = page_full_url(page, base_url)
+                      j.object do
+                        j.field "id", full_url
+                        j.field "url", full_url
+                        j.field "title", page.title.empty? ? config.title : page.title
+                        summary = summary_for_feed(page, config)
+                        j.field content_key, config.feeds.full_content ? get_content_for_feed(page, config, full_url) : summary
+                        j.field "summary", summary unless summary.empty?
+                        if image = page.social_image
+                          j.field "image", feed_image_url(image, base_url)
                         end
+                        page.date.try { |d| j.field "date_published", normalize_feed_time(d).to_rfc3339 }
+                        page.updated.try { |d| j.field "date_modified", normalize_feed_time(d).to_rfc3339 }
+                        if page.authors.any? { |name| !name.strip.empty? }
+                          j.field "authors" do
+                            j.array do
+                              page.authors.each do |name|
+                                j.object { j.field "name", name } unless name.strip.empty?
+                              end
+                            end
+                          end
+                        end
+                        tags = feed_categories(page)
+                        j.field "tags", tags unless tags.empty?
                       end
-                      tags = feed_categories(page)
-                      j.field "tags", tags unless tags.empty?
                     end
                   end
                 end
               end
             end
+            io << '\n'
           end
-          json + "\n"
         end
 
         # A page image as an absolute URL: external URLs as written, a site
@@ -942,7 +978,9 @@ module Hwaro
         # while preserving order so the feed mirrors how the post
         # advertises itself.
         private def self.feed_categories(page : Models::Page) : Array(String)
-          categories = page.tags.dup
+          tags = page.tags
+          return tags if page.taxonomies.empty? && (tags.empty? || (tags.size == 1 && !tags.first.empty?))
+          categories = tags.dup
           page.taxonomies.each_value { |terms| categories.concat(terms) }
           categories.reject!(&.empty?)
           categories.size > 1 ? categories.uniq! : categories
@@ -963,10 +1001,11 @@ module Hwaro
           # XML 1.0 forbids these C0 controls even inside CDATA (escape_xml
           # drops them for every other element), so one stray form feed
           # would make the whole feed unparseable.
-          text.gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/, "").gsub("]]>", "]]]]><![CDATA[>")
+          clean = text.gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/, "")
+          clean.byte_index(']') ? clean.gsub("]]>", "]]]]><![CDATA[>") : clean
         end
 
-        private def self.get_content_for_feed(page : Models::Page, config : Models::Config) : String
+        private def self.get_content_for_feed(page : Models::Page, config : Models::Config, full_url : String? = nil) : String
           # Not full content: the same summary RSS `<description>` carries
           # (front matter description, then the `<!-- more -->` summary,
           # the automatic summary, a truncated body). A 300-char cut of the
@@ -999,7 +1038,7 @@ module Hwaro
             # Full HTML (Atom <content type="html">). Absolutize body links so
             # they resolve out of page context, matching full_content_for_feed
             # on the RSS path.
-            absolutize_feed_html(html_content, page, config)
+            absolutize_feed_html(html_content, page, config, full_url)
           end
         end
       end

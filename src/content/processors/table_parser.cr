@@ -209,9 +209,13 @@ module Hwaro
                   # 4+ indent outside a list is indented code, never reaching
                   # here, so this is at most a list item's own indent.)
                   if indent
-                    html = html.split('\n').map { |html_line| html_line.empty? ? html_line : "#{indent}#{html_line}" }.join('\n')
+                    html.each_line(chomp: false) do |html_line|
+                      result << indent unless html_line == "\n"
+                      result << html_line
+                    end
+                  else
+                    result << html
                   end
-                  result << html
                 end
                 i += consumed
                 # As in the quoted branch: a blank line ends the `<table>`

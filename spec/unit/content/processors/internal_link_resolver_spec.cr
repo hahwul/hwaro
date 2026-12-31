@@ -8,6 +8,12 @@ private def make_page(path : String, url : String) : Hwaro::Models::Page
 end
 
 describe Hwaro::Content::Processors::InternalLinkResolver do
+  it "keeps srcset separators, embedded commas and multibyte text" do
+    html = %(<img title="한글" srcset="/가.png 1x, data:image/png;base64,AB 2x, /나.png f(1,2), /다.png,, /라.png">)
+    result = Hwaro::Content::Processors::InternalLinkResolver.prefix_root_relative_links(html, "https://example.org/문서")
+    result.should eq %(<img title="한글" srcset="/문서/가.png 1x, data:image/png;base64,AB 2x, /문서/나.png f(1,2), /문서/다.png,, /문서/라.png">)
+  end
+
   describe ".route_key" do
     it "strips the first query or fragment before decoding the path" do
       resolver = Hwaro::Content::Processors::InternalLinkResolver

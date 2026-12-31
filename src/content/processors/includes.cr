@@ -191,27 +191,42 @@ module Hwaro
         def lines(text : String, spec : String) : String
           m = LINES_RE.match(spec)
           raise Error.new("lines=\"#{spec}\" is not a range like \"2-8\"") unless m
-          all = text.lines(chomp: false)
           first = m[1].to_i? || 0
           last = m[2]?.try(&.to_i?) || (m[2]? ? 0 : first)
-          if first < 1 || last < first || last > all.size
-            raise Error.new("lines=\"#{spec}\" is out of range (#{all.size} #{all.size == 1 ? "line" : "lines"})")
+          line = pos = start = 0
+          while pos < text.bytesize
+            line += 1
+            start = pos if line == first
+            pos = text.byte_index('\n', pos).try { |lf| lf + 1 } || text.bytesize
+            return text.byte_slice(start...pos) if line == last && first >= 1 && last >= first
           end
-          all[(first - 1)..(last - 1)].join
+          raise Error.new("lines=\"#{spec}\" is out of range (#{line} #{line == 1 ? "line" : "lines"})")
         end
 
         # `text` without the leading whitespace every non-blank line shares.
         def dedent(text : String) : String
-          lines = text.lines(chomp: false)
           prefix : String? = nil
-          lines.each do |line|
+          text.each_line(chomp: false) do |line|
             next if line.blank?
-            lead = line[0, line.size - line.lstrip(" \t").size]
+            count = 0
+            while line.byte_at?(count).in?(' '.ord, '\t'.ord)
+              count += 1
+            end
+            return text if count == 0
+            lead = line.byte_slice(0, count)
             prefix = prefix.nil? ? lead : common_prefix(prefix, lead)
             break if prefix.empty?
           end
           return text if prefix.nil? || prefix.empty?
-          lines.join { |line| line.blank? ? line.lstrip(" \t") : line[prefix.size..] }
+          String.build(text.bytesize) do |io|
+            text.each_line(chomp: false) do |line|
+              if line.blank?
+                io << line.lstrip(" \t")
+              else
+                io.write(line.to_slice[prefix.bytesize..])
+              end
+            end
+          end
         end
 
         private def common_prefix(a : String, b : String) : String
@@ -290,13 +305,17 @@ module Hwaro
         # fences do not count.
         def heading_section(markdown : String, heading : String) : String?
           want = Utils::TextUtils.slugify(heading)
-          lines = markdown.lines(chomp: false)
-          heads = section_headings(lines)
-          found = heads.index { |_, _, text| Utils::TextUtils.slugify(text) == want }
-          return unless found
-          first, level, _ = heads[found]
-          stop = heads[(found + 1)..].find { |_, other, _| other <= level }.try(&.[0]) || lines.size
-          lines[first...stop].join
+          first = nil
+          level = 0
+          each_section_heading(markdown) do |index, depth, text|
+            if start = first
+              return markdown.byte_slice(start...index) if depth <= level
+            elsif Utils::TextUtils.slugify(text) == want
+              first = index
+              level = depth
+            end
+          end
+          first.try { |start| markdown.byte_slice(start) }
         end
 
         # The custom id (`## Setup {#install}`, `{#install .cls}`) of every
@@ -319,24 +338,26 @@ module Hwaro
           ids
         end
 
-        # `{first line, level, visible text}` of every heading outside code.
-        private def section_headings(lines : Array(String)) : Array({Int32, Int32, String})
+        # Byte offset, level and visible text of each heading outside code.
+        private def each_section_heading(markdown : String, & : Int32, Int32, String ->) : Nil
           tracker = FenceTracker.new
-          heads = [] of {Int32, Int32, String}
           para = nil.as(Int32?) # first line of the paragraph being read
           skip = false          # inside a list item, quote or HTML block: no setext heading
-          lines.each_with_index do |line, i|
+          offset = 0
+          markdown.each_line(chomp: false) do |line|
+            i = offset
+            offset += line.bytesize
             if tracker.fence_line?(line)
               para, skip = nil, false
             elsif m = ATX_RE.match(line)
               text = strip_attribute_block(m[2]? || "")
-              heads << {i, m[1].size, visible_text(text)}
+              yield i, m[1].size, visible_text(text)
               para, skip = nil, false
             elsif line.blank?
               para, skip = nil, false
             elsif (start = para) && (u = SETEXT_RE.match(line))
-              text = lines[start...i].join(' ', &.strip)
-              heads << {start, u[1].starts_with?('=') ? 1 : 2, visible_text(text)}
+              text = markdown.byte_slice(start...i).each_line(chomp: false).join(' ', &.strip)
+              yield start, (u[1].starts_with?('=') ? 1 : 2), visible_text(text)
               para = nil
             elsif para && line.includes?('|') && TableParser.separator_row?(line)
               para, skip = nil, true # a table: its rows are not a heading's text
@@ -350,7 +371,6 @@ module Hwaro
               para ||= i
             end
           end
-          heads
         end
 
         # A heading's source as the reader sees it: images and links reduced

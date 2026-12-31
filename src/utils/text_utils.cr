@@ -14,44 +14,71 @@ module Hwaro
     module TextUtils
       extend self
 
-      # Character ranges of each candidate URL in a srcset value.
-      def srcset_url_spans(value : String) : Array({Int32, Int32})
-        chars = value.chars
-        n = chars.size
-        spans = [] of {Int32, Int32}
+      # ASCII delimiters never split a UTF-8 sequence. Yield byte offsets
+      # so consumers can slice candidates without rescanning the prefix.
+      def each_srcset_url(value : String, & : Int32, Int32 ->) : Nil
+        bytes = value.to_slice
+        n = bytes.size
         i = 0
         while i < n
-          while i < n && (chars[i].ascii_whitespace? || chars[i] == ',')
+          while i < n && (bytes[i].unsafe_chr.ascii_whitespace? || bytes[i] === ',')
             i += 1
           end
           break if i >= n
           start = i
-          while i < n && !chars[i].ascii_whitespace?
+          while i < n && !bytes[i].unsafe_chr.ascii_whitespace?
             i += 1
           end
           stop = i
-          if chars[stop - 1] == ','
-            while stop > start && chars[stop - 1] == ','
+          if bytes[stop - 1] === ','
+            while stop > start && bytes[stop - 1] === ','
               stop -= 1
             end
-            spans << {start, stop} if stop > start
+            yield start, stop if stop > start
             next
           end
-          spans << {start, stop}
+          yield start, stop
           depth = 0
           while i < n
-            c = chars[i]
+            c = bytes[i]
             i += 1
-            if c == '('
+            if c === '('
               depth += 1
-            elsif c == ')'
+            elsif c === ')'
               depth -= 1 if depth > 0
-            elsif c == ',' && depth == 0
+            elsif c === ',' && depth == 0
               break
             end
           end
         end
+      end
+
+      def srcset_byte_spans(value : String) : Array({Int32, Int32})
+        spans = [] of {Int32, Int32}
+        each_srcset_url(value) { |start, stop| spans << {start, stop} }
         spans
+      end
+
+      # Keep character offsets for callers that slice with String#[].
+      # Advance a single reader instead of recounting each URL's prefix.
+      def srcset_url_spans(value : String) : Array({Int32, Int32})
+        spans = srcset_byte_spans(value)
+        return spans if value.ascii_only? || spans.empty?
+
+        reader = Char::Reader.new(value)
+        offset = 0
+        spans.map! do |first, last|
+          while reader.pos < first
+            reader.next_char
+            offset += 1
+          end
+          start = offset
+          while reader.pos < last
+            reader.next_char
+            offset += 1
+          end
+          {start, offset}
+        end
       end
 
       # Longest error message any console emitter prints on one line.
@@ -730,17 +757,23 @@ module Hwaro
       # Bases arrive already capped by `safe_slugify`; the few bytes a `-N`
       # suffix adds on top are what `MAX_SLUG_BYTES`' headroom under 255 is for.
       def disambiguated_slugs(terms : Array(String)) : Hash(String, String)
-        slug_map = {} of String => String
-        used = Set(String).new
+        slug_map = Hash(String, String).new(initial_capacity: terms.size)
+        used = Set(String).new(terms.size)
+        # Distinct terms can normalize to one slug. Already claimed
+        # suffixes never become available during this pass.
+        suffixes = Hash(String, Int32).new(2)
         terms.sort.each do |term|
           base = safe_slugify(term)
           slug = base
-          n = 2
-          while used.includes?(slug)
-            slug = "#{base}-#{n}"
-            n += 1
+          unless used.add?(slug)
+            n = suffixes[base]
+            loop do
+              slug = "#{base}-#{n}"
+              n += 1
+              break if used.add?(slug)
+            end
+            suffixes[base] = n
           end
-          used << slug
           slug_map[term] = slug
         end
         slug_map
@@ -766,26 +799,29 @@ module Hwaro
         # per call — this function is on the per-page hot path for sitemaps,
         # feeds, and llms.txt, so the savings stack up on large builds.
         return text unless contains_xml_special?(text)
-        String.build(text.bytesize) do |io|
-          text.each_char do |char|
-            case char
-            when '&'  then io << "&amp;"
-            when '<'  then io << "&lt;"
-            when '>'  then io << "&gt;"
-            when '"'  then io << "&quot;"
-            when '\'' then io << "&apos;"
-            when .ascii_control?
-              # XML 1.0 forbids C0 control chars except tab/LF/CR. A stray
-              # control byte (e.g. \f or \v sneaked in via JSON/quoted-YAML
-              # frontmatter) would otherwise make the whole feed/sitemap
-              # unparseable — drop those. DEL (0x7F) is a legal XML char, so
-              # keep it; this also matches contains_xml_special?'s gate exactly.
-              o = char.ord
-              io << char unless o < 0x20 && o != 0x09 && o != 0x0A && o != 0x0D
-            when '\uFFFE', '\uFFFF'
-              # Noncharacters XML 1.0 also forbids (its Char production).
-            else io << char
-            end
+        String.build(text.bytesize) { |io| escape_xml(text, io) }
+      end
+
+      # Large Atom bodies can be escaped straight into their destination.
+      def escape_xml(text : String, io : IO) : Nil
+        text.each_char do |char|
+          case char
+          when '&'  then io << "&amp;"
+          when '<'  then io << "&lt;"
+          when '>'  then io << "&gt;"
+          when '"'  then io << "&quot;"
+          when '\'' then io << "&apos;"
+          when .ascii_control?
+            # XML 1.0 forbids C0 control chars except tab/LF/CR. A stray
+            # control byte (e.g. \f or \v sneaked in via JSON/quoted-YAML
+            # frontmatter) would otherwise make the whole feed/sitemap
+            # unparseable — drop those. DEL (0x7F) is a legal XML char, so
+            # keep it; this also matches contains_xml_special?'s gate exactly.
+            o = char.ord
+            io << char unless o < 0x20 && o != 0x09 && o != 0x0A && o != 0x0D
+          when '\uFFFE', '\uFFFF'
+            # Noncharacters XML 1.0 also forbids (its Char production).
+          else io << char
           end
         end
       end
@@ -829,6 +865,11 @@ module Hwaro
         {start, suffix_start(bytes, start)}
       end
 
+      def without_query_or_fragment(url : String) : String
+        stop = suffix_start(url.to_slice)
+        stop == url.bytesize ? url : url.byte_slice(0, stop)
+      end
+
       private def suffix_start(bytes : Bytes, start : Int32 = 0) : Int32
         query = bytes.index('?'.ord.to_u8, start) || bytes.size
         bytes[0, query].index('#'.ord.to_u8, start) || query
@@ -857,8 +898,7 @@ module Hwaro
       private def encode_path_range(url : String, start : Int32, stop : Int32) : String
         String.build(url.bytesize) do |io|
           io.write(url.to_slice[0, start])
-          path = start == 0 && stop == url.bytesize ? url : url.byte_slice(start, stop - start)
-          encode_path_preserving_escapes(io, path)
+          encode_path_preserving_escapes(io, url.to_slice[start...stop])
           io.write(url.to_slice[stop..])
         end
       end
@@ -890,27 +930,21 @@ module Hwaro
       # passing that straight through emitted raw UTF-8 into a sitemap `<loc>`
       # and an RSS `<link>`, which the sitemap protocol and RFC 3986 forbid.
       # Same for a URL mixing a raw space with an escape (`/a b%20c/`).
-      private def encode_path_preserving_escapes(io : IO, path : String) : Nil
-        bytes = path.to_slice
-        return URI.encode_path(io, path) unless bytes.index('%'.ord.to_u8)
+      private PATH_HEX = "0123456789ABCDEF"
 
-        index = 0
-        run_start = 0
-        while index < bytes.size
-          # `%` + two hex digits: an escape to preserve verbatim. Encode the
-          # run of ordinary bytes before it as one chunk so multi-byte UTF-8
-          # characters are never split across two encode calls.
-          if bytes[index] == 0x25 && index + 2 < bytes.size &&
-             bytes[index + 1].unsafe_chr.hex? && bytes[index + 2].unsafe_chr.hex?
-            URI.encode_path(io, String.new(bytes[run_start, index - run_start])) if index > run_start
-            io.write(bytes[index, 3])
-            index += 3
-            run_start = index
-          else
-            index += 1
-          end
+      private def encode_path_preserving_escapes(io : IO, bytes : Bytes) : Nil
+        start = 0
+        bytes.each_with_index do |byte, i|
+          next if byte == '/'.ord || URI.unreserved?(byte)
+          next if byte == '%'.ord && i + 2 < bytes.size &&
+                  bytes[i + 1].unsafe_chr.hex? && bytes[i + 2].unsafe_chr.hex?
+          io.write(bytes[start...i]) if start < i
+          io << '%'
+          io.write_byte(PATH_HEX.byte_at(byte >> 4))
+          io.write_byte(PATH_HEX.byte_at(byte & 15))
+          start = i + 1
         end
-        URI.encode_path(io, String.new(bytes[run_start, bytes.size - run_start])) if run_start < bytes.size
+        io.write(bytes[start..]) if start < bytes.size
       end
 
       # Byte-level scan for the five XML special chars plus XML-illegal C0
@@ -1244,7 +1278,10 @@ module Hwaro
       # whitespace collapsed to single spaces. The result is TEXT — a
       # consumer that embeds it in HTML must escape it again.
       def excerpt_text(html : String) : String
-        cleaned = drop_elements(drop_elements(html, EXCERPT_SKIP_ELEMENT, true), EXCERPT_SKIP_CLASSED, true).gsub(EXCERPT_SKIP_VOID, " ")
+        cleaned = html
+        if html.byte_index('<')
+          cleaned = drop_elements(drop_elements(html, EXCERPT_SKIP_ELEMENT, true), EXCERPT_SKIP_CLASSED, true).gsub(EXCERPT_SKIP_VOID, " ")
+        end
         text = HTML.unescape(strip_html(cleaned))
         collapse_whitespace(text)
       end
@@ -1267,7 +1304,11 @@ module Hwaro
       # split. Entities are not a concern: callers pass decoded text.
       # `length <= 0` means "no limit" — callers gate the feature on it.
       def truncate_excerpt(text : String, length : Int32, ellipsis : String) : {String, Bool}
-        text = collapse_whitespace(text)
+        truncate_collapsed_excerpt(collapse_whitespace(text), length, ellipsis)
+      end
+
+      # The build already normalized whitespace in excerpt_text.
+      def truncate_collapsed_excerpt(text : String, length : Int32, ellipsis : String) : {String, Bool}
         return {text, false} if text.empty? || length <= 0
 
         cut = if cjk_dominant?(text)
@@ -1277,10 +1318,7 @@ module Hwaro
               end
         return {text, false} unless cut
 
-        cut = cut.rstrip
-        while (last = cut[-1]?) && (last.ascii_whitespace? || EXCERPT_TRAILING_PUNCT.includes?(last))
-          cut = cut.rchop
-        end
+        cut = cut.rstrip { |c| c.ascii_whitespace? || EXCERPT_TRAILING_PUNCT.includes?(c) }
         # Degenerate input (all punctuation before the cut): keep the raw
         # cut rather than emitting a bare ellipsis.
         cut = safe_prefix(text, length).rstrip if cut.empty?
@@ -1290,6 +1328,7 @@ module Hwaro
       # CJK-dominant: more than half of the non-whitespace characters are
       # CJK (same ranges `tokenize_cjk`/`slugify` use).
       def cjk_dominant?(text : String) : Bool
+        return false if text.ascii_only?
         cjk = 0
         total = 0
         text.each_char do |c|
@@ -1314,18 +1353,17 @@ module Hwaro
 
       private def truncate_excerpt_chars(text : String, max_chars : Int32) : String?
         return if text.size <= max_chars
-        chars = text.chars
+        # Remember the start of a Latin run without materializing the body.
         idx = max_chars
-        # Inside a run of non-CJK, non-space characters (a Latin word or a
-        # number embedded in CJK prose)? Back up to where that run started.
-        if latin_word_char?(chars[idx]) && latin_word_char?(chars[idx - 1])
-          back = idx
-          while back > 0 && latin_word_char?(chars[back - 1])
-            back -= 1
+        run = 0
+        text.each_char_with_index do |char, i|
+          if i == max_chars
+            idx = run if run > 0 && latin_word_char?(char)
+            break
           end
-          idx = back if back > 0
+          run = i + 1 unless latin_word_char?(char)
         end
-        chars[0, cluster_cut(text, idx)].join
+        text[0, cluster_cut(text, idx)]
       end
 
       private def latin_word_char?(c : Char) : Bool

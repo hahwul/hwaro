@@ -59,10 +59,10 @@ module Hwaro
         # definition body has already been rendered to `<code>…</code>`.
         private def transform_outside_code_spans(text : String, *, separate_labels : Bool = false, & : String -> String) : String
           has_backticks = text.includes?('`')
-          has_html_code = text.includes?("<code")
-          has_link_destinations = text.includes?("](") || text.includes?("]:")
+          has_html_code = Utils::ByteScan.includes?(text, "<code")
+          has_link_destinations = Utils::ByteScan.includes?(text, "](") || Utils::ByteScan.includes?(text, "]:")
           has_html_tags = text.includes?('<') && text.matches?(HTML_TAG_OR_AUTOLINK_RE)
-          has_image_labels = text.includes?("![")
+          has_image_labels = Utils::ByteScan.includes?(text, "![")
           return yield text unless has_backticks || has_html_code || has_link_destinations || has_html_tags || has_image_labels
 
           code_spans = [] of String
@@ -93,7 +93,7 @@ module Hwaro
             "\x00HT#{html_tags.size - 1}\x00"
           end if has_html_tags
 
-          rewritten = if separate_labels && !link_destinations.empty? && stashed.includes?("](\x00LD")
+          rewritten = if separate_labels && !link_destinations.empty? && Utils::ByteScan.includes?(stashed, "](\x00LD")
                         transform_link_labels(stashed) { |part| yield part }
                       else
                         yield stashed
@@ -123,7 +123,7 @@ module Hwaro
           # build. An out-of-range counterfeit restores nothing and exits
           # via the no-change check.
           2.times do
-            break unless rewritten.includes?("\x00CS")
+            break unless Utils::ByteScan.includes?(rewritten, "\x00CS")
             replaced = rewritten.gsub(CODE_SPAN_TOKEN_RE) do |match|
               idx = $1.to_i?
               idx && idx < code_spans.size ? code_spans[idx] : match
@@ -180,7 +180,7 @@ module Hwaro
 
           # A reference-definition destination and optional title occupy the
           # remainder of their line; neither is inline Markdown text.
-          if text.includes?("]:") && (definition = text.match(LINK_DEFINITION_RE))
+          if Utils::ByteScan.includes?(text, "]:") && (definition = text.match(LINK_DEFINITION_RE))
             start = definition.byte_end(1)
 
             return String.build(text.bytesize) do |io|

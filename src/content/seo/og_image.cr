@@ -845,18 +845,17 @@ module Hwaro
             # the composition for poster-style depth. Kept on-canvas and
             # width-capped so a long first word can't run off both sides.
             if style == "hero"
-              if ghost = title.split(/\s+/).first?
-                unless ghost.empty?
-                  ghost_size = (font_size * 2.6).to_i
-                  approx_w = (ghost.size * ghost_size * 0.62).to_i
-                  ghost_size = (ghost_size * 1500.0 / approx_w).to_i if approx_w > 1500
-                  ghost_top = Math.max(title_start_y - (font_size * 2.35).to_i, 16)
-                  svg << %(<text x="#{text_x - 10}" y="#{ghost_top + (ghost_size * 0.78).to_i}" )
-                  svg << %(font-family="#{SVG_DISPLAY_FONT}" )
-                  svg << %(font-size="#{ghost_size}" font-weight="700" letter-spacing="4" fill="#{text_color}" opacity="0.06">)
-                  svg << Utils::TextUtils.escape_xml(ghost.upcase)
-                  svg << %(</text>\n)
-                end
+              ghost = hero_word(title)
+              unless ghost.empty?
+                ghost_size = (font_size * 2.6).to_i
+                approx_w = (ghost.size * ghost_size * 0.62).to_i
+                ghost_size = (ghost_size * 1500.0 / approx_w).to_i if approx_w > 1500
+                ghost_top = Math.max(title_start_y - (font_size * 2.35).to_i, 16)
+                svg << %(<text x="#{text_x - 10}" y="#{ghost_top + (ghost_size * 0.78).to_i}" )
+                svg << %(font-family="#{SVG_DISPLAY_FONT}" )
+                svg << %(font-size="#{ghost_size}" font-weight="700" letter-spacing="4" fill="#{text_color}" opacity="0.06">)
+                svg << Utils::TextUtils.escape_xml(ghost.upcase)
+                svg << %(</text>\n)
               end
             end
 
@@ -1432,11 +1431,10 @@ module Hwaro
           return [] of String if text.empty?
           max_chars = 10 if max_chars < 10 # safety minimum
 
-          segments = split_into_segments(text)
           lines = [] of String
           current_line = ""
 
-          segments.each do |seg|
+          each_segment(text) do |seg|
             if current_line.empty?
               current_line = seg
             elsif (current_line.size + seg.size) <= max_chars
@@ -1458,33 +1456,34 @@ module Hwaro
           lines
         end
 
+        def self.hero_word(title : String) : String
+          stop = title.byte_index(/\s/)
+          stop ? title.byte_slice(0, stop) : title
+        end
+
         # Split text into wrappable segments: whitespace-separated words
         # for Latin text, individual characters for CJK ranges.
         # Public so OgPngRenderer can reuse it.
         def self.split_into_segments(text : String) : Array(String)
           segments = [] of String
-          buf = IO::Memory.new
+          each_segment(text) { |segment| segments << segment }
+          segments
+        end
 
+        def self.each_segment(text : String, & : String ->) : Nil
+          word = nil
           text.each_char do |char|
-            if cjk_char?(char)
-              if buf.size > 0
-                segments << buf.to_s
-                buf = IO::Memory.new
+            if cjk_char?(char) || char.whitespace?
+              if word
+                yield word.to_s
+                word = nil
               end
-              segments << char.to_s
-            elsif char.whitespace?
-              if buf.size > 0
-                segments << buf.to_s
-                buf = IO::Memory.new
-              end
-              segments << char.to_s
+              yield char.to_s
             else
-              buf << char
+              (word ||= String::Builder.new) << char
             end
           end
-
-          segments << buf.to_s if buf.size > 0
-          segments
+          yield word.to_s if word
         end
 
         # Check if a character is in CJK Unicode ranges
@@ -1506,8 +1505,8 @@ module Hwaro
         # PNG renderer draws it: decomposed Hangul is conjoining jamo, outside
         # the syllable block.
         def self.contains_cjk?(text : String) : Bool
-          text = text.unicode_normalize unless text.ascii_only?
-          text.each_char.any? { |c| cjk_char?(c) }
+          return false if text.ascii_only?
+          text.unicode_normalize.each_char.any? { |c| cjk_char?(c) }
         end
 
         # How many title lines fit inside the fixed-height color band used by

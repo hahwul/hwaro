@@ -41,8 +41,10 @@ module Hwaro
         def anchor_ids(html : String) : Set(String)
           ids = Set(String).new
           html.scan(TAG_REGEX) do |tag|
+            attrs = tag[2]
+            next unless attrs.byte_index('=')
             anchor = tag[1].compare("a", case_insensitive: true) == 0
-            tag[2].scan(Utils::TextUtils::HTML_ATTRIBUTE_RE) do |attr|
+            attrs.scan(Utils::TextUtils::HTML_ATTRIBUTE_RE) do |attr|
               key = attr[1]
               next unless key.compare("id", case_insensitive: true) == 0 ||
                           (anchor && key.compare("name", case_insensitive: true) == 0)
@@ -60,9 +62,12 @@ module Hwaro
         # `#top` always resolves (scrolls to the top when no element has it).
         def anchor_exists?(fragment : String, ids : Set(String)) : Bool
           raw = HTML.unescape(fragment).partition(":~:")[0]
-          return true if raw.empty?
-          id = URI.decode(raw)
-          ids.includes?(raw) || ids.includes?(id) || id.compare("top", case_insensitive: true) == 0
+          return true if raw.empty? || ids.includes?(raw)
+          if raw.byte_index('%')
+            raw = URI.decode(raw)
+            return true if ids.includes?(raw)
+          end
+          raw.compare("top", case_insensitive: true) == 0
         end
 
         # An opening tag carrying at least one `href`/`src`/`srcset` outside
@@ -107,7 +112,7 @@ module Hwaro
         # false-positived on a relative path that merely starts with the
         # letters "http" (`http-guide/cover.png`), leaving it un-absolutized.
         def has_own_origin?(value : String) : Bool
-          value.starts_with?("//") || value.matches?(SCHEME_PREFIX_REGEX)
+          value.starts_with?("//") || (value.includes?(':') && value.matches?(SCHEME_PREFIX_REGEX))
         end
 
         # The page an `@/` path names. The parser percent-encodes a destination
@@ -135,26 +140,32 @@ module Hwaro
         def add_default_language_aliases(map : Hash(String, Models::Page), config : Models::Config) : Hash(String, Models::Page)
           return map unless config.multilingual?
           suffix = ".#{config.default_language}"
-          map.to_a.each do |path, page|
+          aliases = [] of {String, Models::Page}
+          map.each do |path, page|
             next unless page.language.nil? && page.path == path
             ext = File.extname(path)
             stem = path.rchop(ext)
             next unless stem.ends_with?(suffix)
             bare = stem.rchop(suffix)
             next if bare.empty? || bare.ends_with?('/')
-            map["#{bare}#{ext}"] ||= page
+            aliases << {"#{bare}#{ext}", page}
           end
+          aliases.each { |path, page| map[path] ||= page }
           map
         end
 
         private def exact_page_for(pages_by_path : Hash(String, Models::Page), path : String) : Models::Page?
-          return pages_by_path[path]? unless path.includes?('%') || path.includes?("&amp;")
-          candidates = path.includes?("&amp;") ? [path.gsub("&amp;", "&"), path] : [path]
-          candidates.each do |candidate|
-            page = (candidate.includes?('%') ? pages_by_path[URI.decode(candidate)]? : nil) || pages_by_path[candidate]?
-            return page if page
+          if Utils::ByteScan.includes?(path, "&amp;")
+            unescaped = path.gsub("&amp;", "&")
+            if page = lookup_path(pages_by_path, unescaped)
+              return page
+            end
           end
-          nil
+          lookup_path(pages_by_path, path)
+        end
+
+        private def lookup_path(pages : Hash(String, Models::Page), path : String) : Models::Page?
+          (path.byte_index('%') ? pages[URI.decode(path)]? : nil) || pages[path]?
         end
 
         private def folded_page_for(pages_by_path : Hash(String, Models::Page), path : String) : Models::Page?
@@ -221,20 +232,22 @@ module Hwaro
             end
 
             if page = page_for(pages_by_path, path_part)
-              page_url = page.url.starts_with?("/") ? page.url : "/#{page.url}"
-              url = HTML.escape("#{base_path}#{page_url}")
-              # `query`/`anchor` are usually captured out of already-rendered
-              # HTML, where the parser has escaped `&` to `&amp;` — blindly
-              # re-escaping produced `&amp;amp;`, a literal `&amp;` in the
-              # link target. Collapse ONLY `&amp;` before escaping (not a full
-              # HTML.unescape: that decodes semicolon-less legacy entities, so
-              # a raw query like `?a=1&copy=2` would corrupt to `©=2`). One
-              # escaping level results for both rendered and raw `&` input.
-              url += "?#{HTML.escape(query.gsub("&amp;", "&"))}" unless query.empty?
-              if anchor && !anchor.empty?
-                "href=\"#{url}##{HTML.escape(anchor.gsub("&amp;", "&"))}\""
-              else
-                "href=\"#{url}\""
+              String.build do |io|
+                io << %(href=")
+                HTML.escape(base_path, io)
+                io << '/' unless page.url.starts_with?('/')
+                HTML.escape(page.url, io)
+                # Only unwrap &amp; before escaping. A full unescape would
+                # corrupt literal query parameters such as ?a=1&copy=2.
+                unless query.empty?
+                  io << '?'
+                  HTML.escape(query.gsub("&amp;", "&"), io)
+                end
+                if anchor && !anchor.empty?
+                  io << '#'
+                  HTML.escape(anchor.gsub("&amp;", "&"), io)
+                end
+                io << '"'
               end
             else
               # Markdown percent-encoded the href (`ü` → `%C3%BC`); report the
@@ -302,12 +315,7 @@ module Hwaro
           # root-relative candidate needs the prefix too.
           rewrite_link_attrs(html) do |srcset, value|
             if srcset
-              prefixed = value
-              Utils::TextUtils.srcset_url_spans(value).reverse_each do |(start, stop)|
-                next unless needs_prefix.call(value[start...stop])
-                prefixed = prefixed[0, start] + base_path + prefixed[start..]
-              end
-              prefixed
+              rewrite_srcset(value) { |url| "#{base_path}#{url}" if needs_prefix.call(url) }
             elsif needs_prefix.call(value)
               "#{base_path}#{value}"
             end
@@ -316,18 +324,28 @@ module Hwaro
           html
         end
 
+        private def rewrite_srcset(value : String, & : String -> String?) : String
+          copied = 0
+          output = nil
+          Utils::TextUtils.each_srcset_url(value) do |start, stop|
+            next unless replacement = yield value.byte_slice(start...stop)
+            io = output ||= String::Builder.new(value.bytesize)
+            io.write(value.to_slice[copied...start])
+            io << replacement
+            copied = stop
+          end
+          return value unless output
+          output.write(value.to_slice[copied..])
+          output.to_s
+        end
+
         # The form of a URL the `route` of prefix_root_relative_links judges:
         # entities and percent-escapes decoded, query and fragment dropped,
         # a trailing `index.html` dropped, and a trailing slash
         # (`/docs/a.pdf` → `/docs/a.pdf/`, `/x/index.html#y` → `/x/`).
         def route_key(url : String) : String
           url = HTML.unescape(url) if url.includes?('&')
-          if query = url.byte_index('?')
-            url = url.byte_slice(0, query)
-          end
-          if fragment = url.byte_index('#')
-            url = url.byte_slice(0, fragment)
-          end
+          url = Utils::TextUtils.without_query_or_fragment(url)
           url = URI.decode(url) if url.includes?('%')
           url = "/#{url}" unless url.starts_with?('/')
           url = url.rchop("index.html") if url.ends_with?("/index.html")
@@ -369,17 +387,14 @@ module Hwaro
 
           rewrite_link_attrs(html) do |srcset, value|
             if srcset
-              result = value
-              Utils::TextUtils.srcset_url_spans(value).reverse_each do |(start, stop)|
-                url = value[start...stop]
+              rewrite_srcset(value) do |url|
                 next if skip.call(url)
                 begin
-                  result = result[0, start] + base.resolve(url).to_s + result[stop..]
+                  base.resolve(url).to_s
                 rescue URI::Error
-                  next
+                  nil
                 end
               end
-              result
             elsif !skip.call(value)
               begin
                 # `value` came from already-rendered HTML, so its entities
@@ -408,11 +423,13 @@ module Hwaro
         def anchor_links_to_page(html : String, page_url : String) : String
           return html if page_url.empty? || !Utils::ByteScan.includes?(html, "#")
           ids : Set(String)? = nil
+          escaped_url = nil
           rewrite_link_attrs(html, hyperlinks_only: true) do |srcset, value|
-            next if srcset || value.size < 2 || !value.starts_with?('#')
+            next if srcset || value.bytesize < 2 || !value.starts_with?('#')
             found = ids ||= anchor_ids(html)
-            next if anchor_exists?(value[1..], found)
-            "#{HTML.escape(page_url)}#{value}"
+            next if anchor_exists?(value.byte_slice(1), found)
+            escaped_url ||= HTML.escape(page_url)
+            "#{escaped_url}#{value}"
           end
         end
 
@@ -430,17 +447,26 @@ module Hwaro
         # swallows the markup after it.
         private def rewrite_link_attrs(html : String, hyperlinks_only : Bool = false, & : Bool, String -> String?) : String
           MarkdownExtensions.outside_raw_text(html, scripts: true) do |chunk|
-            chunk.gsub(LINK_TAG_REGEX) do |tag|
-              next tag if hyperlinks_only && !tag.matches?(HYPERLINK_TAG_REGEX)
-              tag.gsub(LINK_ATTR_REGEX) do |attr, am|
-                next attr unless name = am[2]?
-                next attr if hyperlinks_only && name.size != 4 # 4: href
+            output = nil
+            copied = 0
+            chunk.scan(LINK_TAG_REGEX) do |match|
+              tag = match[0]
+              next if hyperlinks_only && !tag.matches?(HYPERLINK_TAG_REGEX)
+              tag.scan(LINK_ATTR_REGEX) do |am|
+                next unless name = am[2]?
+                next if hyperlinks_only && name.size != 4 # 4: href
                 value = am[4]
                 new_value = yield name.size == 6, value # 6: srcset
-                next attr if new_value.nil? || new_value == value
-                "#{am[1]}#{am[3]}#{new_value}#{am[3]}"
+                next if new_value.nil? || new_value == value
+                io = output ||= String::Builder.new(chunk.bytesize)
+                io.write(chunk.to_slice[copied...match.byte_begin + am.byte_begin(4)])
+                io << new_value
+                copied = match.byte_begin + am.byte_end(4)
               end
             end
+            next chunk unless output
+            output.write(chunk.to_slice[copied..])
+            output.to_s
           end
         end
 

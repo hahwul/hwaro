@@ -3,8 +3,10 @@ require "./lexical"
 module Hwaro::Content::MarkdownEngine::Prose
   # Prose and simple ATX headings need no syntax tree. Exclude every
   # inline delimiter and HTML escape before copying any source bytes.
+  # Without smart punctuation apostrophes are literal. An exclamation
+  # mark can only open an image alongside an already excluded bracket.
   # Leave ambiguous block boundaries and hard breaks to the general parser.
-  private PLAIN_UNSAFE = "\r\t\x60[]\\!<>&*_'\""
+  private PLAIN_UNSAFE = "\r\t\x60[]\\<>&*_\""
 
   private lib LibString
     fun strcspn(text : UInt8*, reject : UInt8*) : LibC::SizeT

@@ -203,7 +203,9 @@ module Hwaro
           # language, so the index never links to a term page that the
           # language-filtered loop below skips (dead /tags/<term>/ links).
           index_terms = if language && !lang_taxonomies
-                          terms_map.select { |_term, pgs| pgs.any? { |p| (p.language || config.default_language) == language } }.keys
+                          terms_map.compact_map do |term, pgs|
+                            term if pgs.any? { |p| (p.language || config.default_language) == language }
+                          end
                         else
                           terms_map.keys
                         end
@@ -366,7 +368,7 @@ module Hwaro
         winners = {} of String => String
         # A plain `_index.md`, then any other `.md` (`_index.ko.md` over
         # `_index.ko.markdown`), then path order.
-        candidates.sort_by { |s| {File.basename(s.path) == "_index.md" ? 0 : (s.path.ends_with?(".md") ? 1 : 2), s.path} }.each do |section|
+        candidates.sort_by! { |s| {File.basename(s.path) == "_index.md" ? 0 : (s.path.ends_with?(".md") ? 1 : 2), s.path} }.each do |section|
           url = section.url.ascii_only? ? section.url : section.url.unicode_normalize(:nfc)
           next unless urls.includes?(url)
           winner = winners[url]?
@@ -419,24 +421,18 @@ module Hwaro
           # 404 and the term feed would advertise it.
           next if honor_suppressed && page.output_suppressed
 
+          local = (page.language || config.default_language) == language
           enabled_taxonomy_names.each do |tax_name|
             values = page.taxonomy_values(tax_name)
             next if values.empty?
 
             each_unique_term(values) do |term|
-              tax_map = result[tax_name]? || begin
-                result[tax_name] = {} of String => Array(Models::Page)
-                result[tax_name]
-              end
-
-              term_list = tax_map[term]? || begin
-                tax_map[term] = [] of Models::Page
-                tax_map[term]
-              end
+              tax_map = result[tax_name] ||= {} of String => Array(Models::Page)
+              term_list = tax_map[term] ||= [] of Models::Page
 
               # Keep the first encounter order across languages for URL
               # planning, but only accumulate and sort this locale's pages.
-              term_list << page if (page.language || config.default_language) == language
+              term_list << page if local
             end
           end
         end
@@ -459,6 +455,8 @@ module Hwaro
       # page lists.
       private def self.term_index(pages : Array(Models::Page), config : Models::Config) : Hash(String, Hash(String, Array(Models::Page)))
         index = {} of String => Hash(String, Array(Models::Page))
+        names = config.taxonomies.map(&.name).reject!(&.strip.empty?)
+        return index if names.empty?
 
         pages.each do |page|
           next if page.excluded_from_listings?
@@ -466,24 +464,13 @@ module Hwaro
           # version (plus unversioned content) populates term pages.
           next unless config.versions.in_taxonomies?(page)
 
-          config.taxonomies.each do |taxonomy|
-            name = taxonomy.name
-            next if name.strip.empty?
-
+          names.each do |name|
             values = page.taxonomy_values(name)
             next if values.empty?
 
             each_unique_term(values) do |term|
-              terms = index[name]? || begin
-                index[name] = {} of String => Array(Models::Page)
-                index[name]
-              end
-
-              list = terms[term]? || begin
-                terms[term] = [] of Models::Page
-                terms[term]
-              end
-
+              terms = index[name] ||= {} of String => Array(Models::Page)
+              list = terms[term] ||= [] of Models::Page
               list << page
             end
           end
@@ -814,10 +801,14 @@ module Hwaro
       private def self.build_term_list(terms : Array(String), base_path : String, base_url : String, slug_map : Hash(String, String)) : String
         String.build do |str|
           str << "<ul class=\"taxonomy-terms\">\n"
+          prefix = HTML.escape(join_url(base_url, base_path))
           terms.each do |term|
             term_slug = slug_map[term]? || Utils::TextUtils.safe_slugify(term)
-            term_url = join_url(base_url, base_path, term_slug + "/")
-            str << "  <li><a href=\"#{HTML.escape(term_url)}\">#{HTML.escape(term)}</a></li>\n"
+            str << "  <li><a href=\"" << prefix
+            HTML.escape(term_slug, str)
+            str << "/\">"
+            HTML.escape(term, str)
+            str << "</a></li>\n"
           end
           str << "</ul>\n"
         end
@@ -826,22 +817,21 @@ module Hwaro
       private def self.build_page_list(pages : Array(Models::Page), base_url : String, site_title : String) : String
         String.build do |str|
           str << "<ul class=\"taxonomy-pages\">\n"
+          prefix = base_url.empty? ? "" : HTML.escape(base_url.rstrip('/')) + "/"
           pages.each do |page|
-            term_url = join_url(base_url, page.url)
-            str << "  <li><a href=\"#{HTML.escape(term_url)}\">#{HTML.escape(page.title.empty? ? site_title : page.title)}</a></li>\n"
+            str << "  <li><a href=\"" << prefix
+            HTML.escape(prefix.empty? ? page.url : page.url.lstrip('/'), str)
+            str << "\">"
+            HTML.escape(page.title.empty? ? site_title : page.title, str)
+            str << "</a></li>\n"
           end
           str << "</ul>\n"
         end
       end
 
-      private def self.join_url(*parts : String) : String
-        base = parts.first? || ""
-        suffix = parts[1..].join("")
-        if base.empty?
-          return suffix
-        end
-
-        base.rstrip("/") + "/" + suffix.lstrip("/")
+      private def self.join_url(base : String, suffix : String) : String
+        return suffix if base.empty?
+        "#{base.rstrip('/')}/#{suffix.lstrip('/')}"
       end
 
       # Guard against escaping the output dir, then mkdir + write + log a

@@ -609,7 +609,7 @@ module Hwaro
             newline
             return
           end
-          return super unless node.text.includes?("<!--HWARO-SHORTCODE-PLACEHOLDER-")
+          return super unless Utils::ByteScan.includes?(node.text, "<!--HWARO-SHORTCODE-PLACEHOLDER-")
           newline
           literal(keep_shortcode_placeholders(node.text))
           newline
@@ -622,7 +622,7 @@ module Hwaro
           if kept = keep_trusted(node.text)
             return inline_html(kept)
           end
-          return super unless node.text.includes?("<!--HWARO-SHORTCODE-PLACEHOLDER-")
+          return super unless Utils::ByteScan.includes?(node.text, "<!--HWARO-SHORTCODE-PLACEHOLDER-")
           inline_html(keep_shortcode_placeholders(node.text))
         end
 

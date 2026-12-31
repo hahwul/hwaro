@@ -221,8 +221,8 @@ module Hwaro
                 value = HTML.unescape(raw)
 
                 if attribute == "srcset"
-                  Utils::TextUtils.srcset_url_spans(value).each do |start, stop|
-                    yield value[start...stop], kind
+                  Utils::TextUtils.each_srcset_url(value) do |start, stop|
+                    yield value.byte_slice(start...stop), kind
                   end
                 else
                   yield value.strip, kind

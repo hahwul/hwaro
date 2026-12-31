@@ -107,21 +107,27 @@ module Hwaro
         # sources produce NFD) printed its accents as separate spacing marks
         # and its Hangul as conjoining jamo the fonts lack, i.e. not at all.
         def self.drop_missing_glyphs(info : LibStb::HwaroFontInfo, text : String) : String
-          return text if text.empty?
-          text = text.unicode_normalize unless text.ascii_only?
-          filtered = text.chars.select { |c| c.whitespace? || font_has_glyph?(info, c.ord) }.join
-          return text if filtered.size == text.size
-          filtered.gsub(/\s{2,}/, " ").strip
+          filter_glyphs(text) { |code| font_has_glyph?(info, code) }
         end
 
-        # Chain variant: drop a codepoint only when *no* font in the chain
-        # covers it.
+        # Drop a codepoint only when no font in the chain covers it.
         def self.drop_missing_glyphs(chain : Array(FontEntry), text : String) : String
-          return text if text.empty?
-          text = text.unicode_normalize unless text.ascii_only?
-          filtered = text.chars.select { |c| c.whitespace? || chain_font_index(chain, c.ord) }.join
-          return text if filtered.size == text.size
-          filtered.gsub(/\s{2,}/, " ").strip
+          filter_glyphs(text) { |code| !chain_font_index(chain, code).nil? }
+        end
+
+        private def self.filter_glyphs(text : String, & : Int32 -> Bool) : String
+          text = Utils::TextUtils.nfc(text)
+          output = nil
+          text.each_char_with_index do |char, index|
+            if char.whitespace? || yield char.ord
+              output.try { |io| io << char }
+            elsif !output
+              output = String::Builder.new(text.bytesize)
+              output << text[0, index]
+            end
+          end
+          return text unless output
+          output.to_s.gsub(/\s{2,}/, " ").strip
         end
 
         # Try to find a system font, returns file path or nil
@@ -400,10 +406,9 @@ module Hwaro
         # run so spaces never force a font switch. Characters covered by no
         # font are skipped (drop_missing_glyphs upstream makes this a no-op
         # in practice).
-        private def self.chain_split_runs(chain : Array(FontEntry), text : String) : Array({Int32, String})
-          runs = [] of {Int32, String}
+        private def self.each_font_run(chain : Array(FontEntry), text : String, & : Int32, String ->) : Nil
           current = -1
-          buf = IO::Memory.new
+          buf = String::Builder.new
           text.each_char do |ch|
             idx = if ch.whitespace? && current >= 0
                     current
@@ -411,15 +416,14 @@ module Hwaro
                     chain_font_index(chain, ch.ord)
                   end
             next unless idx
-            if idx != current && buf.size > 0
-              runs << {current, buf.to_s}
-              buf = IO::Memory.new
+            if idx != current && !buf.empty?
+              yield current, buf.to_s
+              buf = String::Builder.new
             end
             current = idx
             buf << ch
           end
-          runs << {current, buf.to_s} if buf.size > 0 && current >= 0
-          runs
+          yield current, buf.to_s if !buf.empty? && current >= 0
         end
 
         # Per-font {scale, y-offset} so different chain fonts share one
@@ -443,12 +447,11 @@ module Hwaro
         # fixed per-character advance (used for eyebrow/brand labels).
         def self.chain_measure(chain : Array(FontEntry), px_size : Float32, text : String, tracking : Float32 = 0_f32) : Float32
           return 0_f32 if text.empty? || chain.empty?
-          metrics = chain_metrics(chain, px_size)
           width = 0_f32
           drawn = 0
-          chain_split_runs(chain, text).each do |idx, run|
+          each_font_run(chain, text) do |idx, run|
             info = chain[idx][0]
-            scale = metrics[idx][0]
+            scale = LibStb.hwaro_font_scale_for_pixel_height(info, px_size)
             if tracking.zero?
               width += LibStb.hwaro_font_measure_text(info, run, scale)
             else
@@ -470,7 +473,7 @@ module Hwaro
           return x if text.empty? || chain.empty?
           metrics = chain_metrics(chain, px_size)
           cursor = x
-          chain_split_runs(chain, text).each do |idx, run|
+          each_font_run(chain, text) do |idx, run|
             info = chain[idx][0]
             scale, y_off = metrics[idx]
             if tracking.zero?
@@ -793,15 +796,14 @@ module Hwaro
           # (the old fixed placement clipped its cap at the top edge) and
           # width-capped so a long first word can't run off both sides.
           if style == "hero"
-            if ghost = title_text.split(/\s+/).first?
-              unless ghost.empty?
-                ghost_text = ghost.upcase
-                ghost_size = font_size * 2.6_f32
-                gw = chain_measure(ctx.display, ghost_size, ghost_text)
-                ghost_size *= 1500_f32 / gw if gw > 1500
-                ghost_top = Math.max(title_start_y - font_size * 2.35_f32, 16_f32)
-                chain_render(ctx.display, pixels, (margin_x - 10).to_f32, ghost_top, ghost_size, ghost_text, text_color, 0.06_f32)
-              end
+            ghost = OgImage.hero_word(title_text)
+            unless ghost.empty?
+              ghost_text = ghost.upcase
+              ghost_size = font_size * 2.6_f32
+              gw = chain_measure(ctx.display, ghost_size, ghost_text)
+              ghost_size *= 1500_f32 / gw if gw > 1500
+              ghost_top = Math.max(title_start_y - font_size * 2.35_f32, 16_f32)
+              chain_render(ctx.display, pixels, (margin_x - 10).to_f32, ghost_top, ghost_size, ghost_text, text_color, 0.06_f32)
             end
           end
 
@@ -979,12 +981,11 @@ module Hwaro
         # balancing never splits a word that already fits.
         private def self.word_wrap_chain(chain : Array(FontEntry), px_size : Float32, text : String, max_width : Int32, break_width : Int32 = max_width) : Array(String)
           return [] of String if text.empty?
-          segments = Content::Seo::OgImage.split_into_segments(text)
           lines = [] of String
           current_line = ""
           current_width = 0_f32
 
-          segments.each do |seg|
+          Content::Seo::OgImage.each_segment(text) do |seg|
             seg_width = chain_measure(chain, px_size, seg)
             if current_line.empty?
               current_line = seg
@@ -995,7 +996,7 @@ module Hwaro
             else
               lines << current_line.strip
               current_line = seg.lstrip
-              current_width = chain_measure(chain, px_size, current_line)
+              current_width = current_line.same?(seg) ? seg_width : chain_measure(chain, px_size, current_line)
             end
 
             if current_width > break_width && current_line.size > 1

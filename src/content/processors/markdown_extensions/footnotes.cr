@@ -66,12 +66,6 @@ module Hwaro
           # HWARO comment markers the neutralization gsubs below are identity —
           # skipping keeps both the output AND the in-band-injection defense
           # exactly as before. Any page passing this check transforms as today.
-          unless Utils::ByteScan.includes?(content, "[^") ||
-                 Utils::ByteScan.includes?(content, "<!--HWARO-FN") ||
-                 Utils::ByteScan.includes?(content, "<!--HWARO-FOOTNOTES-")
-            return content
-          end
-
           # Neutralize any author-typed HWARO FOOTNOTE markers up front so page
           # content that literally contains the engine's internal comment markers
           # (e.g. docs about hwaro, or a malicious multi-author contributor) can't
@@ -81,10 +75,13 @@ module Hwaro
           # then emits its OWN markers (no space) below, which postprocess matches.
           # Scoped to the FN/FOOTNOTES markers so the unrelated shortcode
           # placeholder comment (<!--HWARO-SHORTCODE-...-->) is left untouched.
-          content = content
-            .gsub("<!--HWARO-FN", "<!-- HWARO-FN")
-            .gsub("<!--HWARO-FOOTNOTES-", "<!-- HWARO-FOOTNOTES-")
+          if Utils::ByteScan.includes?(content, "<!--HWARO-F")
+            content = content
+              .gsub("<!--HWARO-FN", "<!-- HWARO-FN")
+              .gsub("<!--HWARO-FOOTNOTES-", "<!-- HWARO-FOOTNOTES-")
+          end
 
+          return content unless Utils::ByteScan.includes?(content, "[^")
           render_footnotes(content, trusted)
         end
 
@@ -195,7 +192,7 @@ module Hwaro
           # emitting duplicate `id` attributes (invalid HTML, ambiguous backref).
           ref_occurrences = Hash(String, Int32).new(0)
           result = process_lines_fence_aware(cleaned) do |line|
-            next line unless line.includes?("[^")
+            next line unless Utils::ByteScan.includes?(line, "[^")
             # A definition left here was a literal example in raw HTML.
             next line if FOOTNOTE_DEF_RE.matches?(line)
 

@@ -435,7 +435,7 @@ module Hwaro::Core::Build::Phases::ParseContent
     return {"", false} if text.empty?
 
     summary_cfg = site.config.summary
-    Utils::TextUtils.truncate_excerpt(text, summary_cfg.length, summary_cfg.ellipsis)
+    Utils::TextUtils.truncate_collapsed_excerpt(text, summary_cfg.length, summary_cfg.ellipsis)
   end
 
   # Comments and script/style bodies are skipped; group 3 is a tag name.

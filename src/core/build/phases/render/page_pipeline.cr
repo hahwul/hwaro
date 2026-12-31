@@ -118,7 +118,8 @@ module Hwaro::Core::Build::Phases::Render
   # the mutex (render workers run concurrently); the aggregated error is
   # raised AFTER the fan-out so one bad link doesn't hide the others.
   private def resolve_internal_links(html : String, pages_by_path : Hash(String, Models::Page), page : Models::Page, site : Models::Site) : String
-    base_url = site.config.base_url
+    # A domain-root deployment contributes no path to internal hrefs.
+    base_url = site.config.base_path.empty? ? "" : site.config.base_url
     return Content::Processors::InternalLinkResolver.resolve(html, pages_by_path, page.path, base_url) unless site.config.links.broken_internal == "error"
     misses = [] of {String, String}
     html = Content::Processors::InternalLinkResolver.resolve(html, pages_by_path, page.path, base_url, misses: misses)

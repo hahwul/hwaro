@@ -131,12 +131,12 @@ module Hwaro
           # then the rest alphabetically. Mirrors how `site.sections`
           # surfaces in templates.
           # Keyed in NFC so an NFD-stored tree orders like an NFC one.
-          section_keys = by_section.keys.sort_by! { |k| k.empty? ? "" : "1#{Utils::PathUtils.nfc(k)}" }
+          section_keys = by_section.keys.sort_by! { |k| Utils::PathUtils.nfc(k) }
           section_keys.each do |section_name|
             heading = if section_name.empty?
                         "Pages"
                       else
-                        headings[section_name]? || section_name.split("/").last.capitalize
+                        headings[section_name]? || section_name.rpartition('/')[2].capitalize
                       end
             str << "## " << one_line(heading) << "\n\n"
 
@@ -170,6 +170,10 @@ module Hwaro
 
         private def self.write_destination(io : IO, link : String) : Nil
           bytes = link.to_slice
+          unless bytes.index('('.ord.to_u8) || bytes.index(')'.ord.to_u8)
+            io << link
+            return
+          end
           start = 0
           bytes.each_with_index do |byte, i|
             next unless byte == '('.ord || byte == ')'.ord

@@ -75,11 +75,13 @@ module Hwaro
           # as a URL — on a case-folding host it is a guaranteed 404. And a
           # `redirect_to` stub declares its target as canonical, so listing
           # it is a "page with redirect" sitemap error.
-          sitemap_pages = pages.select { |p| p.in_sitemap && p.published_content? }
           # `[versions] search` governs the sitemap too: older versions are
           # advertised only when it is "all" (same switch as search.json).
           versions = site.config.versions
-          sitemap_pages.select! { |p| versions.in_search?(p) } if versions.enabled?
+          versioned = versions.enabled?
+          sitemap_pages = pages.select do |p|
+            p.in_sitemap && p.published_content? && (!versioned || versions.in_search?(p))
+          end
 
           DiscoveryPages.dedupe_by_url!(sitemap_pages)
           DiscoveryPages.reject_excluded!(sitemap_pages, site.config.sitemap.exclude)
@@ -120,8 +122,9 @@ module Hwaro
           # content (same eligibility the <loc> entries use, minus in_sitemap
           # — an in_sitemap=false page is still written and is a valid
           # alternate) and filter hreflang alternates through it.
-          written_urls = Set(String).new
-          if sitemap_pages.any? { |p| !p.translations.empty? }
+          translated = sitemap_pages.any? { |p| !p.translations.empty? }
+          written_urls = Set(String).new(translated ? pages.size : 0)
+          if translated
             pages.each do |p|
               written_urls << p.url if p.published_content?
             end
@@ -164,9 +167,13 @@ module Hwaro
               default_href = nil
               page.translations.each do |t|
                 next unless written_urls.includes?(t.url)
-                t_path = t.url.starts_with?('/') ? t.url : "/#{t.url}"
-                t_full = base.empty? ? t_path : base + t_path
-                href = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(t_full))
+                href = if t.url == page.url
+                         escaped_url
+                       else
+                         t_path = t.url.starts_with?('/') ? t.url : "/#{t.url}"
+                         t_full = base.empty? ? t_path : base + t_path
+                         Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(t_full))
+                       end
                 default_href = href if t.is_default
                 str << "    <xhtml:link rel=\"alternate\" hreflang=\""
                 str << Utils::TextUtils.escape_xml(t.code)

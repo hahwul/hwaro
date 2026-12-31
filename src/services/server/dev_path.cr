@@ -89,7 +89,7 @@ module Hwaro
         # after decoding, and every operation below would raise on it.
         return unless decoded.valid_encoding?
 
-        segments = decoded.split('/').reject { |segment| segment.empty? || segment == "." }
+        segments = decoded.split('/', remove_empty: true).reject! { |segment| segment == "." }
         # Refuse any dots-and-spaces segment so nothing walks out of the
         # output directory (see dots_only?).
         return if segments.any? { |segment| dots_only?(segment) }
@@ -132,7 +132,7 @@ module Hwaro
       # from it would put a raw space (or raw UTF-8) into `Location:`.
       def encode_relative(relative : String) : String
         return relative if relative.empty?
-        relative.split('/').map { |segment| URI.encode_path_segment(segment) }.join("/")
+        URI.encode_path(relative)
       end
     end
   end

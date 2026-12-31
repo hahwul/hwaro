@@ -439,7 +439,9 @@ module Hwaro
       # call sites (Taxonomies generator, related-posts scoring, …) from
       # forgetting any of the special cases.
       def taxonomy_values(name : String) : Array(String)
-        return @taxonomies[name] if @taxonomies.has_key?(name)
+        if values = @taxonomies[name]?
+          return values
+        end
         case name
         when "tags"    then @tags
         when "authors" then @authors
@@ -582,11 +584,13 @@ module Hwaro
         @raw_content.each_line(chomp: false) do |line|
           # A marker inside an inline code span (`` `<!-- more -->` ``) is
           # literal text too: blank the spans out, keeping byte offsets.
-          probe = Utils::CodeSpans.gsub(line) { |span, _| " " * span.bytesize }
-          if !tracker.fence_line?(line) && (match = probe.match(MORE_MARKER_REGEX))
-            summary_md = @raw_content.byte_slice(0, offset + match.byte_begin(0)).strip
-            @summary = summary_md unless summary_md.empty?
-            return @summary
+          if !tracker.fence_line?(line) && Utils::ByteScan.includes?(line, "<!--")
+            probe = Utils::CodeSpans.gsub(line) { |span, _| " " * span.bytesize }
+            if match = probe.match(MORE_MARKER_REGEX)
+              summary_md = @raw_content.byte_slice(0, offset + match.byte_begin(0)).strip
+              @summary = summary_md unless summary_md.empty?
+              return @summary
+            end
           end
           offset += line.bytesize
         end
@@ -649,7 +653,10 @@ module Hwaro
       # URL_DELIMITER_ESCAPES and every ASCII control character (C0, DEL)
       # percent-encoded; `value` itself when it holds none.
       def self.escape_url_chars(value : String) : String
-        return value unless value.each_char.any? { |char| URL_DELIMITER_ESCAPES.has_key?(char) || (char.control? && char.ascii?) }
+        # Only ASCII controls and delimiters trigger the slow path.
+        return value unless value.to_slice.any? do |byte|
+                              byte < 32 || byte == 127 || byte.in?('#'.ord, '?'.ord, '"'.ord, '<'.ord, '>'.ord)
+                            end
         String.build(value.bytesize + 8) do |io|
           value.each_char do |char|
             if escape = URL_DELIMITER_ESCAPES[char]?

@@ -13,7 +13,7 @@ module Hwaro::Content::MarkdownEngine
     @tables = {} of UInt8 => Array(Int32)
 
     def clear
-      @references.clear
+      @references.clear unless @references.empty?
       start("")
     end
 
@@ -28,7 +28,7 @@ module Hwaro::Content::MarkdownEngine
     end
 
     def start(text : String)
-      @tables.clear
+      @tables.clear unless @tables.empty?
       @text = text
       @valid = nil
       @pos = 0

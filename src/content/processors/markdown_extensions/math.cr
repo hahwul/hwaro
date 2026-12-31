@@ -125,20 +125,20 @@ module Hwaro
             code_spans << span
             "\x00CS#{code_spans.size - 1}\x00"
           end
-          if stashed.includes?("<code")
+          if Utils::ByteScan.includes?(stashed, "<code")
             stashed = stashed.gsub(HTML_CODE_SPAN_RE) do |match|
               code_spans << match
               "\x00CS#{code_spans.size - 1}\x00"
             end
           end
-          if stashed.includes?("![")
+          if Utils::ByteScan.includes?(stashed, "![")
             stashed = stash_image_labels(stashed, code_spans)
           end
           link_destinations = [] of String
-          if stashed.includes?("](") || stashed.includes?("]:")
+          if Utils::ByteScan.includes?(stashed, "](") || Utils::ByteScan.includes?(stashed, "]:")
             stashed = String.build do |io|
               stashed.each_line(chomp: false) do |line|
-                io << (line.includes?("](") || line.includes?("]:") ? stash_markdown_link_destinations(line, link_destinations) : line)
+                io << (Utils::ByteScan.includes?(line, "](") || Utils::ByteScan.includes?(line, "]:") ? stash_markdown_link_destinations(line, link_destinations) : line)
               end
             end
           end

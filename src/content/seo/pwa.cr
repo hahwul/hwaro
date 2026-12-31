@@ -5,6 +5,7 @@ require "../../models/config"
 require "../../models/site"
 require "../../utils/logger"
 require "../../utils/path_utils"
+require "../../utils/text_utils"
 require "../processors/image_processor"
 
 module Hwaro
@@ -107,13 +108,15 @@ module Hwaro
           # service-worker install. Drop any site-internal precache URL whose
           # resolved output file does not exist (external http(s):// URLs are
           # not our files, so we trust them) but always keep the launch URL.
-          precache_urls = precache_urls.select do |u|
+          files = {} of String => String
+          precache_urls.select! do |u|
             next true if external_url?(u)
             file = precache_file_path(u, output_dir, base_path)
             if File.expand_path(file) == worker_path
               Logger.warn "PWA: sw.js cannot precache itself — dropping #{u.inspect} from the sw.js precache list"
               false
             elsif u == resolved_start || File.file?(file)
+              files[u] = file
               true
             else
               Logger.warn "PWA: precache URL #{u.inspect} has no matching output file — dropping it from sw.js precache (cache.addAll is all-or-nothing)"
@@ -121,7 +124,9 @@ module Hwaro
             end
           end
 
-          precache_json = precache_urls.map(&.inspect).join(",\n  ")
+          precache_json = String.build do |io|
+            precache_urls.join(io, ",\n  ") { |url, buffer| url.inspect(buffer) }
+          end
 
           # Use the same valid URLs for the offline fallback as for precache.
           if resolved_offline && !precache_urls.includes?(resolved_offline)
@@ -149,8 +154,7 @@ module Hwaro
             precache_urls.each do |u|
               ctx.update("\n")
               ctx.update(u)
-              next if external_url?(u)
-              fpath = precache_file_path(u, output_dir, base_path)
+              next unless fpath = files[u]?
               next unless File.file?(fpath)
               # CSP only rewrites .html pages. Stream everything else verbatim,
               # including assets that happen to contain a CSP meta tag.
@@ -300,21 +304,23 @@ module Hwaro
         private def self.canonical_precache_url(url : String, output_dir : String, base_path : String) : String
           # Cache Storage matches requests without fragments. Normalize them
           # before deduplication so cache.addAll() never sees the same key twice.
-          url = url.partition('#')[0]
+          if fragment = url.byte_index('#')
+            url = url.byte_slice(0, fragment)
+          end
           return url if external_url?(url)
-          suffix_at = url.index('?') || url.size
-          path = url[0, suffix_at]
+          suffix_at = url.byte_index('?')
+          path = suffix_at ? url.byte_slice(0, suffix_at) : url
           return url if path.ends_with?('/')
           dir = precache_relative_path(path, base_path)
           return url unless File.file?(File.join(output_dir, dir, "index.html"))
-          "#{path}/#{url[suffix_at..]}"
+          suffix_at ? "#{path}/#{url.byte_slice(suffix_at)}" : "#{path}/"
         end
 
         # Map a site-internal URL to its output file.
         # The query/fragment never names a file, and a percent-encoded path
         # (the form a browser address bar copies) names the decoded file.
         private def self.precache_file_path(url : String, output_dir : String, base_path : String) : String
-          rel = precache_relative_path(url.split(/[?#]/, 2).first, base_path)
+          rel = precache_relative_path(Utils::TextUtils.without_query_or_fragment(url), base_path)
           fpath = File.join(output_dir, rel)
           fpath = File.join(fpath, "index.html") if rel.empty? || rel.ends_with?('/')
           fpath
