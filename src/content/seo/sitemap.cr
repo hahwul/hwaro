@@ -165,9 +165,13 @@ module Hwaro
               default_href = nil
               page.translations.each do |t|
                 next unless written_urls.includes?(t.url)
-                t_path = t.url.starts_with?('/') ? t.url : "/#{t.url}"
-                t_full = base.empty? ? t_path : base + t_path
-                href = Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(t_full))
+                href = if t.url == page.url
+                         escaped_url
+                       else
+                         t_path = t.url.starts_with?('/') ? t.url : "/#{t.url}"
+                         t_full = base.empty? ? t_path : base + t_path
+                         Utils::TextUtils.escape_xml(Utils::TextUtils.encode_url_path(t_full))
+                       end
                 default_href = href if t.is_default
                 str << "    <xhtml:link rel=\"alternate\" hreflang=\""
                 str << Utils::TextUtils.escape_xml(t.code)
