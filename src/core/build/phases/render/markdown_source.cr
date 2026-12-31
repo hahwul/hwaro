@@ -58,9 +58,8 @@ module Hwaro::Core::Build::Phases::Render
     probe_dir = Dir.exists?(output_dir) ? output_dir : output_cwd
     @markdown_source_fold_case = Utils::PathUtils.case_folding_fs?(probe_dir)
     seen = Set(String).new
-    directories = files.keys.map { |file| File.dirname(file) }
-    directories.concat(@static_dirs)
-    directories.each { |dir| record_markdown_source_directory(dir, seen) }
+    files.each_key { |file| record_markdown_source_directory(File.dirname(file), seen) }
+    @static_dirs.each { |dir| record_markdown_source_directory(dir, seen) }
   end
 
   private def record_markdown_source_directory(dir : String, seen : Set(String)) : Nil
