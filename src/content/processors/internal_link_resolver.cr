@@ -232,20 +232,22 @@ module Hwaro
             end
 
             if page = page_for(pages_by_path, path_part)
-              page_url = page.url.starts_with?("/") ? page.url : "/#{page.url}"
-              url = HTML.escape("#{base_path}#{page_url}")
-              # `query`/`anchor` are usually captured out of already-rendered
-              # HTML, where the parser has escaped `&` to `&amp;` — blindly
-              # re-escaping produced `&amp;amp;`, a literal `&amp;` in the
-              # link target. Collapse ONLY `&amp;` before escaping (not a full
-              # HTML.unescape: that decodes semicolon-less legacy entities, so
-              # a raw query like `?a=1&copy=2` would corrupt to `©=2`). One
-              # escaping level results for both rendered and raw `&` input.
-              url += "?#{HTML.escape(query.gsub("&amp;", "&"))}" unless query.empty?
-              if anchor && !anchor.empty?
-                "href=\"#{url}##{HTML.escape(anchor.gsub("&amp;", "&"))}\""
-              else
-                "href=\"#{url}\""
+              String.build do |io|
+                io << %(href=")
+                HTML.escape(base_path, io)
+                io << '/' unless page.url.starts_with?('/')
+                HTML.escape(page.url, io)
+                # Only unwrap &amp; before escaping. A full unescape would
+                # corrupt literal query parameters such as ?a=1&copy=2.
+                unless query.empty?
+                  io << '?'
+                  HTML.escape(query.gsub("&amp;", "&"), io)
+                end
+                if anchor && !anchor.empty?
+                  io << '#'
+                  HTML.escape(anchor.gsub("&amp;", "&"), io)
+                end
+                io << '"'
               end
             else
               # Markdown percent-encoded the href (`ü` → `%C3%BC`); report the
