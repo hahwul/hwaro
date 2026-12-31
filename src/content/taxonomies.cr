@@ -817,22 +817,21 @@ module Hwaro
       private def self.build_page_list(pages : Array(Models::Page), base_url : String, site_title : String) : String
         String.build do |str|
           str << "<ul class=\"taxonomy-pages\">\n"
+          prefix = base_url.empty? ? "" : HTML.escape(base_url.rstrip('/')) + "/"
           pages.each do |page|
-            term_url = join_url(base_url, page.url)
-            str << "  <li><a href=\"#{HTML.escape(term_url)}\">#{HTML.escape(page.title.empty? ? site_title : page.title)}</a></li>\n"
+            str << "  <li><a href=\"" << prefix
+            HTML.escape(prefix.empty? ? page.url : page.url.lstrip('/'), str)
+            str << "\">"
+            HTML.escape(page.title.empty? ? site_title : page.title, str)
+            str << "</a></li>\n"
           end
           str << "</ul>\n"
         end
       end
 
-      private def self.join_url(*parts : String) : String
-        base = parts.first? || ""
-        suffix = parts[1..].join("")
-        if base.empty?
-          return suffix
-        end
-
-        base.rstrip("/") + "/" + suffix.lstrip("/")
+      private def self.join_url(base : String, suffix : String) : String
+        return suffix if base.empty?
+        "#{base.rstrip('/')}/#{suffix.lstrip('/')}"
       end
 
       # Guard against escaping the output dir, then mkdir + write + log a
