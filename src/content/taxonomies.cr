@@ -368,7 +368,7 @@ module Hwaro
         winners = {} of String => String
         # A plain `_index.md`, then any other `.md` (`_index.ko.md` over
         # `_index.ko.markdown`), then path order.
-        candidates.sort_by { |s| {File.basename(s.path) == "_index.md" ? 0 : (s.path.ends_with?(".md") ? 1 : 2), s.path} }.each do |section|
+        candidates.sort_by! { |s| {File.basename(s.path) == "_index.md" ? 0 : (s.path.ends_with?(".md") ? 1 : 2), s.path} }.each do |section|
           url = section.url.ascii_only? ? section.url : section.url.unicode_normalize(:nfc)
           next unless urls.includes?(url)
           winner = winners[url]?
