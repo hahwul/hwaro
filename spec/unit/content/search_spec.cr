@@ -714,6 +714,24 @@ describe "CJK tokenization in search" do
 end
 
 describe "search index normalization" do
+  it "normalizes mixed fields before building bigrams" do
+    config = Hwaro::Models::Config.new
+    config.search.enabled = true
+    config.search.tokenize_cjk = true
+    config.search.fields = ["title", "content"]
+    page = Hwaro::Models::Page.new("test.md")
+    page.title = "é 漢字 Cafe\u0301"
+    page.url = "/test/"
+    page.raw_content = "가각\u1102\u1161 다라\u1106\u1161"
+
+    Dir.mktmpdir do |output_dir|
+      Hwaro::Content::Search.generate([page], config, output_dir)
+      item = JSON.parse(File.read(File.join(output_dir, "search.json")))[0]
+      item["title"].as_s.should eq("é 漢字 Café")
+      item["content"].as_s.should eq("가각 각나 다라 라마")
+    end
+  end
+
   it "stores Hangul saved as NFD in NFC so a typed query finds it" do
     config = Hwaro::Models::Config.new
     config.search.enabled = true

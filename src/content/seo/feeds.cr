@@ -648,11 +648,12 @@ module Hwaro
         # `Time#to_rfc2822` omits the leading zero on day-of-month, which some
         # readers reject; force `two_digit_day: true`.
         private def self.format_rfc822(time : Time) : String
-          normalized = normalize_feed_time(time)
-          String.build do |io|
-            formatter = Time::Format::Formatter.new(normalized, io)
-            formatter.rfc_2822(time_zone_gmt: false, two_digit_day: true)
-          end
+          String.build { |io| write_rfc822(time, io) }
+        end
+
+        private def self.write_rfc822(time : Time, io : IO) : Nil
+          formatter = Time::Format::Formatter.new(normalize_feed_time(time), io)
+          formatter.rfc_2822(time_zone_gmt: false, two_digit_day: true)
         end
 
         def self.generate_rss(
@@ -719,7 +720,9 @@ module Hwaro
             # RSS readers decode the XML and then render the value as HTML,
             # so the plain-text summary is HTML-escaped before the XML pass.
             summary = summary_for_feed(page, config)
-            str << "      <description>" << Utils::TextUtils.escape_xml(html_text(summary)) << "</description>\n"
+            str << "      <description>"
+            Utils::TextUtils.escape_xml(summary, str, html_text: true)
+            str << "</description>\n"
 
             # Emit the body in `<content:encoded>` when the user opts
             # into full content (default). `feeds.truncate` applies here
@@ -743,7 +746,9 @@ module Hwaro
             end
 
             if pub_date = page.date
-              str << "      <pubDate>" << format_rfc822(pub_date) << "</pubDate>\n"
+              str << "      <pubDate>"
+              write_rfc822(pub_date, str)
+              str << "</pubDate>\n"
             end
 
             # Frontmatter taxonomies (`tags`, `categories`, …) become
@@ -1008,14 +1013,6 @@ module Hwaro
           categories.size > 1 ? categories.uniq! : categories
         end
 
-        # Plain text as HTML text (`&`, `<`, `>` only, so quotes keep their
-        # bytes): an RSS `<description>` is HTML once the XML is decoded.
-        private def self.html_text(text : String) : String
-          bytes = text.to_slice
-          return text unless bytes.index('&'.ord.to_u8) || bytes.index('<'.ord.to_u8) || bytes.index('>'.ord.to_u8)
-          text.gsub({'&' => "&amp;", '<' => "&lt;", '>' => "&gt;"})
-        end
-
         # Escape `]]>` so a body containing it can't terminate the CDATA
         # section early. Replaces `]]>` with `]]]]><![CDATA[>` (the
         # standard escape) so the run-on CDATA stays valid.
@@ -1023,7 +1020,7 @@ module Hwaro
           # XML 1.0 forbids these C0 controls even inside CDATA (escape_xml
           # drops them for every other element), so one stray form feed
           # would make the whole feed unparseable.
-          clean = text.gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/, "")
+          clean = Utils::TextUtils.clean_xml_chars(text)
           clean.byte_index(']') ? clean.gsub("]]>", "]]]]><![CDATA[>") : clean
         end
 

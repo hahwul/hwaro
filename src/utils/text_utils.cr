@@ -440,25 +440,27 @@ module Hwaro
       # `{words, cjk}`: the `count_words` total, and how many of those words
       # are single Han/Kana characters (reading time weighs them apart).
       def count_words_and_cjk(text : String) : {Int32, Int32}
-        # Angle brackets have stateful rules even in ordinary comparisons.
-        # Pure ASCII without either bracket only needs word transitions.
-        if text.ascii_only? && !text.includes?('<') && !text.includes?('>')
-          words = 0
-          previous_break = true
-          text.each_byte do |byte|
-            boundary = ASCII_WORD_BREAK[byte]
-            words += 1 if previous_break && !boundary
-            previous_break = boundary
-          end
-          return {words, 0}
+        # Count word starts in plain ASCII without first scanning for
+        # Unicode and angle brackets. At the first byte needing stateful
+        # handling, carry the current word into the general scanner.
+        bytes = text.to_slice
+        size = bytes.size
+        pos = count = 0
+        previous_break = 1_u8
+        while pos < size
+          boundary = WORD_BYTE_KIND[bytes.unsafe_fetch(pos)]
+          break if boundary == 2
+          # A word starts on a 1 (separator) -> 0 (text) transition.
+          count += previous_break & (boundary ^ 1_u8)
+          previous_break = boundary
+          pos += 1
         end
+        return {count, 0} if pos == size
 
         in_tag = false
-        in_word = false
-        count = 0
+        in_word = previous_break == 0
         cjk = 0
 
-        bytes = text.to_slice
         last_comment_close = nil.as(Int32?)
         looked_for_comment_close = false
 
@@ -466,8 +468,6 @@ module Hwaro
         # (`<`, `>`, whitespace, Markdown punctuation), so only a non-ASCII
         # lead byte is decoded. Decoding every character of an English page
         # just to learn it is a letter was ~10 % of a prose-heavy cold build.
-        size = bytes.size
-        pos = 0
         while pos < size
           byte = bytes.unsafe_fetch(pos)
           width = 1
@@ -520,7 +520,7 @@ module Hwaro
               count += 1
               cjk += 1
               in_word = false
-            elsif byte < 0x80 ? ASCII_WORD_BREAK.unsafe_fetch(byte) : (char.whitespace? || cjk_punctuation?(char))
+            elsif byte < 0x80 ? WORD_BYTE_KIND.unsafe_fetch(byte) == 1 : (char.whitespace? || cjk_punctuation?(char))
               in_word = false
             else
               count += 1 unless in_word
@@ -533,10 +533,12 @@ module Hwaro
         {count, cjk}
       end
 
-      # ASCII whitespace and Markdown punctuation: separators, never words.
-      private ASCII_WORD_BREAK = begin
-        table = StaticArray(Bool, 128).new(false)
-        " \t\n\v\f\r#*_`[]()~><|".each_byte { |byte| table[byte] = true }
+      # 0 = word byte, 1 = separator, 2 = HTML or UTF-8 handling.
+      private WORD_BYTE_KIND = begin
+        table = StaticArray(UInt8, 256).new(0_u8)
+        " \t\n\v\f\r#*_`[]()~|".each_byte { |byte| table[byte] = 1_u8 }
+        table['<'.ord] = table['>'.ord] = 2_u8
+        (128..255).each { |byte| table[byte] = 2_u8 }
         table
       end
 
@@ -802,28 +804,55 @@ module Hwaro
         String.build(text.bytesize) { |io| escape_xml(text, io) }
       end
 
-      # Large Atom bodies can be escaped straight into their destination.
-      def escape_xml(text : String, io : IO) : Nil
-        text.each_char do |char|
-          case char
-          when '&'  then io << "&amp;"
-          when '<'  then io << "&lt;"
-          when '>'  then io << "&gt;"
-          when '"'  then io << "&quot;"
-          when '\'' then io << "&apos;"
-          when .ascii_control?
-            # XML 1.0 forbids C0 control chars except tab/LF/CR. A stray
-            # control byte (e.g. \f or \v sneaked in via JSON/quoted-YAML
-            # frontmatter) would otherwise make the whole feed/sitemap
-            # unparseable — drop those. DEL (0x7F) is a legal XML char, so
-            # keep it; this also matches contains_xml_special?'s gate exactly.
-            o = char.ord
-            io << char unless o < 0x20 && o != 0x09 && o != 0x0A && o != 0x0D
-          when '\uFFFE', '\uFFFF'
-            # Noncharacters XML 1.0 also forbids (its Char production).
-          else io << char
-          end
+      # Write unmodified spans in bulk. RSS descriptions are HTML text
+      # inside XML, so only &, < and > need a second layer of escaping.
+      def escape_xml(text : String, io : IO, *, html_text : Bool = false) : Nil
+        # The previous character walk replaced malformed UTF-8. The
+        # string fast path passes it through if nothing needs escaping.
+        if html_text && !contains_xml_special?(text)
+          io << text
+          return
         end
+        text = text.scrub unless text.valid_encoding?
+        bytes = text.to_slice
+        start = 0
+        bytes.each_with_index do |b, i|
+          replacement = case b
+                        when '&'.ord  then html_text ? "&amp;amp;" : "&amp;"
+                        when '<'.ord  then html_text ? "&amp;lt;" : "&lt;"
+                        when '>'.ord  then html_text ? "&amp;gt;" : "&gt;"
+                        when '"'.ord  then "&quot;"
+                        when '\''.ord then "&apos;"
+                        else
+                          next unless xml_illegal?(bytes, i)
+                          nil
+                        end
+          io.write(bytes[start...i]) if start < i
+          io << replacement if replacement
+          start = i + (b == 0xEF ? 3 : 1)
+        end
+        io.write(bytes[start..]) if start < bytes.size
+      end
+
+      # XML 1.0 forbids C0 controls other than tab, LF and CR, and
+      # U+FFFE / U+FFFF. DEL is a legal XML character.
+      private def xml_illegal?(bytes : Bytes, i : Int32) : Bool
+        case bytes[i]
+        when 0x00..0x08, 0x0B, 0x0C, 0x0E..0x1F
+          true
+        when 0xEF
+          i + 2 < bytes.size && bytes[i + 1] == 0xBF && bytes[i + 2] >= 0xBE
+        else
+          false
+        end
+      end
+
+      # Most feed bodies are already legal XML character data. Avoid
+      # entering the regex engine on every such article.
+      def clean_xml_chars(text : String) : String
+        bytes = text.to_slice
+        return text if text.valid_encoding? && bytes.size.times.none? { |i| xml_illegal?(bytes, i) }
+        text.gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/, "")
       end
 
       # Percent-encode the path component of a URL for spec-strict XML
@@ -947,21 +976,22 @@ module Hwaro
         io.write(bytes[start..]) if start < bytes.size
       end
 
-      # Byte-level scan for the five XML special chars plus XML-illegal C0
-      # control bytes (so the fast path doesn't skip the control-char cleanup).
-      # Avoids the regex engine and Unicode decoding — all targets are 7-bit
-      # ASCII so the byte view is exact even for UTF-8 input.
+      # Most URLs and titles need no escaping. Check one table entry
+      # per byte on this path. Only the EF lead byte needs a closer look
+      # to distinguish U+FFFE / U+FFFF from ordinary UTF-8 text.
+      private XML_SPECIAL_BYTE = begin
+        table = StaticArray(Bool, 256).new(false)
+        (0x00..0x1F).each { |b| table[b] = true unless b.in?(0x09, 0x0A, 0x0D) }
+        "&<>\"'".each_byte { |b| table[b] = true }
+        table[0xEF] = true
+        table
+      end
+
       private def contains_xml_special?(text : String) : Bool
         bytes = text.to_slice
         bytes.each_with_index do |b, i|
-          case b
-          when 0x26, 0x3C, 0x3E, 0x22, 0x27 # & < > " '
-            return true
-          when 0x00..0x08, 0x0B, 0x0C, 0x0E..0x1F # XML-illegal C0 controls
-            return true
-          when 0xEF # U+FFFE / U+FFFF (EF BF BE / EF BF BF)
-            return true if i + 2 < bytes.size && bytes[i + 1] == 0xBF && bytes[i + 2] >= 0xBE
-          end
+          next unless XML_SPECIAL_BYTE[b]
+          return true if b != 0xEF || xml_illegal?(bytes, i)
         end
         false
       end
@@ -1378,21 +1408,47 @@ module Hwaro
       end
 
       def collapse_whitespace(text : String) : String
-        return text if collapsed_whitespace?(text)
-        String.build(text.bytesize) do |io|
-          pending = false
-          started = false
-          text.each_char do |c|
-            if c.whitespace?
-              pending = started
-            else
-              io << ' ' if pending
-              pending = false
-              started = true
-              io << c
-            end
+        # Keep already-normalized runs as slices of the input. Only a
+        # changed *interior* separator needs a builder. Leading/trailing
+        # whitespace alone can be removed with a single slice.
+        bytes = text.to_slice
+        reader = Char::Reader.new(text)
+        output = nil
+        start = 0
+        finish = bytes.size
+        while reader.has_next?
+          return collapse_whitespace(text.scrub) if reader.error
+          unless excerpt_whitespace?(reader.current_char)
+            reader.next_char
+            next
+          end
+
+          pos = reader.pos
+          reader.next_char
+          while reader.has_next? && excerpt_whitespace?(reader.current_char)
+            reader.next_char
+          end
+          if pos == start
+            start = reader.pos
+          elsif !reader.has_next?
+            finish = pos
+            break
+          elsif reader.pos != pos + 1 || bytes[pos] != ' '.ord
+            io = output ||= String::Builder.new(bytes.size)
+            io.write(bytes[start...pos])
+            io << ' '
+            start = reader.pos
           end
         end
+        return text if start == 0 && finish == bytes.size && !output
+        return text.byte_slice(start, finish - start) unless output
+        output.write(bytes[start...finish])
+        output.to_s
+      end
+
+      # U+3000 IDEOGRAPHIC SPACE is the last Unicode whitespace character.
+      private def excerpt_whitespace?(char : Char) : Bool
+        char.ord <= 0x3000 && char.whitespace?
       end
 
       # Already collapse_whitespace's output: no edge whitespace and every
@@ -1404,7 +1460,7 @@ module Hwaro
         prev_space = true
         text.each_char do |c|
           return false if c == Char::REPLACEMENT
-          if c.whitespace?
+          if excerpt_whitespace?(c)
             return false if prev_space || c != ' '
             prev_space = true
           else
@@ -1448,22 +1504,33 @@ module Hwaro
       def tokenize_cjk(text : String) : String
         return text if text.ascii_only?
 
-        String.build(text.bytesize * 2) do |io|
-          previous = ' '
-          run_length = 0
-          text.each_char do |char|
-            if cjk_char?(char)
-              # The first two characters are already the first bigram.
-              # Every subsequent character overlaps the preceding one.
-              io << ' ' << previous if run_length >= 2
-              previous = char
-              run_length += 1
-            else
-              run_length = 0
+        # The first two characters already form a bigram. Copy whole
+        # spans only when a third character needs the previous one again.
+        # Short labels and non-CJK text never need a builder.
+        output = nil
+        bytes = text.to_slice
+        start = previous = run_length = 0
+        reader = Char::Reader.new(text)
+        while reader.has_next?
+          # Match each_char's replacement of malformed UTF-8.
+          return tokenize_cjk(text.scrub) if reader.error
+          if cjk_char?(reader.current_char)
+            if run_length >= 2
+              io = output ||= String::Builder.new(text.bytesize * 2)
+              io.write(bytes[start...reader.pos])
+              io << ' '
+              start = previous
             end
-            io << char
+            previous = reader.pos
+            run_length += 1
+          else
+            run_length = 0
           end
+          reader.next_char
         end
+        return text unless output
+        output.write(bytes[start..])
+        output.to_s
       end
     end
   end

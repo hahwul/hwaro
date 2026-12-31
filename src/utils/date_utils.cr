@@ -149,10 +149,22 @@ module Hwaro
       def parse_content_date(time_str : String?) : Time?
         return unless time_str
         text = time_str.strip
+        # The only ten-byte shape is YYYY-MM-DD. Validate its digits
+        # once, then use the same local calendar constructor as Time.parse.
+        if text.bytesize == 10
+          date = 0
+          text.to_slice.each_with_index do |byte, i|
+            if i == 4 || i == 7
+              return unless byte == '-'.ord
+            else
+              return unless byte.unsafe_chr.ascii_number?
+              date = date * 10 + (byte.to_i - '0'.ord)
+            end
+          end
+          return Time.local(date // 10000, date // 100 % 100, date % 100)
+        end
+
         m = CONTENT_DATE_SHAPE.match(text) || return
-        # A ten-byte date already has both leading zeros when needed.
-        # Keep Time.parse for calendar validation and local zone handling.
-        return Time.parse(text, "%Y-%m-%d", Time::Location.local) if text.bytesize == 10
         day = "%04d-%02d-%02d" % {m[1].to_i, m[2].to_i, m[3].to_i}
         return Time.parse(day, "%Y-%m-%d", Time::Location.local) unless m[4]?
 

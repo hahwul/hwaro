@@ -354,6 +354,32 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".escape_xml" do
+    it "matches the XML writer for every ASCII byte and EF-prefixed character" do
+      utils = Hwaro::Utils::TextUtils
+      io = IO::Memory.new
+      [0..127, 0xF000..0xFFFF].each do |range|
+        range.each do |code|
+          text = "before#{code.chr}after"
+          io.clear
+          utils.escape_xml(text, io)
+          utils.escape_xml(text).should eq(io.to_s)
+        end
+      end
+    end
+
+    it "escapes HTML text nested inside XML in one pass" do
+      text = "한글\u0002 <tag attr=\"'\"> &amp; \uFFFE\uFFFF\uFFFD\t\n\r\u007f"
+      io = IO::Memory.new
+      Hwaro::Utils::TextUtils.escape_xml(text, io, html_text: true)
+      io.to_s.should eq("한글 &amp;lt;tag attr=&quot;&apos;&quot;&amp;gt; &amp;amp;amp; \uFFFD\t\n\r\u007f")
+      Hwaro::Utils::TextUtils.clean_xml_chars(text).should eq("한글 <tag attr=\"'\"> &amp; \uFFFD\t\n\r\u007f")
+    end
+
+    it "replaces malformed bytes when streaming escaped XML" do
+      text = String.new(Bytes[0xFF, 0x26, 0x80])
+      Hwaro::Utils::TextUtils.escape_xml(text).should eq("�&amp;�")
+    end
+
     it "drops the U+FFFE/U+FFFF noncharacters XML forbids" do
       Hwaro::Utils::TextUtils.escape_xml("a\uFFFEb\uFFFFc").should eq("abc")
       Hwaro::Utils::TextUtils.escape_xml("a\uFFFE&").should eq("a&amp;")
@@ -680,6 +706,11 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".tokenize_cjk" do
+    it "copies overlapping bigrams around multibyte separators and malformed bytes" do
+      text = "🔍가나다🙂中文語" + String.new(Bytes[0xFF]) + "世界"
+      Hwaro::Utils::TextUtils.tokenize_cjk(text).should eq("🔍가나 나다🙂中文 文語�世界")
+    end
+
     it "restarts overlapping pairs after punctuation and singletons" do
       Hwaro::Utils::TextUtils.tokenize_cjk("가나다라!中-あいう").should eq("가나 나다 다라!中-あい いう")
     end
@@ -804,6 +835,13 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".count_words" do
+    it "continues a partial ASCII word across non-ASCII bytes and bare closing brackets" do
+      utils = Hwaro::Utils::TextUtils
+      utils.count_words_and_cjk("one cafétéria two").should eq({3, 0})
+      utils.count_words_and_cjk("one a>b 中日").should eq({4, 2})
+      utils.count_words_and_cjk("one *café*<em>二</em> three").should eq({4, 1})
+    end
+
     it "keeps ASCII word boundaries in mixed Korean and Latin prose" do
       128.times do |byte|
         char = byte.chr

@@ -381,29 +381,39 @@ module Hwaro
           base = URI.parse(page_url)
           return html if base.host.nil? && !document_relative_only
 
-          skip = ->(url : String) do
-            url.empty? || absolute_or_anchor?(url) || (document_relative_only && url.starts_with?('/'))
+          # All root-relative links on this page share an authority. Without
+          # dot segments URI#resolve keeps the path, query and fragment
+          # verbatim, including the entities already escaped in the HTML.
+          # Serialize the parsed authority once, even for a long srcset.
+          # URI's parser strips whitespace and stops at the first NUL.
+          origin = ""
+          absolute = ->(url : String) do
+            if url.empty? || absolute_or_anchor?(url) || (document_relative_only && url.starts_with?('/'))
+              nil
+            elsif url.starts_with?('/') && !Utils::ByteScan.includes?(url, "/.") &&
+                  !url.to_slice.includes?(0_u8) && url.rstrip == url
+              if origin.empty?
+                origin = String.build do |io|
+                  io << base.scheme << ':' if base.scheme
+                  io << "//"
+                  base.authority(io)
+                end
+              end
+              origin + url
+            else
+              begin
+                base.resolve(url).to_s
+              rescue URI::Error
+                nil
+              end
+            end
           end
 
           rewrite_link_attrs(html) do |srcset, value|
             if srcset
-              rewrite_srcset(value) do |url|
-                next if skip.call(url)
-                begin
-                  base.resolve(url).to_s
-                rescue URI::Error
-                  nil
-                end
-              end
-            elsif !skip.call(value)
-              begin
-                # `value` came from already-rendered HTML, so its entities
-                # (e.g. `&amp;` in a query) are escaped; URI#resolve preserves
-                # them literally, so re-escaping here would double-encode.
-                base.resolve(value).to_s
-              rescue URI::Error
-                nil
-              end
+              rewrite_srcset(value) { |url| absolute.call(url) }
+            else
+              absolute.call(value)
             end
           end
         rescue URI::Error
