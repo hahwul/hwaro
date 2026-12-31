@@ -406,8 +406,7 @@ module Hwaro
         # run so spaces never force a font switch. Characters covered by no
         # font are skipped (drop_missing_glyphs upstream makes this a no-op
         # in practice).
-        private def self.chain_split_runs(chain : Array(FontEntry), text : String) : Array({Int32, String})
-          runs = [] of {Int32, String}
+        private def self.each_font_run(chain : Array(FontEntry), text : String, & : Int32, String ->) : Nil
           current = -1
           buf = IO::Memory.new
           text.each_char do |ch|
@@ -418,14 +417,13 @@ module Hwaro
                   end
             next unless idx
             if idx != current && buf.size > 0
-              runs << {current, buf.to_s}
+              yield current, buf.to_s
               buf = IO::Memory.new
             end
             current = idx
             buf << ch
           end
-          runs << {current, buf.to_s} if buf.size > 0 && current >= 0
-          runs
+          yield current, buf.to_s if buf.size > 0 && current >= 0
         end
 
         # Per-font {scale, y-offset} so different chain fonts share one
@@ -452,7 +450,7 @@ module Hwaro
           metrics = chain_metrics(chain, px_size)
           width = 0_f32
           drawn = 0
-          chain_split_runs(chain, text).each do |idx, run|
+          each_font_run(chain, text) do |idx, run|
             info = chain[idx][0]
             scale = metrics[idx][0]
             if tracking.zero?
@@ -476,7 +474,7 @@ module Hwaro
           return x if text.empty? || chain.empty?
           metrics = chain_metrics(chain, px_size)
           cursor = x
-          chain_split_runs(chain, text).each do |idx, run|
+          each_font_run(chain, text) do |idx, run|
             info = chain[idx][0]
             scale, y_off = metrics[idx]
             if tracking.zero?
