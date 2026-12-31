@@ -652,9 +652,12 @@ module Hwaro
             pos = 0
             raw_text_spans(html).each do |span|
               io << yield html.byte_slice(pos, span.begin - pos)
-              body = html.byte_slice(span.begin, span.end - span.begin)
               script = scripts && html.byte_slice(span.end + 2, 6).compare("script", case_insensitive: true) == 0
-              io << (script ? yield(body) : body)
+              if script
+                io << yield html.byte_slice(span)
+              else
+                io.write(html.to_slice[span])
+              end
               pos = span.end
             end
             io << yield html.byte_slice(pos)
