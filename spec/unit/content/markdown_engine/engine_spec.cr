@@ -41,10 +41,22 @@ describe Hwaro::Content::MarkdownEngine do
   end
 
   it "leaves embedded NULs, inline syntax and HTML escaping to the full parser" do
-    "\0\r\t`[]\\!<>&*_'\"".each_char do |marker|
+    "\0\r\t`[]\\<>&*_\"".each_char do |marker|
       Native::Prose.render("Text 한글#{marker}more") { nil }.should be_nil
     end
     Native.to_html("Before\0after & more").should eq("<p>Before�after &amp; more</p>\n")
+  end
+
+  it "copies literal punctuation but still parses images and smart apostrophes" do
+    source = "Text 한글!more\nWe're here!"
+    expected = "<p>Text 한글!more\nWe're here!</p>\n"
+    Native::Prose.render(source) { nil }.should eq(expected)
+    Native::Html.new(Native::Options.new).render(source).should eq(expected)
+    Native.to_html(source, Native::Options.new(smart: true)).should eq(expected.sub("'", "’"))
+
+    image = "Text ![한글](/image)"
+    Native::Prose.render(image).should be_nil
+    Native.to_html(image).should eq(%(<p>Text <img src="/image" alt="한글" /></p>\n))
   end
 
   it "escapes plain spans and preserves Unicode trimming and smart punctuation" do
