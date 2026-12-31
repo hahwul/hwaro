@@ -480,7 +480,7 @@ module Hwaro
           # timezone re-anchor can reorder instants (a date-only +09:00
           # midnight normalizes 9h forward), and the feed <updated> must
           # never be older than its newest entry's <updated>.
-          newest = pages.compact_map { |p| (src = p.updated || p.date) ? normalize_feed_time(src) : nil }.max?
+          newest = pages.each.compact_map { |p| (p.updated || p.date).try { |src| normalize_feed_time(src) } }.max?
           feed_updated = newest || Utils::SortUtils::FALLBACK_DATE
           feed_author = config.title.empty? ? feed_title : config.title
 
@@ -739,7 +739,7 @@ module Hwaro
           # forward), and the feed <updated> must never be older than its
           # newest entry's <updated>. Falls back to the epoch sentinel when
           # no entry carries a date.
-          newest = pages.compact_map { |p| (src = p.updated || p.date) ? normalize_feed_time(src) : nil }.max?
+          newest = pages.each.compact_map { |p| (p.updated || p.date).try { |src| normalize_feed_time(src) } }.max?
           feed_updated = newest || Utils::SortUtils::FALLBACK_DATE
           # RFC 4287 §4.1.1: a feed MUST carry an author unless every entry
           # does. Emit a feed-level author unconditionally using the site title.
