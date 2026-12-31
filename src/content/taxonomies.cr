@@ -419,24 +419,18 @@ module Hwaro
           # 404 and the term feed would advertise it.
           next if honor_suppressed && page.output_suppressed
 
+          local = (page.language || config.default_language) == language
           enabled_taxonomy_names.each do |tax_name|
             values = page.taxonomy_values(tax_name)
             next if values.empty?
 
             each_unique_term(values) do |term|
-              tax_map = result[tax_name]? || begin
-                result[tax_name] = {} of String => Array(Models::Page)
-                result[tax_name]
-              end
-
-              term_list = tax_map[term]? || begin
-                tax_map[term] = [] of Models::Page
-                tax_map[term]
-              end
+              tax_map = result[tax_name] ||= {} of String => Array(Models::Page)
+              term_list = tax_map[term] ||= [] of Models::Page
 
               # Keep the first encounter order across languages for URL
               # planning, but only accumulate and sort this locale's pages.
-              term_list << page if (page.language || config.default_language) == language
+              term_list << page if local
             end
           end
         end
