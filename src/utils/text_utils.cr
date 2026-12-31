@@ -986,17 +986,24 @@ module Hwaro
       def scan_headings(html : String, heading : Regex, open : Regex, close : Regex, &) : Nil
         last_close = StaticArray(Int32, 10).new(-1)
         level = ->(match : Regex::MatchData) { html.byte_at(match.byte_begin(1)).to_i - '0'.ord }
-        html.scan(close) { |match| last_close[level.call(match)] = match.byte_begin }
+        checked_closers = false
         last_tag_end = html.to_slice.rindex('>'.ord.to_u8) || -1
         # Without it every match checks the whole page's encoding again.
         options = html.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
         pos = 0
         while pos <= last_tag_end && (tag = open.match_at_byte_index(html, pos, options))
           pos = tag.byte_end
-          next unless last_close[level.call(tag)] >= pos
-          next unless match = heading.match_at_byte_index(html, tag.byte_begin, options)
-          yield match
-          pos = match.byte_end
+          next if checked_closers && last_close[level.call(tag)] < pos
+          # Try this opening only. A missing closer must not start a new
+          # full-heading search at every following open tag. Pay for the
+          # extra closing-tag scan only on malformed input.
+          if match = heading.match_at_byte_index(html, tag.byte_begin, options | Regex::MatchOptions::ANCHORED)
+            yield match
+            pos = match.byte_end
+          elsif !checked_closers
+            html.scan(close, options: options) { |m| last_close[level.call(m)] = m.byte_begin }
+            checked_closers = true
+          end
         end
       end
 

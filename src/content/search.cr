@@ -520,6 +520,10 @@ module Hwaro
 
         # The streaming writers consume each entry before yielding control
         # back. Only dual output keeps entries alive for later shard writes.
+        # Documentation often repeats the same heading labels. Bound both
+        # the number and size retained, and keep the map local to this
+        # writer so it cannot cross tokenization settings.
+        labels = {} of String => String if split
         buffer = Entry.new unless groups
         pages.each do |page|
           data = buffer ? buffer.clear : Entry.new
@@ -571,7 +575,7 @@ module Hwaro
           group = groups.try { |shards| shards[shard_key(page, config)] ||= [] of Entry }
           group.try(&.push(data))
           yield data
-          if split
+          if labels
             html_content ||= page_html(page, config)
             title = data["title"]? || search_text(page.title.empty? ? config.title : page.title, cjk)
             page_url = data["url"].as(String)
@@ -581,7 +585,12 @@ module Hwaro
               record = group ? data.dup : data
               record["url"] = "#{page_url}##{section[:id]}"
               record["title"] = title
-              record["heading"] = plain_text(section[:heading], cjk, 0)
+              label = section[:heading]
+              record["heading"] = labels.fetch(label) do
+                text = plain_text(label, cjk, 0)
+                labels[label] = text if labels.size < 64 && label.bytesize <= 256
+                text
+              end
               record["content"] = plain_text(section[:body], cjk, max_content)
               group.try(&.push(record))
               yield record

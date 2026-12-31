@@ -70,6 +70,31 @@ describe "search split_by_heading" do
     end
   end
 
+  it "keeps repeated heading labels local to a single index and tokenization mode" do
+    config = Hwaro::Models::Config.new
+    config.search.enabled = true
+    config.search.split_by_heading = true
+    page = Hwaro::Models::Page.new("guide.md")
+    page.url = "/guide/"
+    page.content = %(<h2 id="a">검색<em>엔진</em></h2>First<h3 id="b">검색<em>엔진</em></h3>Second)
+    Dir.mktmpdir do |dir|
+      {true, false}.each do |tokenize|
+        config.search.tokenize_cjk = tokenize
+        Hwaro::Content::Search.generate([page], config, dir)
+        rows = records(dir, "search.json")[1..]
+        rows.map(&.["heading"].as_s).should eq([tokenize ? "검색 색엔 엔진" : "검색엔진"] * 2)
+        rows.map(&.["content"].as_s).should eq(["First", "Second"])
+      end
+    end
+  end
+
+  it "keeps complete headings after a run of unclosed headings at another level" do
+    html = %(<h2 id="first">First</h2>) + %(<h2 id="missing">) * 5000 + %(<H3 id="kept">한글</H3>next)
+    sections = Hwaro::Content::Search.heading_sections(html)
+    sections.map(&.[:id]).should eq(["first", "kept"])
+    sections.last[:body].should eq("next")
+  end
+
   it "adds one record per h2/h3 with the real heading id" do
     build_site(SPLIT_CONFIG, content_files: {"guide.md" => SPLIT_PAGE}) do |dir|
       recs = records(dir).select(&.["url"].as_s.starts_with?("/guide/"))
