@@ -980,9 +980,9 @@ module Hwaro
       # exactly as a `[^>]*` scan did.
       HTML_TAG_ATTRS_QUOTED_VALUES = %q((?:[\s\/]++|=?[^\s\/>=]++(?:\s*+=\s*+(?:"[^"]*+"|'[^']*+'|[^\s"'>][^\s>]*+))?+|=)*+)
 
-      # `html.scan(heading)`, where `heading` matches `<hN …>…</hN>`, without
-      # reading to the end of the page for every `<h2>` that has no `</h2>`
-      # after it. Group 1 of `open` and `close` is the level.
+      # Match `<hN …>…</hN>` without scanning to the end for every unclosed
+      # heading. Anchor `heading` at the opening tag with `\G`. Group 1 of
+      # `open` and `close` is the level.
       def scan_headings(html : String, heading : Regex, open : Regex, close : Regex, &) : Nil
         last_close = StaticArray(Int32, 10).new(-1)
         level = ->(match : Regex::MatchData) { html.byte_at(match.byte_begin(1)).to_i - '0'.ord }
@@ -997,7 +997,7 @@ module Hwaro
           # Try this opening only. A missing closer must not start a new
           # full-heading search at every following open tag. Pay for the
           # extra closing-tag scan only on malformed input.
-          if match = heading.match_at_byte_index(html, tag.byte_begin, options | Regex::MatchOptions::ANCHORED)
+          if match = heading.match_at_byte_index(html, tag.byte_begin, options)
             yield match
             pos = match.byte_end
           elsif !checked_closers
