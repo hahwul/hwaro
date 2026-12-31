@@ -132,7 +132,7 @@ module Hwaro
       # from it would put a raw space (or raw UTF-8) into `Location:`.
       def encode_relative(relative : String) : String
         return relative if relative.empty?
-        relative.split('/').map { |segment| URI.encode_path_segment(segment) }.join("/")
+        URI.encode_path(relative)
       end
     end
   end
