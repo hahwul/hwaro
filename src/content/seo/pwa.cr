@@ -108,13 +108,15 @@ module Hwaro
           # service-worker install. Drop any site-internal precache URL whose
           # resolved output file does not exist (external http(s):// URLs are
           # not our files, so we trust them) but always keep the launch URL.
-          precache_urls = precache_urls.select do |u|
+          files = {} of String => String
+          precache_urls.select! do |u|
             next true if external_url?(u)
             file = precache_file_path(u, output_dir, base_path)
             if File.expand_path(file) == worker_path
               Logger.warn "PWA: sw.js cannot precache itself — dropping #{u.inspect} from the sw.js precache list"
               false
             elsif u == resolved_start || File.file?(file)
+              files[u] = file
               true
             else
               Logger.warn "PWA: precache URL #{u.inspect} has no matching output file — dropping it from sw.js precache (cache.addAll is all-or-nothing)"
@@ -150,8 +152,7 @@ module Hwaro
             precache_urls.each do |u|
               ctx.update("\n")
               ctx.update(u)
-              next if external_url?(u)
-              fpath = precache_file_path(u, output_dir, base_path)
+              next unless fpath = files[u]?
               next unless File.file?(fpath)
               # CSP only rewrites .html pages. Stream everything else verbatim,
               # including assets that happen to contain a CSP meta tag.
