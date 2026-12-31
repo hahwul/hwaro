@@ -447,12 +447,11 @@ module Hwaro
         # fixed per-character advance (used for eyebrow/brand labels).
         def self.chain_measure(chain : Array(FontEntry), px_size : Float32, text : String, tracking : Float32 = 0_f32) : Float32
           return 0_f32 if text.empty? || chain.empty?
-          metrics = chain_metrics(chain, px_size)
           width = 0_f32
           drawn = 0
           each_font_run(chain, text) do |idx, run|
             info = chain[idx][0]
-            scale = metrics[idx][0]
+            scale = LibStb.hwaro_font_scale_for_pixel_height(info, px_size)
             if tracking.zero?
               width += LibStb.hwaro_font_measure_text(info, run, scale)
             else
