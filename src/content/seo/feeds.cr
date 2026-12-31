@@ -997,7 +997,8 @@ module Hwaro
           # XML 1.0 forbids these C0 controls even inside CDATA (escape_xml
           # drops them for every other element), so one stray form feed
           # would make the whole feed unparseable.
-          text.gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/, "").gsub("]]>", "]]]]><![CDATA[>")
+          clean = text.gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/, "")
+          clean.byte_index(']') ? clean.gsub("]]>", "]]]]><![CDATA[>") : clean
         end
 
         private def self.get_content_for_feed(page : Models::Page, config : Models::Config) : String
