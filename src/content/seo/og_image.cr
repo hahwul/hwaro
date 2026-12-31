@@ -1501,8 +1501,8 @@ module Hwaro
         # PNG renderer draws it: decomposed Hangul is conjoining jamo, outside
         # the syllable block.
         def self.contains_cjk?(text : String) : Bool
-          text = text.unicode_normalize unless text.ascii_only?
-          text.each_char.any? { |c| cjk_char?(c) }
+          return false if text.ascii_only?
+          text.unicode_normalize.each_char.any? { |c| cjk_char?(c) }
         end
 
         # How many title lines fit inside the fixed-height color band used by
