@@ -511,21 +511,22 @@ module Hwaro
 
         private def transform(text : String, re : Regex, & : Regex::MatchData -> String?) : String
           options = text.valid_encoding? ? Regex::MatchOptions::NO_UTF_CHECK : Regex::MatchOptions::None
-          spans = Utils::CodeSpans.new(text.to_slice)
+          spans = nil
           # Openers without an end, once one was searched for in vain: each of
           # thousands would read the rest of the chunk again.
-          unclosed = Set(String).new
+          unclosed = nil
           copied = pos = 0
           result = nil
           while md = re.match_at_byte_index(text, pos, options)
             pos = md.byte_end(0)
             if ticks = md["code"]?
+              spans ||= Utils::CodeSpans.new(text.to_slice)
               spans.closer(pos, ticks.bytesize).try { |closer| pos = closer + ticks.bytesize }
             elsif md["comment"]? || md["tex"]?
               close = md["comment"]? ? "-->" : "\\)"
-              next if unclosed.includes?(close)
+              next if unclosed.try(&.includes?(close))
               stop = text.byte_index(close, pos)
-              stop ? (pos = stop + close.bytesize) : unclosed << close
+              stop ? (pos = stop + close.bytesize) : (unclosed ||= Set(String).new) << close
             elsif replacement = yield md
               io = result ||= String::Builder.new(text.bytesize)
               io.write text.to_slice[copied, md.byte_begin(0) - copied]
