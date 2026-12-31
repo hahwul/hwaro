@@ -492,6 +492,16 @@ module Hwaro
           page_values = pages.map do |page|
             entry_src = page.updated || page.date
             entry_updated = entry_src ? normalize_feed_time(entry_src) : Utils::SortUtils::FALLBACK_DATE
+            summary = summary_for_feed(page, config)
+            # Full HTML is exposed even when the selected feed uses text.
+            full_html = full_content_for_feed(page, config)
+            content = if !config.feeds.full_content
+                        summary
+                      elsif config.feeds.truncate > 0
+                        get_content_for_feed(page, config)
+                      else
+                        full_html
+                      end
             Crinja.value({
               "title"           => page.title.empty? ? config.title : page.title,
               "url"             => page_full_url(page, base_url),
@@ -501,9 +511,9 @@ module Hwaro
               "date_rfc3339"    => page.date.try { |d| normalize_feed_time(d).to_rfc3339 },
               "updated_rfc3339" => entry_updated.to_rfc3339,
               "description"     => page.description,
-              "summary"         => summary_for_feed(page, config),
-              "content"         => is_text ? get_content_for_feed(page, config) : html.call(get_content_for_feed(page, config)),
-              "content_html"    => html.call(full_content_for_feed(page, config)),
+              "summary"         => summary,
+              "content"         => is_text ? content : html.call(content),
+              "content_html"    => html.call(full_html),
               "content_is_html" => !is_text,
               "authors"         => page.authors,
               "image"           => page.social_image.try { |img| feed_image_url(img, base_url) },
