@@ -75,11 +75,13 @@ module Hwaro
           # as a URL — on a case-folding host it is a guaranteed 404. And a
           # `redirect_to` stub declares its target as canonical, so listing
           # it is a "page with redirect" sitemap error.
-          sitemap_pages = pages.select { |p| p.in_sitemap && p.published_content? }
           # `[versions] search` governs the sitemap too: older versions are
           # advertised only when it is "all" (same switch as search.json).
           versions = site.config.versions
-          sitemap_pages.select! { |p| versions.in_search?(p) } if versions.enabled?
+          versioned = versions.enabled?
+          sitemap_pages = pages.select do |p|
+            p.in_sitemap && p.published_content? && (!versioned || versions.in_search?(p))
+          end
 
           DiscoveryPages.dedupe_by_url!(sitemap_pages)
           DiscoveryPages.reject_excluded!(sitemap_pages, site.config.sitemap.exclude)
