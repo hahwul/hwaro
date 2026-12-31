@@ -49,6 +49,32 @@ private def with_content_dir(files : Hash(String, String), &)
 end
 
 describe Hwaro::Core::Build::Phases::ParseContent do
+  it "keeps independent bodies and source digests when workers reuse read buffers" do
+    files = {} of String => String
+    40.times do |i|
+      size = i == 7 ? 70_000 : (1 + i) * 119
+      files["post#{i}.md"] = "+++\ntitle = \"Post #{i}\"\n+++\n본문 #{i} " + "x" * size
+    end
+    with_content_dir(files) do
+      files.each_key { |path| File.touch("content/#{path}", Time.utc + 1.minute) }
+      builder = Hwaro::Core::Build::Builder.new
+      builder.test_set_parse_config(Hwaro::Models::Config.new)
+      {true, false}.each do |parallel|
+        pages = files.keys.map { |path| Hwaro::Models::Page.new(path) }
+        if parallel
+          builder.test_parse_content_parallel(pages)
+        else
+          builder.test_parse_content_sequential(pages)
+        end
+        pages.each do |page|
+          text = files[page.path]
+          page.raw_content.should eq(text.split("+++\n").last)
+          page.source_read.not_nil![2].should eq(Digest::MD5.hexdigest(text))
+        end
+      end
+    end
+  end
+
   it "hashes the parsed bytes once per settled source on a cold preview cache" do
     files = {} of String => String
     48.times do |i|

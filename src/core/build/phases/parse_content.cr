@@ -1080,7 +1080,7 @@ module Hwaro::Core::Build::Phases::ParseContent
   end
 
   # Parse a single page: read file, parse frontmatter, assign properties
-  private def parse_single_page(page : Models::Page, keys = front_matter_keys, *, cold_cache : Bool = false, checksum = Utils::DigestUtils::Reusable(Digest::MD5).new)
+  private def parse_single_page(page : Models::Page, keys = front_matter_keys, *, cold_cache : Bool = false, checksum = Utils::DigestUtils::Reusable(Digest::MD5).new, buffer : IO::Memory? = nil)
     page.cold_source_digest = nil
     source_path = File.join("content", page.path)
     if synthesis = page.synthesis
@@ -1108,7 +1108,7 @@ module Hwaro::Core::Build::Phases::ParseContent
 
       # Reuse the pre-read size as a capacity hint instead of asking the
       # open file for its size again. Always read to EOF if a save raced us.
-      raw_content = Utils::FileSafe.read_source(source_path, info)
+      raw_content = Utils::FileSafe.read_source(source_path, info, buffer)
       mtime_ms = info.modification_time.to_unix_ms
       # Must equal Cache#compute_file_hash of the same bytes.
       if linked || !Cache.stable_mtime?(mtime_ms, now_ms)
@@ -1268,8 +1268,9 @@ module Hwaro::Core::Build::Phases::ParseContent
   private def parse_content_sequential(pages : Array(Models::Page), cold_cache : Bool = false)
     keys = front_matter_keys
     checksum = Utils::DigestUtils::Reusable(Digest::MD5).new
+    buffer = IO::Memory.new
     pages.each do |page|
-      parse_single_page(page, keys, cold_cache: cold_cache, checksum: checksum)
+      parse_single_page(page, keys, cold_cache: cold_cache, checksum: checksum, buffer: buffer)
     rescue ex : Hwaro::HwaroError
       # Classified frontmatter errors (HWARO_E_CONTENT) must abort the
       # build so scripts and CI see a stable exit code, rather than
@@ -1298,8 +1299,9 @@ module Hwaro::Core::Build::Phases::ParseContent
 
     keys = front_matter_keys
     checksums = Array.new(worker_count) { Utils::DigestUtils::Reusable(Digest::MD5).new }
+    buffers = Array.new(worker_count) { IO::Memory.new }
     ParallelHelper.each_indexed(pages, worker_count) do |page, worker_id, idx|
-      parse_single_page(page, keys, cold_cache: cold_cache, checksum: checksums[worker_id])
+      parse_single_page(page, keys, cold_cache: cold_cache, checksum: checksums[worker_id], buffer: buffers[worker_id])
     rescue ex : Hwaro::HwaroError
       # The failing page that comes first in content order, not the first to
       # finish: with several broken files the one reported (and its exit

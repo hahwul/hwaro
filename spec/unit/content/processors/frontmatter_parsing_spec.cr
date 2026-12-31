@@ -12,6 +12,43 @@ require "../../../spec_helper"
 describe Hwaro::Content::Processors::Markdown do
   processor = Hwaro::Content::Processors::Markdown.new
 
+  describe "buffered sources" do
+    it "keeps the same fields and owns the body across buffer reuse" do
+      headers = [
+        "+++\ntitle = \"일기\"\ntags = [\"one\"]\n+++\n\n",
+        "---\r\ntitle: Hello\r\n---\r\n",
+        "---\n# empty\n---\n", "---\nordinary prose\n---\n",
+        "+++\ntitle = \"Whitespace\"\n+++\n" + "\n" * 300,
+        "\uFEFF+++\ntitle = \"BOM\"\n+++\n",
+        "{\"title\":\"JSON\"}\n", "",
+      ]
+      headers.each do |header|
+        source = header + "x" * Math.max(0, 255 - header.bytesize) + "한글 😸 body\n"
+        bytes = source.to_slice.dup
+        parsed = processor.parse(bytes, "post.md", nil, nil)
+        bytes.fill(0_u8)
+        parsed.should eq(processor.parse(source, "post.md"))
+      end
+    end
+
+    it "leaves a partial closing fence and its following whitespace to the full parser" do
+      (248..259).each do |offset|
+        start = "+++\ntitle = \"Title\"\n#"
+        source = start + "x" * (offset - start.bytesize - 1) + "\n+++  \r\n\n  Body\n"
+        processor.parse(source.to_slice, "post.md", nil, nil).should eq(processor.parse(source, "post.md"))
+      end
+    end
+
+    it "reports the original location for malformed fenced headers" do
+      ["+++\n\nname = [\n+++\n", "---\ntitle: [\n---\n"].each do |header|
+        source = header + "body " * 100
+        error = expect_raises(Hwaro::HwaroError) { processor.parse(source, "post.md") }
+        actual = expect_raises(Hwaro::HwaroError) { processor.parse(source.to_slice, "post.md", nil, nil) }
+        actual.message.should eq(error.message)
+      end
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # TOML front matter
   # ---------------------------------------------------------------------------

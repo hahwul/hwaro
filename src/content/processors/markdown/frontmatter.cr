@@ -75,6 +75,49 @@ module Hwaro
           extract_extra_value(value)
         end
 
+        # The build reuses a read buffer per worker. For a short fenced
+        # header, materialize only the prefix and the final, owned body
+        # instead of copying the entire file and then copying the body.
+        def parse(source : Bytes, file_path : String, declared_keys : Set(String)?, taxonomy_names : Set(String)?)
+          if file_path.empty? || !(match = fenced_prefix(source))
+            return parse(String.new(source), file_path, declared_keys, taxonomy_names)
+          end
+
+          header = match[1]
+          prefix = match.string
+          if prefix.starts_with?("+++")
+            result = extract_from_toml(header, file_path, declared_keys, prefix, taxonomy_names)
+          else
+            result = extract_from_yaml(header, file_path, declared_keys, prefix, taxonomy_names)
+            # A YAML thematic break leaves the whole document intact.
+            return parsed_content(nil, String.new(source)) unless result || yaml_empty_front_matter?(header)
+          end
+          parsed_content(result, String.new(source[match.byte_end(0)..]))
+        end
+
+        private def fenced_prefix(source : Bytes) : Regex::MatchData?
+          limit = 256
+          return if source.size <= limit
+          pattern = case source[0, 3]
+                    when "+++".to_slice then TOML_FRONT_MATTER_REGEX
+                    when "---".to_slice then YAML_FRONT_MATTER_REGEX
+                    else                     return
+                    end
+          # Keep PCRE's original errors for invalid UTF-8, even in the body.
+          # Never end the probe inside a multibyte character.
+          # OR-reducing the bytes lets LLVM check plain ASCII in parallel.
+          mask = 0_u8
+          source.each { |byte| mask |= byte }
+          return unless mask < 0x80 || Unicode.valid?(source)
+          while (source[limit] & 0xc0) == 0x80
+            limit -= 1
+          end
+          match = String.new(source[0, limit]).match(pattern)
+          # Both expressions consume trailing whitespace greedily. If the
+          # match reaches the cut, the fence or whitespace might continue.
+          match if match && match.byte_end(0) < limit
+        end
+
         # Returns parsed metadata and content
         # `taxonomy_names` are the configured taxonomies: only their list
         # members (and `categories`') are warned about as unusable terms, see
@@ -130,6 +173,10 @@ module Hwaro
             end
           end
 
+          parsed_content(result, markdown_content)
+        end
+
+        private def parsed_content(result, markdown_content)
           if result
             {
               title:               result[:title],
