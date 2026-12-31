@@ -1370,7 +1370,7 @@ module Hwaro
         #
         # Block shortcodes can nest, and the inner placeholder gets baked
         # into the outer template's `{{ body }}` before either of them
-        # actually lands in the rendered HTML. A single gsub pass would
+        # actually lands in the rendered HTML. A single pass would
         # only resolve the outermost placeholder, leaving an
         # `<!--HWARO-SHORTCODE-PLACEHOLDER-N-->` artifact one level
         # inwards. Loop until the result stops changing (or until we hit
@@ -1445,6 +1445,33 @@ module Hwaro
           ranges
         end
 
+        # String#gsub starts with an input-sized buffer. Even one shortcode
+        # longer than its comment can grow and then shrink the whole page.
+        # Record only actual substitutions, then write the exact byte count.
+        # Code tags and other context-only matches stay in the source slices.
+        private def restore_shortcode_pass(html : String, pattern : Regex, & : Regex::MatchData -> String?) : String
+          edits = nil
+          size = html.bytesize.to_i64
+          html.scan(pattern) do |match|
+            next unless output = yield match
+            first = match.byte_begin(0)
+            last = match.byte_end(0)
+            (edits ||= Array({Int32, Int32, String}).new(4)) << {first, last, output}
+            size += output.bytesize - (last - first)
+          end
+          return html unless edits
+
+          String.build(size.to_i) do |io|
+            pos = 0
+            edits.each do |first, last, output|
+              io.write(html.to_slice[pos, first - pos])
+              io << output
+              pos = last
+            end
+            io.write(html.to_slice[pos..])
+          end
+        end
+
         private def replace_shortcode_placeholders(html : String, shortcode_results : Hash(String, String), *, text_only : Bool = false) : String
           return html if shortcode_results.empty?
           glossary = shortcode_results.any? { |_, value| glossary_markup?(value) }
@@ -1459,9 +1486,9 @@ module Hwaro
             interactive_depth = 0
             interactive_tags = glossary_interactive_tags(result) if glossary && !text_only
             attribute_ranges = glossary && !text_only ? glossary_attribute_ranges(result) : nil
-            replaced = result.gsub(pattern) do |match, m|
+            replaced = restore_shortcode_pass(result, pattern) do |m|
               if m[1]?
-                output = shortcode_results[match]? || match
+                next unless output = shortcode_results[m[0]]?
                 at = m.byte_begin(0)
                 in_attribute = attribute_ranges.try(&.any? { |first, last| at >= first && at < last }) || false
                 # Other shortcodes on a glossary page keep their markup.
@@ -1475,15 +1502,13 @@ module Hwaro
                 if interactive_tags.try(&.includes?(m.byte_begin(0)))
                   interactive_depth = closing.empty? ? interactive_depth + 1 : Math.max(interactive_depth - 1, 0)
                 end
-                match
+                nil
               elsif closing = m[4]?
                 code_depth = closing.empty? ? code_depth + 1 : Math.max(code_depth - 1, 0)
-                match
+                nil
               elsif code_depth == 0 && (output = shortcode_results["<!--#{m[2]? || m[3]}-->"]?)
                 # A glossary is a text reference, never a URL or attribute.
                 glossary_markup?(output) ? "" : HTML.escape(output)
-              else
-                match
               end
             end
             return replaced if replaced == result

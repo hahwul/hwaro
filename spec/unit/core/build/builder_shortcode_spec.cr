@@ -588,6 +588,32 @@ describe Hwaro::Core::Build::Builder do
   end
 
   describe "#replace_shortcode_placeholders" do
+    it "reuses the source when only code examples and unknown placeholders match" do
+      builder = Hwaro::Core::Build::Builder.new
+      results = {"<!--HWARO-SHORTCODE-PLACEHOLDER-0-->" => "unused"}
+      html = "<code>&lt;!--HWARO-SHORTCODE-PLACEHOLDER-0--&gt;</code><!--HWARO-SHORTCODE-PLACEHOLDER-99-->"
+      builder.test_replace_shortcode_placeholders(html, results).same?(html).should be_true
+    end
+
+    it "preserves byte offsets across adjacent, repeated, empty and nested replacements" do
+      builder = Hwaro::Core::Build::Builder.new
+      a, b, c = (0..2).map { |i| "<!--HWARO-SHORTCODE-PLACEHOLDER-#{i}-->" }
+      large = "🔔한글" * 1000
+      results = {a => large, b => "", c => "<b>#{a}</b>"}
+      html = "앞#{a}#{b}#{a}#{b}#{c}끝#{b}"
+      builder.test_replace_shortcode_placeholders(html, results).should eq("앞#{large}#{large}<b>#{large}</b>끝")
+    end
+
+    it "keeps code examples literal beside escaped, bare and raw forms of the same token" do
+      builder = Hwaro::Core::Build::Builder.new
+      token = "HWARO-SHORTCODE-PLACEHOLDER-0"
+      results = {"<!--#{token}-->" => "<em>♬</em>"}
+      code = "<code>&lt;!–#{token}–&gt;</code>"
+      escaped = "&lt;em&gt;♬&lt;/em&gt;"
+      html = "#{code} &lt;!–#{token}--&gt; !--#{token}-- <!--#{token}-->"
+      builder.test_replace_shortcode_placeholders(html, results).should eq("#{code} #{escaped} #{escaped} <em>♬</em>")
+    end
+
     it "replaces placeholders with rendered HTML" do
       builder = Hwaro::Core::Build::Builder.new
       results = {
