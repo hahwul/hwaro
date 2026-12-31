@@ -944,11 +944,13 @@ module Hwaro::Core::Build::Phases::Transform
     end
     broad = {} of {String, String} => Int32
     masks = Array(UInt8).new(pages.size, 0_u8)
-    sized.sort_by! { |size, _, _| -size }.first(RELATED_BROAD_TERMS).each_with_index do |(_, tax_name, term), bit|
+    classes = {} of {String?, UInt64} => Hash(UInt8, Array(Int32))
+    return RelatedIndex.new(inverted, index_of, names, weights, broad, masks, classes) if sized.empty?
+    sized.sort_by! { |size, _, _| -size }.each_with_index do |(_, tax_name, term), bit|
+      break if bit == RELATED_BROAD_TERMS
       broad[{tax_name, term}] = bit
       inverted[tax_name][term].each { |j| masks[j] |= 1_u8 << bit }
     end
-    classes = {} of {String?, UInt64} => Hash(UInt8, Array(Int32))
     masks.each_with_index do |mask, j|
       next if mask == 0
       group = classes[related_group(pages[j])] ||= {} of UInt8 => Array(Int32)
