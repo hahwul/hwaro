@@ -976,19 +976,22 @@ module Hwaro
         io.write(bytes[start..]) if start < bytes.size
       end
 
-      # Byte-level scan for the five XML special chars plus XML-illegal C0
-      # control bytes (so the fast path doesn't skip the control-char cleanup).
-      # Avoids the regex engine and Unicode decoding — all targets are 7-bit
-      # ASCII so the byte view is exact even for UTF-8 input.
+      # Most URLs and titles need no escaping. Check one table entry
+      # per byte on this path. Only the EF lead byte needs a closer look
+      # to distinguish U+FFFE / U+FFFF from ordinary UTF-8 text.
+      private XML_SPECIAL_BYTE = begin
+        table = StaticArray(Bool, 256).new(false)
+        (0x00..0x1F).each { |b| table[b] = true unless b.in?(0x09, 0x0A, 0x0D) }
+        "&<>\"'".each_byte { |b| table[b] = true }
+        table[0xEF] = true
+        table
+      end
+
       private def contains_xml_special?(text : String) : Bool
         bytes = text.to_slice
         bytes.each_with_index do |b, i|
-          case b
-          when 0x26, 0x3C, 0x3E, 0x22, 0x27 # & < > " '
-            return true
-          else
-            return true if xml_illegal?(bytes, i)
-          end
+          next unless XML_SPECIAL_BYTE[b]
+          return true if b != 0xEF || xml_illegal?(bytes, i)
         end
         false
       end

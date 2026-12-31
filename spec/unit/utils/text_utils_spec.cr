@@ -354,6 +354,19 @@ describe Hwaro::Utils::TextUtils do
   end
 
   describe ".escape_xml" do
+    it "matches the XML writer for every ASCII byte and EF-prefixed character" do
+      utils = Hwaro::Utils::TextUtils
+      io = IO::Memory.new
+      [0..127, 0xF000..0xFFFF].each do |range|
+        range.each do |code|
+          text = "before#{code.chr}after"
+          io.clear
+          utils.escape_xml(text, io)
+          utils.escape_xml(text).should eq(io.to_s)
+        end
+      end
+    end
+
     it "escapes HTML text nested inside XML in one pass" do
       text = "한글\u0002 <tag attr=\"'\"> &amp; \uFFFE\uFFFF\uFFFD\t\n\r\u007f"
       io = IO::Memory.new
