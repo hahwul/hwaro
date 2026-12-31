@@ -2,6 +2,32 @@ require "../../../spec_helper"
 require "../../../support/build_helper"
 
 describe Hwaro::Content::Seo::Feeds do
+  it "keeps the full sort order and caller array for bounded feeds" do
+    config = Hwaro::Models::Config.new
+    config.feeds.type = "json"
+    config.feeds.full_content = false
+    pages = Array.new(300) do |i|
+      page = Hwaro::Models::Page.new("p#{i}.md")
+      page.url = "/#{i}/"
+      page.title = "Entry #{i}"
+      page.description = "Description"
+      page.date = Time.utc(2025, 1, i % 7 + 1) if i % 9 == 0
+      page.updated = Time.utc(2025, 1, 8) if i % 32 == 0
+      page
+    end
+    original = pages.dup
+    sorted = pages.sort { |a, b| Hwaro::Utils::SortUtils.compare_by_date(a, b) }
+    Dir.mktmpdir do |dir|
+      [1, 10, 64, 65, 400, 0].each do |limit|
+        config.feeds.limit = limit
+        file = Hwaro::Content::Seo::Feeds.process_feed(pages, config, dir, "test.json", "Test")
+        titles = JSON.parse(File.read(file))["items"].as_a.map { |item| item["title"].as_s }
+        titles.should eq((limit > 0 ? sorted.first(limit) : sorted).map(&.title))
+        pages.should eq(original)
+      end
+    end
+  end
+
   describe "full_content = false" do
     it "uses the <!-- more --> summary in Atom and JSON content, as RSS does" do
       config = Hwaro::Models::Config.new
