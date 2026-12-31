@@ -272,7 +272,8 @@ module Hwaro
             changed_pages.each do |page|
               next unless page.is_a?(Models::Section)
               sec = page.section
-              @ancestors_crinja_cache.reject! { |k, _| k[0] == sec || k[0].starts_with?("#{sec}/") }
+              prefix = "#{sec}/"
+              @ancestors_crinja_cache.reject! { |k, _| k[0] == sec || k[0].starts_with?(prefix) }
             end
           end
 
