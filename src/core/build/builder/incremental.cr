@@ -1401,8 +1401,9 @@ module Hwaro
                                   page_scan_texts(page).any? { |text| deps.shortcodes_used_in(text).any? { |sc| affected_templates.includes?(sc) } } ||
                                   format_templates_affected?(page, templates, site, affected_templates)
                               end
-                              seen = selected.map(&.path).to_set
                               if forced = force_pages
+                                seen = Set(String).new(selected.size)
+                                selected.each { |page| seen << page.path }
                                 forced.each do |page|
                                   selected << page if page.render && seen.add?(page.path)
                                 end
