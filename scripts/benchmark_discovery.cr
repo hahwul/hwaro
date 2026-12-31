@@ -57,3 +57,12 @@ config.search.tokenize_cjk = true
 config.search.exclude = (1..12).map { |i| "/excluded#{i}" }
 measure_writer("shards") { Hwaro::Content::Search.generate(pages, config, dir) }
 measure_writer("llms") { Hwaro::Content::Seo::Llms.generate(config, pages, dir) }
+
+config.feeds.enabled = true
+config.feeds.limit = 10
+measure_writer("latest") { Hwaro::Content::Seo::Feeds.process_feed(pages, config, dir, "latest.xml", "Recent") }
+config.feeds.limit = 0
+{"rss", "atom", "json"}.each do |kind|
+  config.feeds.type = kind
+  measure_writer(kind) { Hwaro::Content::Seo::Feeds.process_feed(pages, config, dir, "feed.#{kind}", "Archive") }
+end
