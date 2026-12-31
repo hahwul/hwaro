@@ -782,7 +782,9 @@ module Hwaro
             str << "  <title>" << Utils::TextUtils.escape_xml(feed_title) << "</title>\n"
             str << "  <link href=\"" << Utils::TextUtils.escape_xml(link_url) << "\" />\n"
             str << "  <link href=\"" << Utils::TextUtils.escape_xml(feed_url) << "\" rel=\"self\" />\n"
-            str << "  <updated>" << feed_updated.to_rfc3339 << "</updated>\n"
+            str << "  <updated>"
+            feed_updated.to_rfc3339(str)
+            str << "</updated>\n"
             str << "  <id>" << Utils::TextUtils.escape_xml(home_url) << "</id>\n"
 
             unless feed_author.empty?
@@ -805,7 +807,9 @@ module Hwaro
 
               entry_src = page.updated || page.date
               entry_date = entry_src ? normalize_feed_time(entry_src) : Utils::SortUtils::FALLBACK_DATE
-              str << "    <updated>" << entry_date.to_rfc3339 << "</updated>\n"
+              str << "    <updated>"
+              entry_date.to_rfc3339(str)
+              str << "</updated>\n"
 
               # Per-entry authors (RFC 4287). Raw author ids; the feed-level
               # author above guarantees validity for entries that carry none.
