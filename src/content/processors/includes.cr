@@ -305,18 +305,17 @@ module Hwaro
         # fences do not count.
         def heading_section(markdown : String, heading : String) : String?
           want = Utils::TextUtils.slugify(heading)
-          lines = markdown.lines(chomp: false)
           first = nil
           level = 0
-          each_section_heading(lines) do |index, depth, text|
+          each_section_heading(markdown) do |index, depth, text|
             if start = first
-              return lines[start...index].join if depth <= level
+              return markdown.byte_slice(start...index) if depth <= level
             elsif Utils::TextUtils.slugify(text) == want
               first = index
               level = depth
             end
           end
-          first.try { |start| lines[start..].join }
+          first.try { |start| markdown.byte_slice(start) }
         end
 
         # The custom id (`## Setup {#install}`, `{#install .cls}`) of every
@@ -339,12 +338,15 @@ module Hwaro
           ids
         end
 
-        # `{first line, level, visible text}` of every heading outside code.
-        private def each_section_heading(lines : Array(String), & : Int32, Int32, String ->) : Nil
+        # Byte offset, level and visible text of each heading outside code.
+        private def each_section_heading(markdown : String, & : Int32, Int32, String ->) : Nil
           tracker = FenceTracker.new
           para = nil.as(Int32?) # first line of the paragraph being read
           skip = false          # inside a list item, quote or HTML block: no setext heading
-          lines.each_with_index do |line, i|
+          offset = 0
+          markdown.each_line(chomp: false) do |line|
+            i = offset
+            offset += line.bytesize
             if tracker.fence_line?(line)
               para, skip = nil, false
             elsif m = ATX_RE.match(line)
@@ -354,7 +356,7 @@ module Hwaro
             elsif line.blank?
               para, skip = nil, false
             elsif (start = para) && (u = SETEXT_RE.match(line))
-              text = lines[start...i].join(' ', &.strip)
+              text = markdown.byte_slice(start...i).each_line(chomp: false).join(' ', &.strip)
               yield start, (u[1].starts_with?('=') ? 1 : 2), visible_text(text)
               para = nil
             elsif para && line.includes?('|') && TableParser.separator_row?(line)
