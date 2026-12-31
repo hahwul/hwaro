@@ -43,7 +43,7 @@ module Hwaro
           return content if following && "#{content}#{following}".matches?(LONE_TASK_RE)
           content.gsub(TASK_LIST_RE) do |_|
             prefix = $1
-            checked = $2.downcase == "x"
+            checked = $2 != " "
             if checked
               "#{prefix}#{trust("<input type=\"checkbox\" checked disabled>", trusted)}"
             else
@@ -61,7 +61,7 @@ module Hwaro
         TASK_LIST_ITEM_RE = /<li>(\n?(?:<p>)?)<input type="checkbox"( checked)? disabled>/
 
         def postprocess_task_list_classes(html : String) : String
-          return html unless html.includes?(%(<input type="checkbox"))
+          return html unless Utils::ByteScan.includes?(html, %(<input type="checkbox"))
 
           result = html.gsub(TASK_LIST_ITEM_RE) do
             %(<li class="task-list-item">#{$1}<input type="checkbox"#{$2?} disabled class="task-list-item-checkbox">)
