@@ -796,15 +796,14 @@ module Hwaro
           # (the old fixed placement clipped its cap at the top edge) and
           # width-capped so a long first word can't run off both sides.
           if style == "hero"
-            if ghost = OgImage.hero_word(title_text)
-              unless ghost.empty?
-                ghost_text = ghost.upcase
-                ghost_size = font_size * 2.6_f32
-                gw = chain_measure(ctx.display, ghost_size, ghost_text)
-                ghost_size *= 1500_f32 / gw if gw > 1500
-                ghost_top = Math.max(title_start_y - font_size * 2.35_f32, 16_f32)
-                chain_render(ctx.display, pixels, (margin_x - 10).to_f32, ghost_top, ghost_size, ghost_text, text_color, 0.06_f32)
-              end
+            ghost = OgImage.hero_word(title_text)
+            unless ghost.empty?
+              ghost_text = ghost.upcase
+              ghost_size = font_size * 2.6_f32
+              gw = chain_measure(ctx.display, ghost_size, ghost_text)
+              ghost_size *= 1500_f32 / gw if gw > 1500
+              ghost_top = Math.max(title_start_y - font_size * 2.35_f32, 16_f32)
+              chain_render(ctx.display, pixels, (margin_x - 10).to_f32, ghost_top, ghost_size, ghost_text, text_color, 0.06_f32)
             end
           end
 
