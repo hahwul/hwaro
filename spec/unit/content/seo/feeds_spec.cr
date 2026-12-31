@@ -2,6 +2,25 @@ require "../../../spec_helper"
 require "../../../support/build_helper"
 
 describe Hwaro::Content::Seo::Feeds do
+  it "streams the same RSS bytes as the string API and custom writer" do
+    feeds = Hwaro::Content::Seo::Feeds
+    config = Hwaro::Models::Config.new
+    config.base_url = "https://example.org"
+    page = Hwaro::Models::Page.new("article.md")
+    page.title = "One & two"
+    page.url = "/article/"
+    page.content = "<p>한글 &amp; text ]]></p>" * 1500
+    Dir.mktmpdir do |dir|
+      expected = feeds.generate_rss([page], config, "news.xml", false, "News", "")
+      path = feeds.process_feed([page], config, dir, "news.xml", "News")
+      File.read(path).should eq(expected)
+      written = [] of {String, String}
+      writer = ->(file : String, content : String) { written << {file, content}; nil }
+      feeds.process_feed([page], config, dir, "news.xml", "News", writer: writer)
+      written.should eq([{path, expected}])
+    end
+  end
+
   it "keeps the full sort order and caller array for bounded feeds" do
     config = Hwaro::Models::Config.new
     config.feeds.type = "json"

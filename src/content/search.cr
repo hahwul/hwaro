@@ -41,7 +41,9 @@ module Hwaro
       # An h2/h3 element of the rendered page, and the `id` attribute in its
       # attribute list (quote-aware: `title="a > b"` does not end the tag).
       # `split_by_heading` cuts the page body at these.
-      SPLIT_HEADING_RE       = /<h([23])\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/h\1\s*>/im
+      # Match at the start chosen by scan_headings. Compile the anchor
+      # into the pattern to keep PCRE2's JIT fast path.
+      SPLIT_HEADING_RE       = /\G<h([23])\b(#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES})>(.*?)<\/h\1\s*>/im
       SPLIT_HEADING_OPEN_RE  = /<h([23])\b#{Utils::TextUtils::HTML_TAG_ATTRS_QUOTED_VALUES}>/i
       SPLIT_HEADING_CLOSE_RE = /<\/h([23])\s*>/i
       HEADING_ID_ATTR        = /\sid\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i
@@ -518,6 +520,11 @@ module Hwaro
         split = config.search.split_by_heading
         facets = config.search.facets
 
+        # Documentation often repeats the same heading labels. Bound both
+        # the number and size retained, and keep the map local to this
+        # writer so it cannot cross tokenization settings.
+        labels = {} of String => String if split
+
         # The streaming writers consume each entry before yielding control
         # back. Only dual output keeps entries alive for later shard writes.
         buffer = Entry.new unless groups
@@ -571,7 +578,7 @@ module Hwaro
           group = groups.try { |shards| shards[shard_key(page, config)] ||= [] of Entry }
           group.try(&.push(data))
           yield data
-          if split
+          if labels
             html_content ||= page_html(page, config)
             title = data["title"]? || search_text(page.title.empty? ? config.title : page.title, cjk)
             page_url = data["url"].as(String)
@@ -581,7 +588,12 @@ module Hwaro
               record = group ? data.dup : data
               record["url"] = "#{page_url}##{section[:id]}"
               record["title"] = title
-              record["heading"] = plain_text(section[:heading], cjk, 0)
+              label = section[:heading]
+              record["heading"] = labels.fetch(label) do
+                text = plain_text(label, cjk, 0)
+                labels[label] = text if labels.size < 64 && label.bytesize <= 256
+                text
+              end
               record["content"] = plain_text(section[:body], cjk, max_content)
               group.try(&.push(record))
               yield record

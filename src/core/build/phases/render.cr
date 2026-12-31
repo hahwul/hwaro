@@ -38,7 +38,7 @@ module Hwaro::Core::Build::Phases::Render
   #
   # What actually caps useful render parallelism is not the CPU count but how
   # many page objects a single page render materializes from a site-wide
-  # collection: every `{% for p in site.pages %}` / `section.pages` iteration
+  # collection: each uncached `site.pages` / `section.pages` iteration
   # allocates a Crinja::Value per item, and past a small worker count Boehm's
   # global allocation lock serializes that fan-out while the extra fibers add
   # pure contention. Measured on an M4 Max (14 cores), release binaries,
@@ -57,7 +57,7 @@ module Hwaro::Core::Build::Phases::Render
   # every low-fan-out corpus (docs, public at 50/500/5000 pages, 9-12 timed
   # runs each, interleaved) put 4 first or within 2% of first on all of them,
   # while 6 cost 3% on docs and 5000-page public alike.
-  private RENDER_FANOUT_SERIAL    = 500 # >= this many items/page -> 1 worker
+  private RENDER_FANOUT_SERIAL    = 500 # large uncached listings -> 1 worker
   private RENDER_FANOUT_LIMITED   = 100 # >= this many items/page -> 2 workers
   private RENDER_WORKERS_AUTO_CAP =   4 # ceiling for low-fan-out sites
   private RENDER_WORKERS_UNKNOWN  =   2 # templates unanalyzable -> hedge

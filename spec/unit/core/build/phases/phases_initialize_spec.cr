@@ -550,6 +550,25 @@ describe Hwaro::Core::Build::Phases::Initialize do
   end
 
   describe "#load_templates" do
+    it "recognizes only simple listing rows throughout the static include closure" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("templates")
+          File.write("templates/menu.html", %({% for p in site.pages %}<a href="{{ p.url }}">{{ p.title }}</a>{% endfor %}))
+          File.write("templates/post.html", %({% include "menu.html" %}{%- for item in section.pages -%}{{ item.title }}{% endfor %}))
+          File.write("templates/mixed.html", %({% include "menu.html" %}{% for p in section.pages %}{{ page.title }}{% endfor %}))
+          File.write("templates/filter.html", %({% for p in site.pages %}{{ p.title | upper }}{% endfor %}))
+
+          builder = Hwaro::Core::Build::Builder.new
+          builder.test_load_templates
+          features = builder.test_template_var_features
+          features["post"].simple_listing_rows.should be_true
+          features["mixed"].simple_listing_rows.should be_false
+          features["filter"].simple_listing_rows.should be_false
+        end
+      end
+    end
+
     it "skips the section.pages copy only for templates that never read `section`" do
       # A substring test matched `page.section`, `<section>` and comments, and
       # a `{{ fn() }}` call disabled the gate: every page of a large section
