@@ -41,8 +41,10 @@ module Hwaro
         def anchor_ids(html : String) : Set(String)
           ids = Set(String).new
           html.scan(TAG_REGEX) do |tag|
+            attrs = tag[2]
+            next unless attrs.byte_index('=')
             anchor = tag[1].compare("a", case_insensitive: true) == 0
-            tag[2].scan(Utils::TextUtils::HTML_ATTRIBUTE_RE) do |attr|
+            attrs.scan(Utils::TextUtils::HTML_ATTRIBUTE_RE) do |attr|
               key = attr[1]
               next unless key.compare("id", case_insensitive: true) == 0 ||
                           (anchor && key.compare("name", case_insensitive: true) == 0)
