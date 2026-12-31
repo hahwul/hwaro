@@ -38,6 +38,7 @@ module Hwaro::Core::Build::Phases::Render
     worker_count = Math.min(worker_count, template_cache_pool.size) if template_cache_pool
     worker_envs = env_pool || Array.new(worker_count) { create_fresh_crinja_env }
     worker_caches = template_cache_pool || Array.new(worker_count) { {} of UInt64 => Crinja::Template }
+    minify_caches = Array.new(worker_count) { Utils::HtmlMinifier::TailCache.new } if minify
 
     # Track the first classified error seen by any worker so the build
     # can abort deterministically once every page has been handled.
@@ -64,7 +65,8 @@ module Hwaro::Core::Build::Phases::Render
     ParallelHelper.each_indexed(pages, worker_count) do |page, worker_id, idx|
       page_start = profiler ? Time.instant : nil
       template_name = render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars,
-        crinja_env_override: worker_envs[worker_id], template_cache_override: worker_caches[worker_id], error_overlay: error_overlay, profiler: profiler)
+        crinja_env_override: worker_envs[worker_id], template_cache_override: worker_caches[worker_id],
+        error_overlay: error_overlay, profiler: profiler, minify_cache: minify_caches.try(&.[worker_id]))
       if profiler && page_start
         elapsed_ms = (Time.instant - page_start).total_milliseconds
         template_name ||= determine_template(page, templates, site)
@@ -280,9 +282,11 @@ module Hwaro::Core::Build::Phases::Render
     failures = [] of NamedTuple(page_path: String, message: String)
     io_signatures = {} of String => String
 
+    minify_cache = Utils::HtmlMinifier::TailCache.new if minify
     pages.each do |page|
       page_start = profiler ? Time.instant : nil
-      template_name = render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars, error_overlay: error_overlay, profiler: profiler)
+      template_name = render_page(page, site, templates, output_dir, minify, highlight, safe, verbose, global_vars,
+        error_overlay: error_overlay, profiler: profiler, minify_cache: minify_cache)
       if profiler && page_start
         elapsed_ms = (Time.instant - page_start).total_milliseconds
         template_name ||= determine_template(page, templates, site)

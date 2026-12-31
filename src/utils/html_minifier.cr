@@ -192,13 +192,40 @@ module Hwaro
         end
       end
 
+      # A worker often sees the same long navigation or listing at the end
+      # of successive pages. Keep at most one pair of bounded, immutable
+      # strings, before the current page's protected blocks are restored.
+      class TailCache
+        MAX_BYTES = 256 * 1024
+
+        @input = ""
+        @result = ""
+        @input_start = 0
+        @result_start = 0
+
+        def checkpoint(size : Int32) : Int32
+          return size unless 16 * 1024 <= size <= MAX_BYTES
+          # Align from the end so changes in the article length are cheap.
+          # On a large size change, pick a fresh point in the new document.
+          start = size - (@input.bytesize - @input_start)
+          size // 8 <= start <= size // 2 ? start : size // 4
+        end
+
+        def lookup(tail : Bytes) : Bytes?
+          @result.to_slice[@result_start..] if tail == @input.to_slice[@input_start..]
+        end
+
+        def store(@input : String, @input_start : Int32, @result : String, @result_start : Int32)
+        end
+      end
+
       def minify(html : String) : String
         minify(html, nil).as(String)
       end
 
       # An immediate writer can borrow its worker's scratch buffer for the
       # last pass. Other callers still receive an owned string.
-      def minify(html : String, output : IO::Memory?) : String | Bytes
+      def minify(html : String, output : IO::Memory?, cache : TailCache? = nil) : String | Bytes
         # Re-established here too, not only at the call site: this module's
         # placeholder scheme must not depend on a caller having scrubbed for
         # it. The probe is a single memchr on the common (clean) page.
@@ -215,7 +242,9 @@ module Hwaro
         # Keep that ordering. On comment-free pages trim line endings in
         # the tag scan itself, saving a whole-document copy.
         comments = ByteScan.includes?(result, "<!--")
-        compact = compact_tag_gaps(result) if !comments && opts == Regex::MatchOptions::NO_UTF_CHECK
+        # A small placeholder string can still have a page-sized backing buffer.
+        cache = nil if html.bytesize > TailCache::MAX_BYTES
+        compact = compact_tag_gaps(result, cache) if !comments && opts == Regex::MatchOptions::NO_UTF_CHECK
         if compact
           result = compact
         else
@@ -243,9 +272,11 @@ module Hwaro
       # parsing both neighbours of every gap in separate passes. A gap made
       # only of HTML spaces has the same neighbours after line trimming.
       # Leave ambiguous tags and whitespace inside text to the full passes.
-      private def compact_tag_gaps(html : String) : String?
+      private def compact_tag_gaps(html : String, cache : TailCache?) : String?
         bytes = html.to_slice
         n = bytes.size
+        checkpoint = cache.try(&.checkpoint(n)) || n
+        input_start = result_start = 0
         previous = -1
         copied = pos = 0
         output = nil
@@ -298,6 +329,17 @@ module Hwaro
               io.write(bytes[copied...pos])
               io << ' ' unless strip
               copied = start
+              # The gap on the left is already resolved. From this whole
+              # token onwards both scans have exactly the same state.
+              if start >= checkpoint && cache
+                if tail = cache.lookup(bytes[start..])
+                  io.write(tail)
+                  return io.to_s
+                end
+                input_start = start
+                result_start = io.bytesize
+                checkpoint = n
+              end
             end
           end
           previous = start
@@ -305,7 +347,9 @@ module Hwaro
         end
         return html unless output
         output.write(bytes[copied..])
-        output.to_s
+        result = output.to_s
+        cache.try(&.store(html, input_start, result, result_start)) if input_start > 0
+        result
       end
 
       # Walk complete tags so a quoted attribute, comment or raw-text
