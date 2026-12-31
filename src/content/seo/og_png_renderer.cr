@@ -793,7 +793,7 @@ module Hwaro
           # (the old fixed placement clipped its cap at the top edge) and
           # width-capped so a long first word can't run off both sides.
           if style == "hero"
-            if ghost = title_text.split(/\s+/).first?
+            if ghost = OgImage.hero_word(title_text)
               unless ghost.empty?
                 ghost_text = ghost.upcase
                 ghost_size = font_size * 2.6_f32

@@ -845,7 +845,7 @@ module Hwaro
             # the composition for poster-style depth. Kept on-canvas and
             # width-capped so a long first word can't run off both sides.
             if style == "hero"
-              if ghost = title.split(/\s+/).first?
+              if ghost = hero_word(title)
                 unless ghost.empty?
                   ghost_size = (font_size * 2.6).to_i
                   approx_w = (ghost.size * ghost_size * 0.62).to_i
@@ -1455,6 +1455,12 @@ module Hwaro
 
           lines << current_line.strip unless current_line.strip.empty?
           lines
+        end
+
+        def self.hero_word(title : String) : String?
+          stop = title.byte_index(/\s/)
+          return title.presence unless stop
+          title.byte_slice(0, stop).presence
         end
 
         # Split text into wrappable segments: whitespace-separated words
