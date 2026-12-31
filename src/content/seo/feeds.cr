@@ -774,55 +774,55 @@ module Hwaro
             str << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 
             if language
-              str << "<feed xmlns=\"http://www.w3.org/2005/Atom\" xml:lang=\"#{Utils::TextUtils.escape_xml(language)}\">\n"
+              str << "<feed xmlns=\"http://www.w3.org/2005/Atom\" xml:lang=\"" << Utils::TextUtils.escape_xml(language) << "\">\n"
             else
               str << "<feed xmlns=\"http://www.w3.org/2005/Atom\">\n"
             end
 
-            str << "  <title>#{Utils::TextUtils.escape_xml(feed_title)}</title>\n"
-            str << "  <link href=\"#{Utils::TextUtils.escape_xml(link_url)}\" />\n"
-            str << "  <link href=\"#{Utils::TextUtils.escape_xml(feed_url)}\" rel=\"self\" />\n"
-            str << "  <updated>#{feed_updated.to_rfc3339}</updated>\n"
-            str << "  <id>#{Utils::TextUtils.escape_xml(home_url)}</id>\n"
+            str << "  <title>" << Utils::TextUtils.escape_xml(feed_title) << "</title>\n"
+            str << "  <link href=\"" << Utils::TextUtils.escape_xml(link_url) << "\" />\n"
+            str << "  <link href=\"" << Utils::TextUtils.escape_xml(feed_url) << "\" rel=\"self\" />\n"
+            str << "  <updated>" << feed_updated.to_rfc3339 << "</updated>\n"
+            str << "  <id>" << Utils::TextUtils.escape_xml(home_url) << "</id>\n"
 
             unless feed_author.empty?
-              str << "  <author><name>#{Utils::TextUtils.escape_xml(feed_author)}</name></author>\n"
+              str << "  <author><name>" << Utils::TextUtils.escape_xml(feed_author) << "</name></author>\n"
             end
 
             if !config.description.empty?
-              str << "  <subtitle>#{Utils::TextUtils.escape_xml(config.description)}</subtitle>\n"
+              str << "  <subtitle>" << Utils::TextUtils.escape_xml(config.description) << "</subtitle>\n"
             end
 
             pages.each do |page|
               str << "  <entry>\n"
               entry_title = page.title.empty? ? config.title : page.title
-              str << "    <title>#{Utils::TextUtils.escape_xml(entry_title)}</title>\n"
+              str << "    <title>" << Utils::TextUtils.escape_xml(entry_title) << "</title>\n"
 
               full_url = page_full_url(page, base_url)
               escaped_url = Utils::TextUtils.escape_xml(full_url)
-              str << "    <link href=\"#{escaped_url}\" />\n"
-              str << "    <id>#{escaped_url}</id>\n"
+              str << "    <link href=\"" << escaped_url << "\" />\n"
+              str << "    <id>" << escaped_url << "</id>\n"
 
               entry_src = page.updated || page.date
               entry_date = entry_src ? normalize_feed_time(entry_src) : Utils::SortUtils::FALLBACK_DATE
-              str << "    <updated>#{entry_date.to_rfc3339}</updated>\n"
+              str << "    <updated>" << entry_date.to_rfc3339 << "</updated>\n"
 
               # Per-entry authors (RFC 4287). Raw author ids; the feed-level
               # author above guarantees validity for entries that carry none.
               page.authors.each do |author|
                 next if author.strip.empty?
-                str << "    <author><name>#{Utils::TextUtils.escape_xml(author)}</name></author>\n"
+                str << "    <author><name>" << Utils::TextUtils.escape_xml(author) << "</name></author>\n"
               end
 
               # Frontmatter taxonomies become Atom <category> elements,
               # mirroring the RSS feed's per-term <category> output (gh#526).
               feed_categories(page).each do |term|
-                str << "    <category term=\"#{Utils::TextUtils.escape_xml(term)}\" />\n"
+                str << "    <category term=\"" << Utils::TextUtils.escape_xml(term) << "\" />\n"
               end
 
               content = get_content_for_feed(page, config)
               content_type = is_text ? "text" : "html"
-              str << "    <content type=\"#{content_type}\">#{Utils::TextUtils.escape_xml(content)}</content>\n"
+              str << "    <content type=\"" << content_type << "\">" << Utils::TextUtils.escape_xml(content) << "</content>\n"
 
               str << "  </entry>\n"
             end
