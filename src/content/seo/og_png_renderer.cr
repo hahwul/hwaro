@@ -107,21 +107,27 @@ module Hwaro
         # sources produce NFD) printed its accents as separate spacing marks
         # and its Hangul as conjoining jamo the fonts lack, i.e. not at all.
         def self.drop_missing_glyphs(info : LibStb::HwaroFontInfo, text : String) : String
-          return text if text.empty?
-          text = text.unicode_normalize unless text.ascii_only?
-          filtered = text.chars.select { |c| c.whitespace? || font_has_glyph?(info, c.ord) }.join
-          return text if filtered.size == text.size
-          filtered.gsub(/\s{2,}/, " ").strip
+          filter_glyphs(text) { |code| font_has_glyph?(info, code) }
         end
 
-        # Chain variant: drop a codepoint only when *no* font in the chain
-        # covers it.
+        # Drop a codepoint only when no font in the chain covers it.
         def self.drop_missing_glyphs(chain : Array(FontEntry), text : String) : String
-          return text if text.empty?
-          text = text.unicode_normalize unless text.ascii_only?
-          filtered = text.chars.select { |c| c.whitespace? || chain_font_index(chain, c.ord) }.join
-          return text if filtered.size == text.size
-          filtered.gsub(/\s{2,}/, " ").strip
+          filter_glyphs(text) { |code| !chain_font_index(chain, code).nil? }
+        end
+
+        private def self.filter_glyphs(text : String, & : Int32 -> Bool) : String
+          text = Utils::TextUtils.nfc(text)
+          output = nil
+          text.each_char_with_index do |char, index|
+            if char.whitespace? || yield char.ord
+              output.try { |io| io << char }
+            elsif !output
+              output = String::Builder.new(text.bytesize)
+              output << text[0, index]
+            end
+          end
+          return text unless output
+          output.to_s.gsub(/\s{2,}/, " ").strip
         end
 
         # Try to find a system font, returns file path or nil
