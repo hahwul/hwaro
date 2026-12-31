@@ -1,4 +1,4 @@
-# Compare the discovery writers in isolation, without timing Markdown or
+# Compare the discovery writers and text processing in isolation, without timing Markdown or
 # templates. Run this same script in both checkouts, then diff the new trees.
 #
 #   crystal run scripts/benchmark_discovery.cr --release --no-debug -- ../results
@@ -66,3 +66,17 @@ config.feeds.limit = 0
   config.feeds.type = kind
   measure_writer(kind) { Hwaro::Content::Seo::Feeds.process_feed(pages, config, dir, "feed.#{kind}", "Archive") }
 end
+
+# Exercise two long UTF-8 inputs and preserve their output for comparison.
+article = "자동 요약 예시입니다. 정적 사이트 생성기를 사용합니다. " * 5000
+measure_writer("excerpt") do
+  50.times { Hwaro::Utils::TextUtils.truncate_excerpt(article, 70, "…") }
+end
+File.write(File.join(dir, "excerpt.txt"), Hwaro::Utils::TextUtils.truncate_excerpt(article, 70, "…")[0])
+
+responsive = %(<img srcset=") + (1..400).join(", ") { |i| "/이미지-#{i}.png #{i}w" } + %(">)
+resolver = Hwaro::Content::Processors::InternalLinkResolver
+measure_writer("srcset") do
+  10.times { resolver.prefix_root_relative_links(responsive, "https://example.com/docs") }
+end
+File.write(File.join(dir, "srcset.html"), resolver.prefix_root_relative_links(responsive, "https://example.com/docs"))
