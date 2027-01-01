@@ -28,12 +28,17 @@ covers the grammar expressions derived from Markd.
    definitions before inline parsing, so forward references work.
 4. [Inline](../src/content/markdown_engine/inline.cr) reuses a token buffer
    for each leaf. Bracket and delimiter stacks resolve links, images,
-   emphasis and optional smart quotes. Repeated lookahead uses indexes of
-   backtick runs, closers and markup terminators. The parser caps container
+   emphasis and optional smart quotes. The scanner indexes backtick runs
+   and remembers markup terminators. For long link labels, titles and
+   angle-bracketed destinations it remembers one scanned interval per
+   closing delimiter. Overlapping probes reuse the stop offset. Destinations
+   and titles stay in source ranges until a match succeeds. Prose and link
+   data share a bounded character reference decoder. The parser caps container
    openings at 200 per line and destination parenthesis depth at 32.
 5. [The visitor](../src/content/markdown_engine/visitor.cr) walks the index
    iteratively and delivers inline events to an HTML renderer or a link
-   collector. The content graph ignores links inside image descriptions.
+   collector. The content graph skips leaves without a possible link or
+   HTML tag and ignores links inside image descriptions.
    [Page rendering](../src/content/processors/syntax_highlighter.cr) extends
    the HTML sink with highlighting, safe HTML handling and hooks. When no
    TOC or hooks are requested and the preprocessed source contains no `<`,

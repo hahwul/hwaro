@@ -28,4 +28,17 @@ describe "Native Markdown full reference link labels" do
     Hwaro::Content::MarkdownEngine.to_html(text).should eq(
       %(<p><a href="/url">x</a> <a href="#{prefix}%3E" title="#{prefix}'">b</a></p>\n))
   end
+
+  it "keeps failed lookahead independent of the size of the paragraph" do
+    links = Hwaro::Content::MarkdownEngine::Links.new
+    # A short title just past the old lookahead threshold, followed by a
+    # long unrelated tail, used to allocate a four-byte index per byte.
+    tail = "x" * 1_048_576
+    links.start(%([a](/url "#{"t" * 80}" invalid) ) + tail)
+    definition = "[#{tail}]: /url"
+    before = GC.stats.total_bytes
+    links.resolve(0, 3, false).should be_nil
+    links.definitions(definition).should be(definition)
+    (GC.stats.total_bytes - before).should be < 1_048_576
+  end
 end

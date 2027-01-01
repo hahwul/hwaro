@@ -178,6 +178,15 @@ describe Hwaro::Content::Processors::HeadingIds do
       Hwaro::Content::Processors::HeadingIds.assign("Ignored Title", "custom-id", used, counters).should eq("custom-id")
     end
 
+    it "compares decoded explicit IDs without treating backslashes as Markdown" do
+      used = Set(String).new
+      counters = Hash(String, Int32).new(0)
+      ids = Hwaro::Content::Processors::HeadingIds
+      ids.assign("", %q(a\&amp;b), used, counters).should eq(%q(a\&amp;b))
+      ids.assign("", %q(a\&#38;b), used, counters).should eq(%q(a\&#38;b-1))
+      ids.assign("", "a&b", used, counters).should eq("a&b")
+    end
+
     it "dedups repeated ids with -1, -2 suffixes" do
       used = Set(String).new
       counters = Hash(String, Int32).new(0)
