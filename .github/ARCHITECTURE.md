@@ -179,7 +179,7 @@ Also, every PR: bilingual docs (`.md` + `.ko.md`) when user-facing.
 
 ## Invariants worth knowing before editing
 
-- **Byte-identical output is the contract for refactors.** Run `just verify`
+- **Byte-identical output is the contract for refactors.** Run `ruto verify`
   (baseline binary from `main` vs `bin/hwaro`) before opening a structural PR.
 - Generated URLs must include `config.base_path` (subpath deploys 404 otherwise).
 - `serve` output carries a dev marker; `build`/`deploy` refuse to consume it.

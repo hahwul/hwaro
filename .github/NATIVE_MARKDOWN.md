@@ -59,7 +59,7 @@ spec if extension ordering, hooks, IDs or TOC entries can change.
 
 ## Compatibility
 
-`just test` runs all 652 [CommonMark 0.31.2 examples](../spec/support/COMMONMARK.md)
+`ruto test` runs all 652 [CommonMark 0.31.2 examples](../spec/support/COMMONMARK.md)
 offline with LF, CRLF and CR. The standalone HTML is compared byte for byte.
 The site processor adds IDs, highlighting and optional extensions. Use the
 [upstream source](https://github.com/commonmark/commonmark-spec/blob/0.31.2/spec.txt)
@@ -67,10 +67,10 @@ to verify both the offline examples and the parser independently.
 
 ```sh
 crystal run scripts/compare_markdown.cr -- /path/to/spec.txt
-just check
+ruto check
 shards build
-just test
-just verify --serve --deploy
+ruto test
+ruto verify -- --serve --deploy
 ```
 
 Compared with [the previous implementation](https://github.com/hahwul/hwaro/commit/1982bb2d57481f4c74df67aff5b0133fac6cd797),
@@ -157,11 +157,11 @@ python3 scripts/compare_markdown_perf.py --baseline "$out/old-md" \
 python3 scripts/compare_markdown_perf.py --baseline "$out/old-md" \
   --candidate "$out/new-md" --profile page --min-time-saving -3 \
   --min-allocation-saving -3 "$out/public/content"
-just verify-perf --baseline "$out/old-cli" --candidate "$out/new-cli" \
+ruto verify-perf -- --baseline "$out/old-cli" --candidate "$out/new-cli" \
   --shape harsh --count 600 --workers 1 4 --runs 45 --modes cold warm
-just verify-perf --baseline "$out/old-cli" --candidate "$out/new-cli" \
+ruto verify-perf -- --baseline "$out/old-cli" --candidate "$out/new-cli" \
   --shape public --count 1000 --workers 1 4 --runs 45 --modes cold warm
-just verify-perf --baseline "$out/old-cli" --candidate "$out/new-cli" \
+ruto verify-perf -- --baseline "$out/old-cli" --candidate "$out/new-cli" \
   --shape harsh --count 100 --body-copies 20 --workers 1 4 --runs 30 --modes plain
 python3 scripts/benchmark_serve.py --baseline "$out/old-cli" \
   --candidate "$out/new-cli" --edits 60
@@ -273,7 +273,7 @@ repeat.
 
 These medians compare against the draft. Both CLI binaries and sites
 were on tmpfs (`TMPDIR=/dev/shm`) to reduce storage differences.
-For each configuration, `just verify-perf` ran 20 pairs, then another
+For each configuration, `ruto verify-perf` ran 20 pairs, then another
 20 pairs with the binary arguments reversed. Every manifest matched,
 including 618 published files for harsh and 1,003 for public, and each
 warm build had the expected number of cache hits.

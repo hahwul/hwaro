@@ -5,7 +5,7 @@
 *.cr linguist-vendored=false
 *.c linguist-vendored=false
 *.h linguist-vendored=false
-justfile linguist-vendored=false
+Rutofile linguist-vendored=false
 
 # Git for Windows defaults to core.autocrlf=true. A CRLF checkout would bake
 # CRLF scaffold templates and assets into a Windows-built binary, and break

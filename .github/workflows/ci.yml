@@ -332,7 +332,7 @@ jobs:
       # A stale shards.nix still builds -- it just builds against the wrong
       # dependency revisions -- so drift from shard.lock has to be checked
       # explicitly. `nix develop -c` runs the crystal2nix pinned by flake.lock,
-      # the same one `just nix-update` uses, so this gate cannot fail on a
+      # the same one `ruto nix-update` uses, so this gate cannot fail on a
       # crystal2nix version the author never ran.
       - name: packaging/nix/shards.nix matches shard.lock
         if: matrix.system == 'x86_64-linux'

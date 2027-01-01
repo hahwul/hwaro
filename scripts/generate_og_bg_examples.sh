@@ -16,7 +16,7 @@ set -euo pipefail
 
 if [ ! -f "bin/hwaro" ]; then
     echo "Building hwaro binary..."
-    just build
+    ruto build
 fi
 
 HWARO_BIN="$(pwd)/bin/hwaro"
