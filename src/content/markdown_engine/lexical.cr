@@ -34,18 +34,18 @@ module Hwaro::Content::MarkdownEngine
       end
     end
 
-    # Use byte offsets in the original string. Crystal 1.21's reader
-    # accepts strings only, and copying a span just to read its edges
-    # would allocate for every non-ASCII list item and heading.
-    def self.trailing_space?(source : String, limit : Int32) : Bool
-      last = source.byte_at(limit - 1)
-      last < 128 ? last.unsafe_chr.ascii_whitespace? : Char::Reader.new(source, limit).previous_char.whitespace?
-    end
-
-    def self.space_at_edge?(source : String, start : Int32, limit : Int32) : Bool
-      first = source.byte_at(start)
-      leading = first < 128 ? first.unsafe_chr.ascii_whitespace? : Char::Reader.new(source, start).current_char.whitespace?
-      leading || trailing_space?(source, limit)
+    # CommonMark padding consists of spaces and tabs. Other Unicode
+    # spaces are visible text, including at the edges of a heading.
+    def self.trim_padding(bytes : Bytes) : Bytes
+      first = 0
+      limit = bytes.size
+      while first < limit && bytes[first].in?(' '.ord, '\t'.ord)
+        first += 1
+      end
+      while limit > first && bytes[limit - 1].in?(' '.ord, '\t'.ord)
+        limit -= 1
+      end
+      bytes[first...limit]
     end
 
     # Both the block parser and extension walkers need to know whether
@@ -76,7 +76,7 @@ module Hwaro::Content::MarkdownEngine
     end
 
     # Possessive repetition bounds stack use on long attribute lists.
-    OPEN_TAG = "<#{Grammar::TAG_NAME_STRING}#{Grammar::ATTRIBUTE}*+\\s*/?>"
+    OPEN_TAG = "<#{Grammar::TAG_NAME_STRING}#{Grammar::ATTRIBUTE}*+#{Grammar::TAG_SPACE}/?>"
 
     HTML_TAG_STRING = "(?:#{OPEN_TAG}|#{Grammar::CLOSE_TAG}|#{Grammar::COMMENT_STRING}|" \
                       "#{Grammar::PROCESSING_INSTRUCTION_STRING}|#{Grammar::DECLARATION_STRING}|" \
@@ -107,7 +107,7 @@ module Hwaro::Content::MarkdownEngine
     CODE_FENCE = /^`{3,}+(?!.*`)|^~{3,}/
 
     HTML_BLOCK_OPEN = Grammar::HTML_BLOCK_OPEN[0...-1] + [
-      Regex.new("^(?:" + OPEN_TAG + "|" + Grammar::CLOSE_TAG + ")\\s*$"),
+      Grammar.lone_tag(OPEN_TAG),
     ]
 
     AUTO_LINK = anchored(Grammar::AUTO_LINK)
@@ -126,19 +126,6 @@ module Hwaro::Content::MarkdownEngine
                      "(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*+)>",
       Regex::Options::ANCHORED)
 
-    # Allow backtracking only in the Unicode whitespace fallback below.
-    FALLBACK_HTML_TAG = anchored(Grammar::HTML_TAG)
-
-    # A whitespace character outside ASCII. Crystal compiles regexes with
-    # PCRE2 UCP, so `\s` also matches U+00A0, U+3000, U+2000–U+200A,
-    # U+202F, U+205F, U+1680, U+0085, U+2028 and U+2029 — and an unquoted
-    # attribute value may contain those characters too.
-    NON_ASCII_SPACE = /(?=[^\x00-\x7F])\s/
-
-    def self.non_ascii_space?(text : String) : Bool
-      NON_ASCII_SPACE.matches?(text)
-    end
-
     # Match `regex` at byte `pos` of `text` without copying it. PCRE2 checks
     # the WHOLE subject for valid UTF-8 on every call unless told not to, so
     # matching in place once per bracket was still quadratic on a long line;
@@ -149,43 +136,14 @@ module Hwaro::Content::MarkdownEngine
       regex.match_at_byte_index(text, pos, options)
     end
 
-    # Byte length of the HTML tag at `pos`, exactly as Grammar::HTML_TAG reads it.
-    #
-    # The possessive fast path takes the greedy path the grammar tries first, so
-    # when it matches, the grammar matches the same text. It can only miss a tag
-    # the grammar finds by backtracking an unquoted value to end before a
-    # NON-ASCII `\s` character (the only whitespace a value can contain), so
-    # just then the fallback regex decides. `ucp` is whether the text contains
-    # such a character (callers cache it per paragraph). A fallback that still
-    # exhausts the JIT stack leaves the input as ordinary text.
-    def self.html_tag_length(text : String, pos : Int32) : Int32?
-      html_tag_length(text, pos, text.valid_encoding?) { non_ascii_space?(text) }
+    # Attribute separators cannot occur in unquoted values, so the
+    # possessive attribute loop never has to give a character back.
+    def self.html_tag_length(text : String, pos : Int32, valid : Bool = text.valid_encoding?) : Int32?
+      match_at(HTML_TAG, text, pos, valid).try { |match| match.byte_end(0) - pos }
     end
 
-    # `ucp` is asked only when the fast path misses, so callers can compute
-    # (or cache) it lazily.
-    def self.html_tag_length(text : String, pos : Int32, valid : Bool, & : -> Bool) : Int32?
-      if m = match_at(HTML_TAG, text, pos, valid)
-        return m.byte_end(0) - pos
-      end
-      return unless yield
-      begin
-        match_at(FALLBACK_HTML_TAG, text, pos, valid).try { |match| match.byte_end(0) - pos }
-      rescue Regex::Error
-        nil
-      end
-    end
-
-    # Whether `line` opens a type-7 HTML block, exactly as the last
-    # Grammar::HTML_BLOCK_OPEN pattern decides (same fast path and fallback).
     def self.html_block_open?(line : String) : Bool
-      return true if line.matches?(HTML_BLOCK_OPEN.last)
-      return false unless non_ascii_space?(line)
-      begin
-        line.matches?(Grammar::HTML_BLOCK_OPEN.last)
-      rescue Regex::Error
-        false
-      end
+      line.matches?(HTML_BLOCK_OPEN.last)
     end
 
     # CommonMark's escapable ASCII punctuation (Grammar::ESCAPABLE_STRING).

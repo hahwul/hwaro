@@ -120,7 +120,7 @@ for e in d.get("entries", []):
     e["mtime"] = "T"
 for e in [d.get("metadata", {})] + d.get("entries", []):
     if "config_hash" in e:
-        h = re.sub(r"-markdown:(?:[2-9]|10|11)-", "-", e["config_hash"], count=1)
+        h = re.sub(r"-markdown:(?:[2-9]|1[0-2])-", "-", e["config_hash"], count=1)
         e["config_hash"] = re.sub(r"-security-policy:4(?=-|$)", "-security-policy:3", h, count=1)
 d["entries"] = sorted(d.get("entries", []), key=lambda e: e.get("path", ""))
 json.dump(d, open(p, "w"), sort_keys=True, indent=1)

@@ -199,7 +199,7 @@ module Hwaro
         LINK_TAG_TOKEN_RE                   = /\x00IMTAG(\d{1,9})\x00/
         # A CommonMark URI autolink (`<https://…>`) as `HTML.escape` left it.
         # One holding a link or image rendered before it is not a URL.
-        AUTOLINK_RE = /&lt;([a-zA-Z][a-zA-Z0-9+.\-]{1,31}:(?:[^\s&<\x00]|\x00(?!IMTAG)|&(?!lt;|gt;))*+)&gt;/
+        AUTOLINK_RE = /&lt;(#{MarkdownEngine::Grammar::URI_SCHEME}(?:[^&<\x00-\x20\x7f]|\x00(?!IMTAG)|&(?!lt;|gt;))*+)&gt;/
         # An entity or numeric character reference as `HTML.escape` left it.
         ESCAPED_ENTITY_RE = /&amp;(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/
         # An inline HTML open or close tag as `HTML.escape` left it: the
@@ -211,7 +211,11 @@ module Hwaro
         # the engine's own markers travel. A quoted value holding a NUL token
         # (a code span, backslash escape, link, math or shortcode stashed
         # inside an attribute) fails the match, and the tag stays escaped text.
-        ESCAPED_HTML_TAG_RE = /&lt;[A-Za-z][A-Za-z0-9-]*+(?:\s++[a-zA-Z_:][a-zA-Z0-9:._-]*+(?:\s*+=\s*+(?:(?:[^&=`\x00-\x20]|&amp;)++|&#39;(?:[^&\x00]++|&(?!#39;))*+&#39;|&quot;(?:[^&\x00]++|&(?!quot;))*+&quot;))?+)*+\s*+\/?&gt;|&lt;\/[A-Za-z][A-Za-z0-9-]*+\s*+&gt;/
+        ESCAPED_ATTRIBUTE_VALUE = %q((?:(?:[^&=`\x00 \t\r\n]|&amp;)++|&#39;(?:[^&\x00]++|&(?!#39;))*+&#39;|&quot;(?:[^&\x00]++|&(?!quot;))*+&quot;))
+        ESCAPED_ATTRIBUTE       = "(?:#{MarkdownEngine::Grammar::ATTRIBUTE_START}(?:#{MarkdownEngine::Grammar::ATTRIBUTE_EQUALS}#{ESCAPED_ATTRIBUTE_VALUE})?+)"
+        ESCAPED_HTML_TAG_RE     = Regex.new(
+          "&lt;#{MarkdownEngine::Grammar::TAG_NAME_STRING}#{ESCAPED_ATTRIBUTE}*+#{MarkdownEngine::Grammar::TAG_SPACE}/?&gt;|" \
+          "&lt;/#{MarkdownEngine::Grammar::TAG_NAME_STRING}#{MarkdownEngine::Grammar::TAG_SPACE}&gt;")
 
         # Render a small inline-markdown subset over already-HTML-escaped or
         # raw text. Code spans are extracted first so their content survives
@@ -433,12 +437,18 @@ module Hwaro
           if result.includes?("&lt;")
             result = result.gsub(AUTOLINK_RE) do |match|
               url = restore_escapes(escape_placeholder_tokens($1, placeholders), escapes)
+              url = url.gsub(MATHSPAN_TOKEN_RE) { math_spans[$1.to_i]? || $0 } unless math_spans.empty?
               next match unless safe_url?(url)
               # Cells and definitions still pass through the page-level
               # extensions. Keep the visible URL literal there as well.
-              label = url.gsub("[^", "[&#94;") if flags.footnotes && url.includes?("[^")
-              label = (label || url).gsub("~~", "&#126;&#126;") if url.includes?("~~")
-              escapes << %(<a href="#{encode_backticks(url)}">#{label || url}</a>)
+              label = url
+              label = label.gsub("[^", "[&#94;") if flags.footnotes && label.includes?("[^")
+              label = label.gsub("~~", "&#126;&#126;") if label.includes?("~~")
+              label = label.gsub('$', "&#36;") if flags.math && label.includes?('$')
+              # The source was escaped before scanning. Encode the underlying
+              # URI exactly once, leaving its visible spelling intact.
+              href = MarkdownEngine::Entities.normalize_uri(HTML.unescape(url))
+              escapes << %(<a href="#{HTML.escape(href)}">#{label}</a>)
               "\x00ESC#{escapes.size - 1}\x00"
             end
           end

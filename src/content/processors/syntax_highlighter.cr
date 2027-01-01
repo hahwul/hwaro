@@ -321,7 +321,7 @@ module Hwaro
         # only on `lang`.
         def parse(info : String?) : {String?, Options?}
           return {nil, nil} unless info
-          stripped = info.strip
+          stripped = info.strip(" \t")
           return {nil, nil} if stripped.empty?
 
           legacy_lang = MarkdownEngine.fence_language(stripped)
@@ -399,7 +399,7 @@ module Hwaro
 
           return {legacy_lang, nil} if recognized == 0
 
-          lang = MarkdownEngine.fence_language(stripped[0, brace_index].strip)
+          lang = MarkdownEngine.fence_language(stripped[0, brace_index])
           {lang, Options.new(linenos: linenos, linenostart: linenostart, hl_lines: hl_lines, name: name, hide_lines: hide_lines, copy: copy)}
         end
 
@@ -992,7 +992,7 @@ module Hwaro
           # the hook template.
           return super if lang.try(&.downcase) == "mermaid" && @hooks.mermaid_bypass?
 
-          info = node.fence_language.to_s.strip
+          info = node.fence_language.to_s.strip(" \t")
           options_str = if idx = info.index('{')
                           info[idx..]
                         elsif sp = info.index(' ')

@@ -31,7 +31,6 @@ module Hwaro::Content::MarkdownEngine
     @last_cdata = -1
     @instruction_end = 0
     @comment_end = 0
-    @unicode_spaces : Bool?
 
     @smart = false
     getter? oversized = false
@@ -63,7 +62,6 @@ module Hwaro::Content::MarkdownEngine
       @pos = @instruction_end = @comment_end = 0
       @last_bracket = @active_after = -1
       @last_tag = @last_cdata = -1
-      @unicode_spaces = nil
       clear_tokens
       @links.start(@text)
     end
@@ -110,26 +108,19 @@ module Hwaro::Content::MarkdownEngine
 
     def render(node : Block, source : String, sink, @smart : Bool)
       # Borrow plain leaves, including non-ASCII list items and headings.
-      # Only the two edge characters can make String#strip necessary.
-      if !node.value && node.first >= 0
+      if !@smart && !node.value && node.first >= 0
         bytes = source.to_slice[node.first...node.limit]
-        return if bytes.empty?
-        if !Lexical.space_at_edge?(source, node.first, node.limit)
-          if !@smart && bytes.none? { |b| PLAIN_TRIGGER[b] }
-            sink.text(bytes)
-            return
-          end
-          text = node.text(source)
+        if bytes.none? { |b| PLAIN_TRIGGER[b] }
+          text = Lexical.trim_padding(bytes)
+          sink.text(text) unless text.empty?
+          return
         end
       end
-      unless text
-        leaf = node.text(source)
-        # After removing definitions, a lazy continuation can be the
-        # first visible line. Its leading spaces belong to the text.
-        after_definition = node.value && node.first >= 0 && source.byte_at?(node.first) === '['
-        text = after_definition && (leaf.starts_with?(' ') || leaf.starts_with?('\t')) ? leaf.rstrip : leaf.strip
-      end
-      start_leaf(text)
+      # After removing definitions, a lazy continuation can be the
+      # first visible line. Its leading spaces belong to the text.
+      leaf = node.text(source)
+      after_definition = node.value && node.first >= 0 && source.byte_at?(node.first) === '['
+      start_leaf(after_definition ? leaf.rstrip(" \t") : leaf.strip(" \t"))
       while @pos < @text.bytesize
         scan
       end
@@ -349,11 +340,7 @@ module Hwaro::Content::MarkdownEngine
         end
         return false if @last_cdata <= start
       end
-      length = Lexical.html_tag_length(@text, start, @links.valid?) do
-        @unicode_spaces = Lexical.non_ascii_space?(@text) if @unicode_spaces.nil?
-        !!@unicode_spaces
-      end
-      return false unless length
+      length = Lexical.html_tag_length(@text, start, @links.valid?) || return false
       @tokens << Token.new(:raw, start, length)
       @pos = start + length
       true

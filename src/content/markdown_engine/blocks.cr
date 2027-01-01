@@ -219,7 +219,7 @@ module Hwaro::Content::MarkdownEngine
       end
       return false if rest.same?(original)
       node.value = rest
-      return false unless rest.each_char.all?(&.ascii_whitespace?)
+      return false unless rest.to_slice.all?(&.in?(' '.ord, '\t'.ord, '\n'.ord))
       @outside_depth = outside
       true
     end
@@ -468,7 +468,7 @@ module Hwaro::Content::MarkdownEngine
         node.marker = b
         node.number = count
         node.indent = @indent
-        node.info = Entities.unescape(String.new(@line[i..]).strip) if i < @line.size
+        node.info = Entities.unescape(String.new(Lexical.trim_padding(@line[i..]))) if i < @line.size
         return :done
       when '#'.ord
         i = @nonspace
@@ -563,7 +563,7 @@ module Hwaro::Content::MarkdownEngine
       marker = @line[i]
       i += 1
       return false if i < @line.size && !whitespace?(@line[i])
-      return false if container.kind.paragraph? && @line[i..].all?(&.unsafe_chr.ascii_whitespace?)
+      return false if container.kind.paragraph? && @line[i..].all? { |byte| whitespace?(byte) }
       @opened += 1
       close_to(depth)
       size = i - @nonspace
