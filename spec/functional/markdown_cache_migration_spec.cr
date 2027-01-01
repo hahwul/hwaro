@@ -11,14 +11,14 @@ describe "Markdown cache migration" do
       Dir.mkdir(File.join(root, "templates"))
       File.write(File.join(root, "config.toml"), %(title = "Test"\n))
       File.write(File.join(root, "templates/page.html"), "{{ content | safe }}")
-      File.write(File.join(root, "content/a.md"), "+++\ntitle = \"A\"\n+++\n# Hello\n\n> \u3000Read\n<br>\n[ẞ]\n\n[SS]: /url\n")
+      File.write(File.join(root, "content/a.md"), "+++\ntitle = \"A\"\n+++\n# Hello\n\n> \u3000Read\n<br>\n[ẞ]\n\n[SS]: < /url >\n")
       page = File.join(root, "public/a/index.html")
-      expected = %(<h1 id="hello">Hello</h1>\n<blockquote>\n<p>\u3000Read\n<br>\n<a href="/url">ẞ</a></p>\n</blockquote>\n)
+      expected = %(<h1 id="hello">Hello</h1>\n<blockquote>\n<p>\u3000Read\n<br>\n<a href="%20/url%20">ẞ</a></p>\n</blockquote>\n)
       cache_path = File.join(root, ".hwaro_cache.json")
       [0, 1, 0, 1].each_with_index do |hits, index|
         if index == 2
           cache = File.read(cache_path)
-          previous = cache.gsub("-markdown:12-", "-markdown:11-")
+          previous = cache.gsub("-markdown:13-", "-markdown:12-")
           previous.should_not eq(cache)
           File.write(cache_path, previous)
           File.write(page, "x" * expected.bytesize)

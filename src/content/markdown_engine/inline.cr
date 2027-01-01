@@ -116,11 +116,9 @@ module Hwaro::Content::MarkdownEngine
           return
         end
       end
-      # After removing definitions, a lazy continuation can be the
-      # first visible line. Its leading spaces belong to the text.
-      leaf = node.text(source)
-      after_definition = node.value && node.first >= 0 && source.byte_at?(node.first) === '['
-      start_leaf(after_definition ? leaf.rstrip(" \t") : leaf.strip(" \t"))
+      # Trim the visible leaf after any reference definitions have
+      # been consumed. Indentation within a wrapped span stays intact.
+      start_leaf(node.text(source).strip(" \t"))
       while @pos < @text.bytesize
         scan
       end
@@ -223,12 +221,12 @@ module Hwaro::Content::MarkdownEngine
       hard = false
       if (last = @tokens.last?) && last.kind.text? && last.size > 0
         finish = last.start + last.size
-        hard = last.size >= 2 && @text.byte_at(finish - 1) === ' ' && @text.byte_at(finish - 2) === ' '
-        while finish > last.start && @text.byte_at(finish - 1).in?(' '.ord, '\t'.ord)
+        while finish > last.start && @text.byte_at(finish - 1) === ' '
           finish -= 1
         end
         if finish < last.start + last.size
-          @tokens[-1] = last.copy_with(size: finish - last.start, value: last.value.try(&.rstrip(" \t")))
+          hard = last.start + last.size - finish >= 2
+          @tokens[-1] = last.copy_with(size: finish - last.start, value: last.value.try(&.rstrip(" ")))
         end
       end
       emit_break(hard)

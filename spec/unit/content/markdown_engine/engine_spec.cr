@@ -277,7 +277,7 @@ describe "Markdown indentation and inline whitespace" do
     Native.to_html("  Title\u2003\t\n---").should eq("<h2>Title\u2003</h2>\n")
     Native.to_html("a\n\u00a0\nb\n\n\u3000").should eq("<p>a\n\u00a0\nb</p>\n<p>\u3000</p>\n")
     Native.to_html("> [id]: /u\n  [id]\u00a0 ").should eq(
-      %(<blockquote>\n<p>  <a href="/u">id</a>\u00a0</p>\n</blockquote>\n))
+      %(<blockquote>\n<p><a href="/u">id</a>\u00a0</p>\n</blockquote>\n))
   end
 
   it "uses Unicode space separators, tab, LF, FF and CR for emphasis flanking" do
@@ -327,25 +327,31 @@ describe "Markdown indentation and inline whitespace" do
     Native.to_html("> a  \\\n  b").should eq("<blockquote>\n<p>a  <br />\nb</p>\n</blockquote>\n")
   end
 
-  it "bases a hard break on the final two source spaces and removes trailing tabs" do
+  it "only consumes source spaces before a line break, preserving internal tabs" do
     {"a", "a... "}.each do |s|
       {false, true}.each do |smart|
         options = Native::Options.new(smart: smart)
         text = smart ? s.gsub("...", "…") : s
-        Native.to_html("#{s}\t  \nb", options).should eq("<p>#{text.rstrip}<br />\nb</p>\n")
-        Native.to_html("#{s}  \t\nb", options).should eq("<p>#{text.rstrip}\nb</p>\n")
+        Native.to_html("#{s}\t  \nb", options).should eq("<p>#{text}\t<br />\nb</p>\n")
+        Native.to_html("#{s}  \t\nb", options).should eq("<p>#{text}  \t\nb</p>\n")
+        Native.to_html("#{s}\t \nb\t", options).should eq("<p>#{text}\t\nb</p>\n")
       end
     end
   end
 
   it "preserves spaces decoded from entities before a line break" do
     Native.to_html("a&#32;\nb").should eq("<p>a \nb</p>\n")
+    Native.to_html("a&#32;\t\nb").should eq("<p>a \t\nb</p>\n")
   end
 
-  it "trims only literal edge spaces and tabs inside angle destinations" do
-    Native.to_html("[x](< /a b >)").should eq(%(<p><a href="/a%20b">x</a></p>\n))
-    Native.to_html("[x]\n\n[x]: <\t/a b\t> 't'").should eq(%(<p><a href="/a%20b" title="t">x</a></p>\n))
+  it "treats spaces and tabs inside angle destinations as part of the URI" do
+    Native.to_html("[x]( < /a b > )").should eq(%(<p><a href="%20/a%20b%20">x</a></p>\n))
+    Native.to_html("[x]\n\n[x]: <\t/a b\t> 't'").should eq(%(<p><a href="%09/a%20b%09" title="t">x</a></p>\n))
     Native.to_html("![x](<&#32;x&#32;>)").should contain(%(src="%20x%20"))
+    Native.to_html("![x](< >)").should contain(%(src="%20"))
+    targets = [] of String
+    Native.each_target("[x](< /a >) [y][id]\n\n[id]: <\tb%20>", false) { |value, _| targets << value }
+    targets.should eq(["%20/a%20", "%09b%20"])
   end
 
   it "keeps nonbreaking spaces in reference keys distinct from ASCII whitespace" do
@@ -367,11 +373,37 @@ describe "Mixed emphasis delimiter runs" do
 end
 
 describe "Text following a reference definition in a container" do
-  it "retains the indentation of a lazy continuation after removing the definition" do
+  it "trims the first visible line of a paragraph or setext heading after definitions" do
     Native.to_html("> [id]: /u\n  Read [id]").should eq(
-      %(<blockquote>\n<p>  Read <a href="/u">id</a></p>\n</blockquote>\n))
-    Native.to_html("- [id]: /u\n next").should eq("<ul>\n<li> next</li>\n</ul>\n")
-    Native.to_html("> [id]: /u\n\tRead\n> ===").should eq("<blockquote>\n<h1>\tRead</h1>\n</blockquote>\n")
+      %(<blockquote>\n<p>Read <a href="/u">id</a></p>\n</blockquote>\n))
+    Native.to_html("- [id]: /u\n next").should eq("<ul>\n<li>next</li>\n</ul>\n")
+    Native.to_html("> [id]: /u\n\tRead\n> ===").should eq("<blockquote>\n<h1>Read</h1>\n</blockquote>\n")
+  end
+
+  it "recognizes up to three spaces before a subsequent lazy definition" do
+    md = "> [id]: /u\n [id]: /ignored\n  [x]: /v\n   [y]: /w\n  [id] [x] [y]"
+    Native.to_html(md).should eq(
+      %(<blockquote>\n<p><a href="/u">id</a> <a href="/v">x</a> <a href="/w">y</a></p>\n</blockquote>\n))
+    Native.to_html("> [id]: /u\n    [x]: /v\n\n[x]").should contain("<p>[x]: /v</p>")
+    Native.to_html("> [id]: /u\n  text\n  [x]: /v").should contain("<p>text\n[x]: /v</p>")
+    Native.to_html("> [id]: /u \"one\n  [x]: /v\"\n\n[id]").should contain(%(title="one\n  [x]: /v"))
+  end
+
+  it "counts tabs from the last matched container and keeps definition source ranges" do
+    md = "> > [a]: /u\n> \t[b]: /v\n\n[b]"
+    Native.to_html(md).should end_with(%(<p><a href="/v">b</a></p>\n))
+    ranges = [] of Range(Int32, Int32)
+    Native::Blocks.new(ranges).parse(md)
+    ranges.map { |span| md.byte_slice(span) }.should eq(["[a]: /u\n", "> \t[b]: /v"])
+    Native.to_html("> [a]: /u\n\t[b]: /v\n\n[b]").should end_with("<p>[b]</p>\n")
+  end
+
+  it "keeps newly opened quotes and list items after an outdented definition" do
+    prefix = "- [r]: /u\n[s]: /v\n"
+    Native.to_html(prefix + ">\n> a").should eq("<ul>\n<li></li>\n</ul>\n<blockquote>\n<p>a</p>\n</blockquote>\n")
+    Native.to_html(prefix + "-\n  c").should eq("<ul>\n<li></li>\n<li>c</li>\n</ul>\n")
+    Native.to_html(prefix + "2)\n   c").should end_with("<ol start=\"2\">\n<li>c</li>\n</ol>\n")
+    Native.to_html("- [r]: /u\n [s]: /v\n\n  # c").should end_with("</ul>\n<h1>c</h1>\n")
   end
 
   it "still consumes structural indentation on matched lines" do
