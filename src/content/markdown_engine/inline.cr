@@ -113,8 +113,8 @@ module Hwaro::Content::MarkdownEngine
         next unless PLAIN_TRIGGER[b]
         # Ordinary soft breaks are copied verbatim. The scanner handles
         # trimming, hard breaks and indentation around other newlines.
-        return false unless b == '\n'.ord && i > 0 && i + 1 < bytes.size &&
-                            bytes[i - 1] != ' '.ord && !bytes[i + 1].in?(' '.ord, '\t'.ord)
+        return false unless b == '\n'.ord && i > 0 && i + 1 < bytes.size
+        return false if bytes[i - 1] == ' '.ord || bytes[i + 1].in?(' '.ord, '\t'.ord)
       end
       true
     end
