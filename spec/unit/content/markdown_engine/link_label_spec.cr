@@ -13,4 +13,19 @@ describe "Native Markdown full reference link labels" do
     html = Hwaro::Content::MarkdownEngine.to_html("[x][] and [ab][cd].\n\n[x]: /x\n[cd]: /cd\n")
     html.should eq(%(<p><a href="/x">x</a> and <a href="/cd">ab</a>.</p>\n))
   end
+
+  it "counts characters at the label limit and resets long scans between leaves" do
+    label = "😀" * 999
+    text = "[a][#{label}]\n\n[b][#{label}x]\n\n[#{label}]: /one\n[#{label}x]: /two"
+    html = Hwaro::Content::MarkdownEngine.to_html(text)
+    html.should start_with(%(<p><a href="/one">a</a></p>\n<p>[b][#{label}x]</p>))
+    html.should_not contain(%(href="/two"))
+  end
+
+  it "keeps escaped closers inside long labels, destinations and titles" do
+    prefix = "a" * 80
+    text = "[x][#{prefix}\\]] [b](<#{prefix}\\>> '#{prefix}\\'')\n\n[#{prefix}\\]]: /url"
+    Hwaro::Content::MarkdownEngine.to_html(text).should eq(
+      %(<p><a href="/url">x</a> <a href="#{prefix}%3E" title="#{prefix}'">b</a></p>\n))
+  end
 end

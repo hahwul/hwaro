@@ -160,7 +160,7 @@ module Hwaro::Content::MarkdownEngine
         if b == '\n'.ord
           @pos += 1
           emit_break(true)
-        elsif b && Lexical::ESCAPABLE_BYTES.includes?(b)
+        elsif b && Lexical.escapable?(b)
           @tokens << Token.new(:text, @pos, 1)
           @pos += 1
         else
