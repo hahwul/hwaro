@@ -139,6 +139,20 @@ module Hwaro::Content::MarkdownEngine
     # Attribute separators cannot occur in unquoted values, so the
     # possessive attribute loop never has to give a character back.
     def self.html_tag_length(text : String, pos : Int32, valid : Bool = text.valid_encoding?) : Int32?
+      # Tags without attributes (including most end tags) need no
+      # match data. Defer whitespace, attributes and declarations to the
+      # full grammar, which also handles malformed input.
+      if valid && text.byte_at?(pos) == '<'.ord
+        i = pos + 1
+        i += 1 if text.byte_at?(i) == '/'.ord
+        if text.byte_at?(i).try(&.unsafe_chr.ascii_letter?)
+          i += 1
+          while (b = text.byte_at?(i)) && (b.unsafe_chr.ascii_alphanumeric? || b == '-'.ord)
+            i += 1
+          end
+          return i + 1 - pos if text.byte_at?(i) == '>'.ord
+        end
+      end
       match_at(HTML_TAG, text, pos, valid).try { |match| match.byte_end(0) - pos }
     end
 

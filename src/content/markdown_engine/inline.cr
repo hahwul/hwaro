@@ -28,6 +28,8 @@ module Hwaro::Content::MarkdownEngine
     @active_after = -1
     @ticks = {} of Int32 => Int32
     @last_tag = -1
+    @has_at = false
+    @has_colon = false
     @last_cdata = -1
     @instruction_end = 0
     @comment_end = 0
@@ -138,7 +140,7 @@ module Hwaro::Content::MarkdownEngine
         when .code?
           sink.inline_code(token.value.try(&.to_slice) || @text.to_slice[token.start, token.size])
         when .raw?
-          sink.raw_inline(@text.byte_slice(token.start, token.size))
+          sink.raw_inline(@text.to_slice[token.start, token.size])
         when .link_open?, .link_close?
           sink.inline_link(@targets[token.index], token.kind.link_open?)
         when .image_open?, .image_close?
@@ -304,10 +306,17 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def angle(start) : Bool
-      @last_tag = @text.to_slice.rindex('>'.ord.to_u8) || -2 if @last_tag == -1
+      if @last_tag == -1
+        @last_tag = @text.to_slice.rindex('>'.ord.to_u8) || -2
+        # Most angle brackets are HTML. Probe each required autolink
+        # separator once per leaf before matching at individual tags.
+        @has_at = !!@text.byte_index('@', @pos)
+        @has_colon = !!@text.byte_index(':', @pos)
+      end
       return false if start >= @last_tag
-      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @links.valid?)
-      if match = email || Lexical.match_at(Lexical::AUTO_LINK, @text, start, @links.valid?)
+      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @links.valid?) if @has_at
+      url = Lexical.match_at(Lexical::AUTO_LINK, @text, start, @links.valid?) if @has_colon && !email
+      if match = email || url
         @pos = match.byte_end(0)
         value = @text.byte_slice(start + 1, @pos - start - 2)
         @tokens << Token.new(:link_open, index: @targets.size)

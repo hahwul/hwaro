@@ -188,8 +188,17 @@ module Hwaro::Content::MarkdownEngine
       html_block(Element.new(value), true)
     end
 
-    def raw_inline(value)
-      html_inline(Element.new(value), true)
+    def raw_inline(value : Bytes)
+      if @options.safe?
+        # Trusted extension markup and shortcode placeholders need the
+        # page renderer's policy even when ordinary HTML is omitted.
+        html_inline(Element.new(String.new(value)), true)
+      elsif @disable_tag > 0
+        text(value)
+      else
+        @output_io.write(value)
+        @last_output = "" # A tag cannot be a lone newline.
+      end
     end
 
     def html_block(node : Element, entering : Bool)
