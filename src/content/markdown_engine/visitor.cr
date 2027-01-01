@@ -85,7 +85,7 @@ module Hwaro::Content::MarkdownEngine
     # Definitions have already been collected. Only brackets and angle
     # brackets can introduce a link or raw HTML in a paragraph or heading.
     def candidate?(node, source)
-      bytes = node.value.try(&.to_slice) || source.to_slice[node.first...node.limit]
+      bytes = node.text_bytes(source)
       bytes.includes?(']'.ord.to_u8) || bytes.includes?('<'.ord.to_u8)
     end
 

@@ -31,6 +31,11 @@ describe "Markdown smart punctuation" do
     end
   end
 
+  it "preserves single punctuation and trailing spaces around transformed runs" do
+    smart_html("a.b-c .... ..... ------ ------- -------- ---------  \n끝...").should eq(
+      "<p>a.b-c …. ….. —— —–– –––– ———<br />\n끝…</p>\n")
+  end
+
   it "avoids repeated walks over matched quote delimiters" do
     text = "\"'" * 40_000
     Time.measure { smart_html(text) }.should be < 500.milliseconds

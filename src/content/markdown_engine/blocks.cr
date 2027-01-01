@@ -50,6 +50,10 @@ module Hwaro::Content::MarkdownEngine
       self
     end
 
+    def text_bytes(source : String) : Bytes
+      @value.try(&.to_slice) || (@first < 0 ? Bytes.empty : source.to_slice[@first...@limit])
+    end
+
     def text(source : String) : String
       @value || (@first < 0 ? "" : source.byte_slice(@first, @limit - @first))
     end
