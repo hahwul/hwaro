@@ -44,16 +44,23 @@ module Hwaro::Content::MarkdownEngine
     # Return the body after any leading reference definitions. Only the
     # first definition wins, including when a later one is in another block.
     def definitions(text : String) : String
-      definitions(text) { }
+      definitions(text) { false }
     end
 
-    def definitions(text : String, & : Int32, Int32 ->) : String
+    # The block reports whether the next line has eligible lazy indentation.
+    def definitions(text : String, & : Int32, Int32 -> Bool) : String
       return text unless text.starts_with?('[')
       start(text)
       consumed = 0
       while current == '['.ord && definition
-        yield consumed, @pos
+        indented = yield consumed, @pos
         consumed = @pos
+        # Keep indentation in the next source range, or in the body
+        # if the next line turns out to be ordinary text.
+        if indented
+          while take(' ') || take('\t')
+          end
+        end
       end
       consumed == 0 ? text : text.byte_slice(consumed)
     end
@@ -185,9 +192,8 @@ module Hwaro::Content::MarkdownEngine
       if current == '<'.ord
         match = Lexical.match_at(Lexical::LINK_DESTINATION_BRACES, @text, first, valid?) || return
         @pos = match.byte_end(0)
-        # Trim syntax padding before decoding entities so an explicit
-        # &#32; or %20 at either edge stays part of the destination.
-        return @text.byte_slice(first + 1, @pos - first - 2).strip(" \t")
+        # Only whitespace outside the angle brackets separates components.
+        return @text.byte_slice(first + 1, @pos - first - 2)
       end
       depth = 0
       while b = current

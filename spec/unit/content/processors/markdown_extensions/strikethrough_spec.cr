@@ -83,11 +83,12 @@ describe "Reference labels containing extension syntax" do
     html.should eq(%(<p><a href="/url">left ~~gone</a> end~~</p>\n))
   end
 
-  it "preserves autolink text and trims angle destinations in generated cells and definitions" do
+  it "preserves autolink text and angle destination whitespace in generated cells and definitions" do
     config = Hwaro::Models::MarkdownConfig.new
-    md = "A | B\n- | -\n<https://example.org/~~old~~> | [x](< /a b >)\n\nTerm\n: <https://example.org/a[^n]>\n\n[^n]: n"
+    md = "A | B\n- | -\n<https://example.org/~~old~~> | [x](< /a b >)\n\nTerm\n: <https://example.org/a[^n]> ![y](<\ta b\t>)\n\n[^n]: n"
     html, _ = Hwaro::Processor::Markdown.render(md, markdown_config: config)
-    html.should contain(%(href="/a%20b"))
+    html.should contain(%(href="%20/a%20b%20"))
+    html.should contain(%(src="%09a%20b%09"))
     html.should contain(%(href="https://example.org/~~old~~"))
     html.should_not contain("<del>")
     html.should_not contain("footnote-ref")

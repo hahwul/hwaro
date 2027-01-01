@@ -110,6 +110,10 @@ autolinks. Follow [CommonMark §4.6](https://spec.commonmark.org/0.31.2/#html-bl
 for the distinction between `<pre/>` (inline) and `<pre />` (type 1).
 The type 7 rule excludes the four type 1 opening names even when the
 slash immediately follows the name.
+Revision `markdown:13` refreshes paragraphs and container boundaries after
+reference definitions, tabs before line endings and whitespace in angle
+destinations. See the [CommonMark comparison](COMMONMARK_DIFFERENCES.md)
+for examples and the breakdown by syntax.
 The [migration test](../spec/functional/markdown_cache_migration_spec.cr)
 checks hits across restarts. A separate [policy test](../spec/functional/security_policy_cache_spec.cr)
 covers the change from `security-policy:3` to `security-policy:4`. Sites that

@@ -92,7 +92,8 @@ module Hwaro::Content::MarkdownEngine
     @blank = false
     @opened = 0
     @buffer : String::Builder?
-    @lazy_references : Hash(Int32, Int32)?
+    # Candidate source lines and the list depth to close, if any.
+    @lazy_references : Hash(Int32, Int32?)?
     @outside_depth = 0
 
     # An extension pass may need the original ranges even when a
@@ -216,6 +217,7 @@ module Hwaro::Content::MarkdownEngine
           @definition_ranges.try(&.push(first...limit))
           first = limit
         end
+        lazy.try(&.has_key?(first)) || false
       end
       return false if rest.same?(original)
       node.value = rest
@@ -386,8 +388,11 @@ module Hwaro::Content::MarkdownEngine
             if depth < @open.size && !@blank && tip.kind.paragraph?
               # Decide whether this was a new definition only once
               # the whole paragraph has been parsed.
-              if container.kind.list? && @line[@pos]? === '[' && @source.byte_at?(tip.first) === '['
-                (@lazy_references ||= {} of Int32 => Int32)[@start] = depth - 1
+              # Only this pass knows how many columns a tab occupies
+              # after the last matched container (CommonMark §4.7).
+              if @indent < 4 && @line[@nonspace]? === '[' && @source.byte_at?(tip.first) === '['
+                outside = depth - 1 if container.kind.list?
+                (@lazy_references ||= {} of Int32 => Int32?)[@start] = outside
               end
               append_line
               return
@@ -399,10 +404,11 @@ module Hwaro::Content::MarkdownEngine
       end
 
       close_to(depth)
-      if @blank && @outside_depth > 0 && @outside_depth < depth
+      if @blank && @opened == 0 && @outside_depth > 0 && @outside_depth < depth
         # The paragraph consisted entirely of definitions. A blank
         # after an outside definition ends the enclosing list, even
         # when an intervening quote or nested item has just closed.
+        # A newly opened quote or item can itself be empty on this line.
         close_to(@outside_depth)
         container = tip
       end

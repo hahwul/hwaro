@@ -639,7 +639,15 @@ module Hwaro
               j += 1
             end
             return unless close
-            dest = String.new(bytes[i + 4, close - i - 4]).strip(" \t").gsub(' ', "%20")
+            dest = String.build(close - i - 4) do |io|
+              bytes[i + 4...close].each do |byte|
+                case byte
+                when ' '.ord  then io << "%20"
+                when '\t'.ord then io << "%09"
+                else               io.write_byte(byte)
+                end
+              end
+            end
             i = close + 4
           else
             return unless j = bare_destination_end(bytes, i)
