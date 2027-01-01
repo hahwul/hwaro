@@ -26,12 +26,6 @@ module Hwaro
         # Placeholder emitted by transform_outside_code_spans for a stashed
         # code span; the capture is the span's index.
         CODE_SPAN_TOKEN_RE = /\x00CS(\d{1,9})\x00/
-        # CommonMark "type 6" HTML-block start condition (common block tags,
-        # including the <table>/<dl>/<div> markup hwaro itself generates).
-        # A line opening one of these starts a raw-HTML block that runs to
-        # the next blank line — the parser performs NO inline parsing there, so
-        # backslash escapes ship verbatim instead of collapsing.
-        HTML_BLOCK_START_RE = /^ {0,3}<\/?(?:address|article|aside|blockquote|caption|center|col|colgroup|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|menu|nav|ol|p|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)(?:[\s>\/]|\r?$)/i
 
         # A math span captured by `stash_math`, awaiting `expand_math`.
         # `source` is the span as written (delimiters included), for
@@ -254,14 +248,13 @@ module Hwaro
         #   author-written block HTML) the parser does no inline parsing and
         #   backslashes ship verbatim, so a single backslash is correct.
         #
-        # Walk line by line to track the HTML-block state (a type-6 block
-        # runs from its opening tag line to the next blank line).
+        # Use the same HTML block boundaries as other extensions, including
+        # the end of a quote or list item containing the HTML.
         private def expand_math(content : String, store : Array(MathSpan), *, trusted : Bool = false, fragments : Array(String)? = nil) : String
           return content if store.empty?
 
           String.build do |io|
             tracker = FenceTracker.new
-            in_html_block = false
             # Set after a line that became a block-position math `<div>`: the
             # div opens a type-6 HTML block that runs to the next blank line,
             # so a non-blank line right after it (`$$…$$` then a paragraph,
@@ -279,16 +272,8 @@ module Hwaro
                 io << separator if same_container && !stripped.sub(BLOCKQUOTE_MARKERS_RE, "").blank?
               end
               if tracker.fence_line?(line) || engine_marker_line?(line)
-                # Mirrors stash_math's chunk boundaries: block state resets.
-                in_html_block = false
                 io << line
                 next
-              end
-
-              if in_html_block
-                in_html_block = false if line.strip.empty?
-              elsif HTML_BLOCK_START_RE.matches?(line)
-                in_html_block = true
               end
 
               unless line.includes?('\0')
@@ -296,7 +281,7 @@ module Hwaro
                 next
               end
 
-              raw_context = in_html_block
+              raw_context = tracker.html_block_line?
               bare_line = line.strip
               bare_line = bare_line.sub(BLOCKQUOTE_MARKERS_RE, "") if bare_line.starts_with?('>')
               bare_display = bare_line.matches?(BARE_MATH_LINE_RE)

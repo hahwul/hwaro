@@ -1,6 +1,11 @@
 require "../../../spec_helper"
 
 describe "Markdown renderer integration" do
+  it "keeps links after a lone tag when safe mode omits the tag in a continued quote" do
+    html, _ = Hwaro::Processor::Markdown.render("> Read\n<br>\n[more](/guide)", safe: true)
+    html.should eq(%(<blockquote>\n<p>Read\n<!-- raw HTML omitted -->\n<a href="/guide">more</a></p>\n</blockquote>\n))
+  end
+
   it "resolves forward references and duplicate slugs with and without a TOC" do
     text = %(## A & B\nSee [this][ref].\n## A B\n\n[ref]: /guide/?q=a%2Fb&lang=ko "Guide")
     expected = %(<h2 id="a-b">A &amp; B</h2>\n<p>See <a href="/guide/?q=a%2Fb&amp;lang=ko" title="Guide">this</a>.</p>\n<h2 id="a-b-1">A B</h2>\n)

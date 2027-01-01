@@ -629,7 +629,7 @@ module Hwaro
         TRUSTED_OPEN_RE    = Regex.new("<(#{MarkdownEngine::Grammar::TAG_NAME_STRING}) #{MarkdownExtensions::TRUSTED_MARK}#{MarkdownEngine::Grammar::ATTRIBUTE}*\\s*/?>")
         TRUSTED_COMMENT_RE = Regex.new("<!--HWARO-#{MarkdownExtensions::TRUSTED_MARK}.*?-->")
         CLOSE_TAG_RE       = Regex.new("</(#{MarkdownEngine::Grammar::TAG_NAME_STRING})\\s*>")
-        RAW_HTML_RE        = Regex.new(MarkdownEngine::Grammar::HTML_TAG_STRING, Regex::Options::IGNORE_CASE)
+        RAW_HTML_RE        = Regex.new(MarkdownEngine::Grammar::HTML_TAG_STRING)
 
         # Open marked elements by name, so a plain close tag is kept only
         # when it balances one (it can then close nothing of the template's).

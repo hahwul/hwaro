@@ -247,6 +247,37 @@ describe Hwaro::Content::Processors::FenceTracker do
       feed(["para", "<span>", "> >     y"]).should eq [false, false, true]
     end
 
+    it "tracks paragraph interruptions across omitted quote and list markers" do
+      {"> Read", "- Read", "- > Read"}.each do |start|
+        tracker = Hwaro::Content::Processors::FenceTracker.new
+        lines = [start, "<span>", "more", "</span>", "<source>", "<search>", "raw", "", "<span>"]
+        lines.map { |line| tracker.fence_line?(line); tracker.html_block_line? }.should eq [
+          false, false, false, false, false, true, true, false, true,
+        ]
+      end
+    end
+
+    it "starts raw HTML at the beginning of a new item and stops at its sibling" do
+      tracker = Hwaro::Content::Processors::FenceTracker.new
+      lines = ["- first", "- <span>", "  *raw*", "- next", "- <div>text", "  *raw*", "- last"]
+      lines.map { |line| tracker.fence_line?(line); tracker.html_block_line? }.should eq [
+        false, true, true, false, true, true, false,
+      ]
+    end
+
+    it "opens a lone tag after a heading or rule, including in a list" do
+      ["Title\n===\n", "---\n", "- # Title\n  ", "- Title\n  --\n  "].each do |prefix|
+        tracker = Hwaro::Content::Processors::FenceTracker.new
+        "#{prefix}<span>\n".each_line(chomp: false) { |line| tracker.fence_line?(line) }
+        tracker.html_block_line?.should be_true, prefix.inspect
+      end
+      ["---x", "Title\n    ---", "===", "> Title\n==="].each do |prefix|
+        tracker = Hwaro::Content::Processors::FenceTracker.new
+        "#{prefix}\n<span>\n".each_line(chomp: false) { |line| tracker.fence_line?(line) }
+        tracker.html_block_line?.should be_false, prefix.inspect
+      end
+    end
+
     it "leaves generic HTML blocks to the walkers that see inside raw HTML" do
       tracker = Hwaro::Content::Processors::FenceTracker.new(raw_html_code: false)
       ["<!-- open", "", "    code"].map { |line| tracker.fence_line?(line) }.should eq [false, false, true]

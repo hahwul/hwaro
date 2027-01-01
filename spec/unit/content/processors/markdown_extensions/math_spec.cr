@@ -7,6 +7,14 @@ private def math_config : Hwaro::Models::MarkdownConfig
 end
 
 describe Hwaro::Content::Processors::MarkdownExtensions do
+  it "escapes math once in raw HTML and in a paragraph continued through a lone tag" do
+    source = "Read\n<search>\n$x_1$\n\n> <div>\n> $y_2$\n\n> Read\n<br>\n$z_3$\n\n- <span>\n  $a_4$\n- $b_5$"
+    html, _ = Hwaro::Processor::Markdown.render(source, markdown_config: math_config)
+    {"x_1", "y_2", "z_3", "a_4", "b_5"}.each do |body|
+      html.should contain(%(<span class="math math-inline">\\(#{body}\\)</span>))
+    end
+  end
+
   describe "display math blocks" do
     it "renders the line right after a display math block as Markdown" do
       # The math <div> opens a raw HTML block that runs to the next blank

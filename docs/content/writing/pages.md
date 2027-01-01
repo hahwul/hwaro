@@ -383,6 +383,18 @@ You can use matching brackets in link text, as in `[See figure [1]](/figure/)`. 
 
 Image descriptions use plain text. In `` ![Use `run`](demo.png) ``, the alt text is `Use run`. Backticks in a link title stay visible. These rules also apply in table cells, definition lists and footnotes.
 
+To force a line break within a paragraph, end the line with two spaces or a backslash. Both forms ignore indentation on the next line, including in a list item or blockquote.
+
+A tag such as `<br>` or `<source>` on a line of its own can continue a paragraph. In this example the link stays inside the quote even without a repeated `>` marker.
+
+```markdown
+> Read the guide
+<br>
+[Next steps](/next/)
+```
+
+Leave a blank line before a standalone tag to start a raw HTML block. Block tags such as `<div>` and `<search>` can start one immediately. Markdown inside these blocks stays literal until the next blank line or the end of the enclosing list item or quote.
+
 ### Lists
 
 ```markdown

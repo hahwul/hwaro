@@ -289,6 +289,14 @@ describe "Markdown indentation and inline whitespace" do
     Native.to_html("> a\n  b").should eq("<blockquote>\n<p>a\nb</p>\n</blockquote>\n")
   end
 
+  it "skips lazy indentation after either spelling of a hard break" do
+    {"  ", "\\"}.each do |marker|
+      Native.to_html("> a#{marker}\n \tb").should eq("<blockquote>\n<p>a<br />\nb</p>\n</blockquote>\n")
+      Native.to_html("- a#{marker}\n b").should eq("<ul>\n<li>a<br />\nb</li>\n</ul>\n")
+    end
+    Native.to_html("> a  \\\n  b").should eq("<blockquote>\n<p>a  <br />\nb</p>\n</blockquote>\n")
+  end
+
   it "bases a hard break on the final two source spaces and removes trailing tabs" do
     {"a", "a... "}.each do |s|
       {false, true}.each do |smart|
