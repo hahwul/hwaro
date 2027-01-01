@@ -109,17 +109,15 @@ describe Hwaro::Content::MarkdownEngine::Lexical do
       end
     end
 
-    # PCRE2 runs the tag regexes with UCP, so `\s` also matches U+00A0,
-    # U+3000, U+2000–U+200A, … — characters an unquoted attribute value may
-    # also contain. Upstream backtracks the value to end before one so it can
-    # start the next attribute; a possessive loop alone cannot.
-    it "keeps reference's reading of attributes separated by Unicode spaces" do
+    it "allows Unicode spaces inside attribute values but never as attribute separators" do
       ["<span title=a\u00A0class=b>", "<a b=x\u3000c='>'>", "<img src=a.png\u3000alt=x>", "<a href=/p\u2003title=\"t\">"].each do |tag|
-        Fix.html_tag_length(tag, 0).should eq(reference_length(Grammar::HTML_TAG, tag))
-        Fix.html_block_open?(tag).should eq(!!tag.match(Grammar::HTML_BLOCK_OPEN.last))
+        Fix.html_tag_length(tag, 0).should be_nil
+        Fix.html_block_open?(tag).should be_false
       end
-      Hwaro::Content::MarkdownEngine.to_html("x <span title=a\u00A0class=b>y</span>\n").should contain("<span title=a\u00A0class=b>")
-      Hwaro::Content::MarkdownEngine.to_html("<img src=a.png\u3000alt=x>\n").should eq("<img src=a.png\u3000alt=x>\n")
+      ["<span title=a\u00a0b>", "<img alt='a\u3000b' src=x>", "<a\thref =\t/x>"].each do |tag|
+        Fix.html_tag_length(tag, 0).should eq(tag.bytesize)
+        Fix.html_block_open?(tag).should be_true
+      end
     end
 
     it "matches email autolinks exactly like the reference EMAIL_AUTO_LINK" do

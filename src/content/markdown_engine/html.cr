@@ -1,13 +1,13 @@
 require "./visitor"
 
 module Hwaro::Content::MarkdownEngine
-  # Most info strings are just a language. Avoid building an array of
-  # every word, and reuse the original string for a single ASCII name.
+  # Keep Unicode spaces in the language. Decoded entities can introduce
+  # leading ASCII whitespace even after the parser removed fence padding.
   def self.fence_language(info : String) : String?
-    return if info.empty?
-    return info unless info.to_slice.any? { |b| b >= 128 || b.unsafe_chr.ascii_whitespace? }
-    info.split { |word| return word.presence }
-    nil
+    name = info.lstrip(" \t\r\n\f\v")
+    return if name.empty?
+    limit = name.to_slice.index(&.unsafe_chr.ascii_whitespace?)
+    limit ? name.byte_slice(0, limit) : name
   end
 
   record Options, safe : Bool = false, smart : Bool = false do

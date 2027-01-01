@@ -74,12 +74,12 @@ module Hwaro
         # These CommonMark raw HTML blocks (type 1) leave their contents
         # uninterpreted. Preprocessors must treat them like code so math,
         # footnotes, and inline markup do not rewrite script/style or
-        # preformatted text. The tag name must end at whitespace, `>` or the
+        # preformatted text. The tag name must end at a space, tab, `>` or the
         # line end — `<style-guide>` or `<pre-view>` is an ordinary element —
         # and the block ends at the first line containing ANY of the closing
         # tags, whichever element opened it.
-        RAW_HTML_CODE_OPEN_RE  = /\A {0,3}<(pre|script|style|textarea)(?:[\s>]|\z)/i
-        RAW_HTML_CODE_CLOSE_RE = /<\/(?:pre|script|style|textarea)\s*>/i
+        RAW_HTML_CODE_OPEN_RE  = MarkdownEngine::Grammar::HTML_BLOCK_OPEN.first
+        RAW_HTML_CODE_CLOSE_RE = MarkdownEngine::Grammar::HTML_BLOCK_CLOSE.first
 
         # What ends the HTML blocks that run to a marker, not a blank line
         # (CommonMark types 2-5), keyed by `@html_block`.
@@ -103,15 +103,11 @@ module Hwaro
         @in_fence = false
         @fence_char = '`'
         @fence_len = 0
+        # Fenced code and type 1 HTML both end when their enclosing
+        # quote or list item ends. Track the opening container for both.
         @fence_bq_depth = 0
-        # Content column of the list item holding the open fence (0 outside
-        # one): the closer is indented relative to it, like the opener.
         @fence_base = 0
-        @in_raw_html_code = false
-        @raw_html_code_bq_depth = 0
-        # The open raw-HTML code block's tag (`pre`, `script`…), when it
-        # opened at the top level, outside any blockquote or list item.
-        @raw_html_code_top_tag : String? = nil
+        @raw_html_code_tag : String? = nil
         @in_indented_code = false
         @indented_code_column = 4
         @indented_code_bq_depth = 0
@@ -231,7 +227,7 @@ module Hwaro
           # At the document root a line starting with a letter can only
           # open or continue a paragraph. Keep its state for the next line
           # (notably indented text and HTML), without parsing containers.
-          if !@in_fence && !@in_raw_html_code && !@in_indented_code && @html_block.zero? &&
+          if !@in_fence && !@raw_html_code_tag && !@in_indented_code && @html_block.zero? &&
              @open_quote_depth.zero? && @list_items.empty? && !@empty_item_open
             if line.empty? || line == "\n" || line == "\r\n"
               @prev_blank = true
@@ -245,13 +241,15 @@ module Hwaro
             end
           end
 
-          if @in_fence
+          if @in_fence || @raw_html_code_tag
             content, depth = strip_blockquote_markers(line, @fence_bq_depth)
             # A non-blank line left of the list item's content ends the item
             # and the fence with it, as a missing quote marker does below.
-            column = @fence_base.zero? || content.blank? ? nil : item_column(line, content, depth)
+            column = @fence_base.zero? || blank_line?(content) ? nil : item_column(line, content, depth)
             if depth == @fence_bq_depth && !(column && column < @fence_base) && !quote_left_of_item?(line, depth)
-              if !indented_beyond?(line, content, depth, @fence_base) && closes_fence?(content.lstrip)
+              if @raw_html_code_tag
+                @raw_html_code_tag = nil if RAW_HTML_CODE_CLOSE_RE.matches?(content)
+              elsif !indented_beyond?(line, content, depth, @fence_base) && closes_fence?(content.lstrip(" \t"))
                 @in_fence = false
                 # Nor does a fence leave a paragraph open. In raw HTML it was none.
                 @prev_atx_heading = @html_block.zero?
@@ -260,14 +258,14 @@ module Hwaro
               return true
             end
             @list_items.reject! { |item| item[0] == depth && item[1] > column } if column
-            # The fence's blockquote marker is gone: the quote ends here
-            # and takes the fence with it (no lazy continuation for fenced
-            # code). Fall through so this same line can open a new fence.
+            # Neither block permits a lazy continuation. Reprocess
+            # this line outside the container that just ended.
             @in_fence = false
+            @raw_html_code_tag = nil
           end
 
           content, depth = strip_blockquote_markers(line)
-          blank = content.blank?
+          blank = blank_line?(content)
 
           # A line deeper than any quote still open starts a new blockquote,
           # which holds no paragraph yet — indented code may open at once.
@@ -291,30 +289,6 @@ module Hwaro
             # closed the empty item (`*` then `> >`), leaving nothing to pop.
             @list_items.pop? if blank
             @empty_item_open = false
-          end
-
-          if @track_raw_html_code
-            if @in_raw_html_code
-              if depth != @raw_html_code_bq_depth
-                # Raw HTML blocks inside a blockquote end when the quote ends.
-                @in_raw_html_code = false
-              else
-                @in_raw_html_code = false if RAW_HTML_CODE_CLOSE_RE.matches?(content)
-                @prev_blank = false
-                return true
-              end
-            end
-
-            if (content.starts_with?('<') || content.starts_with?(' ')) && (raw = RAW_HTML_CODE_OPEN_RE.match(content))
-              @in_raw_html_code = !RAW_HTML_CODE_CLOSE_RE.matches?(content)
-              @raw_html_code_bq_depth = depth
-              # The opener sits at column 0-3, so it is in a list item only
-              # if one has its content there; a line opening an HTML block
-              # is never a lazy continuation, so an item further right ends.
-              @raw_html_code_top_tag = (raw[1].downcase if depth.zero? && list_item_at(0, content.size - content.lstrip.size).nil?)
-              @prev_blank = false
-              return true
-            end
           end
 
           prefix, tab_consumed = depth.zero? ? {0, false} : blockquote_prefix_column(line, depth)
@@ -388,8 +362,17 @@ module Hwaro
           block_text = if @list_item_line && (offset = @item_text)
                          content.byte_slice(offset)
                        else
-                         content.lstrip
+                         content.lstrip(" \t")
                        end
+          if @track_raw_html_code && column - container_column < 4 && block_text.starts_with?('<') &&
+             (raw = RAW_HTML_CODE_OPEN_RE.match(block_text))
+            @raw_html_code_tag = raw[1].downcase unless RAW_HTML_CODE_CLOSE_RE.matches?(block_text)
+            @fence_bq_depth = depth
+            @fence_base = container_column
+            @prev_blank = false
+            return true
+          end
+
           # A lone tag can continue a paragraph with a missing prefix.
           # Only a new quote or item starts a separate container.
           continuing = paragraph_open && !quote_opened && !marker_item
@@ -457,14 +440,13 @@ module Hwaro
         # in a list item is closed at the item's content column, so markup
         # emitted there is still in the item. One inside a blockquote needs
         # no closer: the appended marker-less line ends the quote and the
-        # fence with it. Only a raw-HTML block opened at the top level gets
-        # its end tag: the tracker does not follow one in a list item to
-        # the item's end.
+        # fence with it. Appended top-level markup likewise leaves a
+        # raw HTML block inside a list item.
         def open_block_closer : String?
+          return unless @fence_bq_depth.zero?
           if @in_fence
-            return unless @fence_bq_depth.zero?
             " " * @fence_base + @fence_char.to_s * @fence_len
-          elsif @in_raw_html_code && (tag = @raw_html_code_top_tag)
+          elsif @fence_base.zero? && (tag = @raw_html_code_tag)
             "</#{tag}>"
           end
         end
@@ -473,6 +455,12 @@ module Hwaro
         # still open after the last line fed.
         def item_open?(serial : Int32) : Bool
           @list_items.any? { |item| item[2] == serial }
+        end
+
+        # Walkers receive lines with or without a line ending. Only
+        # ASCII spaces and tabs can make the rest of the line blank.
+        private def blank_line?(line : String) : Bool
+          line.to_slice.all?(&.in?(' '.ord, '\t'.ord, '\r'.ord, '\n'.ord))
         end
 
         private def indented?(content : String) : Bool
@@ -548,7 +536,7 @@ module Hwaro
 
         private def closes_fence?(stripped : String) : Bool
           run = run_length(stripped, @fence_char)
-          run >= @fence_len && stripped[run..].blank?
+          run >= @fence_len && blank_line?(stripped.byte_slice(run))
         end
 
         # The column the parser has reached after consuming `depth` blockquote
@@ -753,13 +741,13 @@ module Hwaro
               end
               spaces += 1
             end
-            simple = 1 <= width <= 4 && !rest.byte_slice(marker_size).blank?
+            @empty_item_open = blank_line?(rest.byte_slice(marker_size))
+            simple = 1 <= width <= 4 && !@empty_item_open
             content_column = column + marker_size + (simple ? width : 1)
 
             @list_items.reject! { |item| item[0] == depth && item[1] > column } if first
             @list_items << {depth, content_column, @item_serial += 1}
             pushed = content_column
-            @empty_item_open = rest.byte_slice(marker_size).blank?
             @item_is_code = !simple && !@empty_item_open
             break unless simple
 
@@ -774,7 +762,7 @@ module Hwaro
         # A list item at `text_start` may interrupt a paragraph (commonmark.js
         # parseListMarker): non-empty, and a bullet or an ordered start of 1.
         private def interrupting_item?(content : String, text_start : Int32) : Bool
-          content.byte_slice(text_start).matches?(/\A(?:[-+*]|0{0,8}1[.)])[ \t]++\S/)
+          content.byte_slice(text_start).matches?(/\A(?:[-+*]|0{0,8}1[.)])[ \t]++[^ \t\r\n]/)
         end
 
         private def run_length(text : String, char : Char) : Int32

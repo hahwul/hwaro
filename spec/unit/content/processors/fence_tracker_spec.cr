@@ -13,6 +13,12 @@ describe Hwaro::Content::Processors::FenceTracker do
   end
 
   describe "top-level fences" do
+    it "keeps a fence open when a delimiter has a Unicode space on either side" do
+      feed(["~~~", "\u3000~~~", "inside", "~~~\u00a0", "still inside", "~~~\t\n", "outside"]).should eq [
+        true, true, true, true, true, true, false,
+      ]
+    end
+
     it "tracks opener, content, and closer" do
       feed(["```", "code", "```", "after"]).should eq [true, true, true, false]
     end
@@ -37,6 +43,14 @@ describe Hwaro::Content::Processors::FenceTracker do
   end
 
   describe "raw HTML code blocks" do
+    it "only treats Markdown indentation and separators as syntax" do
+      feed(["<pre\u00a0id=x>", "text", "\u3000~~~", "more"]).should eq [false, false, false, false]
+      feed(["<pre>", "</pre >", "still raw", "</pre>", "text"]).should eq [true, true, true, true, false]
+      tracker = Hwaro::Content::Processors::FenceTracker.new
+      lines = ["<span>", "\u3000", "raw", " \t\n", "\u00a0<span>", "text"]
+      lines.map { |line| tracker.fence_line?(line); tracker.html_block_line? }.should eq [true, true, true, false, false, false]
+    end
+
     it "tracks content until a raw-code element closes" do
       feed(["<pre>", "$x$", "</pre>", "~~outside~~"]).should eq [true, true, true, false]
     end
@@ -60,6 +74,14 @@ describe Hwaro::Content::Processors::FenceTracker do
     it "tracks raw-code blocks inside blockquotes" do
       feed(["> <pre>", "> $x$", "> </pre>", "> ~~outside raw block~~"])
         .should eq [true, true, true, false]
+    end
+
+    it "tracks raw code relative to list and quote boundaries" do
+      feed(["- <pre>", "  ~~code~~", "", "  </pre>", "  ~~text~~"]).should eq [true, true, true, true, false]
+      feed(["1. <script>", "   content", "2. ~~visible~~"]).should eq [true, true, false]
+      feed(["- item", "", "    <style>", "  body", "outside"]).should eq [false, false, true, true, false]
+      feed(["> - <textarea>", ">   value", "> outside"]).should eq [true, true, false]
+      feed(["<pre>", "> text", "</pre>", "outside"]).should eq [true, true, true, false]
     end
   end
 

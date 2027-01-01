@@ -34,13 +34,8 @@ module Hwaro
         # with trailing text is a paragraph to the parser, not a definition.
         LINK_DEFINITION_RE = /\A((?: {0,3}>[ \t]?)*+ {0,3}\[[^\]]++\]:[ \t]*+)(?:<[^<>\n\\]*+(?:\\.[^<>\n\\]*+)*+>|[^<\s]\S*+)(?:[ \t]++(?:"[^"\\]*+(?:\\.[^"\\]*+)*+"|'[^'\\]*+(?:\\.[^'\\]*+)*+'|\([^()\\]*+(?:\\.[^()\\]*+)*+\)))?[ \t]*\r?\n?\z/
 
-        # Raw inline HTML tags follow MarkdownEngine::Grammar (OPEN_TAG
-        # and CLOSE_TAG: tag name, attributes with optional unquoted/quoted
-        # values, `/>` or `>`), so text that merely starts with `<` —
-        # `<b ~~x~~ y>` — stays Markdown. Possessive quantifiers give the
-        # same matches without backtracking frames, so a tag with thousands
-        # of attributes cannot exhaust the PCRE JIT stack.
-        HTML_TAG_RE = /<[A-Za-z][A-Za-z0-9-]*+(?:\s++[a-zA-Z_:][a-zA-Z0-9:._-]*+(?:\s*+=\s*+(?:[^"'=<>`\x00-\x20]++|'[^']*+'|"[^"]*+"))?+)*+\s*+\/?>|<\/[A-Za-z][A-Za-z0-9-]*+\s*+>/
+        # Keep attribute boundaries identical to those of the block parser.
+        HTML_TAG_RE = Regex.new("#{MarkdownEngine::Lexical::OPEN_TAG}|#{MarkdownEngine::Grammar::CLOSE_TAG}")
         # Tags plus `<scheme:…>` autolinks, whose URL is data too: a `~~` or
         # `~` in `<https://x/~a/~b>` must not turn into markup.
         HTML_TAG_OR_AUTOLINK_RE = Regex.union(HTML_TAG_RE, AUTOLINK_RE)

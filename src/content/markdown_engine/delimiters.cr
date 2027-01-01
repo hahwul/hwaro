@@ -48,13 +48,19 @@ module Hwaro::Content::MarkdownEngine
       end
     end
 
+    # CommonMark 2.1 uses Zs, tab, LF, FF and CR. Crystal also counts
+    # vertical tab and the Unicode line and paragraph separators.
+    private def whitespace?(c)
+      c.whitespace? && !c.in?('\v', '\u2028', '\u2029')
+    end
+
     def push(source, pos, marker, count)
       prev = pos > 0 ? source.byte_at(pos - 1) : '\n'.ord.to_u8
       following = source.byte_at?(pos + count) || '\n'.ord.to_u8
       before = prev < 128 ? prev.unsafe_chr : Char::Reader.new(source, pos).previous_char
       after = following < 128 ? following.unsafe_chr : Char::Reader.new(source, pos + count).current_char
-      space_before = before.whitespace?
-      space_after = after.whitespace?
+      space_before = whitespace?(before)
+      space_after = whitespace?(after)
       punct_before = punctuation?(before)
       punct_after = punctuation?(after)
       left = !space_after && (!punct_after || space_before || punct_before)

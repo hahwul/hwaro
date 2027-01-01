@@ -364,6 +364,8 @@ Save your Markdown as UTF-8. The Markdown renderer replaces invalid byte sequenc
 
 ### Text
 
+Hwaro preserves nonbreaking spaces (`U+00A0`) and ideographic spaces (`U+3000`) at the edges of paragraphs and headings. A line containing either character counts as text. To separate paragraphs, leave a line empty or use only ordinary spaces and tabs.
+
 ```markdown
 **bold** and *italic*
 `inline code`
@@ -374,6 +376,8 @@ Save your Markdown as UTF-8. The Markdown renderer replaces invalid byte sequenc
 Table cells, definition lists and footnotes use the same emphasis rules as paragraphs. In `**bold *italic***` the last word has both styles. Underscores inside words such as `하나_둘_셋` and `my__function__name` stay visible.
 
 You can use matching brackets in link text, as in `[See figure [1]](/figure/)`. Link destinations and titles can wrap onto the next line. Tabs also work between the destination and title. Formatting applies to the link text, while extension markers in the URL and title stay literal.
+
+To show a URL as a link, enclose it in angle brackets, as in `<https://example.org/한글>`. In paragraphs and tables, the link shows the original characters and uses a percent-encoded address. Write an ordinary space as `%20` inside the URL.
 
 ```markdown
 [~~Old~~ guide](
@@ -394,6 +398,8 @@ A tag such as `<br>` or `<source>` on a line of its own can continue a paragraph
 ```
 
 Leave a blank line before a standalone tag to start a raw HTML block. Block tags such as `<div>` and `<search>` can start one immediately. Markdown inside these blocks stays literal until the next blank line or the end of the enclosing list item or quote.
+
+Use ordinary spaces or tabs between HTML attributes. A tag can also wrap across lines. A nonbreaking space between `<span` and `class` makes the tag appear as text. Inside an attribute value, the same character is preserved.
 
 ### Lists
 

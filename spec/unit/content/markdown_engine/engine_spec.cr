@@ -59,26 +59,28 @@ describe Hwaro::Content::MarkdownEngine do
     Native.to_html(image).should eq(%(<p>Text <img src="/image" alt="한글" /></p>\n))
   end
 
-  it "escapes plain spans and preserves Unicode trimming and smart punctuation" do
+  it "escapes plain spans and preserves nonbreaking spaces with smart punctuation" do
     source = "# a > b\n\n- 첫 항목\n- \u00a0word\u00a0\n- a -- b"
-    html = "<h1>a &gt; b</h1>\n<ul>\n<li>첫 항목</li>\n<li>word</li>\n<li>a -- b</li>\n</ul>\n"
+    html = "<h1>a &gt; b</h1>\n<ul>\n<li>첫 항목</li>\n<li>\u00a0word\u00a0</li>\n<li>a -- b</li>\n</ul>\n"
     Native.to_html(source).should eq(html)
     Native.to_html(source, Native::Options.new(smart: true)).should eq(html.sub("--", "–"))
   end
 
   it "copies soft breaks together and trims only at paragraph boundaries" do
     input = "One\n둘\u3000\n# Title\nThree\nFour\n\nFive  "
-    Native::Prose.render(input).should eq("<p>One\n둘</p>\n<h1>Title</h1>\n<p>Three\nFour</p>\n<p>Five</p>\n")
+    Native::Prose.render(input).should eq("<p>One\n둘\u3000</p>\n<h1>Title</h1>\n<p>Three\nFour</p>\n<p>Five</p>\n")
     Native::Prose.render("One  \nTwo").should be_nil
     Native.to_html("One  \nTwo").should eq("<p>One<br />\nTwo</p>\n")
   end
 
-  it "trims Unicode edges before writing prose and assigning heading IDs" do
-    input = "# \u3000제목\u00a0\n\n한글 문장\u3000\n\n## \n"
+  it "trims only Markdown padding before writing prose and passing headings to callbacks" do
+    input = "#   \u3000제목\u00a0  \n\n한글 문장\u3000  \n\n## \n"
     html = Native::Prose.render(input) { |title| title.empty? ? "empty" : title }
-    html.should eq(%(<h1 id="제목">제목</h1>\n<p>한글 문장</p>\n<h2 id="empty"></h2>\n))
-    Native.to_html(input).should eq("<h1>제목</h1>\n<p>한글 문장</p>\n<h2></h2>\n")
-    Native.to_html("- 한글\n- \u00a0*둘*\u3000\n").should eq("<ul>\n<li>한글</li>\n<li><em>둘</em></li>\n</ul>\n")
+    html.should eq(%(<h1 id="\u3000제목\u00a0">\u3000제목\u00a0</h1>\n<p>한글 문장\u3000</p>\n<h2 id="empty"></h2>\n))
+    expected = "<h1>\u3000제목\u00a0</h1>\n<p>한글 문장\u3000</p>\n<h2></h2>\n"
+    Native.to_html(input).should eq(expected)
+    Native::Html.new(Native::Options.new).render(input).should eq(expected)
+    Native.to_html("- 한글\n- \u00a0*둘*\u3000\n").should eq("<ul>\n<li>한글</li>\n<li>\u00a0<em>둘</em>\u3000</li>\n</ul>\n")
   end
 
   it "escapes link and image attributes once, including titles" do
@@ -259,6 +261,34 @@ describe Hwaro::Content::MarkdownEngine do
 end
 
 describe "Markdown indentation and inline whitespace" do
+  it "preserves Unicode spaces in fenced code languages up to the first ASCII separator" do
+    {"\t", " ", "&#32;"}.each do |sep|
+      input = "~~~ \t\u3000html\u00a0#{sep}more\ntext\n~~~"
+      Native.to_html(input).should eq(%(<pre><code class="language-\u3000html\u00a0">text\n</code></pre>\n))
+    end
+  end
+
+  it "keeps a form feed as content after a definition or a list marker" do
+    Native.to_html("[a]: /u\n\f").should eq("<p>\f</p>\n")
+    Native.to_html("a\n- \f").should eq("<p>a</p>\n<ul>\n<li>\f</li>\n</ul>\n")
+  end
+
+  it "keeps Unicode spaces in setext headings, continued lines and quoted definitions" do
+    Native.to_html("  Title\u2003\t\n---").should eq("<h2>Title\u2003</h2>\n")
+    Native.to_html("a\n\u00a0\nb\n\n\u3000").should eq("<p>a\n\u00a0\nb</p>\n<p>\u3000</p>\n")
+    Native.to_html("> [id]: /u\n  [id]\u00a0 ").should eq(
+      %(<blockquote>\n<p>  <a href="/u">id</a>\u00a0</p>\n</blockquote>\n))
+  end
+
+  it "uses Unicode space separators, tab, LF, FF and CR for emphasis flanking" do
+    {"\u00a0", "\u3000", "\t", "\f"}.each do |space|
+      Native.to_html("a *#{space}x* b").should eq("<p>a *#{space}x* b</p>\n")
+    end
+    {"\v", "\u2028", "\u2029"}.each do |other|
+      Native.to_html("a *#{other}x* b").should eq("<p>a <em>#{other}x</em> b</p>\n")
+    end
+  end
+
   it "measures tabs after list and quote markers from the line's actual column" do
     Native.to_html(" -\ta\n    - b").should eq("<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n</ul>\n")
     Native.to_html(" >\t  a").should eq("<blockquote>\n<p>a</p>\n</blockquote>\n")
