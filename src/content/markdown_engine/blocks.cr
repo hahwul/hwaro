@@ -500,7 +500,9 @@ module Hwaro::Content::MarkdownEngine
         return :none if line.starts_with?("<!--HWARO-SHORTCODE-PLACEHOLDER-") && PLACEHOLDER_PROSE.matches?(line)
         Lexical::HTML_BLOCK_OPEN.each_with_index do |re, i|
           if i == 6
-            next if container.kind.paragraph? || !Lexical.html_block_open?(line)
+            # A lone tag cannot interrupt a paragraph, even when this
+            # line omits the quote or list prefix of the open paragraph.
+            next if tip.kind.paragraph? || !Lexical.html_block_open?(line)
           else
             next unless re.matches?(line)
           end
@@ -511,7 +513,7 @@ module Hwaro::Content::MarkdownEngine
       when '='.ord, '-'.ord
         # Only matched containers reach this paragraph. A missing quote
         # prefix already moved the underline outside the blockquote.
-        if container.kind.paragraph? && underline?(b)
+        if container.kind.paragraph? && Lexical.setext_underline?(@line[@nonspace..])
           finish_text(container)
           unless strip_definitions(container)
             container.kind = Kind::Heading
@@ -521,7 +523,7 @@ module Hwaro::Content::MarkdownEngine
           end
           # With only definitions above it, a rule replaces the empty
           # paragraph. Opening a sibling would emit a spurious <p></p>.
-          if b == '-'.ord && thematic?(b)
+          if b == '-'.ord && Lexical.thematic_break?(@line[@nonspace..])
             container.kind = Kind::Rule
             close
             return :done
@@ -532,7 +534,7 @@ module Hwaro::Content::MarkdownEngine
         end
       end
 
-      if b.in?('*'.ord, '_'.ord, '-'.ord) && thematic?(b)
+      if b.in?('*'.ord, '_'.ord, '-'.ord) && Lexical.thematic_break?(@line[@nonspace..])
         close_to(depth)
         open(Kind::Rule)
         close
@@ -542,26 +544,6 @@ module Hwaro::Content::MarkdownEngine
         return :container if list_item?(container, depth)
       end
       :none
-    end
-
-    private def underline?(b)
-      i = @nonspace
-      while @line[i]? == b
-        i += 1
-      end
-      @line[i..].all? { |byte| whitespace?(byte) }
-    end
-
-    private def thematic?(marker)
-      count = 0
-      @line[@nonspace..].each do |b|
-        if b == marker
-          count += 1
-        elsif !whitespace?(b)
-          return false
-        end
-      end
-      count >= 3
     end
 
     private def list_item?(container, depth)

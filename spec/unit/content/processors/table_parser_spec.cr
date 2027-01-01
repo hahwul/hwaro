@@ -99,7 +99,8 @@ describe Hwaro::Content::Processors::TableParser do
     end
 
     it "ends a table before a piped HTML block or indented code" do
-      ["<div>left | right | end</div>", "<!-- left | right | end -->", "    code | line | end"].each do |line|
+      ["<div>left | right | end</div>", "<search>left | right | end</search>", "<!note left | right | end>",
+       "<!-- left | right | end -->", "    code | line | end"].each do |line|
         out = Hwaro::Content::Processors::TableParser.process("A|B\n-|-\n#{line}")
         out.should end_with("</table>\n\n#{line}")
       end

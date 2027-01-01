@@ -170,7 +170,7 @@ module Hwaro::Content::MarkdownEngine
         b = @text.byte_at?(@pos)
         if b == '\n'.ord
           @pos += 1
-          @tokens << Token.new(:hard)
+          emit_break(true)
         elsif b && Lexical::ESCAPABLE_BYTES.includes?(b)
           @tokens << Token.new(:text, @pos, 1)
           @pos += 1
@@ -240,6 +240,12 @@ module Hwaro::Content::MarkdownEngine
           @tokens[-1] = last.copy_with(size: finish - last.start, value: last.value.try(&.rstrip(" \t")))
         end
       end
+      emit_break(hard)
+    end
+
+    # A lazy continuation can still carry indentation. Skip it after
+    # either break spelling without trimming spaces before a backslash.
+    private def emit_break(hard)
       @tokens << Token.new(hard ? TokenKind::Hard : TokenKind::Soft)
       while @text.byte_at?(@pos).in?(' '.ord, '\t'.ord)
         @pos += 1

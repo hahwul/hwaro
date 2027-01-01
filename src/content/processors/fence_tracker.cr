@@ -81,12 +81,6 @@ module Hwaro
         RAW_HTML_CODE_OPEN_RE  = /\A {0,3}<(pre|script|style|textarea)(?:[\s>]|\z)/i
         RAW_HTML_CODE_CLOSE_RE = /<\/(?:pre|script|style|textarea)\s*>/i
 
-        # Starts of CommonMark HTML blocks that run to a blank line (the parser's
-        # HTML_BLOCK_OPEN types 6 and 7, the latter with possessive
-        # quantifiers so a long line cannot exhaust the PCRE JIT stack).
-        HTML_BLOCK_TAG_RE      = /\A {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|title|summary|table|tbody|td|tfoot|th|thead|tr|track|ul)(?:\s|\/?>|\z)/i
-        HTML_BLOCK_LONE_TAG_RE = /\A {0,3}(?:<[A-Za-z][A-Za-z0-9-]*+(?:\s++[a-zA-Z_:][a-zA-Z0-9:._-]*+(?:\s*+=\s*+(?:[^"'=<>`\x00-\x20]++|'[^']*+'|"[^"]*+"))?+)*+\s*+\/?>|<\/[A-Za-z][A-Za-z0-9-]*+\s*+>)\s*\z/
-
         # What ends the HTML blocks that run to a marker, not a blank line
         # (CommonMark types 2-5), keyed by `@html_block`.
         HTML_BLOCK_END = {2 => "-->", 3 => "?>", 4 => ">", 5 => "]]>"}
@@ -99,10 +93,7 @@ module Hwaro
         # is not a paragraph. The parser opens the code block there, so without
         # this the walkers transformed lines the parser renders verbatim (a
         # shortcode expanded on such a line left an escaped placeholder
-        # comment stranded inside `<pre><code>`). The other paragraph-ending
-        # blocks (setext underlines, thematic breaks, HTML blocks) are not
-        # recognized here: they are ambiguous line-locally, and missing them
-        # only keeps today's under-protective behavior.
+        # comment stranded inside `<pre><code>`).
         ATX_HEADING_RE = /\A {0,3}\#{1,6}(?:[ \t]|\r?\n?\z)/
 
         # A footnote definition line, in the shape
@@ -392,30 +383,32 @@ module Hwaro
             holder = list_item_at(depth, column)
             @line_container_column, @line_container_item = holder ? {holder[1], holder[2]} : {0, nil}
           end
-          stripped = content.lstrip
-          opened_html = !blank && !in_html && stripped.starts_with?('<') &&
-                        open_html_block(stripped, depth, column, container_column, paragraph_open && depth == @paragraph_depth && column >= @paragraph_column) &&
+          # HTML and fences may start right after a list marker. An
+          # ordered marker that cannot interrupt a paragraph opens neither.
+          block_text = if @list_item_line && (offset = @item_text)
+                         content.byte_slice(offset)
+                       else
+                         content.lstrip
+                       end
+          # A lone tag can continue a paragraph with a missing prefix.
+          # Only a new quote or item starts a separate container.
+          continuing = paragraph_open && !quote_opened && !marker_item
+          opened_html = !blank && !in_html && block_text.starts_with?('<') &&
+                        open_html_block(block_text, depth, column, container_column, continuing) &&
                         @track_html_blocks
 
           @html_block_line = in_html_block || opened_html
-          heading = stripped.starts_with?('#') && ATX_HEADING_RE.matches?(content)
-          # On a marker line the fence opens in the item's text (`- ```sh`),
-          # if the parser starts the item (`2. ```` cannot interrupt a paragraph).
-          fence_text = if marker_item
-                         @item_text.try { |offset| content.byte_slice(offset) } if @list_item_line
-                       else
-                         stripped
-                       end
-          fence_run = fence_text.nil? || column - container_column >= 4 ? nil : opener_run(fence_text)
-          if heading || (fence_run && !marker_item)
+          heading = block_text.starts_with?('#') && ATX_HEADING_RE.matches?(marker_item ? block_text : content)
+          fence_run = opener_run(block_text) if column - container_column < 4
+          if !marker_item && (heading || fence_run)
             # Headings and fences are never lazy continuations: one left of
             # an item's content closes it, like a line after a blank.
             @list_items.reject! { |item| item[0] > depth || (item[0] == depth && item[1] > column) }
           end
 
-          if (run = fence_run) && fence_text
+          if run = fence_run
             @in_fence = true
-            @fence_char = fence_text[0]
+            @fence_char = block_text[0]
             @fence_len = run
             @fence_bq_depth = depth
             @fence_base = container_column
@@ -426,7 +419,14 @@ module Hwaro
             @prev_blank = blank
             @prev_atx_heading = heading
             unless blank || heading || in_html_block || opened_html || @empty_item_open
+              # A rule or setext underline leaves no paragraph that
+              # could absorb a lone HTML tag on the following line.
               @paragraph_open = true
+              if column - container_column < 4 && block_text.byte_at?(0).in?('='.ord, '-'.ord, '*'.ord, '_'.ord)
+                bytes = block_text.chomp.to_slice
+                @paragraph_open = !MarkdownEngine::Lexical.thematic_break?(bytes) &&
+                                  !(in_paragraph && !marker_item && MarkdownEngine::Lexical.setext_underline?(bytes))
+              end
               @paragraph_depth = depth
               @paragraph_column = container_column
             end
@@ -621,9 +621,9 @@ module Hwaro
           elsif stripped.matches?(/\A<![A-Za-z]/)
             return true if stripped.index('>', 2)
             @html_block = 4
-          elsif HTML_BLOCK_TAG_RE.matches?(stripped)
+          elsif MarkdownEngine::Grammar::HTML_BLOCK_TAG.matches?(stripped)
             @html_block = 1
-          elsif !in_paragraph && HTML_BLOCK_LONE_TAG_RE.matches?(stripped)
+          elsif !in_paragraph && MarkdownEngine::Lexical.html_block_open?(stripped)
             @html_block = 1
           else
             return false

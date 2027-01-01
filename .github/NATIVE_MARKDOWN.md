@@ -102,6 +102,8 @@ Revision `markdown:10` refreshes list spacing, raw HTML block endings and
 image attributes in code examples and footnotes. A reference definition
 has no visible output but still counts as a block when deciding whether
 a list is loose (CommonMark example 317).
+Revision `markdown:11` refreshes HTML block boundaries, inline declarations,
+CDATA, math escaping and hard breaks in continued lists and quotes.
 The [migration test](../spec/functional/markdown_cache_migration_spec.cr)
 checks hits across restarts. A separate [policy test](../spec/functional/security_policy_cache_spec.cr)
 covers the change from `security-policy:3` to `security-policy:4`. Sites that

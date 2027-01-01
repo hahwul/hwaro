@@ -19,19 +19,23 @@ module Hwaro::Content::MarkdownEngine
     # empty <!--> and <!---> forms. Runs of hyphens in the body are legal.
     COMMENT_STRING                = "<!--(?:>|->|(?:[^-]++|-(?!->))*+-->)"
     PROCESSING_INSTRUCTION_STRING = "<\\?[\\s\\S]*?\\?>"
-    DECLARATION_STRING            = "<![A-Z]+" + "\\s+[^>]*>"
+    DECLARATION_STRING            = "<![A-Za-z][^>]*>"
     CDATA_STRING                  = "<!\\[CDATA\\[[\\s\\S]*?\\]\\]>"
     HTML_TAG_STRING               = "(?:#{OPEN_TAG}|#{CLOSE_TAG}|#{COMMENT_STRING}|#{PROCESSING_INSTRUCTION_STRING}|#{DECLARATION_STRING}|#{CDATA_STRING})"
-    HTML_TAG                      = /^#{HTML_TAG_STRING}/i
+    HTML_TAG                      = /^#{HTML_TAG_STRING}/
+
+    # CommonMark type 6. Only these tag names can interrupt a paragraph
+    # and start a block that runs to the next blank line.
+    HTML_BLOCK_TAG = /^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \t]|\/?>|\r?$)/i
 
     HTML_BLOCK_OPEN = [
       /^<(?:script|pre|style|textarea)(?:\s|>|$)/i,
       /^<!--/,
       /^<[?]/,
-      /^<![A-Z]/,
+      /^<![A-Za-z]/,
       /^<!\[CDATA\[/,
-      /^<[\/]?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[123456]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|title|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|[\/]?[>]|$)/i,
-      Regex.new("^(?:" + OPEN_TAG + "|" + CLOSE_TAG + ")\\s*$", Regex::Options::IGNORE_CASE),
+      HTML_BLOCK_TAG,
+      Regex.new("^(?:" + OPEN_TAG + "|" + CLOSE_TAG + ")\\s*$"),
     ]
 
     HTML_BLOCK_CLOSE = [

@@ -48,6 +48,33 @@ module Hwaro::Content::MarkdownEngine
       leading || trailing_space?(source, limit)
     end
 
+    # Both the block parser and extension walkers need to know whether
+    # a paragraph is still open on the next line. The input starts at
+    # the first nonspace byte and excludes the line ending.
+    def self.setext_underline?(line : Bytes) : Bool
+      marker = line.first?
+      return false unless marker.in?('='.ord, '-'.ord)
+      i = 1
+      while line[i]? == marker
+        i += 1
+      end
+      line[i..].all?(&.in?(' '.ord, '\t'.ord))
+    end
+
+    def self.thematic_break?(line : Bytes) : Bool
+      marker = line.first?
+      return false unless marker.in?('*'.ord, '_'.ord, '-'.ord)
+      count = 0
+      line.each do |b|
+        if b == marker
+          count += 1
+        elsif !b.in?(' '.ord, '\t'.ord)
+          return false
+        end
+      end
+      count >= 3
+    end
+
     # Possessive repetition bounds stack use on long attribute lists.
     OPEN_TAG = "<#{Grammar::TAG_NAME_STRING}#{Grammar::ATTRIBUTE}*+\\s*/?>"
 
@@ -65,7 +92,9 @@ module Hwaro::Content::MarkdownEngine
     # closer was quadratic. The start optimizations never change a result.
     NO_START_OPT = "(*NO_START_OPT)"
 
-    HTML_TAG = Regex.new(NO_START_OPT + HTML_TAG_STRING, Regex::Options::IGNORE_CASE | Regex::Options::ANCHORED)
+    # Tag and declaration names already accept both ASCII cases. CDATA
+    # must retain the exact spelling of its opener.
+    HTML_TAG = Regex.new(NO_START_OPT + HTML_TAG_STRING, Regex::Options::ANCHORED)
 
     LINK_DESTINATION_BRACES = Regex.new(
       NO_START_OPT + "<(?:[^<>\\r\\n\\\\\\x00]|\\\\[^\\r\\n\\x00])*+>",
@@ -78,7 +107,7 @@ module Hwaro::Content::MarkdownEngine
     CODE_FENCE = /^`{3,}+(?!.*`)|^~{3,}/
 
     HTML_BLOCK_OPEN = Grammar::HTML_BLOCK_OPEN[0...-1] + [
-      Regex.new("^(?:" + OPEN_TAG + "|" + Grammar::CLOSE_TAG + ")\\s*$", Regex::Options::IGNORE_CASE),
+      Regex.new("^(?:" + OPEN_TAG + "|" + Grammar::CLOSE_TAG + ")\\s*$"),
     ]
 
     AUTO_LINK = anchored(Grammar::AUTO_LINK)
