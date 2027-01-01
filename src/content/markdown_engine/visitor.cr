@@ -49,7 +49,9 @@ module Hwaro::Content::MarkdownEngine
         parent = entries[node.parent]
         tight = parent.kind.item? && entries[parent.parent].tight
         sink.start_text(node, tight)
-        inline.render(node, document.source, sink, smart)
+        if !sink.is_a?(Targets) || sink.candidate?(node, document.source)
+          inline.render(node, document.source, sink, smart)
+        end
         sink.end_text(node, tight)
       when .code?
         sink.fence(node, document.source)
@@ -80,6 +82,13 @@ module Hwaro::Content::MarkdownEngine
     def initialize(@safe : Bool, @emit : Proc(String, Bool, Nil))
     end
 
+    # Definitions have already been collected. Only brackets and angle
+    # brackets can introduce a link or raw HTML in a paragraph or heading.
+    def candidate?(node, source)
+      bytes = node.text_bytes(source)
+      bytes.includes?(']'.ord.to_u8) || bytes.includes?('<'.ord.to_u8)
+    end
+
     def inline_link(link, entering)
       @emit.call(link.destination, false) if entering && @images == 0
     end
@@ -88,12 +97,12 @@ module Hwaro::Content::MarkdownEngine
       @images += entering ? 1 : -1
     end
 
-    def raw_inline(text)
-      @emit.call(text, true) if !@safe && @images == 0
+    def raw_inline(text : Bytes)
+      @emit.call(String.new(text), true) if !@safe && @images == 0
     end
 
     def raw_block(text)
-      raw_inline(text)
+      @emit.call(text, true) unless @safe
     end
 
     def start_text(node, tight)

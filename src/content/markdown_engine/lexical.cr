@@ -96,9 +96,9 @@ module Hwaro::Content::MarkdownEngine
     # must retain the exact spelling of its opener.
     HTML_TAG = Regex.new(NO_START_OPT + HTML_TAG_STRING, Regex::Options::ANCHORED)
 
-    LINK_DESTINATION_BRACES = Regex.new(
-      NO_START_OPT + "<(?:[^<>\\r\\n\\\\\\x00]|\\\\[^\\r\\n\\x00])*+>",
-      Regex::Options::ANCHORED)
+    # Inside <...> a backslash can quote a bracket or backslash, never
+    # a line break or NUL. Use the same scanner as labels and titles.
+    DESTINATION_STOPS = {'<'.ord.to_u8, '\r'.ord.to_u8, '\n'.ord.to_u8, 0_u8}
 
     # Code fence with the backtick run possessive: a shorter
     # run leaves a backtick in front of the `(?!.*`)` lookahead, so giving
@@ -139,6 +139,20 @@ module Hwaro::Content::MarkdownEngine
     # Attribute separators cannot occur in unquoted values, so the
     # possessive attribute loop never has to give a character back.
     def self.html_tag_length(text : String, pos : Int32, valid : Bool = text.valid_encoding?) : Int32?
+      # Tags without attributes (including most end tags) need no
+      # match data. Defer whitespace, attributes and declarations to the
+      # full grammar, which also handles malformed input.
+      if valid && text.byte_at?(pos) == '<'.ord
+        i = pos + 1
+        i += 1 if text.byte_at?(i) == '/'.ord
+        if text.byte_at?(i).try(&.unsafe_chr.ascii_letter?)
+          i += 1
+          while (b = text.byte_at?(i)) && (b.unsafe_chr.ascii_alphanumeric? || b == '-'.ord)
+            i += 1
+          end
+          return i + 1 - pos if text.byte_at?(i) == '>'.ord
+        end
+      end
       match_at(HTML_TAG, text, pos, valid).try { |match| match.byte_end(0) - pos }
     end
 
@@ -146,45 +160,29 @@ module Hwaro::Content::MarkdownEngine
       line.matches?(HTML_BLOCK_OPEN.last)
     end
 
-    # CommonMark's escapable ASCII punctuation (Grammar::ESCAPABLE_STRING).
-    ESCAPABLE_BYTES = Set(UInt8).new(%q(!"#$%&'()*+,./:;<=>?@[\]^_`{|}~-).bytes)
+    # CommonMark's escapable ASCII punctuation.
+    def self.escapable?(byte : UInt8) : Bool
+      '!'.ord <= byte <= '~'.ord && !byte.unsafe_chr.ascii_alphanumeric?
+    end
 
     # Byte length including both delimiters, or nil if a forbidden byte or
     # the end of the paragraph occurs before an unescaped closer.
     def self.bracketed_length(text : String, pos : Int32, close : UInt8, stops : Tuple) : Int32?
-      bracketed_length(bracketed_table(text, close, stops), pos)
+      stop = bracketed_stop(text, pos + 1, close, stops)
+      stop + 1 - pos if text.byte_at?(stop) == close
     end
 
-    def self.bracketed_length(table : Array(Int32), pos : Int32) : Int32?
-      finish = table[pos + 1]? || -1
-      finish < 0 ? nil : finish - pos
-    end
-
-    # For every position `p`, where the regex's body loop, entered at `p`,
-    # finally matches the closer (the index just past it), or -1 for no match.
-    # The result for a bracket opening at `pos` is `table[pos + 1]`, and it
-    # does not depend on `pos` itself — so one table answers every attempt in
-    # a paragraph, and a line of thousands of unclosed titles costs one pass
-    # instead of one pass per title.
-    #
-    # Each escape consumes both bytes, even if no later closer exists.
-    def self.bracketed_table(text : String, close : UInt8, stops : Tuple) : Array(Int32)
-      bytes = text.to_slice
-      size = bytes.size
-      table = Array(Int32).new(size + 1, -1)
-      p = size - 1
-      while p >= 0
-        byte = bytes[p]
-        if byte == close
-          table[p] = p + 1
-        elsif byte == '\\'.ord && p + 1 < size && ESCAPABLE_BYTES.includes?(bytes[p + 1])
-          table[p] = table[p + 2]
-        elsif !stops.includes?(byte)
-          table[p] = table[p + 1]
+    # Index of the first unescaped closer, forbidden byte or end of input.
+    def self.bracketed_stop(text : String, first : Int32, close : UInt8, stops : Tuple) : Int32
+      i = first
+      while b = text.byte_at?(i)
+        break if b == close || stops.includes?(b)
+        if b == '\\'.ord && (escaped = text.byte_at?(i + 1)) && escapable?(escaped)
+          i += 1
         end
-        p -= 1
+        i += 1
       end
-      table
+      i
     end
   end
 end

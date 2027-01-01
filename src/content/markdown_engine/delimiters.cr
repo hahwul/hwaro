@@ -42,7 +42,7 @@ module Hwaro::Content::MarkdownEngine
 
     private def punctuation?(c)
       if c.ascii?
-        !c.ascii_alphanumeric? && '!' <= c <= '~'
+        Lexical.escapable?(c.ord.to_u8)
       else
         c.to_s.matches?(/[\p{P}\p{S}]/)
       end

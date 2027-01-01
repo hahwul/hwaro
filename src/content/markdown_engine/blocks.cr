@@ -50,6 +50,10 @@ module Hwaro::Content::MarkdownEngine
       self
     end
 
+    def text_bytes(source : String) : Bytes
+      @value.try(&.to_slice) || (@first < 0 ? Bytes.empty : source.to_slice[@first...@limit])
+    end
+
     def text(source : String) : String
       @value || (@first < 0 ? "" : source.byte_slice(@first, @limit - @first))
     end
@@ -193,12 +197,17 @@ module Hwaro::Content::MarkdownEngine
     private def strip_definitions(node)
       return false unless node.value.try(&.starts_with?('[')) ||
                           (node.first >= 0 && @source.byte_at?(node.first) == '['.ord)
-      original = node.text(@source)
-      # Links accepts end of input as a line ending. No sentinel or
-      # second copy of a paragraph starting with an ordinary link.
       first = node.first
       lazy = @lazy_references
       @lazy_references = nil
+      # A paragraph starting with a normal link may be very long. No
+      # definition can start it unless its label is followed by a colon.
+      unless node.value
+        bytes = @source.to_slice[first...node.limit]
+        closing = bytes.index(']'.ord.to_u8) || return false
+        return false unless bytes[closing + 1]? == ':'.ord || bytes[closing - 1] == '\\'.ord
+      end
+      original = node.text(@source)
       outside = 0
       rest = @links.definitions(original) do |start, finish|
         if @definition_ranges || lazy

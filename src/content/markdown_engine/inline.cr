@@ -28,6 +28,8 @@ module Hwaro::Content::MarkdownEngine
     @active_after = -1
     @ticks = {} of Int32 => Int32
     @last_tag = -1
+    @has_at = false
+    @has_colon = false
     @last_cdata = -1
     @instruction_end = 0
     @comment_end = 0
@@ -106,19 +108,28 @@ module Hwaro::Content::MarkdownEngine
       end
     end
 
-    def render(node : Block, source : String, sink, @smart : Bool)
-      # Borrow plain leaves, including non-ASCII list items and headings.
-      if !@smart && !node.value && node.first >= 0
-        bytes = source.to_slice[node.first...node.limit]
-        if bytes.none? { |b| PLAIN_TRIGGER[b] }
-          text = Lexical.trim_padding(bytes)
-          sink.text(text) unless text.empty?
-          return
-        end
+    private def plain_text?(bytes : Bytes) : Bool
+      bytes.each_with_index do |b, i|
+        next unless PLAIN_TRIGGER[b]
+        # Ordinary soft breaks are copied verbatim. The scanner handles
+        # trimming, hard breaks and indentation around other newlines.
+        return false unless b == '\n'.ord && i > 0 && i + 1 < bytes.size
+        return false if bytes[i - 1] == ' '.ord || bytes[i + 1].in?(' '.ord, '\t'.ord)
       end
-      # Trim the visible leaf after any reference definitions have
-      # been consumed. Indentation within a wrapped span stays intact.
-      start_leaf(node.text(source).strip(" \t"))
+      true
+    end
+
+    def render(node : Block, source : String, sink, @smart : Bool)
+      # Trim the visible leaf after definitions have been consumed. Borrow
+      # plain text even for buffered paragraphs (quotes and list prefixes).
+      # Only the scanner needs a String, with interior padding intact.
+      bytes = Lexical.trim_padding(node.text_bytes(source))
+      if !@smart && plain_text?(bytes)
+        sink.text(bytes) unless bytes.empty?
+        return
+      end
+      value = node.value
+      start_leaf(value && value.bytesize == bytes.size ? value : String.new(bytes))
       while @pos < @text.bytesize
         scan
       end
@@ -138,7 +149,7 @@ module Hwaro::Content::MarkdownEngine
         when .code?
           sink.inline_code(token.value.try(&.to_slice) || @text.to_slice[token.start, token.size])
         when .raw?
-          sink.raw_inline(@text.byte_slice(token.start, token.size))
+          sink.raw_inline(@text.to_slice[token.start, token.size])
         when .link_open?, .link_close?
           sink.inline_link(@targets[token.index], token.kind.link_open?)
         when .image_open?, .image_close?
@@ -160,7 +171,7 @@ module Hwaro::Content::MarkdownEngine
         if b == '\n'.ord
           @pos += 1
           emit_break(true)
-        elsif b && Lexical::ESCAPABLE_BYTES.includes?(b)
+        elsif b && Lexical.escapable?(b)
           @tokens << Token.new(:text, @pos, 1)
           @pos += 1
         else
@@ -191,11 +202,9 @@ module Hwaro::Content::MarkdownEngine
       when '<'
         @tokens << Token.new(:text, start, 1) unless angle(start)
       when '&'
-        first = @text.byte_at?(@pos)
-        if first && (first == '#'.ord || first.unsafe_chr.ascii_letter?) &&
-           (match = Lexical.match_at(Entities::INLINE, @text, start, @links.valid?))
-          @pos = match.byte_end(0)
-          @tokens << Token.new(:text, value: Entities.decode(match[0]))
+        if entity = Entities.read(@text, start)
+          value, @pos = entity
+          @tokens << Token.new(:text, value: value)
         else
           @tokens << Token.new(:text, start, 1)
         end
@@ -205,12 +214,7 @@ module Hwaro::Content::MarkdownEngine
           @pos += 1
         end
         size = @pos - start
-        if @smart
-          span = bytes[start, size]
-          if span.index('-'.ord.to_u8) || span.index('.'.ord.to_u8)
-            value = smart_text(@text.byte_slice(start, size))
-          end
-        end
+        value = smart_text(bytes[start, size]) if @smart
         @tokens << Token.new(:text, start, size, value)
       end
     end
@@ -286,14 +290,18 @@ module Hwaro::Content::MarkdownEngine
       # Blocks already normalized CR and CRLF. A single-line span
       # borrows the leaf, including when a pair of padding spaces goes.
       bytes = @text.to_slice[@pos...tick]
-      if bytes.includes?('\n'.ord.to_u8)
-        value = @text.byte_slice(@pos, bytes.size).gsub('\n', ' ')
-        bytes = value.to_slice
-      end
-      padded = bytes.first? == ' '.ord && bytes.last? == ' '.ord && bytes.any? { |b| b != ' '.ord }
+      padded = bytes.first?.in?(' '.ord, '\n'.ord) && bytes.last?.in?(' '.ord, '\n'.ord) &&
+               bytes.any? { |b| !b.in?(' '.ord, '\n'.ord) }
       offset = padded ? 1 : 0
       size = bytes.size - 2 * offset
-      value = value.byte_slice(offset, size) if value && padded
+      # Remove padding before normalizing line endings, so a wrapped
+      # span needs at most one string and can still borrow its interior.
+      body = bytes[offset, size]
+      if body.includes?('\n'.ord.to_u8)
+        value = String.build(size) do |io|
+          body.each { |b| io.write_byte(b == '\n'.ord ? ' '.ord.to_u8 : b) }
+        end
+      end
       @tokens << Token.new(:code, @pos + offset, size, value)
       @pos = tick + count
     end
@@ -306,10 +314,17 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def angle(start) : Bool
-      @last_tag = @text.to_slice.rindex('>'.ord.to_u8) || -2 if @last_tag == -1
+      if @last_tag == -1
+        @last_tag = @text.to_slice.rindex('>'.ord.to_u8) || -2
+        # Most angle brackets are HTML. Probe each required autolink
+        # separator once per leaf before matching at individual tags.
+        @has_at = !!@text.byte_index('@', @pos)
+        @has_colon = !!@text.byte_index(':', @pos)
+      end
       return false if start >= @last_tag
-      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @links.valid?)
-      if match = email || Lexical.match_at(Lexical::AUTO_LINK, @text, start, @links.valid?)
+      email = Lexical.match_at(Lexical::EMAIL_AUTO_LINK, @text, start, @links.valid?) if @has_at
+      url = Lexical.match_at(Lexical::AUTO_LINK, @text, start, @links.valid?) if @has_colon && !email
+      if match = email || url
         @pos = match.byte_end(0)
         value = @text.byte_slice(start + 1, @pos - start - 2)
         @tokens << Token.new(:link_open, index: @targets.size)
@@ -344,20 +359,48 @@ module Hwaro::Content::MarkdownEngine
       true
     end
 
-    private def smart_text(value)
-      value = value.gsub("...", "…") if value.includes?("...")
-      return value unless value.includes?("--")
-      value.gsub(/--+/) do |run|
-        n = run.bytesize
-        en = if n % 3 == 0
-               0
-             elsif n.even?
-               n // 2
-             else
-               n % 3 == 2 ? 1 : 2
-             end
-        "—" * ((n - en * 2) // 3) + "–" * en
+    # Keep the borrowed span for ordinary punctuation. Only allocate
+    # when a dash run or an ellipsis actually changes the text.
+    private def smart_text(bytes : Bytes) : String?
+      output = nil
+      start = i = 0
+      while i + 1 < bytes.size
+        marker = bytes[i]
+        if marker == '-'.ord && bytes[i + 1] == marker
+          io = output ||= String::Builder.new(bytes.size)
+          io.write(bytes[start...i])
+          first = i
+          i += 2
+          while bytes[i]? == marker
+            i += 1
+          end
+          write_dashes(io, i - first)
+          start = i
+        elsif marker == '.'.ord && bytes[i + 1] == marker && bytes[i + 2]? == marker
+          io = output ||= String::Builder.new(bytes.size)
+          io.write(bytes[start...i])
+          io << '…'
+          i += 3
+          start = i
+        else
+          i += 1
+        end
       end
+      return unless output
+      output.write(bytes[start..])
+      output.to_s
+    end
+
+    private def write_dashes(io, n)
+      en = if n % 3 == 0
+             0
+           elsif n.even?
+             n // 2
+           else
+             n % 3 == 2 ? 1 : 2
+           end
+      ((n - en * 2) // 3).times { io << '—' }
+      en.times { io << '–' }
     end
   end
 end

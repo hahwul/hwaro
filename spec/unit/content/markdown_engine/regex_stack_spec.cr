@@ -104,7 +104,7 @@ describe Hwaro::Content::MarkdownEngine::Lexical do
       dest_alphabet = ["<", ">", "\\", "\\>", "\\<", "\\a", "a", " ", "\t", "\n", "\u0000"]
       random_strings(17, dest_alphabet).each do |body|
         text = "<#{body}"
-        ours = Fix::LINK_DESTINATION_BRACES.match_at_byte_index(text, 0).try(&.[0].bytesize)
+        ours = Fix.bracketed_length(text, 0, '>'.ord.to_u8, Fix::DESTINATION_STOPS)
         ours.should eq(reference_length(ReferenceGrammar::LINK_DESTINATION_BRACES, text)), "dest #{text.inspect}"
       end
     end

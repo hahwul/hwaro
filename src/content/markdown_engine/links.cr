@@ -3,14 +3,13 @@ require "./entities"
 module Hwaro::Content::MarkdownEngine
   record Link, destination : String, title : String = ""
 
-  # A document owns its reference map. Lookahead indexes live for one leaf
-  # and are only needed for long or escaped labels and titles.
+  # A document owns its reference map. Lookahead lives for one leaf.
   class Links
     @references = {} of String => Link
     @text = ""
     @pos = 0
     @valid : Bool?
-    @tables = {} of UInt8 => Array(Int32)
+    @scans = {} of UInt8 => {Int32, Int32}
 
     def clear
       @references.clear unless @references.empty?
@@ -28,7 +27,7 @@ module Hwaro::Content::MarkdownEngine
     end
 
     def start(text : String)
-      @tables.clear unless @tables.empty?
+      @scans.clear unless @scans.empty?
       @text = text
       @valid = nil
       @pos = 0
@@ -66,13 +65,12 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def definition : Bool
-      raw_key = label
-      return false unless raw_key && take(':')
+      raw_key = label(definition: true) || return false
       key = normalize(raw_key)
       return false if key.empty?
       spaces
       raw = destination || return false
-      return false if raw.empty? && @text.byte_at?(@pos - 1) != '>'.ord
+      return false if raw.begin == raw.end && @text.byte_at?(@pos - 1) != '>'.ord
       before = @pos
       title = read_title if spaces
       unless title && line_end?
@@ -109,7 +107,8 @@ module Hwaro::Content::MarkdownEngine
     end
 
     private def build(raw, title)
-      Link.new(Entities.normalize_uri(Entities.unescape(raw)), title ? Entities.unescape(title) : "")
+      destination = Entities.unescape(@text.byte_slice(raw))
+      Link.new(Entities.normalize_uri(destination), title ? Entities.unescape(@text.byte_slice(title)) : "")
     end
 
     private def current
@@ -145,18 +144,26 @@ module Hwaro::Content::MarkdownEngine
       key.strip(" \t\r\n").downcase(:fold).gsub(/[ \t\r\n]+/, ' ')
     end
 
-    private def label : String?
+    private def label(*, definition = false) : String?
       return unless current == '['.ord
       start = @pos
-      raw = bracketed(']', {'['.ord.to_u8}) || return
-      if raw.size > 999
-        @pos = start
-        return
+      span = bracketed(']', {'['.ord.to_u8}) || return
+      # Most leading brackets are ordinary links. Check the colon before
+      # copying a definition key. Even four-byte code points cannot make
+      # more than 3996 bytes fit the 999-character label limit.
+      return if definition && !take(':')
+      size = span.end - span.begin
+      if size <= 4 * 999
+        raw = @text.byte_slice(span)
+        return raw if size <= 999 || raw.size <= 999
       end
-      raw
+      @pos = start
+      nil
     end
 
-    private def read_title : String?
+    # Keep titles as ranges until the destination and trailing syntax
+    # both match. A failed probe can share a long title with later probes.
+    private def read_title : Range(Int32, Int32)?
       case current
       when '"'.ord  then bracketed('"', {0_u8})
       when '\''.ord then bracketed('\'', {0_u8})
@@ -164,43 +171,36 @@ module Hwaro::Content::MarkdownEngine
       end
     end
 
-    private def bracketed(close : Char, stops : Tuple) : String?
+    private def bracketed(close : Char, stops : Tuple) : Range(Int32, Int32)?
       byte = close.ord.to_u8
       first = @pos + 1
-      i = first
-      # Bound direct lookahead even when the label contains escapes.
-      while i - first < 64 && (b = @text.byte_at?(i))
-        if b == byte
-          @pos = i + 1
-          return @text.byte_slice(first, i - first)
-        end
-        return if stops.includes?(b)
-        if b == '\\'.ord && (escaped = @text.byte_at?(i + 1)) && Lexical::ESCAPABLE_BYTES.includes?(escaped)
-          i += 1
-        end
-        i += 1
+      # Openers advance through the leaf. An overlapping probe starts
+      # just after an opener (never a backslash), so it cannot start
+      # halfway through an escape and must hit the same stop. Remember
+      # one interval per delimiter instead of an index for every byte.
+      scan = @scans[byte]?
+      if scan && scan[0] <= first <= scan[1]
+        stop = scan[1]
+      else
+        stop = Lexical.bracketed_stop(@text, first, byte, stops)
+        @scans[byte] = {first, stop} if stop - first >= 64
       end
-      return if i == @text.bytesize
-      table = @tables[byte] ||= Lexical.bracketed_table(@text, byte, stops)
-      length = Lexical.bracketed_length(table, @pos) || return
-      @pos += length
-      @text.byte_slice(first, length - 2)
+      return unless @text.byte_at?(stop) == byte
+      @pos = stop + 1
+      first...stop
     end
 
-    private def destination : String?
+    private def destination : Range(Int32, Int32)?
       first = @pos
       if current == '<'.ord
-        match = Lexical.match_at(Lexical::LINK_DESTINATION_BRACES, @text, first, valid?) || return
-        @pos = match.byte_end(0)
-        # Only whitespace outside the angle brackets separates components.
-        return @text.byte_slice(first + 1, @pos - first - 2)
+        return bracketed('>', Lexical::DESTINATION_STOPS)
       end
       depth = 0
       while b = current
         case b
         when '\\'.ord
           @pos += 1
-          @pos += 1 if (c = current) && Lexical::ESCAPABLE_BYTES.includes?(c)
+          @pos += 1 if (c = current) && Lexical.escapable?(c)
           next
         when '('.ord
           depth += 1
@@ -213,7 +213,7 @@ module Hwaro::Content::MarkdownEngine
         end
         @pos += 1
       end
-      @text.byte_slice(first, @pos - first) if depth == 0
+      first...@pos if depth == 0
     end
   end
 end
