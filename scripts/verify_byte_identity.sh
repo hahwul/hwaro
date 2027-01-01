@@ -21,7 +21,7 @@
 #                  scaffolds,docs,bench,import,convert,text,serve,deploy)
 #
 # Typical:
-#   just baseline                      # builds ../hwaro-baseline/bin/hwaro from main
+#   ruto baseline                      # builds ../hwaro-baseline/bin/hwaro from main
 #   shards build
 #   scripts/verify_byte_identity.sh ../hwaro-baseline/bin/hwaro bin/hwaro
 #

@@ -1,0 +1,118 @@
+# @group build
+# @alias b
+# Build the Hwaro binary.
+build [shards]:
+    shards install
+    shards build
+
+# @group build
+# Refresh packaging/nix/shards.nix after changing shard.lock.
+nix-update [nix]:
+    nix develop --command crystal2nix
+    mv shards.nix packaging/nix/shards.nix
+
+# @group build
+# Clean build artifacts.
+clean:
+    rm -f src/ext/stb_impl.o
+    rm -rf bin/
+    rm -rf lib/
+    rm -rf "${TMPDIR:-/tmp}/hwaro-spec-cache"
+
+# @group documents
+# @alias d
+# Serve docs site with the built binary.
+dev:
+    [ -f bin/hwaro ] || ruto build
+    bin/hwaro serve -i docs
+
+# @group development
+# Build the Ameba linter when the cached binary differs from the locked version.
+ameba [bash, shards, crystal]:
+    bash scripts/tasks/ameba.sh
+
+# @group development
+# Auto-format code and fix lint issues.
+fix [crystal]: ameba
+    crystal tool format
+    bin/ameba --fix
+
+# @group development
+# Check code format and lint without changes.
+check [crystal]: ameba
+    crystal tool format --check
+    bin/ameba
+
+# @group development
+# Run all tests.
+test [bash, crystal]:
+    bash scripts/tasks/spec.sh
+
+# @group development
+# Run CI shards sequentially. Pass -- NAME for one shard or -- --matrix to list them.
+test-shards [python3]: _warn-stale-binary
+    python3 scripts/spec_shards.py "$@"
+
+# @group development
+# Run one file or file:line in an isolated cache with ruto test-file -- PATH.
+test-file [bash, crystal]: _warn-stale-binary
+    bash scripts/tasks/spec.sh "${1:?Usage: ruto test-file -- PATH}"
+
+# @group development
+# Run one directory in an isolated cache with ruto test-dir -- PATH.
+test-dir [bash, crystal]: _warn-stale-binary
+    bash scripts/tasks/spec.sh "${1:?Usage: ruto test-dir -- PATH}"
+
+# Warn if functional specs may skip or run an outdated binary.
+_warn-stale-binary [bash]:
+    bash scripts/tasks/warn-stale-binary.sh
+
+# @group development
+# Build a baseline in ../hwaro-baseline. Pass -- REF to override main.
+baseline [bash, git, shards]:
+    bash scripts/tasks/baseline.sh "$@"
+
+# @group development
+# Compare generated files against the baseline. Pass options after --.
+verify [bash, shards]:
+    bash scripts/tasks/verify.sh "$@"
+
+# @group development
+# Compare release builds with ruto verify-perf -- --baseline PATH --candidate PATH.
+verify-perf [python3]:
+    python3 scripts/benchmark_build.py "$@"
+
+# @group development
+# @alias vc
+# Check version consistency across all files.
+version-check [crystal]:
+    crystal run scripts/version_check.cr
+
+# @group development
+# @alias vu
+# Update the version. Pass -- X.Y.Z or use the prompt.
+version-update [crystal]:
+    crystal run scripts/version_update.cr -- "$@"
+
+# @group development
+# Build the sites in the friends list to check for regressions.
+test-friends [bash, git]:
+    bash scripts/tasks/test-friends.sh
+
+# @group documents
+# Regenerate the PNG samples for all OG image styles.
+og-samples:
+    [ -f bin/hwaro ] || ruto build
+    ./scripts/generate_og_samples.sh
+
+# @group documents
+# Regenerate the scaffold previews. Set DARK=1 for additional dark screenshots.
+scaffold-previews:
+    [ -f bin/hwaro ] || ruto build
+    if [ "${DARK:-}" = 1 ]; then set -- --dark; else set --; fi; ./scripts/generate_scaffold_previews.sh "$@"
+
+# @group documents
+# Regenerate OG background image examples.
+og-bg-samples:
+    [ -f bin/hwaro ] || ruto build
+    ./scripts/generate_og_bg_examples.sh

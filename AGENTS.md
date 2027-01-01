@@ -9,35 +9,35 @@ map** — directory layout, the build pipeline, every registry, and a
 ## Build, test, lint
 
 ```bash
-just build              # shards install && shards build → bin/hwaro
-just test               # crystal spec — the whole suite, ONE process
-just test-shards        # CI-sized binaries, sequentially (Python 3.9+)
-just test-shards --matrix  # list current shard names and cache fingerprints
-just test-file PATH     # one spec file (or file:line) in its own compiler cache
-just test-dir DIR       # every spec under a directory, same isolation
-just check              # crystal tool format --check + bin/ameba   (CI gates on both)
-just fix                # crystal tool format + bin/ameba --fix
-just baseline           # build main into ../hwaro-baseline/bin/hwaro
-just verify             # byte-identity gate: baseline vs bin/hwaro (add --serve --deploy)
-just dev                # serve the docs site (bin/hwaro serve -i docs)
+ruto build              # shards install && shards build → bin/hwaro
+ruto test               # crystal spec — the whole suite, ONE process
+ruto test-shards        # CI-sized binaries, sequentially (Python 3.9+)
+ruto test-shards -- --matrix  # list current shard names and cache fingerprints
+ruto test-file -- PATH     # one spec file (or file:line) in its own compiler cache
+ruto test-dir -- DIR       # every spec under a directory, same isolation
+ruto check              # crystal tool format --check + bin/ameba   (CI gates on both)
+ruto fix                # crystal tool format + bin/ameba --fix
+ruto baseline           # build main into ../hwaro-baseline/bin/hwaro
+ruto verify             # byte-identity gate: baseline vs bin/hwaro (add -- --serve --deploy)
+ruto dev                # serve the docs site (bin/hwaro serve -i docs)
 ```
 
 - Run the suite as a **single** `crystal spec` process per compiler cache.
   `crystal spec` links every run to the same fixed path under
   `~/.cache/crystal`, so two concurrent invocations clobber each other's
-  binary and produce plausible-looking nonsense. `just test-file` /
-  `just test-dir` point `CRYSTAL_CACHE_DIR` at a **per-target** directory under
-  `$TMPDIR/hwaro-spec-cache/`, so they are safe alongside `just test` and
+  binary and produce plausible-looking nonsense. `ruto test-file` /
+  `ruto test-dir` point `CRYSTAL_CACHE_DIR` at a **per-target** directory under
+  `$TMPDIR/hwaro-spec-cache/`, so they are safe alongside `ruto test` and
   alongside each other, and a re-run of the same target reuses the last
-  compile (~2× faster). `just clean` removes them; export
+  compile (~2× faster). `ruto clean` removes them; export
   `CRYSTAL_CACHE_DIR` yourself to override.
 - On Linux a bare `crystal spec` dies at load ("symbol lookup error … version
-  <garbage>"): pass `--link-flags=-Wl,--no-export-dynamic`, as the `just`
-  recipes and CI do (the justfile's `spec_link_flags` says why).
+  <garbage>"): pass `--link-flags=-Wl,--no-export-dynamic`, as the `ruto`
+  tasks and CI do (see `scripts/tasks/spec.sh`).
 - Linux and Windows CI use `scripts/spec_shards.py` to discover every
   `spec/**/*_spec.cr` and build one binary per shard. Each compiler exits
-  before its tests start. Use `just test-shards NAME` to reproduce one job
-  or `just test-shards` for all of them in sequence. Keep `just test` for
+  before its tests start. Use `ruto test-shards -- NAME` to reproduce one job
+  or `ruto test-shards` for all of them in sequence. Keep `ruto test` for
   checking the full suite in one process.
 - Functional, CLI and service specs share the CLI build. Specs that use
   `hwaro_binary` directly join that group too. Other specs run without the
@@ -56,7 +56,7 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   the output before replacing the JSON. Reports from disjoint shards can
   be passed together. Keeping the estimates in git makes the planner and
   workers agree even on different platforms. Verify the resulting matrix
-  with `just test-shards --matrix` and `python3 -B scripts/test_spec_shards.py`.
+  with `ruto test-shards -- --matrix` and `python3 -B scripts/test_spec_shards.py`.
 - Mark CPU scaling comparisons with `tags: "scaling"` to run them first
   in a fresh process. Linux and Windows CI set `HWARO_SPEC_JOBS=2`. After
   the scaling pass the isolated `resource` group can run alongside the
@@ -65,7 +65,7 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   thirds of the source budget. Larger builds and Windows use one. The
   runner defaults to one GC marker thread for tests and honours an explicit
   `GC_MARKERS`. Local runs are serial unless you set
-  `HWARO_SPEC_JOBS=2 just test-shards library`.
+  `HWARO_SPEC_JOBS=2 ruto test-shards -- library`.
 - `spec/functional/**` spawns `bin/hwaro`; rebuild it (`shards build`) before
   trusting a functional run, or the specs test the old binary (the serve
   specs mark themselves pending when it is missing).
@@ -74,8 +74,8 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
   Keep the static CLI and native smoke builds at their normal settings.
   If this recurs, record the command status and stderr from the failing
   run and compare repeated Pages runs with the same static binary.
-- `bin/ameba` is built by `just ameba` (ameba 1.7 ships no executable).
-- Anything that changes `shard.lock` must be followed by `just nix-update`.
+- `bin/ameba` is built by `ruto ameba` (ameba 1.7 ships no executable).
+- Anything that changes `shard.lock` must be followed by `ruto nix-update`.
   `flake.nix` reads the version and minimum Crystal from `shard.yml`.
 - Distribution recipes live under `packaging/` (`aur/`, `chocolatey/`,
   `docker/`, `nix/`). Three stay at the root because their tool only
@@ -113,12 +113,12 @@ just dev                # serve the docs site (bin/hwaro serve -i docs)
 
 Generated output is the contract. Before opening a structural PR:
 
-1. `just baseline` once (a `main` binary in a sibling worktree), then
-   `just verify` — it inits and builds every scaffold, builds `docs/` and a
+1. `ruto baseline` once (a `main` binary in a sibling worktree), then
+   `ruto verify` — it inits and builds every scaffold, builds `docs/` and a
    generated corpus (cold and warm `--cache`), runs every importer,
    convert/export, and diffs `--help`/`--json` surfaces. `--serve` and
    `--deploy` add the incremental-rebuild and deploy tiers.
-2. `scripts/check_no_toplevel_effects.sh` (run by `just verify`) enforces the
+2. `scripts/check_no_toplevel_effects.sh` (run by `ruto verify`) enforces the
    file-split convention; `spec/unit/registration_order_spec.cr` pins the
    hand-maintained registries (contents, and order where it matters).
 3. Move-only commits first (`git diff --color-moved=dimmed-zebra` should show

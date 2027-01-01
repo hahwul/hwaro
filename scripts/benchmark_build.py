@@ -1,7 +1,7 @@
 """Compare two Hwaro release binaries on deterministic, isolated sites.
 
-    just verify-perf --baseline /tmp/main --candidate /tmp/new --workers 1 2 4
-    just verify-perf --baseline /tmp/main --candidate /tmp/new --count 100 --body-copies 20
+    ruto verify-perf -- --baseline /tmp/main --candidate /tmp/new --workers 1 2 4
+    ruto verify-perf -- --baseline /tmp/main --candidate /tmp/new --count 100 --body-copies 20
 
 Requires Python 3.9+ on Linux or macOS and Crystal for corpus generation.
 Build both binaries with the same compiler and flags. Run on an idle host.
