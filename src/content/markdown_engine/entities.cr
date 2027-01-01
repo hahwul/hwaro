@@ -7,27 +7,68 @@ module Hwaro::Content::MarkdownEngine
   # accepts prefixes, so only use it for the Windows-1252 numeric remapping.
   module Entities
     extend self
-    PATTERN           = /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#[Xx][0-9a-fA-F]{1,6}|#[0-9]{1,7});/
-    INLINE            = Regex.new(Lexical::NO_START_OPT + PATTERN.source, Regex::Options::ANCHORED)
-    ESCAPED_OR_ENTITY = Regex.new(Grammar::ESCAPED_CHAR_STRING + "|" + PATTERN.source)
 
-    def decode(entity : String) : String
-      body = entity.to_slice[1, entity.bytesize - 2]
-      if body[0] == '#'.ord
-        hex = body[1].unsafe_chr.in?('x', 'X')
-        point = String.new(body[(hex ? 2 : 1)..]).to_i(hex ? 16 : 10)
-        return "�" if point == 0 || point > 0x10ffff || (0xd800..0xdfff).includes?(point)
-        return HTML.unescape(entity) if (0x80..0x9f).includes?(point)
-        return point.chr.to_s
+    # Return the replacement and the byte after the semicolon. Read at
+    # most 32 name bytes or 6 hex / 7 decimal digits, even on a miss.
+    def read(text : String, start : Int32) : {String, Int32}?
+      i = start + 1
+      first = text.byte_at?(i) || return
+      if first == '#'.ord
+        i += 1
+        hex = text.byte_at?(i).in?('x'.ord, 'X'.ord)
+        i += 1 if hex
+        digits = i
+        max = hex ? 6 : 7
+        base = hex ? 16 : 10
+        point = 0
+        while i - digits < max && (b = text.byte_at?(i)) && (digit = b.unsafe_chr.to_i?(base))
+          point = point * base + digit
+          i += 1
+        end
+        return if i == digits || text.byte_at?(i) != ';'.ord
+        value = case point
+                when 0, 0xd800..0xdfff, .>(0x10ffff) then "�"
+                when 0x80..0x9f                      then HTML.unescape(text.byte_slice(start..i))
+                else                                      point.chr.to_s
+                end
+      else
+        return unless first.unsafe_chr.ascii_letter?
+        i += 1
+        while i - start <= 32 && (b = text.byte_at?(i)) && b.unsafe_chr.ascii_alphanumeric?
+          i += 1
+        end
+        return if i == start + 2 || text.byte_at?(i) != ';'.ord
+        body = text.to_slice[start + 1...i]
+        value = HTML::SINGLE_CHAR_ENTITIES[body]?.try(&.to_s) || HTML::DOUBLE_CHAR_ENTITIES[body]? || return
       end
-      HTML::SINGLE_CHAR_ENTITIES[body]?.try(&.to_s) || HTML::DOUBLE_CHAR_ENTITIES[body]? || entity
+      {value, i + 1}
     end
 
     # Consume each escape or entity once. A literal \& is never the start
     # of an entity and a decoded backslash cannot escape the next byte.
-    def unescape(value : String) : String
-      return value unless value.byte_index('&') || value.byte_index('\\')
-      value.gsub(ESCAPED_OR_ENTITY) { |m| m.starts_with?('&') ? decode(m) : m.byte_slice(1) }
+    def unescape(value : String, *, escapes : Bool = true) : String
+      return value unless value.byte_index('&') || (escapes && value.byte_index('\\'))
+      bytes = value.to_slice
+      start = i = 0
+      output = nil
+      while i < bytes.size
+        if bytes[i] == '&'.ord && (entity = read(value, i))
+          io = output ||= String::Builder.new(bytes.size)
+          io.write(bytes[start...i])
+          io << entity[0]
+          start = i = entity[1]
+        elsif escapes && bytes[i] == '\\'.ord && (byte = bytes[i + 1]?) && Lexical.escapable?(byte)
+          io = output ||= String::Builder.new(bytes.size)
+          io.write(bytes[start...i])
+          start = i + 1
+          i += 2
+        else
+          i += 1
+        end
+      end
+      return value unless output
+      output.write(bytes[start..])
+      output.to_s
     end
 
     private URI_PLAIN = begin

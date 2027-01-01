@@ -43,11 +43,7 @@ module Hwaro
 
           # HTML character references can spell the same fragment in
           # different ways. Preserve the spelling but compare browser IDs.
-          key = if existing_id && id.includes?('&')
-                  id.gsub(MarkdownEngine::Entities::PATTERN) { |entity| MarkdownEngine::Entities.decode(entity) }
-                else
-                  id
-                end
+          key = existing_id ? MarkdownEngine::Entities.unescape(id, escapes: false) : id
           unless used_ids.add?(key)
             base_id = id
             suffix = id_counters[key]

@@ -1,9 +1,6 @@
 # The markup expressions follow Markd 0.5.0 (MIT, see LICENSE.markd).
 module Hwaro::Content::MarkdownEngine
   module Grammar
-    ESCAPABLE_STRING    = %Q([!"#$%&'()*+,./:;<=>?@[\\\\\\]^_`{|}~-])
-    ESCAPED_CHAR_STRING = %Q(\\\\) + ESCAPABLE_STRING
-
     # Tag separators allow spaces, tabs and at most one line ending.
     # A Unicode space can be part of an unquoted value.
     TAG_SPACE                  = %q([ \t]*+(?:(?:\r\n?+|\n)[ \t]*+)?+)

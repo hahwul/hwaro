@@ -146,7 +146,7 @@ module Hwaro::Content::MarkdownEngine
       line.matches?(HTML_BLOCK_OPEN.last)
     end
 
-    # CommonMark's escapable ASCII punctuation (Grammar::ESCAPABLE_STRING).
+    # CommonMark's escapable ASCII punctuation.
     def self.escapable?(byte : UInt8) : Bool
       '!'.ord <= byte <= '~'.ord && !byte.unsafe_chr.ascii_alphanumeric?
     end
