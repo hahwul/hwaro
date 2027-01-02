@@ -505,6 +505,20 @@ module Hwaro
         relative_path(path, root) { |normalized, offset| normalized.byte_slice(offset) }
       end
 
+      # Path#relative_to for files discovered under a known directory.
+      # A literal child has no components to normalize. Keep native path
+      # handling for Windows, dot segments and unrelated paths.
+      def relative_file_path(path : String, root : String) : String
+        {% unless flag?(:win32) %}
+          unless root.empty? || path.ends_with?('/') || path.includes?("/.") || path.includes?("//")
+            if offset = relative_offset(path, chomp_separator(root))
+              return path.byte_slice(offset) if offset < path.bytesize
+            end
+          end
+        {% end %}
+        Path[path].relative_to(root).to_s
+      end
+
       # Stream a relative path without allocating a second string per file.
       def relative_path(path : String, root : String, & : String, Int32 -> T) : T? forall T
         path = comparable_path(path)

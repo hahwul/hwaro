@@ -363,7 +363,17 @@ module Hwaro::Core::Build::Phases::Transform
     bundles = ctx.all_pages.select(&.is_index)
     bundles.each { |p| bundle_dirs << File.dirname(p.path) }
 
+    # Avoid a second index on sites with one page per directory.
+    scanned = {} of String => Models::Page if bundle_dirs.size < bundles.size
     bundles.each do |page|
+      if scanned
+        dir = File.dirname(page.path)
+        if first = scanned[dir]?
+          page.copy_assets_from(first)
+          next
+        end
+        scanned[dir] = page
+      end
       page.collect_assets("content", content_files, bundle_dirs)
     end
   end
