@@ -639,7 +639,7 @@ module Hwaro::Core::Build::Phases::Initialize
         if delta.zero? && trusted && !@verify_legacy_static_copies && !@previous_static_content_overlaps.includes?(dest_path)
           next
         end
-        next if delta <= MTIME_SKIP_TOLERANCE && same_contents?(src_path, dest_path)
+        next if delta <= MTIME_SKIP_TOLERANCE && same_contents?(src_path, dest_path, info.size)
       end
 
       files_to_copy << {src_path, dest_path, info.modification_time}
@@ -659,17 +659,21 @@ module Hwaro::Core::Build::Phases::Initialize
     end
   end
 
-  # Byte-compare two files already known to be the same size.
-  #
-  # Only reached in the narrow "mtimes differ but sit inside
-  # MTIME_SKIP_TOLERANCE" window, so a warm build on a filesystem that can
-  # store the stamped source mtime exactly (the overwhelmingly common case)
-  # never reads a byte. A read failure answers "not identical" so the caller
-  # falls back to copying — the safe direction.
-  private def same_contents?(src_path : String, dest_path : String) : Bool
-    File.same_content?(src_path, dest_path)
+  # Callers have already checked both sizes. IO.same_content? compares
+  # through EOF, including when a file changes after that check.
+  private def same_contents?(src_path : String, dest_path : String, size : Int64) : Bool
+    File.open(src_path, "rb") do |source|
+      File.open(dest_path, "rb") do |dest|
+        # A single comparison chunk needs no extra read-ahead buffers.
+        if size <= 1024
+          source.read_buffering = false
+          dest.read_buffering = false
+        end
+        IO.same_content?(source, dest)
+      end
+    end
   rescue ex : File::Error | IO::Error
-    Logger.debug "Static copy: failed to compare #{src_path} with #{dest_path}: #{ex.message}"
+    Logger.debug "Failed to compare #{src_path} with #{dest_path}: #{ex.message}"
     false
   end
 

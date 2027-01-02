@@ -48,6 +48,20 @@ describe "Cached raw content copies" do
           File.read(target).should eq(File.read(source))
         {% end %}
 
+        # Exercise both sides of the read-ahead cutoff and a difference
+        # after a full file buffer. A matching prefix must never suffice.
+        [1024, 1025, 32769].each do |size|
+          prefix = " " * (size - 1)
+          File.write(source, prefix + "1")
+          File.write(target, prefix + "1")
+          File.utime(stamp, stamp, target)
+          build.call(1)
+          File.info(target).modification_time.should eq(stamp)
+          File.write(source, prefix + "2")
+          build.call(1)
+          File.read(target).should eq(prefix + "2")
+        end
+
         File.delete(source)
         build.call(0)
         File.exists?(target).should be_false

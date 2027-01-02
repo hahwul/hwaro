@@ -261,7 +261,7 @@ module Hwaro::Core::Build::Phases::Write
       # Raw outputs have no source fingerprint. Compare actual bytes even
       # when stamps match. Keep reporting and claiming an unchanged file.
       if @kept_output_dir && dest && dest.file? && dest.size == source.size &&
-         dest.permissions == source.permissions && !dest.same_file?(source) && same_contents?(source_path, output_path)
+         dest.permissions == source.permissions && !dest.same_file?(source) && same_contents?(source_path, output_path, source.size)
         return output_path
       end
 
@@ -511,7 +511,7 @@ module Hwaro::Core::Build::Phases::Write
           # A static copy with the same size and mtime can still contain
           # different bytes. Verify shared destinations before skipping.
           overlaps_static = @generated_claims_mutex.synchronize { @static_content_overlaps.includes?(dest_path) }
-          next if (trusted && !overlaps_static) || same_contents?(source_path, dest_path)
+          next if (trusted && !overlaps_static) || same_contents?(source_path, dest_path, src_info.size)
         end
 
         mkdir_output(File.dirname(dest_path))
