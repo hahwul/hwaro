@@ -590,7 +590,7 @@ module Hwaro::Core::Build::Phases::Initialize
       info, linked = source
 
       next if Utils::FileSafe.temp_name?(File.basename(src_path))
-      relative = Path[src_path].relative_to(src_dir).to_s
+      relative = Utils::PathUtils.relative_file_path(src_path, src_dir)
       next if static_config.excluded?(relative)
       # SCSS sources compile via the sass:compile hook instead of
       # publishing raw.
@@ -756,7 +756,15 @@ module Hwaro::Core::Build::Phases::Initialize
   # creation stays sequential to avoid the check-then-create race that fires
   # under the multi-threaded runtime.
   private def copy_static_pairs(files_to_copy : Array({String, String, Time}))
-    files_to_copy.each { |_, dest, _| mkdir_output(File.dirname(dest)) }
+    # A run of siblings needs one mkdir. On a fresh tree each redundant
+    # attempt would raise and handle AlreadyExistsError.
+    previous_dir = nil
+    files_to_copy.each do |_, dest, _|
+      dir = File.dirname(dest)
+      next if previous_dir == dir
+      mkdir_output(dir)
+      previous_dir = dir
+    end
 
     # One `getcwd` for the whole copy rather than one per file: the canonical
     # form recorded below is only needed so filter_changed_pages can compare

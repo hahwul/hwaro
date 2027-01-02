@@ -1004,12 +1004,16 @@ module Hwaro
           @mutex.synchronize { @metadata.generated_outputs.dup }
         end
 
-        def record_generated_outputs(paths : Array(String)) : Nil
+        # Hand the displaced list to Finalize for pruning. On an unchanged
+        # build there is no list to copy or membership index to construct.
+        def record_generated_outputs(paths : Array(String)) : Array(String)?
           return unless @enabled
           @mutex.synchronize do
-            next if @metadata.generated_outputs == paths
+            previous = @metadata.generated_outputs
+            next if previous == paths
             @metadata.generated_outputs = paths
             @dirty = true
+            previous
           end
         end
 
