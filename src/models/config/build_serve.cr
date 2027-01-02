@@ -142,13 +142,14 @@ module Hwaro
         return false if normalized.empty? || normalized == "."
 
         if @use_default_excludes
-          segments = normalized.split('/')
           # Exact-name cruft (`.git`, `.DS_Store`, …) filters at any depth; the
           # swap-file suffix check applies to the leaf name only, so a directory
           # whose name happens to end in `.swp` doesn't take its subtree with it.
           # `.GIT` is the repository too on a case-insensitive filesystem.
-          return true if segments.any? { |segment| DEFAULT_EXCLUDE_NAMES.includes?(segment) || segment.downcase == ".git" }
-          return true if DEFAULT_EXCLUDE_SUFFIXES.any? { |suffix| segments.last.ends_with?(suffix) }
+          normalized.split('/') do |segment|
+            return true if DEFAULT_EXCLUDE_NAMES.includes?(segment) || (segment.starts_with?('.') && segment.downcase == ".git")
+          end
+          return true if DEFAULT_EXCLUDE_SUFFIXES.any? { |suffix| normalized.ends_with?(suffix) }
         end
 
         return false if @exclude.empty?
@@ -171,7 +172,7 @@ module Hwaro
           # is the folder form, which matches only the subtree.
           pattern = Utils::PathUtils.nfc(pattern).lchop("./").lchop('/')
           return normalized.starts_with?(pattern) if pattern.ends_with?('/')
-          normalized == pattern || normalized.starts_with?("#{pattern}/")
+          normalized == pattern || (normalized.starts_with?(pattern) && normalized.byte_at?(pattern.bytesize) == '/'.ord)
         end
       end
     end

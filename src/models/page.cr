@@ -507,7 +507,13 @@ module Hwaro
           # allowlist entry — dropping them here left a slugged bundle's
           # `data.json` at its source path only, 404ing from the page.
           if content_files
-            if content_files.denied?(relative) || (content_files.enabled? && ext != ".json" && ext != ".xml" && !content_files.publish?(relative))
+            # publish? already enforces the ignore and deny rules.
+            allowed = if content_files.enabled? && ext != ".json" && ext != ".xml"
+                        content_files.publish?(relative)
+                      else
+                        !content_files.denied?(relative)
+                      end
+            unless allowed
               (@unpublished_assets ||= [] of String) << Path[file].relative_to(page_dir).to_posix.to_s
               next
             end
