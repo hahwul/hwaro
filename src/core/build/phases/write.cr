@@ -209,8 +209,18 @@ module Hwaro::Core::Build::Phases::Write
     # whose target escapes the project or names a protected project file
     # would publish bytes that must stay private. Apply the same policy as
     # the bundle-asset and static copy guards.
-    if File.symlink?(source_path) && !Hwaro::Utils::PathUtils.publishable_project_source?(source_path, Dir.current)
-      Logger.warn "Skipping raw file symlink with an unsafe target: #{source_path}"
+    source = File.info(source_path, follow_symlinks: false)
+    if source.symlink?
+      unless Utils::PathUtils.publishable_project_source?(source_path, output_cwd)
+        Logger.warn "Skipping raw file symlink with an unsafe target: #{source_path}"
+        return
+      end
+      source = File.info(source_path)
+    end
+    # The source may have changed kind since discovery, or arrived via
+    # the serve watcher. A FIFO with no writer would block the copy.
+    unless source.file?
+      Logger.warn "Skipping non-regular raw file: #{source_path}"
       return
     end
 
@@ -219,17 +229,18 @@ module Hwaro::Core::Build::Phases::Write
     # planned directories take precedence even if they do not yet exist.
     directories, folds_case = bundle_dirs || bundle_output_directories(output_dir)
     key = Utils::PathUtils.output_fold_key(key) if folds_case
-    if directories.includes?(key) || (Dir.exists?(output_path) && !reclaim_output_directory(output_path, output_dir, shadowed))
+    dest = File.info?(output_path, follow_symlinks: false)
+    directory = dest && (dest.directory? || (dest.symlink? && Dir.exists?(output_path)))
+    if directories.includes?(key) || (directory && !reclaim_output_directory(output_path, output_dir, shadowed))
       Logger.warn "Not publishing #{source_path}: #{output_path} is needed as a directory."
       return
     end
 
-    ext = File.extname(source_path).downcase
-
-    mkdir_output(File.dirname(output_path))
-
-    # JSON and XML are minified; HTML is rewritten unchanged.
-    if minify && ext.in?(".json", ".xml", ".html", ".htm")
+    # Only the minifier needs the extension. Existing files already have
+    # a parent directory, including files in a kept output tree.
+    mkdir_output(File.dirname(output_path)) unless dest
+    ext = File.extname(source_path).downcase if minify
+    if ext.in?(".json", ".xml", ".html", ".htm")
       content = File.read(source_path)
       error = nil
       begin
@@ -242,11 +253,18 @@ module Hwaro::Core::Build::Phases::Write
       end
       if error
         Logger.warn "Failed to process #{relative_path}: #{error}"
-        Hwaro::Utils::FileSafe.atomic_copy(source_path, output_path)
+        Hwaro::Utils::FileSafe.atomic_copy(source_path, output_path, into_directory: false)
       else
         Hwaro::Utils::FileSafe.atomic_write(output_path, content)
       end
     else
+      # Raw outputs have no source fingerprint. Compare actual bytes even
+      # when stamps match. Keep reporting and claiming an unchanged file.
+      if @kept_output_dir && dest && dest.file? && dest.size == source.size &&
+         dest.permissions == source.permissions && !dest.same_file?(source) && same_contents?(source_path, output_path)
+        return output_path
+      end
+
       # Copy as-is (binary-safe) when not minifying or no processor exists.
       #
       # Atomic (temp file + rename) for the same reason the processed branch
@@ -254,7 +272,7 @@ module Hwaro::Core::Build::Phases::Write
       # stream these very paths, and a plain `FileUtils.cp` truncates the
       # destination and then streams, so a request landing mid-copy is
       # answered with a zero-length or half-written file.
-      Hwaro::Utils::FileSafe.atomic_copy(source_path, output_path)
+      Hwaro::Utils::FileSafe.atomic_copy(source_path, output_path, into_directory: false)
     end
 
     output_path
