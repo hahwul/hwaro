@@ -278,7 +278,7 @@ module Hwaro
                 next if page.assets.empty?
                 bundle_dir = File.dirname(page.path)
                 page.assets.each do |asset|
-                  relative = Utils::PathUtils.nfc(Path[asset].relative_to(bundle_dir).to_s)
+                  relative = Utils::PathUtils.nfc(Utils::PathUtils.relative_file_path(asset, bundle_dir))
                   sources[("/" + page.url.lchop("/") + relative)] ||= File.join("content", asset)
                 end
               end
@@ -863,7 +863,7 @@ module Hwaro
               next unless File.exists?(source_path)
               next unless safe_path?(source_path, "content")
 
-              relative_to_bundle = Utils::PathUtils.nfc(Path[asset_path].relative_to(page_bundle_dir).to_s)
+              relative_to_bundle = Utils::PathUtils.nfc(Utils::PathUtils.relative_file_path(asset_path, page_bundle_dir))
               original_url = "/" + url_path + relative_to_bundle
               next if seen.includes?(original_url)
               asset_dest_dir = File.join(dest_dir, File.dirname(relative_to_bundle))
@@ -1019,7 +1019,7 @@ module Hwaro
             page_bundle_dir = File.dirname(page.path)
             url_path = page.url.lchop("/")
             relative_to_bundle = begin
-              Utils::PathUtils.nfc(Path[relative].relative_to(page_bundle_dir).to_s)
+              Utils::PathUtils.nfc(Utils::PathUtils.relative_file_path(relative, page_bundle_dir))
             rescue ArgumentError
               next
             end

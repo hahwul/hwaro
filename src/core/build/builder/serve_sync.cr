@@ -705,7 +705,12 @@ module Hwaro
           site = @site
           return outputs unless site
           # A collision loser's files are not published (`process_assets`).
-          (site.pages + site.sections).each { |page| outputs.concat(page_asset_outputs(page, output_dir)) unless page.output_suppressed }
+          {site.pages, site.sections}.each do |pages|
+            pages.each do |page|
+              next if page.output_suppressed || page.assets.empty?
+              outputs.concat(page_asset_outputs(page, output_dir))
+            end
+          end
           outputs
         end
 
@@ -727,7 +732,7 @@ module Hwaro
           return [] of String unless url_path = url_output_path(page.url.lchop("/"))
           bundle_dir = File.dirname(page.path)
           dest_dir = File.join(output_dir, url_path)
-          page.assets.map { |asset| File.join(dest_dir, Utils::PathUtils.nfc(Path[asset].relative_to(bundle_dir).to_s)) }
+          page.assets.map { |asset| File.join(dest_dir, Utils::PathUtils.nfc(Utils::PathUtils.relative_file_path(asset, bundle_dir))) }
         end
 
         # Start an incremental serve pass: stamp the epoch `written_this_build?`
