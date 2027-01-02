@@ -1054,7 +1054,7 @@ describe Hwaro::Core::Build::Phases::Transform do
           translated = make_page("gallery/index.ko.md")
           translated.language = "ko"
           ctx.pages = [page, translated]
-          ctx.pages.each { |p| p.is_index = true }
+          ctx.pages.each(&.is_index=(true))
           builder = Hwaro::Core::Build::Builder.new
           builder.test_collect_assets(ctx)
 

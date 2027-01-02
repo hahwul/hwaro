@@ -301,7 +301,7 @@ module Hwaro::Core::Build::Phases::Finalize
       end
     end.sort!
     previous = build_cache.record_generated_outputs(claimed)
-    return [] of String unless previous && !previous.empty?
+    return [] of String if previous.nil? || previous.empty?
     current = claimed.to_set
     previous.compact_map { |relative| File.join(output_dir, relative) unless current.includes?(relative) }
   end
