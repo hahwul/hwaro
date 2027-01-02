@@ -8,6 +8,8 @@ map** — directory layout, the build pipeline, every registry, and a
 
 ## Build, test, lint
 
+Use Ruto 0.2.0 or newer for task argument validation and forwarding.
+
 ```bash
 ruto build              # shards install && shards build → bin/hwaro
 ruto test               # crystal spec — the whole suite, ONE process
@@ -33,7 +35,7 @@ ruto dev                # serve the docs site (bin/hwaro serve -i docs)
   `CRYSTAL_CACHE_DIR` yourself to override.
 - On Linux a bare `crystal spec` dies at load ("symbol lookup error … version
   <garbage>"): pass `--link-flags=-Wl,--no-export-dynamic`, as the `ruto`
-  tasks and CI do (see `scripts/tasks/spec.sh`).
+  tasks and CI do (see the Linux routes in `Rutofile`).
 - Linux and Windows CI use `scripts/spec_shards.py` to discover every
   `spec/**/*_spec.cr` and build one binary per shard. Each compiler exits
   before its tests start. Use `ruto test-shards -- NAME` to reproduce one job

@@ -19,17 +19,30 @@ clean:
     rm -rf lib/
     rm -rf "${TMPDIR:-/tmp}/hwaro-spec-cache"
 
+# @private
+# Reuse a local binary even when Shards is unavailable.
+_local-binary [file:bin/hwaro]:
+    test -x bin/hwaro
+
+_local-binary: build
+
 # @group documents
 # @alias d
 # Serve docs site with the built binary.
-dev:
-    [ -f bin/hwaro ] || ruto build
+dev: _local-binary
     bin/hwaro serve -i docs
 
 # @group development
 # Build the Ameba linter when the cached binary differs from the locked version.
-ameba [bash, shards, crystal]:
-    bash scripts/tasks/ameba.sh
+ameba [shards, crystal]: _locked-shards
+    ? test -x bin/ameba && version=$(shards version lib/ameba) && installed=$(bin/ameba --version) && test "$installed" = "$version"
+    mkdir -p bin
+    crystal build lib/ameba/src/cli.cr -o bin/ameba --release
+
+# @private
+_locked-shards [shards]:
+    ? shards check --local
+    shards install --frozen
 
 # @group development
 # Auto-format code and fix lint issues.
@@ -45,8 +58,11 @@ check [crystal]: ameba
 
 # @group development
 # Run all tests.
-test [bash, crystal]:
-    bash scripts/tasks/spec.sh
+test [os:linux, crystal]:
+    crystal spec --link-flags=-Wl,--no-export-dynamic
+
+test [crystal]:
+    crystal spec
 
 # @group development
 # Run CI shards sequentially. Pass -- NAME for one shard or -- --matrix to list them.
@@ -55,27 +71,45 @@ test-shards [python3]: _warn-stale-binary
 
 # @group development
 # Run one file or file:line in an isolated cache with ruto test-file -- PATH.
-test-file [bash, crystal]: _warn-stale-binary
-    bash scripts/tasks/spec.sh "${1:?Usage: ruto test-file -- PATH}"
+# @args 1
+# @arg 1 /.+/
+test-file: _test-target($@)
 
 # @group development
 # Run one directory in an isolated cache with ruto test-dir -- PATH.
-test-dir [bash, crystal]: _warn-stale-binary
-    bash scripts/tasks/spec.sh "${1:?Usage: ruto test-dir -- PATH}"
+# @args 1
+# @arg 1 /.+/
+test-dir: _test-target($@)
 
+# @private
+# @args 1
+# @arg 1 /.+/
+_test-target [os:linux, crystal]: _warn-stale-binary
+    . ./scripts/tasks/spec-cache.sh && crystal spec --link-flags=-Wl,--no-export-dynamic "$1"
+
+# @args 1
+# @arg 1 /.+/
+_test-target [crystal]: _warn-stale-binary
+    . ./scripts/tasks/spec-cache.sh && crystal spec "$1"
+
+# @private
 # Warn if functional specs may skip or run an outdated binary.
 _warn-stale-binary [bash]:
     bash scripts/tasks/warn-stale-binary.sh
 
 # @group development
 # Build a baseline in ../hwaro-baseline. Pass -- REF to override main.
+# @args 0..1
 baseline [bash, git, shards]:
     bash scripts/tasks/baseline.sh "$@"
 
 # @group development
 # Compare generated files against the baseline. Pass options after --.
 verify [bash, shards]:
-    bash scripts/tasks/verify.sh "$@"
+    base="${HWARO_BASELINE_BIN:-${PWD%/*}/hwaro-baseline/bin/hwaro}"; test -x "$base" || { echo "no baseline binary at $base — run: ruto baseline" >&2; exit 1; }
+    shards build
+    scripts/check_no_toplevel_effects.sh
+    scripts/verify_byte_identity.sh "${HWARO_BASELINE_BIN:-${PWD%/*}/hwaro-baseline/bin/hwaro}" bin/hwaro "$@"
 
 # @group development
 # Compare release builds with ruto verify-perf -- --baseline PATH --candidate PATH.
@@ -96,23 +130,20 @@ version-update [crystal]:
 
 # @group development
 # Build the sites in the friends list to check for regressions.
-test-friends [bash, git]:
+test-friends [bash, git]: _local-binary
     bash scripts/tasks/test-friends.sh
 
 # @group documents
 # Regenerate the PNG samples for all OG image styles.
-og-samples:
-    [ -f bin/hwaro ] || ruto build
+og-samples: _local-binary
     ./scripts/generate_og_samples.sh
 
 # @group documents
 # Regenerate the scaffold previews. Set DARK=1 for additional dark screenshots.
-scaffold-previews:
-    [ -f bin/hwaro ] || ruto build
+scaffold-previews: _local-binary
     if [ "${DARK:-}" = 1 ]; then set -- --dark; else set --; fi; ./scripts/generate_scaffold_previews.sh "$@"
 
 # @group documents
 # Regenerate OG background image examples.
-og-bg-samples:
-    [ -f bin/hwaro ] || ruto build
+og-bg-samples: _local-binary
     ./scripts/generate_og_bg_examples.sh

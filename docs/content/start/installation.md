@@ -92,7 +92,7 @@ nix run github:hahwul/hwaro -- --version
 nix develop github:hahwul/hwaro
 ```
 
-The dev shell brings its own Crystal, `shards`, `ruto`, and `crystal2nix`, so
+The dev shell brings its own Crystal, `shards`, Ruto 0.2.0, and `crystal2nix`, so
 `ruto build` and `ruto test` work with nothing else installed.
 
 ### As a flake input

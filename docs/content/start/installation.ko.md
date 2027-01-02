@@ -92,7 +92,7 @@ nix run github:hahwul/hwaro -- --version
 nix develop github:hahwul/hwaro
 ```
 
-개발 셸에는 Crystal, `shards`, `ruto`, `crystal2nix`가 함께 들어 있어 다른 것을
+개발 셸에는 Crystal, `shards`, Ruto 0.2.0, `crystal2nix`가 함께 들어 있어 다른 것을
 설치하지 않아도 `ruto build`와 `ruto test`를 바로 실행할 수 있습니다.
 
 ### 플레이크 입력으로 사용하기
