@@ -35,9 +35,9 @@ module Hwaro
 
       # A pass has a fixed base directory. Capture only immutable strings
       # so workers can share this check without a lock.
-      def resolver(output_dir : String, cwd : String) : Proc(String, String?)
+      def resolver(output_dir : String, cwd : String, *, warn : Bool = true) : Proc(String, String?)
         root = canonical?(output_dir, cwd)
-        ->(path : String) { checked_path(path, root, cwd) }
+        ->(path : String) { checked_path(path, root, cwd, warn) }
       end
 
       # The cache and the renderer resolve the same shape of URL several
@@ -61,12 +61,12 @@ module Hwaro
         end
       end
 
-      private def checked_path(output_path : String, canonical_dir : String?, cwd : String) : String?
+      private def checked_path(output_path : String, canonical_dir : String?, cwd : String, warn : Bool = true) : String?
         canonical_output = canonical?(output_path, cwd)
         if canonical_output && canonical_dir && PathUtils.within?(canonical_output, canonical_dir)
           canonical_output
         else
-          Logger.warn "Skipping output outside output directory: #{output_path}"
+          Logger.warn "Skipping output outside output directory: #{output_path}" if warn
           nil
         end
       end

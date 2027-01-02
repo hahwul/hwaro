@@ -138,7 +138,7 @@ module Hwaro
         return false if ext == ".md"
         return false unless @allow_extensions.includes?(ext)
         return false if ignored?(relative_path)
-        !denied_normalized?(normalized_path)
+        !denied_normalized?(normalized_path, ext)
       end
 
       # True when the deny rules (`disallow_extensions` / `disallow_paths`)
@@ -146,7 +146,9 @@ module Hwaro
       # `.json`/`.xml` files publish without an allow-list entry, but the deny
       # rules still apply to them.
       def denied?(relative_path : String) : Bool
-        ignored?(relative_path) || denied_normalized?(ContentFilesConfig.normalize_path(relative_path))
+        return true if ignored?(relative_path)
+        return false if @disallow_extensions.empty? && @disallow_paths.empty?
+        denied_normalized?(ContentFilesConfig.normalize_path(relative_path))
       end
 
       # True when `[content] ignore` hides `relative_path` (content-relative).
@@ -205,8 +207,8 @@ module Hwaro
         path[0, slash]
       end
 
-      private def denied_normalized?(normalized_path : String) : Bool
-        return true if @disallow_extensions.includes?(File.extname(normalized_path).downcase)
+      private def denied_normalized?(normalized_path : String, ext : String? = nil) : Bool
+        return true if !@disallow_extensions.empty? && @disallow_extensions.includes?(ext || File.extname(normalized_path).downcase)
         # A malformed glob is treated as non-matching by glob_match?, so a
         # config typo can't crash the build; other patterns still apply.
         @disallow_paths.any? { |pattern| Utils::PathUtils.glob_match?(pattern, normalized_path) }

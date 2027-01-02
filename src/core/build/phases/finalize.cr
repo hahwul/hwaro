@@ -24,7 +24,7 @@ module Hwaro::Core::Build::Phases::Finalize
       if ctx.options.cache
         prune_orphaned_cached_outputs(ctx, build_cache)
         overlaps = @generated_claims_mutex.synchronize do
-          @static_content_overlaps.map { |path| Path[path].relative_to(ctx.options.output_dir).to_s }.sort!
+          @static_content_overlaps.map { |path| Utils::PathUtils.relative_file_path(path, ctx.options.output_dir) }.sort!
         end
         build_cache.record_static_content_overlaps(overlaps)
       end
@@ -293,15 +293,17 @@ module Hwaro::Core::Build::Phases::Finalize
   # the output directory, so a workspace that moved — or an `-o` spelled
   # absolutely one day and relatively the next — still matches.
   private def stale_generated_outputs(build_cache : Cache, output_dir : String) : Array(String)
-    claimed = generated_output_claims.compact_map do |path|
-      Path[path].relative_to(output_dir).to_s rescue nil
+    # Project directly into the sorted cache list without copying the
+    # entire set of claims first. All producers have joined at this point.
+    claimed = @generated_claims_mutex.synchronize do
+      @generated_output_claims.compact_map do |path|
+        Utils::PathUtils.relative_file_path(path, output_dir) rescue nil
+      end
     end.sort!
-    previous = build_cache.previous_generated_outputs
-    build_cache.record_generated_outputs(claimed)
-
-    return [] of String if previous.empty?
+    previous = build_cache.record_generated_outputs(claimed)
+    return [] of String if previous.nil? || previous.empty?
     current = claimed.to_set
-    previous.reject(&.in?(current)).map { |relative| File.join(output_dir, relative) }
+    previous.compact_map { |relative| File.join(output_dir, relative) unless current.includes?(relative) }
   end
 
   # `[csp]` is on for this build: enabled, and never under `hwaro serve`,

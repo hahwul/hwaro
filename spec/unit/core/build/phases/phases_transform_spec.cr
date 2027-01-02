@@ -1040,6 +1040,40 @@ describe Hwaro::Core::Build::Phases::Transform do
       end
     end
 
+    it "refreshes shared bundle contents and keeps each translation's lists independent" do
+      Dir.mktmpdir do |dir|
+        Dir.cd(dir) do
+          FileUtils.mkdir_p("content/gallery/img")
+          File.write("content/gallery/img/pic.jpg", "photo")
+          File.write("content/gallery/img/draft.txt", "draft")
+          config = Hwaro::Models::Config.new
+          config.content_files.disallow_extensions = [".txt"]
+          ctx = Hwaro::Core::Lifecycle::BuildContext.new(Hwaro::Config::Options::BuildOptions.new(output_dir: "public"))
+          ctx.config = config
+          page = make_page("gallery/index.md")
+          translated = make_page("gallery/index.ko.md")
+          translated.language = "ko"
+          ctx.pages = [page, translated]
+          ctx.pages.each(&.is_index=(true))
+          builder = Hwaro::Core::Build::Builder.new
+          builder.test_collect_assets(ctx)
+
+          page.assets.clear
+          page.unpublished_assets.not_nil!.clear
+          translated.assets.map { |path| Path[path].to_posix.to_s }.should eq(["gallery/img/pic.jpg"])
+          translated.unpublished_assets.should eq(["img/draft.txt"])
+
+          # A new index transfers the entire folder to the nested bundle.
+          File.write("content/gallery/img/index.md", "# New")
+          builder.test_collect_assets(ctx)
+          ctx.pages.each do |p|
+            p.assets.should be_empty
+            p.unpublished_assets.should be_nil
+          end
+        end
+      end
+    end
+
     it "does not re-collect a translated-only bundle's assets into the ancestor section" do
       # `photos/` holds only `index.ko.md` — a bundle by ReadContent's
       # language-stripped rule. A literal index.md/_index.md probe misses

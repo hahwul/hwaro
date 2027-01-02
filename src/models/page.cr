@@ -489,16 +489,20 @@ module Hwaro
         return [] of String if Path[page_dir].normalize == Path[content_dir].normalize
 
         @unpublished_assets = nil
-        @assets = Dir.glob(File.join(Utils::PathUtils.glob_escape(page_dir), "**", "*")).sort!.compact_map do |file|
+        # Siblings share the entire chain of index probes. Keep the answer
+        # local to this walk so a later rebuild sees added or removed indexes.
+        nested = {} of String => Bool
+        @assets = Dir.glob(File.join(Utils::PathUtils.glob_escape(page_dir), "**", "*")).compact_map do |file|
           # Section bundles often contain thousands of Markdown sources.
           # Reject these names before doing a filesystem lookup for assets.
           ext = File.extname(file).downcase
           next if Core::Build::Phases::ReadContent::PAGE_EXTENSIONS.includes?(ext)
           next if Utils::FileSafe.temp_name?(File.basename(file))
+          dir = File.dirname(file)
+          next if dir != page_dir && nested.put_if_absent(dir) { nested_bundle?(page_dir, dir, content_dir, bundle_dirs, content_files) }
           next unless Utils::PathUtils.file?(file)
-          next if nested_bundle?(page_dir, file, content_dir, bundle_dirs, content_files)
 
-          relative = Path[file].relative_to(content_dir).to_s
+          relative = Utils::PathUtils.relative_file_path(file, content_dir)
           # Honor [content.files] so the bundle path can't bypass the user's
           # publishing rules. The deny rules (`disallow_extensions` /
           # `disallow_paths`) always apply, like they do to raw JSON/XML; the
@@ -507,7 +511,13 @@ module Hwaro
           # allowlist entry — dropping them here left a slugged bundle's
           # `data.json` at its source path only, 404ing from the page.
           if content_files
-            if content_files.denied?(relative) || (content_files.enabled? && ext != ".json" && ext != ".xml" && !content_files.publish?(relative))
+            # publish? already enforces the ignore and deny rules.
+            allowed = if content_files.enabled? && ext != ".json" && ext != ".xml"
+                        content_files.publish?(relative)
+                      else
+                        !content_files.denied?(relative)
+                      end
+            unless allowed
               (@unpublished_assets ||= [] of String) << Path[file].relative_to(page_dir).to_posix.to_s
               next
             end
@@ -516,26 +526,31 @@ module Hwaro
           relative
         end
 
-        @assets
+        # Both lists use a common prefix within a bundle. Sort only files
+        # retained by this page, excluding Markdown and nested bundles.
+        @unpublished_assets.try(&.sort!)
+        @assets.sort!
       end
 
-      # True when `file` sits under a subdirectory of `page_dir` that carries
-      # its own bundle index — i.e. it is another page's asset, not this
-      # bundle's. Walks the intermediate directories from the bundle root
-      # down to the file's own directory. Beyond the literal
+      # Translations in one directory see the same files. Hooks can mutate
+      # their lists independently after the discovery pass.
+      def copy_assets_from(other : Page) : Nil
+        @assets = other.assets.dup
+        @unpublished_assets = other.unpublished_assets.try(&.dup)
+      end
+
+      # Walk from the asset's directory up to (but excluding) this
+      # bundle's root, looking for a nearer owner. Beyond the literal
       # `index.md`/`_index.md` probe, `bundle_dirs` membership catches
       # translated-only bundles (`index.ko.md`) whose assets would otherwise
       # be re-published by every ancestor bundle.
       # An index `[content] ignore` hides is no bundle: the build never reads
       # it, so its directory stays an ordinary part of this bundle.
-      private def nested_bundle?(page_dir : String, file : String, content_dir : String, bundle_dirs : Set(String)?, content_files : ContentFilesConfig? = nil) : Bool
-        dir = File.dirname(file)
-        while dir != page_dir && dir.size > page_dir.size
+      private def nested_bundle?(page_dir : String, dir : String, content_dir : String, bundle_dirs : Set(String)?, content_files : ContentFilesConfig?) : Bool
+        while dir != page_dir && dir.bytesize > page_dir.bytesize
+          return true if bundle_dirs && bundle_dirs.includes?(Utils::PathUtils.relative_file_path(dir, content_dir))
           return true if visible_index?(dir, "index.md", content_dir, content_files) ||
                          visible_index?(dir, "_index.md", content_dir, content_files)
-          if bundle_dirs
-            return true if bundle_dirs.includes?(Path[dir].relative_to(content_dir).to_s)
-          end
           parent = File.dirname(dir)
           break if parent == dir
           dir = parent
@@ -545,7 +560,7 @@ module Hwaro
 
       private def visible_index?(dir : String, name : String, content_dir : String, content_files : ContentFilesConfig?) : Bool
         index = File.join(dir, name)
-        File.exists?(index) && !content_files.try(&.ignored?(Path[index].relative_to(content_dir).to_s))
+        File.exists?(index) && !content_files.try(&.ignored?(Utils::PathUtils.relative_file_path(index, content_dir)))
       end
 
       # Calculate word count from raw content

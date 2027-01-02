@@ -157,8 +157,8 @@ module Hwaro::Core::Build::Phases::Write
 
   # True (after warning) when a content copy of `source` to `dest` would
   # replace a page or generated output — see `content_copy_shadowed_outputs`.
-  private def content_copy_shadowed?(source : String, dest : String, shadowed : Set(String)) : Bool
-    return false unless shadowed.includes?(File.expand_path(dest))
+  private def content_copy_shadowed?(source : String, dest : String, absolute : String, shadowed : Set(String)) : Bool
+    return false unless shadowed.includes?(absolute)
     Logger.warn "Not publishing #{source}: #{dest} is a page or generated output, which takes precedence."
     true
   end
@@ -202,14 +202,25 @@ module Hwaro::Core::Build::Phases::Write
       return
     end
     shadowed ||= content_copy_shadowed_outputs(output_dir)
-    return if content_copy_shadowed?(source_path, output_path, shadowed)
+    key = File.expand_path(output_path, output_cwd)
+    return if content_copy_shadowed?(source_path, output_path, key, shadowed)
 
     # The copy below (and File.read) follows symlinks, so a raw-file symlink
     # whose target escapes the project or names a protected project file
     # would publish bytes that must stay private. Apply the same policy as
     # the bundle-asset and static copy guards.
-    if File.symlink?(source_path) && !Hwaro::Utils::PathUtils.publishable_project_source?(source_path, Dir.current)
-      Logger.warn "Skipping raw file symlink with an unsafe target: #{source_path}"
+    source = File.info(source_path, follow_symlinks: false)
+    if source.symlink?
+      unless Utils::PathUtils.publishable_project_source?(source_path, output_cwd)
+        Logger.warn "Skipping raw file symlink with an unsafe target: #{source_path}"
+        return
+      end
+      source = File.info(source_path)
+    end
+    # The source may have changed kind since discovery, or arrived via
+    # the serve watcher. A FIFO with no writer would block the copy.
+    unless source.file?
+      Logger.warn "Skipping non-regular raw file: #{source_path}"
       return
     end
 
@@ -217,19 +228,19 @@ module Hwaro::Core::Build::Phases::Write
     # an exact output path. The bundle lane runs after this one, so its
     # planned directories take precedence even if they do not yet exist.
     directories, folds_case = bundle_dirs || bundle_output_directories(output_dir)
-    key = File.expand_path(output_path, output_cwd)
     key = Utils::PathUtils.output_fold_key(key) if folds_case
-    if directories.includes?(key) || (Dir.exists?(output_path) && !reclaim_output_directory(output_path, output_dir, shadowed))
+    dest = File.info?(output_path, follow_symlinks: false)
+    directory = dest && (dest.directory? || (dest.symlink? && Dir.exists?(output_path)))
+    if directories.includes?(key) || (directory && !reclaim_output_directory(output_path, output_dir, shadowed))
       Logger.warn "Not publishing #{source_path}: #{output_path} is needed as a directory."
       return
     end
 
-    ext = File.extname(source_path).downcase
-
-    mkdir_output(File.dirname(output_path))
-
-    # JSON and XML are minified; HTML is rewritten unchanged.
-    if minify && ext.in?(".json", ".xml", ".html", ".htm")
+    # Only the minifier needs the extension. Existing files already have
+    # a parent directory, including files in a kept output tree.
+    mkdir_output(File.dirname(output_path)) unless dest
+    ext = File.extname(source_path).downcase if minify
+    if ext.in?(".json", ".xml", ".html", ".htm")
       content = File.read(source_path)
       error = nil
       begin
@@ -242,11 +253,18 @@ module Hwaro::Core::Build::Phases::Write
       end
       if error
         Logger.warn "Failed to process #{relative_path}: #{error}"
-        Hwaro::Utils::FileSafe.atomic_copy(source_path, output_path)
+        Hwaro::Utils::FileSafe.atomic_copy(source_path, output_path, into_directory: false)
       else
         Hwaro::Utils::FileSafe.atomic_write(output_path, content)
       end
     else
+      # Raw outputs have no source fingerprint. Compare actual bytes even
+      # when stamps match. Keep reporting and claiming an unchanged file.
+      if @kept_output_dir && dest && dest.file? && dest.size == source.size &&
+         dest.permissions == source.permissions && !dest.same_file?(source) && same_contents?(source_path, output_path, source.size)
+        return output_path
+      end
+
       # Copy as-is (binary-safe) when not minifying or no processor exists.
       #
       # Atomic (temp file + rename) for the same reason the processed branch
@@ -254,7 +272,7 @@ module Hwaro::Core::Build::Phases::Write
       # stream these very paths, and a plain `FileUtils.cp` truncates the
       # destination and then streams, so a request landing mid-copy is
       # answered with a zero-length or half-written file.
-      Hwaro::Utils::FileSafe.atomic_copy(source_path, output_path)
+      Hwaro::Utils::FileSafe.atomic_copy(source_path, output_path, into_directory: false)
     end
 
     output_path
@@ -406,7 +424,7 @@ module Hwaro::Core::Build::Phases::Write
       # the destination keeps its path inside the bundle (e.g. "image.jpg").
       # ...and, like the page URL it sits under, in NFC whatever form the
       # source name is stored in (Utils::PermalinkResolver).
-      relative_to_bundle = Utils::PathUtils.nfc(Path[asset_path].relative_to(page_bundle_dir).to_s)
+      relative_to_bundle = Utils::PathUtils.nfc(Utils::PathUtils.relative_file_path(asset_path, page_bundle_dir))
       {File.join("content", asset_path), File.join(dest_dir, relative_to_bundle)}
     end
   end
@@ -417,6 +435,7 @@ module Hwaro::Core::Build::Phases::Write
   # last copy keeps it (#859).
   private def process_assets(pages : Array(Models::Page), output_dir : String, verbose : Bool, already_written : Set(String) = Set(String).new, shadowed : Set(String)? = nil, changed : Set(String)? = nil)
     now = Time.utc.to_unix_ms
+    resolve = nil
     pages.each do |page|
       next if page.assets.empty?
       # A collision loser's URL directory belongs to the winner (see
@@ -440,31 +459,35 @@ module Hwaro::Core::Build::Phases::Write
       end
 
       pairs.each do |source_path, dest_path|
-        next unless File.exists?(source_path)
-
-        # Bundle assets follow symlinks at copy time. Apply the same
-        # project-boundary and protected-target policy as static files.
-        linked = File.symlink?(source_path)
+        # A regular file needs only one stat for its type, size and stamp.
+        # Check the link policy before following a symlink for its size.
+        next unless src_info = File.info?(source_path, follow_symlinks: false)
+        linked = src_info.symlink?
         if linked && !Hwaro::Utils::PathUtils.publishable_project_source?(source_path, Dir.current)
           Logger.warn "Skipping bundle asset symlink with an unsafe target: #{source_path}"
           next
         end
+        src_info = File.info?(source_path) if linked
+        next unless src_info && src_info.file?
 
         # Defense in depth: never write outside the output directory even if
         # an asset's relative path somehow climbs out of the bundle.
-        next unless Hwaro::Utils::OutputGuard.within_output_dir?(dest_path, output_dir)
+        # The checked absolute path is also the key for both overlap sets.
+        resolve ||= Utils::OutputGuard.resolver(output_dir, output_cwd, warn: false)
+        next unless absolute = resolve.call(dest_path)
 
         # Already emitted by process_raw_files (possibly minified) — a plain
         # copy here would overwrite the processed output with the source.
-        next if already_written.includes?(File.expand_path(dest_path))
+        next if already_written.includes?(absolute)
         # A bundle's `index.html` sibling is an asset whose destination IS
         # the page's own output.
         shadowed ||= content_copy_shadowed_outputs(output_dir)
-        next if content_copy_shadowed?(source_path, dest_path, shadowed)
+        next if content_copy_shadowed?(source_path, dest_path, absolute, shadowed)
 
         # A bundle asset owns an exact path. Keep live or unrelated files
         # in a directory at that path instead of copying the asset into it.
-        if Dir.exists?(dest_path) && !reclaim_output_directory(dest_path, output_dir, live_generated_replacement_paths(output_dir))
+        dest_info = File.info?(dest_path)
+        if dest_info.try(&.directory?) && !reclaim_output_directory(dest_path, output_dir, live_generated_replacement_paths(output_dir))
           Logger.warn "Not publishing #{source_path}: #{dest_path} is needed as a directory."
           next
         end
@@ -482,16 +505,13 @@ module Hwaro::Core::Build::Phases::Write
         # was already copied". A `src <= dest` ordering check instead would
         # skip forever when an asset is replaced by a same-size file with an
         # older preserved mtime (rsync -a / tar -x restoring a revision).
-        src_info = File.info?(source_path)
-        trusted = src_info && copy_stamp_trusted?(dest_path, src_info.modification_time, now, source_linked: linked) &&
+        trusted = copy_stamp_trusted?(dest_path, src_info.modification_time, now, source_linked: linked) &&
                   !changed.try(&.includes?(source_path))
-        if src_info && (dest_info = File.info?(dest_path))
-          if src_info.size == dest_info.size && src_info.modification_time == dest_info.modification_time
-            # A static copy with the same size and mtime can still contain
-            # different bytes. Verify shared destinations before skipping.
-            overlaps_static = @generated_claims_mutex.synchronize { @static_content_overlaps.includes?(dest_path) }
-            next if (trusted && !overlaps_static) || same_contents?(source_path, dest_path)
-          end
+        if dest_info && dest_info.file? && src_info.size == dest_info.size && src_info.modification_time == dest_info.modification_time
+          # A static copy with the same size and mtime can still contain
+          # different bytes. Verify shared destinations before skipping.
+          overlaps_static = @generated_claims_mutex.synchronize { @static_content_overlaps.includes?(dest_path) }
+          next if (trusted && !overlaps_static) || same_contents?(source_path, dest_path, src_info.size)
         end
 
         mkdir_output(File.dirname(dest_path))
@@ -500,14 +520,12 @@ module Hwaro::Core::Build::Phases::Write
         # copy hands out zero-length or partial images that nothing retries.
         # The mtime stamp below still lands on the renamed-in destination, so
         # the skip-unchanged check above keeps working.
-        Hwaro::Utils::FileSafe.atomic_copy(source_path, dest_path)
-        if src_info
-          begin
-            File.utime(Time.utc, src_info.modification_time, dest_path)
-          rescue File::Error
-            # Stamping is an optimization; a failure just means the next
-            # build recopies this asset.
-          end
+        Hwaro::Utils::FileSafe.atomic_copy(source_path, dest_path, into_directory: false)
+        begin
+          File.utime(Time.utc, src_info.modification_time, dest_path)
+        rescue File::Error
+          # Stamping is an optimization; a failure just means the next
+          # build recopies this asset.
         end
         Logger.action :copy, dest_path, Logger::Role::Dim if verbose
       end

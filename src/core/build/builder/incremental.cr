@@ -1088,7 +1088,7 @@ module Hwaro
           moved.each do |page|
             next unless old_url = before[page.path]?
             bundle = File.dirname(page.path)
-            next unless page.assets.any? { |asset| variants.has_key?(File.join(old_url, Utils::PathUtils.nfc(Path[asset].relative_to(bundle).to_s))) }
+            next unless page.assets.any? { |asset| variants.has_key?(File.join(old_url, Utils::PathUtils.nfc(Utils::PathUtils.relative_file_path(asset, bundle)))) }
             Logger.info "  Image bundle #{page.path} moved or left the build — running full rebuild."
             return true
           end

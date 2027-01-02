@@ -2,6 +2,17 @@ require "../../spec_helper"
 require "../../../src/utils/path_utils"
 
 describe Hwaro::Utils::PathUtils do
+  describe ".relative_file_path" do
+    it "matches native paths for descendants, other roots and paths requiring normalization" do
+      ["content", "content/", "content/img", ".", "/", "글", ""].each do |root|
+        ["content", "content/img/a.png", "content/img/a.b", "content/.keep", "content//nested/../x",
+         "content/./x", "content/..", "content/x/", "content-alt/a", "글/사진.png", "/a/b"].each do |path|
+          Hwaro::Utils::PathUtils.relative_file_path(path, root).should eq(Path[path].relative_to(root).to_s)
+        end
+      end
+    end
+  end
+
   describe ".publishable_project_path?" do
     it "checks hidden components only below the root, with either separator" do
       paths = Hwaro::Utils::PathUtils
